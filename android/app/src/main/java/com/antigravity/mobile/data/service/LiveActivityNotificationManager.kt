@@ -1004,6 +1004,10 @@ class LiveActivityNotificationManager(
         }
     }
 
+    private fun pruneExpiredRecentlyEndedLocked(nowMs: Long) {
+        pruneExpiredEndedTimestamps(recentlyEndedAtMs, nowMs, ENDED_DEDUP_RETENTION_MS)
+    }
+
     fun dismissAlert(cascadeId: String) {
         if (cascadeId.isBlank()) return
         AntigravityMessagingService.dismissAlertNotification(context, cascadeId)
@@ -1033,6 +1037,7 @@ class LiveActivityNotificationManager(
             } else {
                 shouldAbortDuplicate = false
                 recentlyEndedAtMs[targetCascadeId] = nowMs
+                pruneExpiredRecentlyEndedLocked(nowMs)
                 if (activeCascadeId == targetCascadeId) {
                     activeCascadeId = activeCascadeIds.firstOrNull()
                     isNotificationActive = activeCascadeId != null
@@ -1753,6 +1758,7 @@ class LiveActivityNotificationManager(
             lastBuiltNotifications.clear()
             lastPublishedSignatures.clear()
             lastPublishedAtMs.clear()
+            recentlyEndedAtMs.clear()
             consecutivePollFailures.clear()
             dismissRunnables.clear()
             promotionCheckRunnables.values.forEach { handler.removeCallbacks(it) }
@@ -1775,6 +1781,7 @@ class LiveActivityNotificationManager(
 
     companion object {
         private const val TAG = "LiveActivityNotif"
+        private const val ENDED_DEDUP_RETENTION_MS = 60_000L
         private const val MAX_CONSECUTIVE_POLL_FAILURES = 60
         private const val NOTIFICATION_UPDATE_MIN_INTERVAL_MS = 1_500L
         private const val FOREGROUND_WS_FRESHNESS_MS = 15_000L
@@ -2005,6 +2012,21 @@ class LiveActivityNotificationManager(
             out = KV_SECRET_REGEX.replace(out, "$1***")
             out = FLAG_SECRET_REGEX.replace(out, "$1***")
             return out
+        }
+
+        internal fun pruneExpiredEndedTimestamps(
+            map: MutableMap<String, Long>,
+            nowMs: Long,
+            retentionMs: Long = ENDED_DEDUP_RETENTION_MS
+        ) {
+            val iter = map.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                val age = nowMs - entry.value
+                if (age >= retentionMs || age < -retentionMs) {
+                    iter.remove()
+                }
+            }
         }
 
         internal fun resolveAlertGatewayId(explicitGatewayId: String?, deeplink: String): String? {

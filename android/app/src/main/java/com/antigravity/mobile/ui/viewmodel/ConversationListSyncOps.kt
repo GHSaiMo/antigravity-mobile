@@ -762,12 +762,19 @@ internal fun ConversationListViewModel.resetForGatewaySwitchImpl() {
     _hiddenPendingApprovalCount.value = 0
     _quotaData.value = null
     quotaStateApplySeq = 0L
+    _isRefreshingQuota.value = false
+    _switchingAccountId.value = null
+    _switchAccountError.value = null
     _tokenHistory.value = null
     com.antigravity.mobile.data.model.TokenHistoryCache.history.value = null
     _isLoadingTokenHistory.value = false
     _globalBackgroundTasks.value = emptyList()
+    projectsFetchJob?.cancel()
+    projectsFetchJob = null
     _projects.value = emptyList()
+    _isLoadingProjects.value = false
     _projectsError.value = null
+    isLoadingModelCatalog = false
     lastTokenHistoryFetchAtMs = 0L
     lastTokenHistorySessionKey = null
     lastModelCatalogFetchAtMs = 0L
@@ -1045,12 +1052,31 @@ internal fun ConversationListViewModel.mergeWithLocalConversations(
     return applyReorderBuffer(sorted, forceReorder)
 }
 
+internal fun ConversationListViewModel.persistProjectsCacheOffMain(
+    list: List<ProjectItem>,
+    startEpoch: Long
+) {
+    if (list.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+        try {
+            val encoded = apiClient.json.encodeToString(list)
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                prefs.cachedProjectsJson = encoded
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {}
+    }
+}
+
 internal suspend fun ConversationListViewModel.loadInitialDataImpl(): Boolean {
     if (!prefs.isPaired()) return false
     var success = false
     val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     try {
         val convResult = apiClient.fetchConversationsConditional(ifNoneMatch = null)
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return false
         convResult.onSuccess { res ->
             handleConditionalConversationsSuccess(res, forceReorder = true)
             success = true
@@ -1070,16 +1096,16 @@ internal suspend fun ConversationListViewModel.loadInitialDataImpl(): Boolean {
             }
         }
         apiClient.fetchProjects().onSuccess { list ->
-            _projects.value = list
-            _projectsError.value = null
-            if (list.isNotEmpty()) {
-                try {
-                    prefs.cachedProjectsJson = apiClient.json.encodeToString(list)
-                } catch (_: Exception) {}
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                _projects.value = list
+                _projectsError.value = null
+                persistProjectsCacheOffMain(list, startEpoch)
             }
         }
-        loadModelCatalog(force = false)
-        prewarmMcpAndSkillsCache()
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+            loadModelCatalog(force = false)
+            prewarmMcpAndSkillsCache()
+        }
     } catch (ce: kotlinx.coroutines.CancellationException) {
         throw ce
     } catch (e: Exception) {
@@ -1089,10 +1115,21 @@ internal suspend fun ConversationListViewModel.loadInitialDataImpl(): Boolean {
 }
 
 internal fun ConversationListViewModel.prewarmMcpAndSkillsCache() {
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         try {
-            apiClient.fetchMcpServerStates().onSuccess { prefs.saveCachedMcpServers(it) }
-            apiClient.fetchAllSkills().onSuccess { prefs.saveCachedSkills(it) }
+            apiClient.fetchMcpServerStates().onSuccess {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    prefs.saveCachedMcpServers(it)
+                }
+            }
+            apiClient.fetchAllSkills().onSuccess {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    prefs.saveCachedSkills(it)
+                }
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {}
     }
 }
@@ -1185,11 +1222,7 @@ internal fun ConversationListViewModel.refreshImpl(onComplete: (() -> Unit)? = n
                     projResult.onSuccess { list ->
                         _projects.value = list
                         _projectsError.value = null
-                        if (list.isNotEmpty()) {
-                            try {
-                                prefs.cachedProjectsJson = apiClient.json.encodeToString(list)
-                            } catch (_: Exception) {}
-                        }
+                        persistProjectsCacheOffMain(list, startEpoch)
                     }
                 }
                 loadModelCatalog(force = true)
@@ -1486,18 +1519,15 @@ internal fun ConversationListViewModel.loadProjectsImpl() {
     viewModelScope.launch {
         apiClient.refreshGatewayCompat(force = true)
     }
-    viewModelScope.launch {
+    projectsFetchJob?.cancel()
+    projectsFetchJob = viewModelScope.launch {
         try {
             val result = apiClient.fetchProjects()
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             result.onSuccess { list ->
                 _projects.value = list
                 _projectsError.value = null
-                if (list.isNotEmpty()) {
-                    try {
-                        prefs.cachedProjectsJson = apiClient.json.encodeToString(list)
-                    } catch (_: Exception) {}
-                }
+                persistProjectsCacheOffMain(list, startEpoch)
             }.onFailure { err ->
                 Log.e("ConvListVM", "Failed to load projects: ${err.message}", err)
                 if (_projects.value.isEmpty()) {

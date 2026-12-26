@@ -350,6 +350,7 @@ internal fun ChatViewModel.resetSession() {
     runningFallbackPollJob = null
     undoPreviewJob?.cancel()
     undoPreviewJob = null
+    cancelTransientSessionJobs()
     cancelDocumentDownload()
     fileUploadJobs.values.forEach { it.cancel() }
     fileUploadJobs.clear()
@@ -520,6 +521,7 @@ internal fun ChatViewModel.prepareSession(
     this.initialBookmarkOnEntry = if (!isDraftEntry) ChatScrollBookmarkStore.get(cascadeId) else null
 
     sessionGeneration++
+    val startGen = sessionGeneration
     isStreamDetached = false
     clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
@@ -531,6 +533,7 @@ internal fun ChatViewModel.prepareSession(
     runningFallbackPollJob = null
     undoPreviewJob?.cancel()
     undoPreviewJob = null
+    cancelTransientSessionJobs()
     cancelDocumentDownload()
     wsJob?.cancel()
     wsJob = null
@@ -645,13 +648,14 @@ internal fun ChatViewModel.prepareSession(
     draftSyncManager?.setActiveComposer(cascadeId)
     refreshActiveDraftConflict()
     if (needsColdSessionLoad || needsColdDraftImages) {
-        viewModelScope.launch {
+        coldSessionLoadJob?.cancel()
+        coldSessionLoadJob = viewModelScope.launch {
             val (coldSession, coldDraftImgs) = withContext(Dispatchers.IO) {
                 val s = if (needsColdSessionLoad) cacheManager?.loadSession(cascadeId) else null
                 val imgs = if (needsColdDraftImages) prefs?.loadDraftImages(cascadeId).orEmpty() else emptyList()
                 s to imgs
             }
-            if (_uiState.value.cascadeId != cascadeId) return@launch
+            if (sessionGeneration != startGen || _uiState.value.cascadeId != cascadeId) return@launch
             val resolvedAttachments = if (coldDraftImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
                 buildRestoredDraftImages(coldDraftImgs, prefs?.loadDraftImageMetas(cascadeId).orEmpty())
             } else {
@@ -745,8 +749,21 @@ internal fun ChatViewModel.initSession(
         refreshJob?.cancel()
         refreshJob = null
         _isRefreshing.value = false
+        runningFallbackPollJob?.cancel()
+        runningFallbackPollJob = null
+        undoPreviewJob?.cancel()
+        undoPreviewJob = null
+        cancelTransientSessionJobs()
         wsClient.disconnect()
-    wsClient.lastConnectedRouteKey = null
+        wsClient.lastConnectedRouteKey = null
+        pendingOptimisticMessageId = null
+        knownServerMessageIds = emptySet()
+        preSendMaxStepIndex = -1
+        lastLocalSendAtMs = 0L
+        awaitingStartedAtMs = 0L
+        revertedStepFloor = null
+        revertedStepFloorUntilMs = 0L
+        hasObservedServerRunningForAwaiting = false
         pendingOptimisticQueueItems.clear()
         deletedQueueTombstones.clear()
         inFlightDeletingQueueIds.clear()
@@ -869,10 +886,12 @@ internal fun ChatViewModel.initSession(
                 )
             }
         } else if (cascadeId.isNotBlank()) {
-            viewModelScope.launch {
+            val initGen = sessionGeneration
+            coldSessionLoadJob?.cancel()
+            coldSessionLoadJob = viewModelScope.launch {
                 val diskImgs = withContext(Dispatchers.IO) { p.loadDraftImages(cascadeId) }
                 val diskMetas = withContext(Dispatchers.IO) { p.loadDraftImageMetas(cascadeId) }
-                if (_uiState.value.cascadeId == cascadeId && diskImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
+                if (sessionGeneration == initGen && _uiState.value.cascadeId == cascadeId && diskImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
                     _uiState.value = _uiState.value.copy(
                         selectedImages = buildRestoredDraftImages(diskImgs, diskMetas)
                     )
@@ -2037,11 +2056,13 @@ internal fun ChatViewModel.loadOlderMessages() {
     }
 
     _uiState.value = state.copy(isLoadingOlder = true)
+    val startGen = sessionGeneration
 
-    viewModelScope.launch {
+    loadOlderJob?.cancel()
+    loadOlderJob = viewModelScope.launch {
         apiClient.fetchMessages(cascadeId, limit = 15, offset = state.nextOffset)
             .onSuccess { payload ->
-                if (_uiState.value.cascadeId == cascadeId) {
+                if (sessionGeneration == startGen && _uiState.value.cascadeId == cascadeId) {
                     prefs?.updateDesktopActiveModel(payload.desktopActiveModel, payload.desktopActiveModelName)
                     val incoming = payload.messages ?: emptyList()
                     val existingIds = _uiState.value.messages.map { it.id }.toSet()
@@ -2069,7 +2090,7 @@ internal fun ChatViewModel.loadOlderMessages() {
                 }
             }
             .onFailure {
-                if (_uiState.value.cascadeId == cascadeId) {
+                if (sessionGeneration == startGen && _uiState.value.cascadeId == cascadeId) {
                     _uiState.value = _uiState.value.copy(isLoadingOlder = false)
                 }
             }
@@ -2085,6 +2106,7 @@ internal suspend fun ChatViewModel.loadMessagesThrough(
 ): Boolean {
     val initialState = _uiState.value
     val cascadeId = initialState.cascadeId
+    val startGen = sessionGeneration
     if (cascadeId.isBlank()) return false
     if (initialState.messages.any { it.id == targetMessageId }) return true
     if (!initialState.hasMore) return false
@@ -2095,7 +2117,7 @@ internal suspend fun ChatViewModel.loadMessagesThrough(
         delay(40L)
         waitTries++
     }
-    if (_uiState.value.cascadeId != cascadeId) return false
+    if (sessionGeneration != startGen || _uiState.value.cascadeId != cascadeId) return false
     if (_uiState.value.messages.any { it.id == targetMessageId }) return true
     if (!_uiState.value.hasMore || _uiState.value.isLoadingOlder) {
         return _uiState.value.messages.any { it.id == targetMessageId }
@@ -2116,7 +2138,7 @@ internal suspend fun ChatViewModel.loadMessagesThrough(
     try {
         for (attempt in 0 until 12) {
             val cur = _uiState.value
-            if (cur.cascadeId != cascadeId || !cur.hasMore) break
+            if (sessionGeneration != startGen || cur.cascadeId != cascadeId || !cur.hasMore) break
             if (cur.messages.any { it.id == targetMessageId }) break
 
             val effectiveFrom = if (cur.nextOffset <= desiredStart) 0 else desiredStart
@@ -2127,7 +2149,7 @@ internal suspend fun ChatViewModel.loadMessagesThrough(
                 fromOffset = effectiveFrom
             )
             val payload = result.getOrNull() ?: break
-            if (_uiState.value.cascadeId != cascadeId) return false
+            if (sessionGeneration != startGen || _uiState.value.cascadeId != cascadeId) return false
 
             prefs?.updateDesktopActiveModel(payload.desktopActiveModel, payload.desktopActiveModelName)
             val incoming = payload.messages ?: emptyList()

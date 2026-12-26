@@ -7,6 +7,7 @@ import android.util.LruCache
 import com.antigravity.mobile.data.model.CachedChatSession
 import com.antigravity.mobile.data.model.ConversationItem
 import com.antigravity.mobile.data.model.TokenHistoryResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,24 +71,23 @@ class CacheManager(context: Context) {
         storageNamespace = clean
         memTokenHistory = null
         memSessions.evictAll()
-        sessionTitleCache.clear()
+        clearSessionTitleCache()
         pendingWrites.clear()
         if (snapshot.isNotEmpty()) {
             ioScope.launch {
                 fileMutex.withLock {
                     val dir = sessionsDirFor(previousNamespace).apply { if (!exists()) mkdirs() }
-                    for ((cascadeId, session) in snapshot) {
+                    for ((cascadeId, entry) in snapshot) {
                         if (!isValidCascadeId(cascadeId)) continue
                         try {
-                            val diskSession = trimmedForDiskPersistence(session)
-                            val dataStr = json.encodeToString(diskSession)
-                            val targetFile = File(dir, "$cascadeId.json")
-                            val tempFile = File(dir, "$cascadeId.json.tmp")
-                            tempFile.writeText(dataStr, Charsets.UTF_8)
-                            if (tempFile.exists()) {
-                                if (targetFile.exists()) targetFile.delete()
-                                tempFile.renameTo(targetFile)
+                            val targetDir = if (entry.namespace == previousNamespace) {
+                                dir
+                            } else {
+                                sessionsDirFor(entry.namespace).apply { if (!exists()) mkdirs() }
                             }
+                            writeSessionAtomically(targetDir, cascadeId, entry.session)
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (_: Exception) {}
                     }
                 }
@@ -100,7 +100,7 @@ class CacheManager(context: Context) {
         if (clean == storageNamespace) {
             memTokenHistory = null
             memSessions.evictAll()
-            sessionTitleCache.clear()
+            clearSessionTitleCache()
             pendingWrites.clear()
         }
         ioScope.launch {
@@ -119,6 +119,8 @@ class CacheManager(context: Context) {
                         }
                         clearJsonCacheForNamespace(appContext, clean)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear storage for namespace '$clean': ${e.message}")
                 }
@@ -130,7 +132,7 @@ class CacheManager(context: Context) {
         if (!isValidCascadeId(cascadeId)) return false
         val cleanNs = sanitizeStorageNamespace(namespace)
         if (cleanNs == storageNamespace) {
-            if (memSessions.get(cascadeId) != null || pendingWrites.containsKey(cascadeId)) {
+            if (memSessions.get(cascadeId) != null || pendingWrites[cascadeId]?.namespace == cleanNs) {
                 return true
             }
         }
@@ -141,34 +143,77 @@ class CacheManager(context: Context) {
     fun flushPendingSessionWritesSync() {
         val entries = pendingWrites.entries.toList()
         if (entries.isEmpty()) return
-        val dir = sessionsDir.apply { if (!exists()) mkdirs() }
-        for ((cascadeId, session) in entries) {
-            pendingWrites.remove(cascadeId, session)
+        for ((cascadeId, entry) in entries) {
+            if (!pendingWrites.remove(cascadeId, entry)) continue
             if (!isValidCascadeId(cascadeId)) continue
             try {
-                val diskSession = trimmedForDiskPersistence(session)
-                val dataStr = json.encodeToString(diskSession)
-                val targetFile = File(dir, "$cascadeId.json")
-                val tempFile = File(dir, "$cascadeId.json.tmp")
-                tempFile.writeText(dataStr, Charsets.UTF_8)
-                if (tempFile.exists()) {
-                    if (targetFile.exists()) targetFile.delete()
-                    tempFile.renameTo(targetFile)
-                }
+                val dir = sessionsDirFor(entry.namespace).apply { if (!exists()) mkdirs() }
+                writeSessionAtomically(dir, cascadeId, entry.session)
             } catch (_: Exception) {}
         }
     }
 
+    private fun writeSessionAtomically(dir: File, cascadeId: String, session: CachedChatSession) {
+        val diskSession = trimmedForDiskPersistence(session)
+        val dataStr = json.encodeToString(diskSession)
+        val targetFile = File(dir, "$cascadeId.json")
+        // Unique temp filename prevents collision when flushPendingSessionWritesSync runs
+        // concurrently with an in-flight writePendingSession on Dispatchers.IO.
+        val tempFile = File(dir, "$cascadeId.${java.util.UUID.randomUUID().toString().take(8)}.tmp")
+        try {
+            tempFile.writeText(dataStr, Charsets.UTF_8)
+            if (tempFile.exists()) {
+                if (!tempFile.renameTo(targetFile)) {
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!tempFile.renameTo(targetFile)) {
+                        targetFile.writeText(dataStr, Charsets.UTF_8)
+                    }
+                }
+            }
+        } finally {
+            if (tempFile.exists()) {
+                runCatching { tempFile.delete() }
+            }
+        }
+    }
+
+    private data class PendingSessionWrite(
+        val namespace: String,
+        val session: CachedChatSession
+    )
+
     private val memSessions = LruCache<String, CachedChatSession>(MAX_MEM_SESSIONS)
-    private val sessionTitleCache = ConcurrentHashMap<String, String>()
+    private val sessionTitleCacheLock = Any()
+    private val sessionTitleCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > MAX_TITLE_CACHE_ENTRIES
+    }
+
+    private fun getCachedTitle(cascadeId: String): String? =
+        synchronized(sessionTitleCacheLock) { sessionTitleCache[cascadeId] }
+
+    private fun putCachedTitle(cascadeId: String, title: String) {
+        synchronized(sessionTitleCacheLock) { sessionTitleCache[cascadeId] = title }
+    }
+
+    private fun removeCachedTitle(cascadeId: String) {
+        synchronized(sessionTitleCacheLock) { sessionTitleCache.remove(cascadeId) }
+    }
+
+    private fun clearSessionTitleCache() {
+        synchronized(sessionTitleCacheLock) { sessionTitleCache.clear() }
+    }
+
+    internal fun sessionTitleCacheSize(): Int =
+        synchronized(sessionTitleCacheLock) { sessionTitleCache.size }
 
     /**
      * Latest not-yet-written snapshot per session. The chat stream saves on every frame (several per
      * second while an agent runs); disk writes are coalesced to one per [SESSION_WRITE_INTERVAL_MS].
      */
-    private val pendingWrites = ConcurrentHashMap<String, CachedChatSession>()
+    private val pendingWrites = ConcurrentHashMap<String, PendingSessionWrite>()
 
-    /** Serialises session file operations so two writes never interleave on the same .tmp file. */
+    /** Serialises session file operations so two writes never interleave on the same target file. */
     private val fileMutex = Mutex()
 
     private fun extractAndCacheTitle(session: CachedChatSession): String? {
@@ -176,14 +221,14 @@ class CacheManager(context: Context) {
         if (!isValidCascadeId(cid)) return null
         val explicit = session.title?.trim()?.takeIf { it.isNotBlank() && it != "未命名会话" && it != "会话详情" }
         if (explicit != null) {
-            sessionTitleCache[cid] = explicit
+            putCachedTitle(cid, explicit)
             return explicit
         }
         val firstUserMsg = session.messages.firstOrNull { it.isUser }
         val prompt = firstUserMsg?.effectiveText?.trim()?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
         if (!prompt.isNullOrBlank()) {
             val derived = if (prompt.length > 36) prompt.take(36) + "..." else prompt
-            sessionTitleCache[cid] = derived
+            putCachedTitle(cid, derived)
             return derived
         }
         return null
@@ -196,10 +241,11 @@ class CacheManager(context: Context) {
         val cascadeId = session.cascadeId
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || !isValidCascadeId(cascadeId)) return
 
+        val ns = storageNamespace
         memSessions.put(cascadeId, session)
         extractAndCacheTitle(session)
 
-        val alreadyScheduled = pendingWrites.put(cascadeId, session) != null
+        val alreadyScheduled = pendingWrites.put(cascadeId, PendingSessionWrite(ns, session)) != null
         if (!alreadyScheduled) {
             ioScope.launch {
                 delay(SESSION_WRITE_INTERVAL_MS)
@@ -327,6 +373,8 @@ class CacheManager(context: Context) {
                 persistMediaAliasesLocked()
                 enforceMediaCacheCapLocked(maxMediaMB = PreferencesManager.shared(appContext).mediaCacheMaxMB)
                 dest
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "storeMediaFile failed: ${e.message}")
                 null
@@ -463,6 +511,8 @@ class CacheManager(context: Context) {
                             }
                         }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "pruneRollingCaches failed: ${e.message}")
                 }
@@ -476,21 +526,13 @@ class CacheManager(context: Context) {
             return
         }
         fileMutex.withLock {
-            val session = pendingWrites.remove(cascadeId) ?: return
+            val entry = pendingWrites.remove(cascadeId) ?: return
             try {
-                val dir = sessionsDir.apply { if (!exists()) mkdirs() }
-                val diskSession = trimmedForDiskPersistence(session)
-                val dataStr = json.encodeToString(diskSession)
-                val targetFile = File(dir, "$cascadeId.json")
-                val tempFile = File(dir, "$cascadeId.json.tmp")
-                tempFile.writeText(dataStr, Charsets.UTF_8)
-                if (tempFile.exists()) {
-                    if (targetFile.exists()) {
-                        targetFile.delete()
-                    }
-                    tempFile.renameTo(targetFile)
-                }
-                pruneSessionFiles()
+                val dir = sessionsDirFor(entry.namespace).apply { if (!exists()) mkdirs() }
+                writeSessionAtomically(dir, cascadeId, entry.session)
+                pruneSessionFiles(dir)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to persist session $cascadeId to disk: ${e.message}")
             }
@@ -501,8 +543,8 @@ class CacheManager(context: Context) {
      * Bound on-disk session cache growth: keep only the most recently written sessions.
      * filesDir is never reclaimed by the OS, so without this the cache grows forever.
      */
-    private fun pruneSessionFiles() {
-        val files = sessionsDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
+    private fun pruneSessionFiles(dir: File = sessionsDir) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
         if (files.size <= MAX_CACHED_SESSIONS) return
         files.sortedBy { it.lastModified() }
             .take(files.size - MAX_CACHED_SESSIONS)
@@ -515,7 +557,8 @@ class CacheManager(context: Context) {
     fun getMemoryCachedSession(cascadeId: String): CachedChatSession? {
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || !isValidCascadeId(cascadeId)) return null
         memSessions.get(cascadeId)?.let { return it }
-        return pendingWrites[cascadeId]
+        val pending = pendingWrites[cascadeId]
+        return if (pending != null && pending.namespace == storageNamespace) pending.session else null
     }
 
     /**
@@ -525,13 +568,14 @@ class CacheManager(context: Context) {
     fun loadSession(cascadeId: String): CachedChatSession? {
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || !isValidCascadeId(cascadeId)) return null
 
+        val expectedNs = storageNamespace
         // 1. Memory cache hit
         memSessions.get(cascadeId)?.let { return it }
-        pendingWrites[cascadeId]?.let { return it }
+        pendingWrites[cascadeId]?.takeIf { it.namespace == expectedNs }?.let { return it.session }
 
         // 2. Disk cache lookup
         return try {
-            val file = File(sessionsDir, "$cascadeId.json")
+            val file = File(sessionsDirFor(expectedNs), "$cascadeId.json")
             if (file.exists() && file.length() > 0) {
                 if (file.length() > MAX_LOADABLE_DISK_SESSION_BYTES) {
                     Log.w(TAG, "Skipping oversized session cache $cascadeId (${file.length()} bytes)")
@@ -540,8 +584,10 @@ class CacheManager(context: Context) {
                 }
                 val content = file.readText(Charsets.UTF_8)
                 val session = json.decodeFromString<CachedChatSession>(content)
-                memSessions.put(cascadeId, session)
-                extractAndCacheTitle(session)
+                if (storageNamespace == expectedNs) {
+                    memSessions.put(cascadeId, session)
+                    extractAndCacheTitle(session)
+                }
                 session
             } else {
                 null
@@ -558,13 +604,16 @@ class CacheManager(context: Context) {
      */
     fun prewarmSessions(cascadeIds: List<String>) {
         if (cascadeIds.isEmpty()) return
+        val expectedNs = storageNamespace
+        val targetDir = sessionsDirFor(expectedNs)
         ioScope.launch {
             for (cid in cascadeIds.take(MAX_MEM_SESSIONS)) {
+                if (storageNamespace != expectedNs) break
                 if (cid.isBlank() || cid.startsWith("local_draft_") || !isValidCascadeId(cid)) continue
                 if (memSessions.get(cid) != null) continue
 
                 try {
-                    val file = File(sessionsDir, "$cid.json")
+                    val file = File(targetDir, "$cid.json")
                     if (file.exists() && file.length() > 0) {
                         if (file.length() > MAX_LOADABLE_DISK_SESSION_BYTES) {
                             Log.w(TAG, "Skipping oversized prewarm session $cid (${file.length()} bytes)")
@@ -573,9 +622,12 @@ class CacheManager(context: Context) {
                         }
                         val content = file.readText(Charsets.UTF_8)
                         val session = json.decodeFromString<CachedChatSession>(content)
+                        if (storageNamespace != expectedNs) break
                         memSessions.put(cid, session)
                         extractAndCacheTitle(session)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Prewarm failed for session $cid: ${e.message}")
                 }
@@ -588,21 +640,25 @@ class CacheManager(context: Context) {
      */
     fun deleteSession(cascadeId: String) {
         if (cascadeId.isBlank() || !isValidCascadeId(cascadeId)) return
+        val expectedNs = storageNamespace
+        val targetDir = sessionsDirFor(expectedNs)
         memSessions.remove(cascadeId)
-        sessionTitleCache.remove(cascadeId)
+        removeCachedTitle(cascadeId)
         pendingWrites.remove(cascadeId)
 
         ioScope.launch {
             fileMutex.withLock {
                 try {
-                    val file = File(sessionsDir, "$cascadeId.json")
+                    val file = File(targetDir, "$cascadeId.json")
                     if (file.exists()) {
                         file.delete()
                     }
-                    val tmpFile = File(sessionsDir, "$cascadeId.json.tmp")
+                    val tmpFile = File(targetDir, "$cascadeId.json.tmp")
                     if (tmpFile.exists()) {
                         tmpFile.delete()
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to delete session file $cascadeId: ${e.message}")
                 }
@@ -632,7 +688,7 @@ class CacheManager(context: Context) {
         if (t.isNotEmpty() && t != "未命名会话" && t != "会话详情") return item
         if (!isValidCascadeId(item.id)) return item
 
-        sessionTitleCache[item.id]?.let { cachedTitle ->
+        getCachedTitle(item.id)?.let { cachedTitle ->
             return item.copy(title = cachedTitle)
         }
         memSessions.get(item.id)?.let { memSession ->
@@ -665,6 +721,8 @@ class CacheManager(context: Context) {
                         if (file.exists()) file.delete()
                         temp.renameTo(file)
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to save token history cache: ${e.message}")
                 }
@@ -693,17 +751,20 @@ class CacheManager(context: Context) {
      * Clear all cached sessions from memory and disk.
      */
     fun clearAllSessions() {
+        val targetSessionsDir = sessionsDir
         memTokenHistory = null
         memSessions.evictAll()
-        sessionTitleCache.clear()
+        clearSessionTitleCache()
         pendingWrites.clear()
         com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clearAll()
         ioScope.launch {
             fileMutex.withLock {
                 try {
-                    sessionsDir.listFiles()?.forEach { it.delete() }
+                    targetSessionsDir.listFiles()?.forEach { it.delete() }
                     mediaCacheDir.listFiles()?.forEach { it.delete() }
                     mediaAliasMap.clear()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear sessions directory: ${e.message}")
                 }
@@ -715,7 +776,10 @@ class CacheManager(context: Context) {
         @Suppress("DEPRECATION")
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
-                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> memSessions.evictAll()
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                memSessions.evictAll()
+                clearSessionTitleCache()
+            }
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> memSessions.trimToSize(6)
         }
@@ -724,6 +788,7 @@ class CacheManager(context: Context) {
     companion object {
         private const val TAG = "CacheManager"
         private const val MAX_MEM_SESSIONS = 24
+        internal const val MAX_TITLE_CACHE_ENTRIES = 512
         private const val MAX_CACHED_SESSIONS = 200
         internal const val MAX_DISK_CACHED_MESSAGES = 10_000
         internal const val MAX_DISK_SESSION_BYTES = 6L * 1024L * 1024L

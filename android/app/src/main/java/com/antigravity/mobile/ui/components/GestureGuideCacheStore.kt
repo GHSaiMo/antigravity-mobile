@@ -48,6 +48,10 @@ internal class GestureGuideCacheStore(
         }
     }
 
+    fun trimMemory() {
+        memoryCache.clear()
+    }
+
     private fun readBundledAsset(filename: String): ByteArray? {
         memoryCache[filename]?.let { return it }
         val bundled = runCatching { assetReader(filename) }.getOrNull() ?: return null
@@ -64,6 +68,10 @@ internal class GestureGuideCacheStore(
 
         @Volatile
         private var sharedInstance: GestureGuideCacheStore? = null
+
+        fun trimMemoryIfInitialized() {
+            sharedInstance?.trimMemory()
+        }
 
         fun shared(context: Context): GestureGuideCacheStore {
             sharedInstance?.let { return it }

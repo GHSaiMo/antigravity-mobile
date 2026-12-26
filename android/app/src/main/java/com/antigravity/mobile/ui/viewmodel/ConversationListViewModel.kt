@@ -348,6 +348,7 @@ class ConversationListViewModel(
 
     internal val _isLoadingProjects = MutableStateFlow(false)
     val isLoadingProjects: StateFlow<Boolean> = _isLoadingProjects.asStateFlow()
+    internal var projectsFetchJob: kotlinx.coroutines.Job? = null
 
     internal val _projectsError = MutableStateFlow<String?>(null)
     val projectsError: StateFlow<String?> = _projectsError.asStateFlow()

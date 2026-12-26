@@ -587,6 +587,7 @@ internal fun ChatViewModel.sendMessage(
         notifyConversationUpdated()
 
         val targetCascadeId = cascadeId
+        val queueSendGen = sessionGeneration
         markQueueItemInFlight(queueClientMsgId, true)
         val uploadJob = viewModelScope.launch {
             fun isSupersededOrCancelled(): Boolean =
@@ -637,19 +638,23 @@ internal fun ChatViewModel.sendMessage(
             if (isSupersededOrCancelled()) return@launch
 
             result.onSuccess {
-                markQueueItemDelivered(queueClientMsgId)
+                if (sessionGeneration == queueSendGen && _uiState.value.cascadeId == targetCascadeId) {
+                    markQueueItemDelivered(queueClientMsgId)
+                }
             }.onFailure { err ->
                 if (isSupersededOrCancelled()) return@onFailure
                 val errMsg = err.message.orEmpty()
                 Log.w("ChatViewModel", "Failed to deliver queued message upstream: $errMsg", err)
                 if (ErrorDiagnostics.isTimeoutOrDispatchedError(err)) {
-                    markQueueItemConfirming(queueClientMsgId)
+                    if (sessionGeneration == queueSendGen && _uiState.value.cascadeId == targetCascadeId) {
+                        markQueueItemConfirming(queueClientMsgId)
+                    }
                     // Server may have received the queued message; reconcile after a short delay without duplicating draft.
                     delay(2000L)
                     if (isSupersededOrCancelled()) return@onFailure
-                    if (_uiState.value.cascadeId == targetCascadeId) {
+                    if (sessionGeneration == queueSendGen && _uiState.value.cascadeId == targetCascadeId) {
                         apiClient.fetchMessages(targetCascadeId, limit = 15).onSuccess { payload ->
-                            if (_uiState.value.cascadeId == targetCascadeId) {
+                            if (sessionGeneration == queueSendGen && _uiState.value.cascadeId == targetCascadeId) {
                                 val msgs = payload.messages?.let { mergeIncomingMessages(it) } ?: _uiState.value.messages
                                 _uiState.value = _uiState.value.copy(
                                     queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs)
@@ -702,7 +707,9 @@ internal fun ChatViewModel.sendMessage(
         inFlightQueueUploadJobs[queueClientMsgId] = uploadJob
         uploadJob.invokeOnCompletion {
             inFlightQueueUploadJobs.remove(queueClientMsgId, uploadJob)
-            markQueueItemInFlight(queueClientMsgId, false)
+            if (sessionGeneration == queueSendGen && _uiState.value.cascadeId == targetCascadeId) {
+                markQueueItemInFlight(queueClientMsgId, false)
+            }
         }
         return
     }
@@ -803,6 +810,11 @@ internal fun ChatViewModel.sendMessage(
                     if (permRes.isFailure) {
                         val err = permRes.exceptionOrNull()
                         if (_uiState.value.cascadeId == oldDraftId) {
+                            setMessageDeliveryStatus(null, deliveryKeysFor(optimisticUserMsg))
+                            if (pendingOptimisticMessageId == optId) {
+                                pendingOptimisticMessageId = null
+                            }
+                            clearPostSendStopGuard()
                             awaitingStartedAtMs = 0L
                             lastLocalSendAtMs = 0L
                             hasObservedServerRunningForAwaiting = false
@@ -1043,6 +1055,10 @@ internal fun ChatViewModel.sendMessage(
             }.onFailure { err ->
                 liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED")
                 if (_uiState.value.cascadeId == cascadeId) {
+                    setMessageDeliveryStatus(null, deliveryKeysFor(optimisticUserMsg))
+                    if (pendingOptimisticMessageId == optId) {
+                        pendingOptimisticMessageId = null
+                    }
                     clearPostSendStopGuard()
                     awaitingStartedAtMs = 0L
                     lastLocalSendAtMs = 0L

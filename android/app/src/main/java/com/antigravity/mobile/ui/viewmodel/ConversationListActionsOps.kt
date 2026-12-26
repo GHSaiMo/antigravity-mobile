@@ -765,6 +765,8 @@ internal fun ConversationListViewModel.unpairImpl(onComplete: () -> Unit = {}) {
                     client.unpair(baseUrlOverride = snapBaseUrl, tokenOverride = snapToken)
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w("ConversationListVM", "Gateway unpair failed: ${e.message}")
         }

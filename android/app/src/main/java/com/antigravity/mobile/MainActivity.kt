@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var cameraPermissionLauncher: ActivityResultLauncher<String>
     internal lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     internal var activeNavController: NavHostController? = null
+    private var backgroundTaskEndedCallback: ((String, com.antigravity.mobile.data.model.StreamUpdatePayload) -> Unit)? = null
     internal var pendingCascadeId: String? = null
     internal var pendingOpenQuota: Boolean = false
     internal var pendingQuickAction: HomeScreenQuickAction? = null
@@ -240,13 +241,15 @@ class MainActivity : ComponentActivity() {
                 chatVm.detachActiveStreamForRouteExit(cid)
             }
         }
-        liveActivityManager.onBackgroundTaskEnded = { cid, _ ->
+        val bgEndedCallback: (String, com.antigravity.mobile.data.model.StreamUpdatePayload) -> Unit = { cid, _ ->
             lifecycleScope.launch(Dispatchers.Main) {
                 if (chatViewModel.uiState.value.cascadeId == cid) {
                     chatViewModel.refresh()
                 }
             }
         }
+        backgroundTaskEndedCallback = bgEndedCallback
+        liveActivityManager.onBackgroundTaskEnded = bgEndedCallback
 
         // Register custom QR Scanner (supports live camera, gallery photo QR decode, and manual jump)
         qrScanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
@@ -1751,6 +1754,7 @@ class MainActivity : ComponentActivity() {
             com.antigravity.mobile.ui.components.MarkdownParser.trimMemory()
             com.antigravity.mobile.ui.components.RichTextRenderCache.trimMemory()
             com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
+            com.antigravity.mobile.ui.components.GestureGuideCacheStore.trimMemoryIfInitialized()
             com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()
             com.antigravity.mobile.ui.components.VideoThumbnailCache.trimMemory()
             com.antigravity.mobile.ui.components.AndroidVideoThumbCache.trimMemory()
@@ -1763,8 +1767,12 @@ class MainActivity : ComponentActivity() {
         com.antigravity.mobile.ui.components.MermaidRenderEngine.detachFromActivity(this)
         activeNavController = null
         if (::liveActivityManager.isInitialized) {
-            liveActivityManager.onBackgroundTaskEnded = null
+            val ownCallback = backgroundTaskEndedCallback
+            if (ownCallback != null && liveActivityManager.onBackgroundTaskEnded === ownCallback) {
+                liveActivityManager.onBackgroundTaskEnded = null
+            }
         }
+        backgroundTaskEndedCallback = null
         // When !isChangingConfigurations, super.onDestroy() invokes ViewModelStore.clear(), which
         // triggers onCleared() on PairingViewModel, ConversationListViewModel (eventsClient.close +
         // routeChangeListener removal), ChatViewModel, and MainSessionViewModel (wsClient.close +

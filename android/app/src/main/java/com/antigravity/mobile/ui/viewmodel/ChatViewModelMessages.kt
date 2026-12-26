@@ -282,9 +282,11 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
 internal fun ChatViewModel.refreshMessages() {
     val cascadeId = _uiState.value.cascadeId
     if (cascadeId.isBlank()) return
-    viewModelScope.launch {
+    val startGen = sessionGeneration
+    refreshMessagesJob?.cancel()
+    refreshMessagesJob = viewModelScope.launch {
         apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { payload ->
-            if (_uiState.value.cascadeId == cascadeId) {
+            if (sessionGeneration == startGen && _uiState.value.cascadeId == cascadeId) {
                 val incoming = payload.messages ?: emptyList()
                 val clientMaxStep = maxStepIndexOf(_uiState.value.messages)
                 val incomingMaxStep = maxStepIndexOf(incoming)
