@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -315,7 +317,16 @@ function makeSandbox(opts = {}) {
       this.url = url;
       this.readyState = 1; // OPEN
       this.sent = [];
+      this._listeners = new Map();
       wsInstances.push(this);
+    }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+    _emitMessage(data) {
+      const fns = this._listeners.get("message") || [];
+      for (const fn of fns) fn({ data });
     }
     send(d) { this.sent.push(d); }
     close() { this.readyState = 3; }
@@ -383,8 +394,8 @@ function makeSandbox(opts = {}) {
     CSS: { escape: (s) => String(s) },
     navigator: { clipboard: { writeText: async () => {} } },
     WebSocket: MockWS,
-    location: { pathname: opts.pathname || "/c/11111111-1111-1111-1111-111111111111", search: "", protocol: "http:", host: "127.0.0.1:58900", href: "http://127.0.0.1:58900/c/11111111-1111-1111-1111-111111111111" },
-    history: { pushState: () => {}, replaceState: () => {} },
+    location: { pathname: opts.pathname || "/c/11111111-1111-1111-1111-111111111111", search: opts.search || "", protocol: "http:", host: "127.0.0.1:58900", href: "http://127.0.0.1:58900" + (opts.pathname || "/c/11111111-1111-1111-1111-111111111111") + (opts.search || "") },
+    history: opts.history || { pushState: () => {}, replaceState: () => {} },
     getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
     document: {
       readyState: "complete",
@@ -787,13 +798,126 @@ function makeSandbox(opts = {}) {
   assert.strictEqual(navApi.sanitizeDraftTitleLine("@contextScopeItemMention@contextScopeItemMention"), "");
   assert.strictEqual(navApi.sanitizeDraftTitleLine("foo@contextScopeItemMention"), "foo@contextScopeItemMention");
 
+  // 12. Issue #217 follow-up: StartCascade -> pushState(/c/<newId>) -> WS SendUserCascadeMessage (/release 6.3.1)
+  //     must NEVER keepalive-PUT the draft on navigation AND must DELETE new:project:<pid> on WS end(200)!
+  const newChatCid = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
+  const lpLS = new MockStorage();
+  const lpHistory = {
+    pushState(_st, _t, url) {
+      const parsed = new URL(String(url), "http://127.0.0.1:58900");
+      lpTab.sandbox.location.pathname = parsed.pathname;
+      lpTab.sandbox.location.search = parsed.search;
+    },
+    replaceState() {},
+  };
+  const lpTab = makeSandbox({
+    pathname: "/",
+    search: "?project=proj-linepulse",
+    localStorage: lpLS,
+    history: lpHistory,
+    fetchHandler: async (url) => {
+      if (url === "/gateway/projects") {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => [{ id: "proj-linepulse", name: "LinePulse", uri: "file:///Users/dev/LinePulse", path: "/Users/dev/LinePulse" }],
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ status: "ok", globalRev: 1, drafts: {} }),
+      };
+    },
+  });
+  vm.runInNewContext(draftsSrc, lpTab.sandbox);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  const lpApi = lpTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+
+  // First verify project draft PUT automatically carries workspaceUri & workspaceName from /gateway/projects!
+  lpTab.mockLexical._emitUserEdit("/release 6.3.1");
+  lpApi.flush();
+  await new Promise((r) => setImmediate(r));
+  const firstProjPut = lpTab.fetchCalls.find((c) => c.url === "/gateway/drafts" && c.init && c.init.method === "PUT");
+  assert.ok(firstProjPut, "expected project draft PUT");
+  const firstProjPutBody = JSON.parse(firstProjPut.init.body);
+  assert.strictEqual(firstProjPutBody.scopeKey, "new:project:proj-linepulse");
+  assert.strictEqual(firstProjPutBody.workspaceName, "LinePulse", "Desktop project draft PUT must include workspaceName");
+  assert.strictEqual(firstProjPutBody.workspaceUri, "file:///Users/dev/LinePulse", "Desktop project draft PUT must include workspaceUri");
+
+  // Now simulate user pressing Enter to launch /release 6.3.1:
+  // 1) Antigravity sends StartCascade over /connect-websocket
+  // 2) Antigravity navigates via history.pushState('/c/' + newChatCid) BEFORE SendUserCascadeMessage
+  // 3) Antigravity sends SendUserCascadeMessage over /connect-websocket & clears localStorage.__home__
+  // 4) Upstream replies with stream end(200)
+  const putCountBeforeSend = lpTab.fetchCalls.filter((c) => c.url === "/gateway/drafts" && c.init && c.init.method === "PUT").length;
+  lpTab.mockLexical._emitUserEdit("/release 6.3.1");
+  const lpWs = new lpTab.sandbox.WebSocket("ws://127.0.0.1:58900/connect-websocket");
+  lpWs.send(JSON.stringify({ streamId: "start-1", type: "start", procedure: "/exa.language_server_pb.LanguageServerService/StartCascade", payload: {} }));
+  lpWs._emitMessage(JSON.stringify({ streamId: "start-1", type: "data", payload: { cascadeId: newChatCid } }));
+  lpTab.sandbox.history.pushState(null, "", "/c/" + newChatCid);
+  const putCountAfterNav = lpTab.fetchCalls.filter((c) => c.url === "/gateway/drafts" && c.init && c.init.method === "PUT").length;
+  assert.strictEqual(putCountAfterNav, putCountBeforeSend, "pushState after StartCascade must NOT keepalive-PUT the soon-to-be-sent draft");
+
+  lpWs.send(JSON.stringify({
+    streamId: "send-1",
+    type: "start",
+    procedure: "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+    payload: { cascadeId: newChatCid, items: [{ item: { slashCommand: { info: { name: "release" } } } }, { text: " 6.3.1" }] },
+  }));
+  // Before upstream end(200), draft is NOT prematurely wiped:
+  assert.strictEqual(lpApi.getScopeState("new:project:proj-linepulse").deleted, false);
+  // Upstream confirms send:
+  lpWs._emitMessage(JSON.stringify({ streamId: "send-1", type: "end", statusCode: 200 }));
+  const delCall = lpTab.fetchCalls.find((c) => c.init && c.init.method === "DELETE" && String(c.url).includes("new%3Aproject%3Aproj-linepulse") && String(c.url).includes("reason=sent"));
+  assert.ok(delCall, "WS end(200) after StartCascade must issue DELETE /gateway/drafts?scopeKey=new:project:...&reason=sent");
+  assert.strictEqual(lpApi.getScopeState("new:project:proj-linepulse").deleted, true, "new:project scope must be marked deleted locally");
+
+  // 13. Anti-false-positive: Leaving home draft WITHOUT StartCascade (clicking an existing chat) and sending
+  //     inside that existing chat MUST preserve the unfinished home draft!
+  const existingCid = "aaaaaaaa-bbbb-4ccc-8ddd-111111111111";
+  const safeHistory = {
+    pushState(_st, _t, url) {
+      const parsed = new URL(String(url), "http://127.0.0.1:58900");
+      safeTab.sandbox.location.pathname = parsed.pathname;
+      safeTab.sandbox.location.search = parsed.search;
+    },
+    replaceState() {},
+  };
+  const safeTab = makeSandbox({ pathname: "/", search: "", history: safeHistory });
+  vm.runInNewContext(draftsSrc, safeTab.sandbox);
+  await new Promise((r) => setImmediate(r));
+  const safeApi = safeTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  safeTab.mockLexical._emitUserEdit("Keep my unfinished home draft");
+  // User clicks an existing conversation (NO StartCascade):
+  safeTab.sandbox.history.pushState(null, "", "/c/" + existingCid);
+  const homeSavedOnLeave = safeTab.fetchCalls.find((c) => c.url === "/gateway/drafts" && c.init && c.init.method === "PUT" && String(c.init.body || "").includes("Keep my unfinished home draft"));
+  assert.ok(homeSavedOnLeave, "Leaving home to view existing chat without StartCascade must still flush home draft");
+  const safeWs = new safeTab.sandbox.WebSocket("ws://127.0.0.1:58900/connect-websocket");
+  safeWs.send(JSON.stringify({
+    streamId: "send-existing-1",
+    type: "start",
+    procedure: "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+    payload: { cascadeId: existingCid, items: [{ text: "unrelated message in existing chat" }] },
+  }));
+  safeWs._emitMessage(JSON.stringify({ streamId: "send-existing-1", type: "end", statusCode: 200 }));
+  const bogusHomeDel = safeTab.fetchCalls.find((c) => c.init && c.init.method === "DELETE" && String(c.url).includes("new%3Ahome"));
+  assert.strictEqual(bogusHomeDel, undefined, "Sending in an existing chat must NOT delete an unrelated unfinished new:home draft");
+
   process.stdout.write("OK");
 })().catch((err) => {
   console.error(err);
   process.exit(1);
 });
 `
-	cmd := exec.Command(nodeBin, "-e", js)
+	scriptPath := filepath.Join(t.TempDir(), "desktop_drafts_sync_behavioral.js")
+	if err := os.WriteFile(scriptPath, []byte(js), 0o600); err != nil {
+		t.Fatalf("write temp node test script: %v", err)
+	}
+	cmd := exec.Command(nodeBin, scriptPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("node behavioral test failed: %v\nOutput:\n%s", err, string(out))

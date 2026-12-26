@@ -905,6 +905,20 @@ test("Issue #217: Web deriveDraftTitle, renderRoamingDraftCardHtml, iOS and Andr
   assert.ok(!htmlMixed.includes("@contextScopeItemMention"), "mixed draft card must strip raw sentinel");
   assert.ok(htmlMixed.includes("Investigate crash"), "mixed draft card must use next cleaned prompt line");
 
+  // 2b. Project-scoped draft without workspaceName/workspaceUri must resolve project from currentTrajectories (not Chat)
+  ctx.currentTrajectories = {
+    "cid-lp-1": { workspaceName: "LinePulse", trajectoryMetadata: { projectId: "proj-linepulse" } },
+  };
+  const htmlProjectDraft = ctx.renderRoamingDraftCardHtml({
+    scopeKey: "new:project:proj-linepulse",
+    text: "/release 6.3.1",
+    workspaceName: "",
+    workspaceUri: "",
+    attachments: [],
+    updatedAtMs: Date.now(),
+  });
+  assert.ok(htmlProjectDraft.includes("LinePulse"), "new:project draft without workspaceName must resolve to project name instead of standalone Chat");
+
   // 3. Cross-platform wiring assertions (iOS + Android)
   const iosConv = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Models/Conversation.swift"), "utf8");
   const iosSync = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Services/RoamingDraftSyncManager+SyncAndMerge.swift"), "utf8");
@@ -913,6 +927,8 @@ test("Issue #217: Web deriveDraftTitle, renderRoamingDraftCardHtml, iOS and Andr
 
   assert.ok(iosConv.includes("sanitizedDraftTitleLine"), "iOS LocalDraftSession must sanitize draft titles");
   assert.ok(iosSync.includes("LocalDraftSession.sanitizedDraftTitleLine"), "iOS RoamingDraftSyncManager must sanitize snapshot title");
+  assert.ok(iosSync.includes("scopeKey.hasPrefix(\"new:project:\")"), "iOS resolveProject must honor new:project:<pid> scopeKey fallback");
   assert.ok(androidConv.includes("sanitizedDraftTitleLine"), "Android LocalDraftSession must sanitize draft titles");
   assert.ok(androidSync.includes("LocalDraftSession.sanitizedDraftTitleLine"), "Android DraftSyncManager must sanitize snapshot title");
+  assert.ok(androidSync.includes("scopeKey.startsWith(\"new:project:\")"), "Android resolveProjectForRemoteDraft must honor new:project:<pid> scopeKey fallback");
 });

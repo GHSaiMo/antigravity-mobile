@@ -1267,3 +1267,168 @@ func TestRoamingDrafts_ContextScopeMentionSelfHealOnPutAndLoad(t *testing.T) {
 		t.Fatalf("expected healed title '@main.go explain this', got %q", healedConv.Title)
 	}
 }
+
+func TestMarkDraftSent_SlashCommandAndContextMentionClearsNewDraftWithoutCrossClearing(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+
+	// 1. Seed three new-chat drafts that share the same "/release" command prefix:
+	//    - new:home -> "/release 6.3.1" (should be cleared when /release 6.3.1 is sent)
+	//    - new:project:other -> "/release 6.3.2" (must NOT be cleared)
+	//    - new:project:bare -> "/release" (must NOT be cleared by /release 6.3.1)
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:home", "baseRev": 0, "deviceId": "desk-1", "text": "/release 6.3.1",
+	})
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:other", "baseRev": 0, "deviceId": "desk-1", "text": "/release 6.3.2",
+	})
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:bare", "baseRev": 0, "deviceId": "desk-1", "text": "/release",
+	})
+
+	// Simulate Antigravity Desktop /connect-websocket JSON envelope with structured slashCommand item + trailing text item.
+	const cid1 = "11111111-2222-3333-4444-555555555555"
+	slashPayload := []byte(`{"streamId":"s-1","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage","payload":{"cascadeId":"` + cid1 + `","items":[{"item":{"slashCommand":{"info":{"name":"release","modelFacingText":"Run release checklist..."}}}},{"text":" 6.3.1"}]}}`)
+	p.MarkDraftSentFromPayload(cid1, slashPayload)
+
+	draftsMu.Lock()
+	home := cloneDraft(draftsStore["new:home"])
+	other := cloneDraft(draftsStore["new:project:other"])
+	bare := cloneDraft(draftsStore["new:project:bare"])
+	conv := cloneDraft(draftsStore["conv:"+cid1])
+	draftsMu.Unlock()
+
+	if home == nil || !home.Deleted || home.DeletedReason != "sent" {
+		t.Fatalf("expected new:home '/release 6.3.1' draft tombstoned as sent, got %+v", home)
+	}
+	if conv == nil || conv.SentTextHash != hashDraftText("/release 6.3.1") {
+		t.Fatalf("expected sent fingerprint hash for '/release 6.3.1', got %+v", conv)
+	}
+	if other == nil || other.Deleted {
+		t.Fatalf("unrelated '/release 6.3.2' draft must NOT be cleared, got %+v", other)
+	}
+	if bare == nil || bare.Deleted {
+		t.Fatalf("bare '/release' draft must NOT be cleared by '/release 6.3.1', got %+v", bare)
+	}
+
+	// 2. Sending bare "/release" clears ONLY new:project:bare, NOT new:project:other.
+	const cid2 = "22222222-2222-3333-4444-555555555555"
+	barePayload := []byte(`{"cascadeId":"` + cid2 + `","items":[{"item":{"slashCommand":{"info":{"name":"release"}}}}]}`)
+	p.MarkDraftSentFromPayload(cid2, barePayload)
+
+	draftsMu.Lock()
+	bareAfter := cloneDraft(draftsStore["new:project:bare"])
+	otherAfter := cloneDraft(draftsStore["new:project:other"])
+	draftsMu.Unlock()
+	if bareAfter == nil || !bareAfter.Deleted || bareAfter.DeletedReason != "sent" {
+		t.Fatalf("expected bare '/release' draft tombstoned, got %+v", bareAfter)
+	}
+	if otherAfter == nil || otherAfter.Deleted {
+		t.Fatalf("'/release 6.3.2' must still survive bare '/release' send, got %+v", otherAfter)
+	}
+
+	// 3. Context mention draft ("@main.swift check nil guard") cleared by structured file item + text.
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:proj-mention", "baseRev": 0, "deviceId": "desk-1", "text": "@main.swift check nil guard",
+	})
+	const cid3 = "33333333-2222-3333-4444-555555555555"
+	mentionPayload := []byte(`{"cascadeId":"` + cid3 + `","items":[{"item":{"file":{"absoluteUri":"file:///Users/dev/LinePulse/main.swift"}}},{"text":" check nil guard"}]}`)
+	p.MarkDraftSentFromPayload(cid3, mentionPayload)
+
+	draftsMu.Lock()
+	mentionDraft := cloneDraft(draftsStore["new:project:proj-mention"])
+	draftsMu.Unlock()
+	if mentionDraft == nil || !mentionDraft.Deleted || mentionDraft.DeletedReason != "sent" {
+		t.Fatalf("expected @mention project draft tombstoned as sent, got %+v", mentionDraft)
+	}
+
+	// 4. Oversized/truncated JSON frame (e.g. truncated after trailing text) still clears matching slash draft
+	//    without clearing unrelated version!
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:proj-trunc", "baseRev": 0, "deviceId": "desk-1", "text": "/release 6.3.9",
+	})
+	const cid4 = "44444444-2222-3333-4444-555555555555"
+	truncated := []byte(`{"streamId":"s-4","type":"start","payload":{"cascadeId":"` + cid4 + `","items":[{"item":{"slashCommand":{"info":{"name":"release"}}}},{"text":" 6.3.9"}],"cascadeConfig":{"huge":"` + strings.Repeat("Z", 1000)) // intentionally missing closing quotes/braces
+	p.MarkDraftSentFromPayload(cid4, truncated)
+
+	draftsMu.Lock()
+	truncDraft := cloneDraft(draftsStore["new:project:proj-trunc"])
+	otherStill := cloneDraft(draftsStore["new:project:other"])
+	draftsMu.Unlock()
+	if truncDraft == nil || !truncDraft.Deleted || truncDraft.DeletedReason != "sent" {
+		t.Fatalf("expected truncated slash payload to still clear matching draft, got %+v", truncDraft)
+	}
+	if otherStill == nil || otherStill.Deleted {
+		t.Fatalf("unrelated '/release 6.3.2' must survive truncated '/release 6.3.9' send, got %+v", otherStill)
+	}
+
+	// 5. Existing conv:* draft with "/release 6.3.1" must NOT be mistaken as a diverged draft on slow send completion!
+	const cid5 = "55555555-2222-3333-4444-555555555555"
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "conv:" + cid5, "baseRev": 0, "deviceId": "desk-1", "text": "/release 6.3.1",
+	})
+	convSlashPayload := []byte(`{"cascadeId":"` + cid5 + `","items":[{"item":{"slashCommand":{"info":{"name":"release"}}}},{"text":" 6.3.1"}]}`)
+	p.MarkDraftSentFromPayload(cid5, convSlashPayload)
+
+	draftsMu.Lock()
+	conv5 := cloneDraft(draftsStore["conv:"+cid5])
+	draftsMu.Unlock()
+	if conv5 == nil || !conv5.Deleted || conv5.DeletedReason != "sent" {
+		t.Fatalf("expected conv slash draft tombstoned on send completion, got %+v", conv5)
+	}
+}
+
+func TestDraftsPutAndGet_EnrichesNewProjectMetadataFromProjectsCache(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	p.projectsCacheMu.Lock()
+	p.cachedProjectsList = []ProjectItem{
+		{
+			ID:          "proj-linepulse",
+			Name:        "LinePulse",
+			URI:         "file:///Users/dev/LinePulse",
+			Path:        "/Users/dev/LinePulse",
+			IsWorkspace: true,
+		},
+	}
+	p.projectsCacheMu.Unlock()
+
+	rec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    "new:project:proj-linepulse",
+		"baseRev":     0,
+		"deviceId":    "desk-1",
+		"deviceLabel": "Desktop Web",
+		"text":        "/release 6.3.1",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var putResp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &putResp); err != nil {
+		t.Fatal(err)
+	}
+	if putResp.Draft == nil || putResp.Draft.WorkspaceName != "LinePulse" || putResp.Draft.WorkspaceURI != "file:///Users/dev/LinePulse" {
+		t.Fatalf("expected PUT to auto-enrich new:project metadata, got %+v", putResp.Draft)
+	}
+
+	// Also verify GET self-enriches legacy stored drafts that missed workspace metadata.
+	draftsMu.Lock()
+	draftsStore["new:project:proj-linepulse"].WorkspaceName = ""
+	draftsStore["new:project:proj-linepulse"].WorkspaceURI = ""
+	draftsMu.Unlock()
+
+	getRec := httptest.NewRecorder()
+	p.HandleDrafts(getRec, httptest.NewRequest(http.MethodGet, "/gateway/drafts?scopeKey=new:project:proj-linepulse", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status=%d", getRec.Code)
+	}
+	var getResp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &getResp); err != nil {
+		t.Fatal(err)
+	}
+	if getResp.Draft == nil || getResp.Draft.WorkspaceName != "LinePulse" || getResp.Draft.WorkspaceURI != "file:///Users/dev/LinePulse" {
+		t.Fatalf("expected GET to enrich legacy new:project metadata, got %+v", getResp.Draft)
+	}
+}

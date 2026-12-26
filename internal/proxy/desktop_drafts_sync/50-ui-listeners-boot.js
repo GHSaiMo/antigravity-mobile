@@ -1126,6 +1126,9 @@
     connectEventsSocket();
     // Kick off initial pull immediately (0ms delay) so authoritative Gateway draft hydrates
     // before any stale localStorage/Lexical edit can race, with an offline fallback timer.
+    if (getActiveProjectId()) {
+      refreshProjectsCacheIfNeeded(false);
+    }
     pullDraftsFromGateway({ initial: true });
     setTimeout(() => { initialBootPullDone = true; }, 2500);
 
