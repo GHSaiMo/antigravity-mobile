@@ -36,26 +36,28 @@ type perIDEnrichedSummaryKey struct {
 }
 
 type perIDEnrichedSummaryEntry struct {
-	key            perIDEnrichedSummaryKey
-	marshaled      json.RawMessage
-	isArchived     bool
-	filteredOut    bool
-	inspectedFresh bool
-	hasError       bool
-	needsInput     bool
-	isLikelyUnread bool
-	wasUntitled    bool
-	isCloud        bool
-	cachedAt       time.Time
+	key               perIDEnrichedSummaryKey
+	marshaled         json.RawMessage
+	isArchived        bool
+	isProjectArchived bool
+	filteredOut       bool
+	inspectedFresh    bool
+	hasError          bool
+	needsInput        bool
+	isLikelyUnread    bool
+	wasUntitled       bool
+	isCloud           bool
+	cachedAt          time.Time
 }
 
 type enrichedListCacheKey struct {
-	variant         string
-	port            int
-	token           string
-	rawListSig      uint64
-	enrichmentVer   uint64
-	invalidationGen uint64
+	variant             string
+	port                int
+	token               string
+	rawListSig          uint64
+	archivedProjectsSig uint64
+	enrichmentVer       uint64
+	invalidationGen     uint64
 }
 
 type enrichedListCacheEntry struct {
@@ -124,7 +126,7 @@ func (c *enrichedListCache) getPerID(
 		return nil, false
 	}
 	ttl := perIDEnrichedActiveTTL
-	if ent.isArchived {
+	if ent.isArchived || ent.isProjectArchived {
 		ttl = perIDEnrichedArchivedTTL
 	}
 	if now.Sub(ent.cachedAt) >= ttl {
@@ -146,7 +148,7 @@ func (c *enrichedListCache) putPerIDBatch(items []*perIDEnrichedSummaryEntry) {
 		now := time.Now()
 		for k, v := range c.perIDEntries {
 			ttl := perIDEnrichedActiveTTL
-			if v.isArchived {
+			if v.isArchived || v.isProjectArchived {
 				ttl = perIDEnrichedArchivedTTL
 			}
 			if now.Sub(v.cachedAt) >= ttl {

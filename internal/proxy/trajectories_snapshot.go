@@ -1612,6 +1612,8 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	defaultTrajCache.trajCacheMu.RUnlock()
 
 	isCLIUpstream := p.isCLIUpstreamForVisibility()
+	archivedProjectIDs, _ := p.archivedProjectIDsAndSig()
+	var resolveWorkspaceFn func(string, []string, map[string]interface{}) resolvedWorkspaceInfo
 	out := &GatewaySummary{}
 	for id, rawS := range summariesView {
 		if rawS == nil || IsCascadeDeletedOrEvicted(id) || subagentIDs[id] {
@@ -1664,6 +1666,32 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		}
 		if archived {
 			continue
+		}
+		if len(archivedProjectIDs) > 0 {
+			effAnnPID := summaryAnnPID
+			if effAnnPID == "" && !isCloudSummaryMap(rawS) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
+				effAnnPID = readAnnotationFieldsInDirs(candidates, id).projectID
+			}
+			if effAnnPID != "outside-of-project" {
+				effPID := effAnnPID
+				if effPID == "" && summaryMetaPID != "outside-of-project" {
+					effPID = summaryMetaPID
+				}
+				if effPID == "" {
+					if resolveWorkspaceFn == nil {
+						resolveWorkspaceFn = p.BuildWorkspaceResolver()
+					}
+					var sourceMeta map[string]interface{}
+					if meta, _ := rawS["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+						sourceMeta, _ = meta["sourceMetadata"].(map[string]interface{})
+					}
+					wsURIs := extractSummaryWorkspaceURIsFast(rawS)
+					effPID = resolveWorkspaceFn("", wsURIs, sourceMeta).ProjectID
+				}
+				if effPID != "" && archivedProjectIDs[effPID] {
+					continue
+				}
+			}
 		}
 
 		status := rawStatuses[id]

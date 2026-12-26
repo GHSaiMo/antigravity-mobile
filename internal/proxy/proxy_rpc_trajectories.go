@@ -101,13 +101,15 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			}
 		} else {
 			if rawSig, okSig := idx.computeListSignature(); okSig {
+				_, archProjSig := p.archivedProjectIDsAndSig()
 				cacheKey = enrichedListCacheKey{
-					variant:         cacheVariant,
-					port:            port,
-					token:           token,
-					rawListSig:      rawSig,
-					enrichmentVer:   defaultSummaryEnrichment.Version(),
-					invalidationGen: p.enrichedList.currentGen(),
+					variant:             cacheVariant,
+					port:                port,
+					token:               token,
+					rawListSig:          rawSig,
+					archivedProjectsSig: archProjSig,
+					enrichmentVer:       defaultSummaryEnrichment.Version(),
+					invalidationGen:     p.enrichedList.currentGen(),
 				}
 				canUseCache = true
 				if cachedResp, cachedETag, cachedArchivedCount, hit := p.enrichedList.get(cacheKey); hit {
@@ -213,11 +215,12 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		// would split concurrent cold callers into redundant parallel enrichment passes.
 		// Keep invalidationGen so post-mutation refreshes (archive/delete/rename) never coalesce
 		// onto a pre-mutation flight.
-		flightKey := fmt.Sprintf("%s|%d|%s|%x|%d|%t",
+		flightKey := fmt.Sprintf("%s|%d|%s|%x|%x|%d|%t",
 			cacheKey.variant,
 			cacheKey.port,
 			cacheKey.token,
 			cacheKey.rawListSig,
+			cacheKey.archivedProjectsSig,
 			cacheKey.invalidationGen,
 			isEnglishLangTag(reqLangHint),
 		)
@@ -690,6 +693,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		p.liveTextTranslator.ensureLoaded(liveTextCacheFilePath())
 	}
 
+	archivedProjectIDs, archProjSig := p.archivedProjectIDsAndSig()
+	hideProjectArchived := excludeArchived || isWidgetLite
+	archivedProjectCascadeIDs := make(map[string]bool)
+
 	reusedPerID := make(map[string]*perIDEnrichedSummaryEntry, len(zombieCheck))
 	dirtySummaries := make(map[string]map[string]interface{})
 	dirtyEnrichSigs := make(map[string]uint64)
@@ -701,6 +708,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	computeEnrichSig := func(id string, cs *cachedRawSummary) (uint64, bool) {
 		h := newFNV64()
 		h.i64(int64(perIDGlobalGen))
+		h.i64(int64(archProjSig))
 		h.flag(IsCascadeMuted(id))
 		h.num(p.GetSummaryQueuedCount(id))
 		h.flag(IsProceedDismissed(id, cs.stepCount))
@@ -903,6 +911,19 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 							}
 							continue
 						}
+					} else if hit.isProjectArchived {
+						archivedProjectCascadeIDs[id] = true
+						if hideProjectArchived {
+							continue
+						}
+						if len(hit.marshaled) > 0 {
+							reusedPerID[id] = hit
+							reusedMetaByID[id] = hit
+							if hit.inspectedFresh {
+								inspectedFresh[id] = true
+							}
+							continue
+						}
 					} else if len(hit.marshaled) > 0 {
 						reusedPerID[id] = hit
 						reusedMetaByID[id] = hit
@@ -1051,6 +1072,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	rawTitlesForTranslate := make(map[string]rawSummaryTitles, len(summaries))
 	dirtyFilteredOut := make(map[string]bool)
 	dirtyArchived := make(map[string]bool)
+	dirtyProjectArchived := make(map[string]bool)
 
 	// Enrich ONLY the dirty/missed entries (O(|delta|) instead of O(N))!
 	for id, s := range summaries {
@@ -1064,6 +1086,21 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 
 		isSideQ := isSideQuestionTrajectoryMap(s, id)
+		rawSideParentID := ""
+		if isSideQ {
+			rawSideParentID = sideParentByID[id]
+			if rawSideParentID == "" {
+				if p, _ := s["branchParentId"].(string); p != "" {
+					rawSideParentID = p
+				} else if p, _ := s["parentConversationId"].(string); p != "" {
+					rawSideParentID = p
+				} else if meta, _ := s["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+					if p, _ := meta["parentConversationId"].(string); p != "" {
+						rawSideParentID = p
+					}
+				}
+			}
+		}
 		isNonSubBranch := isSideQ || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(s) || hierarchyByID[id].isStandaloneFork
 		if isApiClient {
 			sanitizeVisibleSummaryForClients(s, isNonSubBranch)
@@ -1076,8 +1113,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					}
 					sCopy := shallowCopySummaryMap(s)
 					sCopy["isSideQuestion"] = true
-					if pid := sideParentByID[id]; pid != "" {
-						sCopy["branchParentId"] = pid
+					if rawSideParentID != "" {
+						sCopy["branchParentId"] = rawSideParentID
 					}
 					desktopSideForTranslate[id] = sCopy
 				}
@@ -1085,8 +1122,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				continue
 			}
 			s["isSideQuestion"] = true
-			if pid := sideParentByID[id]; pid != "" {
-				s["branchParentId"] = pid
+			if rawSideParentID != "" {
+				s["branchParentId"] = rawSideParentID
 			}
 			if fi, ok := sideForkStepByID[id]; ok {
 				s["forkStepIndex"] = fi
@@ -1395,6 +1432,26 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				s["workspaceName"] = resolvedWSName
 			}
 		}
+
+		// Exclude conversations belonging to an archived project from active/widget views
+		// without mutating per-conversation annotations.archived or inflating archivedCount.
+		if len(archivedProjectIDs) > 0 && annPID != "outside-of-project" {
+			effPID := ""
+			if meta != nil {
+				effPID, _ = meta["projectId"].(string)
+				effPID = strings.TrimSpace(effPID)
+			}
+			if effPID != "" && effPID != "outside-of-project" && archivedProjectIDs[effPID] {
+				s["projectArchived"] = true
+				archivedProjectCascadeIDs[id] = true
+				if hideProjectArchived {
+					dirtyProjectArchived[id] = true
+					delete(summaries, id)
+					continue
+				}
+			}
+		}
+
 		repoName, envKind, envName := resolveSessionGroupingMetadata(s, wsURIs, isCloud, wsRes.IsScheduledTask)
 		if repoName != "" {
 			s["repoName"] = repoName
@@ -1405,7 +1462,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if envName != "" {
 			s["environmentName"] = envName
 		}
-		if len(wsURIs) > 0 && !isSummaryArchived(s) && !isCloud && !isRC {
+		if len(wsURIs) > 0 && !isSummaryArchived(s) && !summaryBool(s, "projectArchived") && !isCloud && !isRC {
 			br, pr, repoRoot, needsWarmup := cachedWorkspacePullRequest(wsURIs, port)
 			if br != "" {
 				s["currentBranch"] = br
@@ -1511,6 +1568,42 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 	}
 
+	// Hide side-question branches whose parent or inherited projectId belongs to an archived project.
+	if len(archivedProjectIDs) > 0 && len(keptSideQuestionIDs) > 0 {
+		for _, sid := range keptSideQuestionIDs {
+			s := summaries[sid]
+			if s == nil {
+				continue
+			}
+			pid, _ := s["branchParentId"].(string)
+			if pid == "" {
+				if p, _ := s["parentConversationId"].(string); p != "" {
+					pid = p
+				} else if sMeta, _ := s["trajectoryMetadata"].(map[string]interface{}); sMeta != nil {
+					if p, _ := sMeta["parentConversationId"].(string); p != "" {
+						pid = p
+					}
+				}
+			}
+			inArchivedProj := (pid != "" && archivedProjectCascadeIDs[pid]) || summaryBool(s, "projectArchived")
+			if !inArchivedProj {
+				if sMeta, ok := s["trajectoryMetadata"].(map[string]interface{}); ok && sMeta != nil {
+					if spid, _ := sMeta["projectId"].(string); spid != "" && spid != "outside-of-project" && archivedProjectIDs[strings.TrimSpace(spid)] {
+						inArchivedProj = true
+					}
+				}
+			}
+			if inArchivedProj {
+				s["projectArchived"] = true
+				archivedProjectCascadeIDs[sid] = true
+				if hideProjectArchived {
+					dirtyProjectArchived[sid] = true
+					delete(summaries, sid)
+				}
+			}
+		}
+	}
+
 	// Resolve parent display title onto standalone forked / promoted-from-side-question summaries
 	// using Antigravity 2.39+ native forkParentConversationId.
 	for _, fid := range forkedStandaloneIDs {
@@ -1583,7 +1676,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	// 1. Fast enrichment projection on dirty entries.
 	for cid, s := range summaries {
-		if s == nil || isSummaryArchived(s) {
+		if s == nil || isSummaryArchived(s) || summaryBool(s, "projectArchived") {
 			continue
 		}
 		stepCount := summaryStepCount(s["stepCount"])
@@ -1844,12 +1937,12 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 		var untitledRecent []recentItem
 		for id := range untitledIDs {
-			if summaries[id] != nil {
+			if s := summaries[id]; s != nil && !summaryBool(s, "projectArchived") {
 				untitledRecent = append(untitledRecent, recentItem{id: id, t: rawModTimes[id]})
 			}
 		}
 		for id, rm := range reusedMetaByID {
-			if rm.wasUntitled && !rm.isArchived {
+			if rm.wasUntitled && !rm.isArchived && !rm.isProjectArchived {
 				untitledRecent = append(untitledRecent, recentItem{id: id, t: rawModTimes[id]})
 			}
 		}
@@ -1867,7 +1960,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 		var cloudMissingSteps []recentItem
 		for id, s := range summaries {
-			if isSummaryArchived(s) || inspectedFresh[id] || candidateSeen[id] {
+			if isSummaryArchived(s) || summaryBool(s, "projectArchived") || inspectedFresh[id] || candidateSeen[id] {
 				continue
 			}
 			if isCloudSummaryMap(s) && summaryStepCount(s["stepCount"]) == 0 {
@@ -1875,7 +1968,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 		for id, rm := range reusedMetaByID {
-			if rm.isArchived || inspectedFresh[id] || candidateSeen[id] {
+			if rm.isArchived || rm.isProjectArchived || inspectedFresh[id] || candidateSeen[id] {
 				continue
 			}
 			if rm.isCloud && parsedEntries[id] != nil && parsedEntries[id].stepCount == 0 {
@@ -1899,7 +1992,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		// promotions whose upstream summary kept stale trajectoryType=SIDE_QUESTION.
 		var sideQuestionUncached []recentItem
 		for id, s := range summaries {
-			if isSummaryArchived(s) || inspectedFresh[id] || candidateSeen[id] {
+			if isSummaryArchived(s) || summaryBool(s, "projectArchived") || inspectedFresh[id] || candidateSeen[id] {
 				continue
 			}
 			if summaryBool(s, "isSideQuestion") {
@@ -1993,7 +2086,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	}
 	for id, ent := range reusedPerID {
 		perID[id] = ent.marshaled
-		if wantActiveSplit && !ent.isArchived {
+		if wantActiveSplit && !ent.isArchived && !ent.isProjectArchived {
 			activePerID[id] = ent.marshaled
 		}
 	}
@@ -2007,7 +2100,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		rawMsg := json.RawMessage(b)
 		perID[id] = rawMsg
 		isArch := isSummaryArchived(s)
-		if wantActiveSplit && !isArch {
+		isProjArch := summaryBool(s, "projectArchived")
+		if wantActiveSplit && !isArch && !isProjArch {
 			activePerID[id] = rawMsg
 		}
 		if enrichSig, hasSig := dirtyEnrichSigs[id]; hasSig && !probeUpdated[id] {
@@ -2019,15 +2113,16 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					rawHash:   dirtyRawHashes[id],
 					enrichSig: enrichSig,
 				},
-				marshaled:      rawMsg,
-				isArchived:     isArch,
-				inspectedFresh: inspectedFresh[id],
-				hasError:       s["hasError"] == true,
-				needsInput:     s["needsInput"] == true,
-				isLikelyUnread: !isArch && isSummaryLikelyUnread(s, rawStatuses[id]),
-				wasUntitled:    untitledIDs[id],
-				isCloud:        isCloudSummaryMap(s),
-				cachedAt:       canonicalNow,
+				marshaled:         rawMsg,
+				isArchived:        isArch,
+				isProjectArchived: isProjArch,
+				inspectedFresh:    inspectedFresh[id],
+				hasError:          s["hasError"] == true,
+				needsInput:        s["needsInput"] == true,
+				isLikelyUnread:    !isArch && !isProjArch && isSummaryLikelyUnread(s, rawStatuses[id]),
+				wasUntitled:       untitledIDs[id],
+				isCloud:           isCloudSummaryMap(s),
+				cachedAt:          canonicalNow,
 			})
 		}
 	}
@@ -2062,6 +2157,26 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					},
 					isArchived: true,
 					cachedAt:   canonicalNow,
+				})
+			}
+		}
+	}
+	if hideProjectArchived {
+		for id := range dirtyProjectArchived {
+			if _, inOut := summaries[id]; inOut {
+				continue
+			}
+			if enrichSig, hasSig := dirtyEnrichSigs[id]; hasSig {
+				toCache = append(toCache, &perIDEnrichedSummaryEntry{
+					key: perIDEnrichedSummaryKey{
+						id:        id,
+						variant:   perIDVariant,
+						port:      port,
+						rawHash:   dirtyRawHashes[id],
+						enrichSig: enrichSig,
+					},
+					isProjectArchived: true,
+					cachedAt:          canonicalNow,
 				})
 			}
 		}

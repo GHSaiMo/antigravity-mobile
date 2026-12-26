@@ -312,12 +312,15 @@ type Proxy struct {
 	suppressDesktopFocusUntil time.Time
 	mobileStickyDuration      time.Duration
 
-	projectsCacheMu      sync.RWMutex
-	lastReadProjectsResp []byte
-	cachedProjectsKey    string
-	cachedProjectsList   []ProjectItem
-	cachedProjectsAt     time.Time
-	projectsFlights      flightGroup[[]ProjectItem]
+	projectsCacheMu          sync.RWMutex
+	lastReadProjectsResp     []byte
+	lastReadProjectsAt       time.Time
+	lastReadProjectsArchived map[string]bool
+	cachedProjectsKey        string
+	cachedProjectsList       []ProjectItem
+	cachedProjectsAt         time.Time
+	projectArchiveOverrides  map[string]projectArchiveOverride
+	projectsFlights          flightGroup[[]ProjectItem]
 
 	cloneJobsMu        sync.Mutex
 	cloneJobs          map[string]*cloneRepoJob

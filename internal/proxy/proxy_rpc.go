@@ -425,6 +425,10 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		p.handleReadProjects(w, r, rp, reqPath)
 		return
 	}
+	if strings.HasSuffix(reqPath, "/SetProjectArchived") && r.Method == http.MethodPost {
+		p.handleSetProjectArchivedRPC(w, r, rp, reqPath)
+		return
+	}
 	if (strings.HasSuffix(reqPath, "/CancelCascadeInvocation") || strings.HasSuffix(reqPath, "/ForceStopCascadeTree")) && r.Method == http.MethodPost {
 		p.handleCancelCascadeInvocation(w, r, rp, reqPath)
 		return
@@ -960,9 +964,13 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 
 	if rec.wroteHeader && rec.statusCode == http.StatusOK && rec.body.Len() > 0 {
 		respBytes := rec.body.Bytes()
+		parsedArch := parseReadProjectsArchivedMap(respBytes)
+		now := time.Now()
 		p.projectsCacheMu.Lock()
 		p.lastReadProjectsResp = make([]byte, len(respBytes))
 		copy(p.lastReadProjectsResp, respBytes)
+		p.lastReadProjectsAt = now
+		p.lastReadProjectsArchived = parsedArch
 		p.projectsCacheMu.Unlock()
 		syncDiscoveredWorkspaceRootsFromReadProjectsJSON(respBytes)
 
@@ -991,6 +999,50 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 		return
 	}
 
+	copyHeadersCloned(w.Header(), rec.header)
+	w.WriteHeader(rec.statusCode)
+	w.Write(rec.body.Bytes())
+}
+
+// handleSetProjectArchivedRPC intercepts direct upstream LanguageServerService/SetProjectArchived
+// RPCs (e.g. from Desktop Web) so project archive state and trajectory caches stay immediately in sync.
+func (p *Proxy) handleSetProjectArchivedRPC(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
+	bodyBytes, cleanup, err := readBodyToPool(r.Body, 16*1024)
+	if err != nil {
+		writeJSONError(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
+	defer cleanup()
+
+	var req struct {
+		ID       string `json:"id"`
+		Archived bool   `json:"archived"`
+	}
+	_ = json.Unmarshal(bodyBytes, &req)
+
+	rec := newBufferedResponseWriter()
+	defer rec.release()
+
+	fwdReq := r.Clone(r.Context())
+	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
+	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	fwdReq.ContentLength = int64(len(bodyBytes))
+	fwdReq.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
+
+	rp.ServeHTTP(rec, fwdReq)
+
+	if rec.wroteHeader && rec.statusCode == http.StatusOK {
+		if pid := strings.TrimSpace(req.ID); pid != "" && pid != "outside-of-project" {
+			p.recordProjectArchiveOverride(pid, req.Archived)
+		}
+		p.invalidateProjectsCache()
+	}
+
+	if !rec.wroteHeader {
+		writeJSONError(w, "Upstream SetProjectArchived failed", http.StatusBadGateway)
+		return
+	}
 	copyHeadersCloned(w.Header(), rec.header)
 	w.WriteHeader(rec.statusCode)
 	w.Write(rec.body.Bytes())

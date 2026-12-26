@@ -419,9 +419,26 @@ final class DemoGateway: @unchecked Sendable {
     func trajectoriesPayload() -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
+        var projectIdByURI: [String: String] = [:]
+        if !archivedProjectIds.isEmpty {
+            for p in projects where p.isWorkspace && !p.workspaceUri.isEmpty {
+                if projectIdByURI[p.workspaceUri] == nil || !archivedProjectIds.contains(p.id) {
+                    projectIdByURI[p.workspaceUri] = p.id
+                }
+            }
+        }
         var summaries: [String: Any] = [:]
         let nowIso = Self.iso(Date())
         for c in conversations where !c.isSubagent {
+            if !archivedProjectIds.isEmpty {
+                let rawPID = c.projectId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if rawPID != "outside-of-project" {
+                    let effectivePID = rawPID.isEmpty ? (projectIdByURI[c.workspaceUri] ?? "") : rawPID
+                    if !effectivePID.isEmpty && archivedProjectIds.contains(effectivePID) {
+                        continue
+                    }
+                }
+            }
             var annotations: [String: Any] = [
                 "title": c.title,
                 "markedAsUnread": c.unread

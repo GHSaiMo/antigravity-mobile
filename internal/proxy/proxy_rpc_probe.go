@@ -438,6 +438,9 @@ func compactSummariesForWidget(summaries map[string]map[string]interface{}) map[
 		if s == nil {
 			continue
 		}
+		if summaryBool(s, "projectArchived") {
+			continue
+		}
 		if ann, ok := s["annotations"].(map[string]interface{}); ok {
 			if archived, _ := ann["archived"].(bool); archived {
 				continue

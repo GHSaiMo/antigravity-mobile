@@ -323,6 +323,7 @@ func (p *Proxy) HandleProjectArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	p.recordProjectArchiveOverride(pid, archived)
 	p.invalidateProjectsCache()
 	p.invalidateAllTrajectories()
 
