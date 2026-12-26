@@ -671,15 +671,18 @@ internal fun ConversationListViewModel.loadArchivedConversationsPageImpl(reset: 
             apiClient.fetchArchivedConversations(limit = 50, offset = offset, query = query, sort = sortParam)
                 .onSuccess { page ->
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
-                    archivedPageItems = if (shouldReset) page.items else (archivedPageItems + page.items).distinctBy { it.id }
+                    val livePageItems = page.items.filterNot { deletedCascadeIds.contains(it.id) }
+                    val filteredOutCount = page.items.size - livePageItems.size
+                    archivedPageItems = if (shouldReset) livePageItems else (archivedPageItems + livePageItems).distinctBy { it.id }
                     _archivedConversations.value = archivedPageItems
                     archivedNextOffset = page.nextOffset
                     _archivedHasMore.value = page.hasMore
                     _archivedCompletedQuery.value = query
                     _usesServerArchivedPagination.value = true
                     if (query.isEmpty()) {
-                        serverArchivedCount = page.total
-                        _archivedCount.value = page.total
+                        val adjustedTotal = maxOf(archivedPageItems.size, page.total - filteredOutCount)
+                        serverArchivedCount = adjustedTotal
+                        _archivedCount.value = adjustedTotal
                     }
                     applyFilter()
                 }

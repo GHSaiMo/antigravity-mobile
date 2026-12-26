@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -134,6 +135,8 @@ internal fun ArchivedConversationsModalDialog(
     val haptic = rememberHaptic()
     var activeTab by remember { mutableIntStateOf(0) } // 0 = 会话, 1 = 项目
     var archivedSearchQuery by remember { mutableStateOf("") }
+    var pendingDeleteItem by remember { mutableStateOf<ConversationItem?>(null) }
+    val archivedSwipeCoordinator = remember { SwipedConversationCoordinator() }
     val archivedConversations by viewModel.archivedConversations.collectAsStateWithLifecycle()
     val archivedProjects by viewModel.archivedProjects.collectAsStateWithLifecycle()
     val isLoadingArchivedProjects by viewModel.isLoadingArchivedProjects.collectAsStateWithLifecycle()
@@ -144,6 +147,10 @@ internal fun ArchivedConversationsModalDialog(
 
     LaunchedEffect(Unit) {
         viewModel.loadArchivedProjects()
+    }
+
+    LaunchedEffect(activeTab, archivedSearchQuery) {
+        archivedSwipeCoordinator.closeAll()
     }
 
     LaunchedEffect(archivedSearchQuery, usesServerArchivedPagination) {
@@ -362,64 +369,29 @@ internal fun ArchivedConversationsModalDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(filteredArchived, key = { it.id }, contentType = { "archived_row" }) { item ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.background)
-                                        .border(0.6.dp, colors.border, RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            onDismiss()
-                                            onSelectConversation(
-                                                item.id,
-                                                item.displayTitle,
-                                                false,
-                                                false,
-                                                item.status,
-                                                item.lastModifiedTime
-                                            )
-                                        }
-                                        .padding(horizontal = 11.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = item.displayTitle,
-                                            color = colors.textPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                SwipeableArchivedConversationRow(
+                                    item = item,
+                                    swipeCoordinator = archivedSwipeCoordinator,
+                                    onOpen = {
+                                        onDismiss()
+                                        onSelectConversation(
+                                            item.id,
+                                            item.displayTitle,
+                                            false,
+                                            false,
+                                            item.status,
+                                            item.lastModifiedTime
                                         )
-                                        val meta = buildString {
-                                            append(if (item.isPureChat) "独立会话".loc else item.workspaceName)
-                                            val rel = item.relativeTimeString
-                                            if (rel.isNotBlank()) append(" · $rel")
-                                        }
-                                        Text(
-                                            text = meta,
-                                            color = colors.textSecondary,
-                                            fontSize = 11.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    },
+                                    onUnarchive = {
+                                        haptic.light()
+                                        archivedSwipeCoordinator.closeAll()
+                                        viewModel.toggleArchiveConversation(item.id)
+                                    },
+                                    onRequestDelete = {
+                                        pendingDeleteItem = item
                                     }
-                                    Text(
-                                        text = "取消归档".loc,
-                                        color = colors.textPrimary.copy(alpha = 0.82f),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceVariant)
-                                            .clickable {
-                                                haptic.light()
-                                                viewModel.toggleArchiveConversation(item.id)
-                                            }
-                                            .padding(horizontal = 9.dp, vertical = 4.5.dp)
-                                    )
-                                }
+                                )
                             }
                             if (archivedHasMore || isLoadingArchivedPage) {
                                 item(key = "archived_modal_load_more") {
@@ -453,6 +425,315 @@ internal fun ArchivedConversationsModalDialog(
             }
         }
     )
+
+    pendingDeleteItem?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            title = { Text("确认删除此会话吗？".loc, color = colors.textPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("此操作将永久删除会话记录且无法撤销。".loc, color = colors.textSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteConversation(target.id)
+                        pendingDeleteItem = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) {
+                    Text("删除".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            },
+            containerColor = colors.surface
+        )
+    }
+}
+
+private class ArchivedSwipeAnimHolder {
+    var animJob: kotlinx.coroutines.Job? = null
+    var activeTarget: Float? = null
+}
+
+@Composable
+private fun SwipeableArchivedConversationRow(
+    item: ConversationItem,
+    swipeCoordinator: SwipedConversationCoordinator,
+    onOpen: () -> Unit,
+    onUnarchive: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = rememberHaptic()
+    val rowShape = RoundedCornerShape(10.dp)
+    val trailingWidthDp = 64.dp
+    val actionCircleSize = 36.dp
+    val actionIconSize = 18.dp
+    val maxRightRevealPx = with(density) { trailingWidthDp.toPx() }
+    val offsetPxState = remember { mutableFloatStateOf(0f) }
+    val animHolder = remember { ArchivedSwipeAnimHolder() }
+
+    fun animateOffsetTo(target: Float) {
+        if (animHolder.activeTarget == target && animHolder.animJob?.isActive == true) {
+            return
+        }
+        animHolder.animJob?.cancel()
+        animHolder.activeTarget = target
+        animHolder.animJob = coroutineScope.launch {
+            try {
+                animate(
+                    initialValue = offsetPxState.floatValue,
+                    targetValue = target,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) { value, _ ->
+                    offsetPxState.floatValue = value
+                }
+            } finally {
+                if (animHolder.activeTarget == target) {
+                    animHolder.activeTarget = null
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(swipeCoordinator, item.id) {
+        snapshotFlow { swipeCoordinator.openConversationId == item.id }
+            .distinctUntilChanged()
+            .collect { isOpen ->
+                if (!isOpen && offsetPxState.floatValue != 0f) {
+                    animateOffsetTo(0f)
+                }
+            }
+    }
+
+    val showDeleteAction by remember {
+        derivedStateOf { offsetPxState.floatValue < -0.5f }
+    }
+    val swipeIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val swipeDirSign = if (swipeIsRtl) -1f else 1f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showDeleteAction) {
+            Box(
+                modifier = Modifier.matchParentSize(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(trailingWidthDp)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(actionCircleSize)
+                            .clip(CircleShape)
+                            .background(colors.accentRed)
+                            .clickable {
+                                haptic.medium()
+                                swipeCoordinator.closeIfMatching(item.id)
+                                animateOffsetTo(0f)
+                                onRequestDelete()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "删除".loc,
+                            tint = Color.White,
+                            modifier = Modifier.size(actionIconSize)
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offsetPxState.floatValue * swipeDirSign
+                }
+                .pointerInput(item.id, maxRightRevealPx, swipeIsRtl) {
+                    fun PointerInputChange.containerPosition(): Offset =
+                        Offset(position.x + offsetPxState.floatValue * swipeDirSign, position.y)
+
+                    val horizontalSlopPx = computeSwipeHorizontalSlopPx(viewConfiguration.touchSlop, density.density)
+                    val verticalSlopPx = viewConfiguration.touchSlop
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downPos = down.containerPosition()
+                        val startOffsetPx = offsetPxState.floatValue
+                        val (minOffsetPx, maxOffsetPx) = resolveConversationSwipeDragBounds(
+                            startOffsetPx = startOffsetPx,
+                            canPin = false,
+                            maxLeftRevealPx = 0f,
+                            maxRightRevealPx = maxRightRevealPx
+                        )
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, downPos)
+
+                        var locked = false
+                        var lockOriginX = downPos.x
+                        var initialClamped = startOffsetPx
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            if (!change.pressed || change.isConsumed) {
+                                return@awaitEachGesture
+                            }
+                            val curPos = change.containerPosition()
+                            velocityTracker.addPosition(change.uptimeMillis, curPos)
+                            val totalDx = (curPos.x - downPos.x) * swipeDirSign
+                            val totalDy = curPos.y - downPos.y
+                            when (
+                                classifySwipeDirectionLock(
+                                    totalDx = totalDx,
+                                    totalDy = totalDy,
+                                    horizontalSlopPx = horizontalSlopPx,
+                                    verticalSlopPx = verticalSlopPx,
+                                    canSwipeRight = maxOffsetPx > startOffsetPx + 0.5f,
+                                    canSwipeLeft = minOffsetPx < startOffsetPx - 0.5f
+                                )
+                            ) {
+                                SwipeDirectionLock.LOCK_HORIZONTAL -> {
+                                    locked = true
+                                    val rawDx = curPos.x - downPos.x
+                                    lockOriginX = downPos.x + sign(rawDx) * horizontalSlopPx
+                                    initialClamped = (startOffsetPx + (curPos.x - lockOriginX) * swipeDirSign)
+                                        .coerceIn(minOffsetPx, maxOffsetPx)
+                                    change.consume()
+                                    break
+                                }
+                                SwipeDirectionLock.YIELD_VERTICAL -> return@awaitEachGesture
+                                SwipeDirectionLock.UNDECIDED -> Unit
+                            }
+                        }
+
+                        if (!locked) return@awaitEachGesture
+
+                        animHolder.animJob?.cancel()
+                        animHolder.activeTarget = null
+                        swipeCoordinator.closeOtherThan(item.id)
+                        var latestTargetOffset = initialClamped
+                        offsetPxState.floatValue = initialClamped
+
+                        var cancelled = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val curPos = change.containerPosition()
+                                velocityTracker.addPosition(change.uptimeMillis, curPos)
+                                val clamped = (startOffsetPx + (curPos.x - lockOriginX) * swipeDirSign)
+                                    .coerceIn(minOffsetPx, maxOffsetPx)
+                                latestTargetOffset = clamped
+                                change.consume()
+                                offsetPxState.floatValue = clamped
+                            }
+                        } catch (e: CancellationException) {
+                            cancelled = true
+                            throw e
+                        } finally {
+                            val velocityX = if (cancelled) 0f else velocityTracker.calculateVelocity().x * swipeDirSign
+                            val targetOffset = resolveConversationSwipeTargetOffset(
+                                startOffsetPx = startOffsetPx,
+                                currentOffsetPx = latestTargetOffset,
+                                velocityPxPerSec = velocityX,
+                                canPin = false,
+                                maxLeftRevealPx = 0f,
+                                maxRightRevealPx = maxRightRevealPx,
+                                density = density.density
+                            )
+                            val wasClosed = abs(startOffsetPx) <= 1f
+                            if (targetOffset != 0f) {
+                                if (wasClosed) {
+                                    haptic.light()
+                                }
+                                swipeCoordinator.setOpen(item.id)
+                            } else {
+                                swipeCoordinator.closeIfMatching(item.id)
+                            }
+                            animateOffsetTo(targetOffset)
+                        }
+                    }
+                }
+                .clip(rowShape)
+                .background(colors.background)
+                .border(0.6.dp, colors.border, rowShape)
+                .clickable {
+                    if (offsetPxState.floatValue != 0f) {
+                        swipeCoordinator.closeIfMatching(item.id)
+                        animateOffsetTo(0f)
+                    } else {
+                        onOpen()
+                    }
+                }
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = item.displayTitle,
+                    color = colors.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val meta = buildString {
+                    append(if (item.isPureChat) "独立会话".loc else item.workspaceName)
+                    val rel = item.relativeTimeString
+                    if (rel.isNotBlank()) append(" · $rel")
+                }
+                Text(
+                    text = meta,
+                    color = colors.textSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = "取消归档".loc,
+                color = colors.textPrimary.copy(alpha = 0.82f),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant)
+                    .clickable {
+                        if (offsetPxState.floatValue != 0f) {
+                            swipeCoordinator.closeIfMatching(item.id)
+                            animateOffsetTo(0f)
+                        } else {
+                            onUnarchive()
+                        }
+                    }
+                    .padding(horizontal = 9.dp, vertical = 4.5.dp)
+            )
+        }
+    }
 }
 
 @Composable

@@ -466,6 +466,44 @@ class ConversationStatusSyncTest {
         }
     }
 
+    @Test
+    fun `deleting archived conversation prunes paginated archived list and count`() {
+        val archived1 = ConversationItem(
+            id = "arch-1",
+            title = "归档一",
+            status = ConversationStatus.IDLE,
+            workspaceName = "Chat",
+            isArchived = true
+        )
+        val archived2 = ConversationItem(
+            id = "arch-2",
+            title = "归档二",
+            status = ConversationStatus.IDLE,
+            workspaceName = "Chat",
+            isArchived = true
+        )
+        val (_, listVm, cleanup) = createHarness("archived-delete-paginated")
+        try {
+            listVm.archivedPageItems = listOf(archived1, archived2)
+            listVm.serverArchivedCount = 2
+            listVm._archivedConversations.value = listVm.archivedPageItems
+            listVm._archivedCount.value = 2
+
+            listVm.deleteConversation("arch-1")
+            assertEquals(listOf("arch-2"), listVm.archivedConversations.value.map { it.id })
+            assertEquals(1, listVm.archivedCount.value)
+            assertEquals(1, listVm.serverArchivedCount)
+
+            // Deleting the last archived conversation must clear the exposed list to empty
+            listVm.removeConversationLocally("arch-2")
+            assertTrue(listVm.archivedConversations.value.isEmpty())
+            assertEquals(0, listVm.archivedCount.value)
+            assertEquals(0, listVm.serverArchivedCount)
+        } finally {
+            cleanup()
+        }
+    }
+
     private class FakeContext(private val rootDir: File) : ContextWrapper(null) {
         val standardPrefs = InMemorySharedPreferences()
         private val prefsByName = ConcurrentHashMap<String, InMemorySharedPreferences>().apply {

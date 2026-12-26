@@ -137,6 +137,27 @@ internal fun ConversationListViewModel.setConversationUnreadImpl(cascadeId: Stri
     }
 }
 
+private fun ConversationListViewModel.pruneArchivedStateForDeletedConversation(cascadeId: String) {
+    val wasInArchivedPage = archivedPageItems.any { it.id == cascadeId }
+    val wasArchivedInRaw = rawConversations.any { it.id == cascadeId && it.isArchived }
+    if (!wasInArchivedPage && !wasArchivedInRaw) return
+    if (wasInArchivedPage) {
+        archivedPageItems = archivedPageItems.filterNot { it.id == cascadeId }
+        _archivedConversations.value = archivedPageItems
+    }
+    serverArchivedCount?.let { cnt ->
+        val nextCnt = maxOf(0, cnt - 1)
+        serverArchivedCount = nextCnt
+        _archivedCount.value = nextCnt
+    }
+    if (_selectedWorkspaceFilter.value == WorkspaceFilter.Archived &&
+        archivedPageItems.isEmpty() &&
+        rawConversations.none { !it.isSubagent && it.isArchived && it.id != cascadeId }
+    ) {
+        _selectedWorkspaceFilter.value = null
+    }
+}
+
 internal fun ConversationListViewModel.deleteConversationImpl(cascadeId: String) {
     onConversationDeletedFromList?.invoke(cascadeId)
     clearReturnedConversation(cascadeId)
@@ -152,13 +173,17 @@ internal fun ConversationListViewModel.deleteConversationImpl(cascadeId: String)
         applyFilter()
         return
     }
+    pruneArchivedStateForDeletedConversation(cascadeId)
     rawConversations = rawConversations.filter { it.id != cascadeId }
     persistConversationsToCache(rawConversations)
     applyFilter()
 
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
         apiClient.deleteConversation(cascadeId).onSuccess {
-            loadConversations()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                loadConversations()
+            }
         }
     }
 }
@@ -174,11 +199,15 @@ internal fun ConversationListViewModel.removeConversationLocallyImpl(cascadeId: 
     deletedCascadeIds.add(cascadeId)
     prefs.recordDeletedConversation(cascadeId)
     cacheManager?.deleteSession(cascadeId)
+    pruneArchivedStateForDeletedConversation(cascadeId)
     rawConversations = rawConversations.filter { it.id != cascadeId }
     persistConversationsToCache(rawConversations)
     applyFilter()
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
     viewModelScope.launch {
-        loadConversations()
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+            loadConversations()
+        }
     }
 }
 
