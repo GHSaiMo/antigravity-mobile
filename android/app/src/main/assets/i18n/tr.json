@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Etkin oturuma dön",
   "请先配对网关": "Önce ağ geçidi eşleştirin",
   "跳转待处理会话": "Bekleyen onaya git",
-  "已固定": "Sabitlenenler"
+  "已固定": "Sabitlenenler",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Yeni bilgisayara mgy kurun, ardından çoklu sunucuya eklemek için tarayın",
+  "新电脑端 mgy": "Yeni PC mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Yeni sunucu QR'ını tara · Mevcut sunucular korunur",
+  "扫描新主机配对二维码": "Yeni Sunucu QR Kodunu Tara"
 }

@@ -17,6 +17,36 @@ extension ConversationListView {
                 startPairing(info: info)
             }
         }
+        .sheet(isPresented: $showAddHostOnboardingSheet, onDismiss: {
+            guard let action = pendingAddHostSheetAction else { return }
+            pendingAddHostSheetAction = nil
+            switch action {
+            case .scan:
+                openAddGatewayScannerOrManual()
+            case .manual:
+                showManualInput = true
+            }
+        }) {
+            OnboardingGuideView(
+                mode: .addHost,
+                onScanTapped: {
+                    pendingAddHostSheetAction = .scan
+                    showAddHostOnboardingSheet = false
+                },
+                onManualInputTapped: {
+                    pendingAddHostSheetAction = .manual
+                    showAddHostOnboardingSheet = false
+                },
+                onDemoTapped: nil,
+                onDismiss: {
+                    pendingAddHostSheetAction = nil
+                    showAddHostOnboardingSheet = false
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(26)
+        }
         .sheet(isPresented: $showDemoDesktopSetupSheet) {
             DesktopGatewaySetupSheet(showAIPromptSection: true) {
                 showDemoDesktopSetupSheet = false

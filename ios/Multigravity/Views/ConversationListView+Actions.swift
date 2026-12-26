@@ -88,6 +88,7 @@ extension ConversationListView {
             || showNewConversation
             || showQRScanner
             || showManualInput
+            || showAddHostOnboardingSheet
             || showDemoDesktopSetupSheet
             || shareInbox.showSheet
             || showEasterEgg
@@ -140,6 +141,11 @@ extension ConversationListView {
         }
         if showQRScanner { showQRScanner = false; hadModal = true }
         if showManualInput { showManualInput = false; hadModal = true }
+        if showAddHostOnboardingSheet {
+            pendingAddHostSheetAction = nil
+            showAddHostOnboardingSheet = false
+            hadModal = true
+        }
         if showDemoDesktopSetupSheet { showDemoDesktopSetupSheet = false; hadModal = true }
         showExitDemoAlert = false
         if shareInbox.showSheet {
@@ -993,6 +999,11 @@ extension ConversationListView {
     }
     
     func openAddGatewayFlow() {
+        pendingAddHostSheetAction = nil
+        showAddHostOnboardingSheet = true
+    }
+
+    func openAddGatewayScannerOrManual() {
         if AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
             showManualInput = true
         } else {
@@ -1015,6 +1026,8 @@ extension ConversationListView {
         let hadExistingGateway = settings.isPaired && !wasDemoMode && GatewayProfileStore.shared.activeProfile != nil
         showQRScanner = false
         showManualInput = false
+        showAddHostOnboardingSheet = false
+        pendingAddHostSheetAction = nil
         pendingPairing = nil
         viewModel.errorMessage = nil
         isPairingInProgress = true
@@ -1222,7 +1235,7 @@ extension ConversationListView {
     }
 
     func presentQuickActionUnpairedAlertIfNeeded() {
-        if showQRScanner { return }
+        if showQRScanner || showAddHostOnboardingSheet { return }
         let hadOtherModal = dismissAllModals()
         if hadOtherModal {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {

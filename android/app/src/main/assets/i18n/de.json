@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Aktive Sitzung fortsetzen",
   "请先配对网关": "Zuerst Gateway koppeln",
   "跳转待处理会话": "Zu ausstehender Freigabe",
-  "已固定": "Angepinnt"
+  "已固定": "Angepinnt",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "mgy auf dem neuen Rechner installieren und per Scan als weiteren Host hinzufügen",
+  "新电脑端 mgy": "Neuer PC mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Neuen QR scannen · Bestehende Hosts bleiben erhalten",
+  "扫描新主机配对二维码": "QR-Code des neuen Hosts scannen"
 }

@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Reprendre la session active",
   "请先配对网关": "Associez d'abord un gateway",
   "跳转待处理会话": "Aller à l'approbation",
-  "已固定": "Épinglés"
+  "已固定": "Épinglés",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Installez mgy sur un autre ordinateur puis scannez pour l'ajouter",
+  "新电脑端 mgy": "Nouveau PC mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Scannez le QR du nouvel hôte · Vos hôtes restent couplés",
+  "扫描新主机配对二维码": "Scanner le QR du nouvel hôte"
 }

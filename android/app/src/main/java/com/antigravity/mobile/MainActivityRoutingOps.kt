@@ -441,6 +441,10 @@ internal fun MainActivity.openChatForShare(
     ShareInbox.release()
 }
 
+internal fun MainActivity.openAddGatewayOnboardingSheet() {
+    showAddHostOnboardingSheetFlow.value = true
+}
+
 internal fun MainActivity.openManualPairingFallback() {
     if (prefs.isPaired()) {
         showAddGatewayManualSheetFlow.value = true
@@ -462,6 +466,7 @@ internal fun MainActivity.launchScannerOrFallback() {
 }
 
 internal fun MainActivity.pairAdditionalGateway(info: PairingInfo) {
+    showAddHostOnboardingSheetFlow.value = false
     val wasDemoMode = prefs.isDemoMode
     Toast.makeText(this, "正在连接并配对新主机...".loc, Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
@@ -643,6 +648,7 @@ internal fun MainActivity.handleDeepLink(intent: Intent) {
 
 internal fun MainActivity.dismissAllModals() {
     ShareInbox.hideSheet()
+    showAddHostOnboardingSheetFlow.value = false
     showAddGatewayManualSheetFlow.value = false
     showQuickActionUnpairedAlertFlow.value = false
     pendingDeepLinkPairFlow.value = null
@@ -736,6 +742,7 @@ internal fun MainActivity.navigateToNewWorkspace() {
         return
     }
     ShareInbox.hideSheet()
+    showAddHostOnboardingSheetFlow.value = false
     showAddGatewayManualSheetFlow.value = false
     showQuickActionUnpairedAlertFlow.value = false
     pendingDeepLinkPairFlow.value = null

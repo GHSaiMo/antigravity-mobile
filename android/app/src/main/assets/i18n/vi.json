@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Tiếp tục phiên đang chạy",
   "请先配对网关": "Hãy ghép nối Gateway trước",
   "跳转待处理会话": "Mở phiên chờ phê duyệt",
-  "已固定": "Đã ghim"
+  "已固定": "Đã ghim",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Cài đặt mgy trên máy tính mới rồi quét mã để thêm vào danh sách máy chủ",
+  "新电脑端 mgy": "Máy mới mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Quét QR máy mới để ghép · Máy chủ cũ vẫn giữ nguyên",
+  "扫描新主机配对二维码": "Quét mã QR máy chủ mới"
 }

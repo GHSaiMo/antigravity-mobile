@@ -138,6 +138,7 @@ fun ConversationListScreen(
     onConsumeOpenNewWorkspace: () -> Unit = {},
     onSelectSideQuestionFromSearch: ((parentId: String, sideId: String, sideTitle: String, lastModifiedTime: String?) -> Unit)? = null,
     onAddGateway: () -> Unit = {},
+    onDirectScan: () -> Unit = onAddGateway,
     onManualPair: () -> Unit = {},
     isInSplitLayout: Boolean = false,
     selectedConversationId: String? = null,
@@ -1338,7 +1339,7 @@ fun ConversationListScreen(
                             onSelectGatewayProfile = handleSelectGatewayProfile,
                             onAddGateway = onAddGateway,
                             isDemoMode = isDemoMode,
-                            onDemoConnectScan = onAddGateway,
+                            onDemoConnectScan = onDirectScan,
                             onDemoOpenSetupGuide = { showDemoSetupSheet = true },
                             onDemoManualPair = onManualPair,
                             onDemoExit = { showExitDemoAlert = true },
@@ -1957,7 +1958,7 @@ fun ConversationListScreen(
                 onDismiss = { showDemoSetupSheet = false },
                 onReadyToScan = {
                     showDemoSetupSheet = false
-                    onAddGateway()
+                    onDirectScan()
                 }
             )
         }

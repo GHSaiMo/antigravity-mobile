@@ -1,10 +1,17 @@
 import SwiftUI
 
+public enum OnboardingPresentationMode {
+    case firstLaunch
+    case addHost
+}
+
 public struct OnboardingGuideView: View {
+    public var mode: OnboardingPresentationMode = .firstLaunch
     public var onScanTapped: () -> Void
     public var onManualInputTapped: (() -> Void)?
     public var onDemoTapped: (() -> Void)?
     public var onEasterEggTap: (() -> Void)?
+    public var onDismiss: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
@@ -12,15 +19,19 @@ public struct OnboardingGuideView: View {
     @State private var showManualSheet = false
 
     public init(
+        mode: OnboardingPresentationMode = .firstLaunch,
         onScanTapped: @escaping () -> Void,
         onManualInputTapped: (() -> Void)? = nil,
         onDemoTapped: (() -> Void)? = nil,
-        onEasterEggTap: (() -> Void)? = nil
+        onEasterEggTap: (() -> Void)? = nil,
+        onDismiss: (() -> Void)? = nil
     ) {
+        self.mode = mode
         self.onScanTapped = onScanTapped
         self.onManualInputTapped = onManualInputTapped
         self.onDemoTapped = onDemoTapped
         self.onEasterEggTap = onEasterEggTap
+        self.onDismiss = onDismiss
     }
 
     private var agentInstallPrompt: String {
@@ -94,7 +105,7 @@ public struct OnboardingGuideView: View {
                                     }
 
                                 VStack(spacing: 4) {
-                                    Text("Multigravity")
+                                    Text(mode == .addHost ? String(localized: "添加新主机") : "Multigravity")
                                         .font(.system(size: 26, weight: .bold))
                                         .tracking(-0.4)
                                         .foregroundColor(.primary)
@@ -104,7 +115,9 @@ public struct OnboardingGuideView: View {
                                             onEasterEggTap?()
                                         }
 
-                                    Text(String(localized: "Antigravity 电脑端开源移动伴侣"))
+                                    Text(mode == .addHost
+                                         ? String(localized: "在新电脑安装 mgy 网关后，扫码接入多主机切换")
+                                         : String(localized: "Antigravity 电脑端开源移动伴侣"))
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundColor(.secondary)
                                         .multilineTextAlignment(.center)
@@ -128,7 +141,9 @@ public struct OnboardingGuideView: View {
                                     Image(systemName: "checkmark.shield.fill")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(.teal)
-                                    Text(String(localized: "电脑终端出码后扫码直连 · 不上传 OAuth 凭证"))
+                                    Text(mode == .addHost
+                                         ? String(localized: "新电脑终端出码后扫码直连 · 原有主机不受影响")
+                                         : String(localized: "电脑终端出码后扫码直连 · 不上传 OAuth 凭证"))
                                         .font(.system(size: 12))
                                         .foregroundColor(.secondary)
                                         .lineLimit(1)
@@ -142,7 +157,9 @@ public struct OnboardingGuideView: View {
                                         HStack(spacing: 8) {
                                             Image(systemName: "qrcode.viewfinder")
                                                 .font(.system(size: 17, weight: .semibold))
-                                            Text(String(localized: "扫描电脑端配对二维码"))
+                                            Text(mode == .addHost
+                                                 ? String(localized: "扫描新主机配对二维码")
+                                                 : String(localized: "扫描电脑端配对二维码"))
                                                 .font(.system(size: 16, weight: .semibold))
                                                 .lineLimit(1)
                                                 .minimumScaleFactor(0.85)
@@ -275,6 +292,21 @@ public struct OnboardingGuideView: View {
                 }
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(String(localized: "关闭")))
+                .padding(.top, 16)
+                .padding(.trailing, 16)
+            }
+        }
         .sheet(isPresented: $showManualSheet) {
             DesktopGatewaySetupSheet(
                 showAIPromptSection: false,
@@ -287,7 +319,7 @@ public struct OnboardingGuideView: View {
             )
         }
         .onAppear {
-            DiagnosticLogStore.shared.setCurrentScreen("Onboarding")
+            DiagnosticLogStore.shared.setCurrentScreen(mode == .addHost ? "AddHostOnboarding" : "Onboarding")
         }
     }
 
@@ -331,7 +363,9 @@ public struct OnboardingGuideView: View {
                 Image(systemName: "desktopcomputer")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(accentTextColor)
-                Text(String(localized: "电脑端 mgy"))
+                Text(mode == .addHost
+                     ? String(localized: "新电脑端 mgy")
+                     : String(localized: "电脑端 mgy"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(.primary.opacity(0.84))
                     .lineLimit(1)

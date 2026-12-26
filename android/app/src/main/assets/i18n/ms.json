@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Sambung sesi aktif",
   "请先配对网关": "Gandingkan get laluan dahulu",
   "跳转待处理会话": "Buka kelulusan tertunda",
-  "已固定": "Disematkan"
+  "已固定": "Disematkan",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Pasang mgy pada komputer baharu, kemudian imbas untuk tambah hos",
+  "新电脑端 mgy": "PC baharu mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Imbas QR hos baharu · Hos sedia ada kekal dipasangkan",
+  "扫描新主机配对二维码": "Imbas Kod QR Hos Baharu"
 }

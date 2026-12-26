@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Resume active session",
   "请先配对网关": "Pair a gateway first",
   "跳转待处理会话": "Jump to pending approval",
-  "已固定": "Pinned"
+  "已固定": "Pinned",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Install mgy on a new computer, then scan to add it for multi-host switching",
+  "新电脑端 mgy": "New desktop mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Scan the new host's QR · Existing hosts stay paired",
+  "扫描新主机配对二维码": "Scan New Host QR Code"
 }

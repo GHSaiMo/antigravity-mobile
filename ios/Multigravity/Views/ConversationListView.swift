@@ -26,8 +26,15 @@ public struct ConversationListView: View {
     @State var pendingControlDeepLinkTask: Task<Void, Never>? = nil
     @State var versionGuard = GatewayVersionGuard.shared
     @State var conversationDragState = ConversationOrderDragState()
+    enum AddHostSheetDismissAction {
+        case scan
+        case manual
+    }
+
     @State var showQRScanner = false
     @State var showManualInput = false
+    @State var showAddHostOnboardingSheet = false
+    @State var pendingAddHostSheetAction: AddHostSheetDismissAction? = nil
     @State var showDemoDesktopSetupSheet = false
     @State var showExitDemoAlert = false
     @State var showNewConversation = false

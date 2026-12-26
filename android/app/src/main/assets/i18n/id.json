@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Lanjutkan sesi aktif",
   "请先配对网关": "Pasangkan gateway dahulu",
   "跳转待处理会话": "Buka persetujuan tertunda",
-  "已固定": "Disematkan"
+  "已固定": "Disematkan",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Pasang mgy di komputer baru, lalu pindai untuk menambah host",
+  "新电脑端 mgy": "PC baru mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Pindai QR host baru · Host yang ada tetap tersimpan",
+  "扫描新主机配对二维码": "Pindai Kode QR Host Baru"
 }

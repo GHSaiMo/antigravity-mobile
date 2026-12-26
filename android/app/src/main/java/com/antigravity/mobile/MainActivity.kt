@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
     internal val openNewWorkspaceRequestedFlow = MutableStateFlow(false)
     internal val pendingChatLaunchActionsFlow = MutableStateFlow<Map<String, HomeScreenQuickAction.ChatLaunchAction>>(emptyMap())
     internal val showQuickActionUnpairedAlertFlow = MutableStateFlow(false)
+    internal val showAddHostOnboardingSheetFlow = MutableStateFlow(false)
     internal val showAddGatewayManualSheetFlow = MutableStateFlow(false)
     internal val openUnpairedManualSignalFlow = MutableStateFlow(0)
     internal val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
@@ -392,6 +393,7 @@ class MainActivity : ComponentActivity() {
                 val openNewWorkspaceRequested by openNewWorkspaceRequestedFlow.collectAsState()
                 val pendingChatLaunchActions by pendingChatLaunchActionsFlow.collectAsState()
                 val showQuickActionUnpairedAlert by showQuickActionUnpairedAlertFlow.collectAsState()
+                val showAddHostOnboardingSheet by showAddHostOnboardingSheetFlow.collectAsState()
                 val showAddGatewayManualSheet by showAddGatewayManualSheetFlow.collectAsState()
                 val openUnpairedManualSignal by openUnpairedManualSignalFlow.collectAsState()
                 val pendingDeepLinkPair by pendingDeepLinkPairFlow.collectAsState()
@@ -753,7 +755,8 @@ class MainActivity : ComponentActivity() {
                                 viewModel = conversationListViewModel,
                                 onSelectConversation = handleSelectFromList,
                                 onNavigateToPair = handleUnpairFromList,
-                                onAddGateway = { launchScannerOrFallback() },
+                                onAddGateway = { openAddGatewayOnboardingSheet() },
+                                onDirectScan = { launchScannerOrFallback() },
                                 onManualPair = { showAddGatewayManualSheetFlow.value = true },
                                 dismissModalsTrigger = dismissModalsTrigger,
                                 openQuotaRequested = openQuotaRequested,
@@ -792,7 +795,8 @@ class MainActivity : ComponentActivity() {
                                                 viewModel = conversationListViewModel,
                                                 onSelectConversation = handleSelectFromList,
                                                 onNavigateToPair = handleUnpairFromList,
-                                                onAddGateway = { launchScannerOrFallback() },
+                                                onAddGateway = { openAddGatewayOnboardingSheet() },
+                                                onDirectScan = { launchScannerOrFallback() },
                                                 onManualPair = { showAddGatewayManualSheetFlow.value = true },
                                                 dismissModalsTrigger = dismissModalsTrigger,
                                                 openQuotaRequested = openQuotaRequested,
@@ -1382,7 +1386,7 @@ class MainActivity : ComponentActivity() {
                                 showGlobalSettingsSheet = false
                                 globalSettingsOpenHostUpdates = false
                                 globalSettingsHostUpdatesProfileId = null
-                                launchScannerOrFallback()
+                                openAddGatewayOnboardingSheet()
                             },
                             onDismiss = {
                                 showGlobalSettingsSheet = false
@@ -1394,6 +1398,20 @@ class MainActivity : ComponentActivity() {
                             onSaveOrchestratorExecutorModel = { id -> conversationListViewModel.saveOrchestratorExecutorModel(id) }
                         )
                     }
+                }
+
+                if (showAddHostOnboardingSheet) {
+                    com.antigravity.mobile.ui.components.AddHostOnboardingBottomSheet(
+                        onDismiss = { showAddHostOnboardingSheetFlow.value = false },
+                        onScanTapped = {
+                            showAddHostOnboardingSheetFlow.value = false
+                            launchScannerOrFallback()
+                        },
+                        onManualInputTapped = {
+                            showAddHostOnboardingSheetFlow.value = false
+                            showAddGatewayManualSheetFlow.value = true
+                        }
+                    )
                 }
 
                 if (showAddGatewayManualSheet) {

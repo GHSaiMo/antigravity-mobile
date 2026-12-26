@@ -3755,5 +3755,9 @@
   "继续运行中会话": "Wznów aktywną sesję",
   "请先配对网关": "Najpierw sparuj bramkę",
   "跳转待处理会话": "Przejdź do oczekującej zgody",
-  "已固定": "Przypięte"
+  "已固定": "Przypięte",
+  "在新电脑安装 mgy 网关后，扫码接入多主机切换": "Zainstaluj mgy na nowym komputerze i zeskanuj QR, aby dodać host",
+  "新电脑端 mgy": "Nowy PC mgy",
+  "新电脑终端出码后扫码直连 · 原有主机不受影响": "Zeskanuj QR nowego hosta · Obecne hosty pozostaną",
+  "扫描新主机配对二维码": "Zeskanuj kod QR nowego hosta"
 }
