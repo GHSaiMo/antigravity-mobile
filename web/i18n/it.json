@@ -3624,7 +3624,14 @@
     "临时会话已清理": "Chat temp. eliminata",
     "次": "×",
     "上下文压缩建议": "Compattazione contesto consigliata",
-    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Avvisa con contesto elevato o inattivo; tocca per impostare modalità e soglie"
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Avvisa con contesto elevato o inattivo; tocca per impostare modalità e soglie",
+    "标准": "Standard",
+    "正文": "Testo",
+    "实时预览 · 当前设备气泡行宽": "Anteprima live · Larghezza fumetto",
+    "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Trascina il cursore o tocca una tacca per vedere in anteprima come va a capo il testo nei fumetti.",
+    "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Bilancia caratteri per riga e comfort di lettura, scalando testo e blocchi di codice in proporzione.",
+    "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Passi fini**: Regola in modo graduale tra `100%` e `115%` evitando troppi a capo.",
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Codice sincronizzato**: Il testo monospace scala in proporzione mantenendo log e diff chiari e compatti."
   },
   "rules": [
     [

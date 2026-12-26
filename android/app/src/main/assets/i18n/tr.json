@@ -3806,5 +3806,12 @@
   "预热成功（%s）· 临时会话已清理": "Başarılı (%s) · Geçici sohbet silindi",
   "预热已发送（%s）": "Başarılı (%s)",
   "上下文压缩建议": "Bağlam Sıkıştırma Önerisi",
-  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Yüksek bağlam veya boşta soğumada bildirir; mod ve eşikler için dokunun"
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Yüksek bağlam veya boşta soğumada bildirir; mod ve eşikler için dokunun",
+  "标准": "Standart",
+  "正文": "Metin",
+  "实时预览 · 当前设备气泡行宽": "Canlı Önizleme · Balon Satır Genişliği",
+  "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Sohbet balonlarındaki satır kırılımını ve okunabilirliği canlı görmek için kaydırıcıyı sürükleyin veya çizgilere dokunun.",
+  "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Satır başına karakter sayısı ile okuma konforunu dengeler; metin ve kod bloklarını orantılı ölçekler.",
+  "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Hassas adımlar**: `100%` ile `115%` arasında yumuşak geçiş yaparak aşırı satır kırılımını önler.",
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Senkron kod**: Eş aralıklı yazı tipi orantılı ölçeklenir; günlükler ve Diff görünümleri net kalır."
 }

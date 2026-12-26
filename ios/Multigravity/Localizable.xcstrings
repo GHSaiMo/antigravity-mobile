@@ -494509,6 +494509,874 @@
           }
         }
       }
+    },
+    "标准": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standart"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiêu chuẩn"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "표준"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стандарт"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estándar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standar"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "มาตรฐาน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قياسي"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стандарт"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רגיל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        }
+      }
+    },
+    "正文": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正文"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正文"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本文"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "본문"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อความ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekst"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "النص"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טקסט"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks"
+          }
+        }
+      }
+    },
+    "实时预览 · 当前设备气泡行宽": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时预览 · 当前设备气泡行宽"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時預覽 · 目前裝置氣泡行寬"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Preview · Bubble Line Width"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブプレビュー・現在の吹き出し幅"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canlı Önizleme · Balon Satır Genişliği"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước trực tiếp · Độ rộng bong bóng"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실시간 미리보기 · 현재 기기 말풍선 너비"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia ao vivo · Largura do balão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предпросмотр · Ширина строки в пузыре"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa · Ancho de burbuja actual"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Vorschau · Aktuelle Blasenbreite"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu en direct · Largeur des bulles"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratinjau Langsung · Lebar Gelembung"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัวอย่างสด · ความกว้างกรอบข้อความ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprima live · Larghezza fumetto"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podgląd na żywo · Szerokość dymka"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معاينة مباشرة · عرض سطر الفقاعة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попередній перегляд · Ширина бульбашки"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תצוגה מקדימה · רוחב בועת ההודעה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratonton Langsung · Lebar Gelembung"
+          }
+        }
+      }
+    },
+    "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖曳滑桿或點選刻度，即時預覽不同字號在氣泡裡的換行與閱讀觀感。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the slider or tap a notch to preview how each text size wraps inside chat bubbles."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スライダーをドラッグするか目盛りをタップして、吹き出し内の折り返しと読みやすさをリアルタイム確認できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet balonlarındaki satır kırılımını ve okunabilirliği canlı görmek için kaydırıcıyı sürükleyin veya çizgilere dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kéo thanh trượt hoặc chạm vào các vạch để xem trước cách chữ xuống dòng trong bong bóng trò chuyện."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슬라이더를 드래그하거나 눈금을 탭해 말풍선 안의 줄바꿈과 가독성을 실시간으로 확인해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste o controle ou toque nas marcas para pré-visualizar a quebra de linha e leitura nos balões."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащите ползунок или нажмите на деление, чтобы сразу оценить перенос строк и удобство чтения в пузыре."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra el deslizador o toca una marca para ver en vivo el ajuste de línea y la lectura dentro de la burbuja."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziehe den Regler oder tippe auf eine Markierung, um Zeilenumbruch und Lesbarkeit live in der Blase zu prüfen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser le curseur ou touchez un repère pour prévisualiser le retour à la ligne dans les bulles."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geser pengatur atau ketuk tanda untuk melihat pratinjau pemenggalan baris dan keterbacaan di gelembung chat."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลากแถบเลื่อนหรือแตะขีดสเกลเพื่อดูตัวอย่างการตัดบรรทัดและความสบายตาในกรอบข้อความแบบเรียลไทม์"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trascina il cursore o tocca una tacca per vedere in anteprima come va a capo il testo nei fumetti."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przeciągnij suwak lub stuknij podziałkę, aby na żywo sprawdzić zawijanie wierszy i czytelność w dymku."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسحب شريط التمرير أو انقر على العلامات لمعاينة التفاف الأسطر وراحة القراءة داخل الفقاعة مباشرة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетягніть повзунок або торкніться поділки, щоб одразу оцінити перенесення рядків і зручність читання в бульбашці."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גררו את המחוון או הקישו על סימון כדי לראות בזמן אמת איך הטקסט נגלל ונקרא בתוך הבועה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret peluncur atau ketik tanda untuk pratonton pembalutan baris dan keselesaan bacaan dalam gelembung."
+          }
+        }
+      }
+    },
+    "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前字號兼顧單行字數與閱讀呼吸感，正文與程式碼區塊按比例同步微調。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balances characters per line with reading comfort while scaling body prose and code blocks together."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1行あたりの文字数と読みやすさのバランスを取りつつ、本文とコードブロックを連動して微調整します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satır başına karakter sayısı ile okuma konforunu dengeler; metin ve kod bloklarını orantılı ölçekler."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cân bằng số ký tự mỗi dòng và độ thoáng khi đọc, đồng thời thu phóng văn bản và khối mã theo tỷ lệ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 줄당 글자 수와 읽기 편안함의 균형을 맞추며 본문과 코드 블록을 비율에 맞춰 함께 조정합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equilibra caracteres por linha e conforto visual, ajustando texto e blocos de código proporcionalmente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Балансирует длину строки и комфорт чтения, пропорционально масштабируя текст и блоки кода."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equilibra caracteres por línea y comodidad visual, ajustando texto y bloques de código en proporción."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hält Zeichen pro Zeile und Lesekomfort im Gleichgewicht und skaliert Fließtext und Codeblöcke proportional."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Équilibre densité par ligne et confort de lecture en ajustant texte et blocs de code proportionnellement."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyeimbangkan jumlah karakter per baris dan kenyamanan baca, serta menskalakan teks dan blok kode secara proporsional."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปรับสมดุลจำนวนตัวอักษรต่อบรรทัดและความสบายตา พร้อมปรับขนาดข้อความและบล็อกโค้ดตามสัดส่วน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilancia caratteri per riga e comfort di lettura, scalando testo e blocchi di codice in proporzione."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Równoważy liczbę znaków w wierszu i komfort czytania, proporcjonalnie skalując tekst i bloki kodu."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يوازن بين عدد الأحرف في السطر وراحة القراءة مع ضبط حجم النص وكتل الكود بالتناسب."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збалансовує кількість символів у рядку та комфорт читання, пропорційно масштабуючи текст і блоки коду."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מאזן בין מספר התווים בשורה לנוחות הקריאה תוך התאמה פרופורציונלית של הטקסט ובלוקי הקוד."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengimbangi bilangan aksara setiap baris dan keselesaan bacaan, melaraskan teks dan blok kod secara berkadar."
+          }
+        }
+      }
+    },
+    "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **平滑過渡**：在 `100%` 與 `115%` 之間細膩調節，避免一步放大後換行過密。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Fine steps**: Adjust smoothly between `100%` and `115%` without sudden cramped line wraps."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **滑らかな段階**：`100%` と `115%` の間を細かく調整でき、急な改行過多を防ぎます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Hassas adımlar**: `100%` ile `115%` arasında yumuşak geçiş yaparak aşırı satır kırılımını önler."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Bước mịn**: Điều chỉnh mượt mà giữa `100%` và `115%`, tránh xuống dòng dày đặc."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **세밀한 단계**: `100%`와 `115%` 사이를 부드럽게 조절해 잦은 줄바꿈을 줄입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Passos finos**: Ajuste suave entre `100%` e `115%`, evitando quebras de linha excessivas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Плавный шаг**: Точная настройка между `100%` и `115%` без частых переносов строк."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Pasos finos**: Ajusta con suavidad entre `100%` y `115%` sin saturar los saltos de línea."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Feine Stufen**: Sanfte Anpassung zwischen `100%` und `115%` ohne zu häufige Umbrüche."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Paliers fins** : Réglage progressif entre `100%` et `115%` sans retours à la ligne trop serrés."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Langkah halus**: Atur dengan mulus antara `100%` dan `115%` tanpa pemenggalan baris berlebihan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **ปรับละเอียด**: เลื่อนระดับระหว่าง `100%` และ `115%` ได้อย่างนุ่มนวล ลดการตัดบรรทัดถี่เกินไป"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Passi fini**: Regola in modo graduale tra `100%` e `115%` evitando troppi a capo."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Płynne kroki**: Precyzyjna regulacja między `100%` a `115%` bez zbyt częstego łamania wierszy."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **تدرج سلس**: ضبط دقيق بين `100%` و`115%` لتجنب التفاف الأسطر المزدحم."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Плавний крок**: Точне налаштування між `100%` і `115%` без надмірних переносів рядків."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **צעדים עדינים**: התאמה חלקה בין `100%` ל-`115%` ללא שבירות שורה צפופות מדי."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Langkah halus**: Laras dengan lancar antara `100%` dan `115%` tanpa pembalutan baris terlalu padat."
+          }
+        }
+      }
+    },
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **程式碼聯動**：等寬字號按比例縮放，檢視日誌與 Diff 時仍保持緊湊清晰。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Synced code**: Monospace text scales proportionally so logs and diffs stay crisp and compact."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **コード連動**：等幅フォントも比例して縮小・拡大され、ログや Diff が見やすく保たれます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Senkron kod**: Eş aralıklı yazı tipi orantılı ölçeklenir; günlükler ve Diff görünümleri net kalır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **코드 연동**: 고정폭 글꼴도 비례해 조정되어 로그와 Diff가 깔끔하고 선명하게 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Código sincronizado**: Fonte monoespaçada escala em proporção, mantendo logs e diffs nítidos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Синхронизация кода**: Моноширинный шрифт масштабируется пропорционально — логи и Diff остаются четкими."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Código sincronizado**: La fuente monoespaciada escala en proporción para mantener claros logs y diffs."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Code synchron**: Festbreitenschrift skaliert proportional, sodass Logs und Diffs kompakt und klar bleiben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Code synchronisé** : La police monospace s'adapte en proportion pour garder journaux et diffs lisibles."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Kode selaras**: Ukuran huruf monospace ikut diskalakan agar log dan Diff tetap ringkas dan jelas."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **ซิงก์โค้ด**: ฟอนต์ความกว้างคงที่ปรับตามสัดส่วน ช่วยให้ล็อกและ Diff ยังกระชับและคมชัด"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Codice sincronizzato**: Il testo monospace scala in proporzione mantenendo log e diff chiari e compatti."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **مزامنة الكود**: يتدرج الخط أحادي العرض بالتناسب لتبقى السجلات والفروقات واضحة ومضغوطة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Синхронізація коду**: Моноширинний шрифт масштабується пропорційно — логи та Diff лишаються чіткими."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **קוד מסונכרן**: גופן ברוחב קבוע מותאם פרופורציונלית כך שיומנים ו-Diff נשארים חדים וברורים."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

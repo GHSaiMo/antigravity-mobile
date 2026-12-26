@@ -3624,7 +3624,14 @@
     "临时会话已清理": "Đã xóa phiên tạm",
     "次": "lần",
     "上下文压缩建议": "Gợi ý nén ngữ cảnh",
-    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Thông báo khi ngữ cảnh cao hoặc nhàn rỗi; nhấn để chọn chế độ & ngưỡng"
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Thông báo khi ngữ cảnh cao hoặc nhàn rỗi; nhấn để chọn chế độ & ngưỡng",
+    "标准": "Tiêu chuẩn",
+    "正文": "Văn bản",
+    "实时预览 · 当前设备气泡行宽": "Xem trước trực tiếp · Độ rộng bong bóng",
+    "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Kéo thanh trượt hoặc chạm vào các vạch để xem trước cách chữ xuống dòng trong bong bóng trò chuyện.",
+    "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Cân bằng số ký tự mỗi dòng và độ thoáng khi đọc, đồng thời thu phóng văn bản và khối mã theo tỷ lệ.",
+    "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Bước mịn**: Điều chỉnh mượt mà giữa `100%` và `115%`, tránh xuống dòng dày đặc.",
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ."
   },
   "rules": [
     [

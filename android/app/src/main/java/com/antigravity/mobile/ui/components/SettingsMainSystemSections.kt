@@ -147,6 +147,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
     isDemoMode: Boolean,
     hasMultipleGateways: Boolean,
     onThemeModeChange: (String) -> Unit,
+    onOpenFontSize: () -> Unit,
     onOpenHomeList: () -> Unit,
     onOpenChatInterface: () -> Unit,
     onOpenInputInteraction: () -> Unit,
@@ -635,13 +636,8 @@ internal fun ColumnScope.SettingsMainSystemSections(
         if (anyCustomized) "自定义".loc else "默认".loc
     }
 
-    val fontScaleOptions = remember(currentLang) {
-        listOf(
-            PickerMenuOption("compact", "紧凑 (90%)".loc),
-            PickerMenuOption("standard", "标准 (100%)".loc),
-            PickerMenuOption("comfortable", "舒适 (115%)".loc),
-            PickerMenuOption("large", "大号 (130%)".loc)
-        )
+    val fontSizeSummary = remember(currentFontScale, currentLang) {
+        localizedFontSizeSummary(currentFontScale)
     }
     SettingsSection(
         title = "外观与界面".loc,
@@ -659,13 +655,40 @@ internal fun ColumnScope.SettingsMainSystemSections(
                 onSelectMode = onThemeModeChange
             )
             HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-            SettingsMenuPickerRow(
-                label = "字号缩放".loc,
-                selectedLabel = fontScaleOptions.firstOrNull { it.id == currentFontScale }?.label ?: "标准 (100%)".loc,
-                selectedId = currentFontScale,
-                options = fontScaleOptions,
-                onSelect = { prefs.fontSizeScale = it }
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenFontSize() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "字号缩放".loc,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = fontSizeSummary,
+                        color = colors.textSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
             Row(
                 modifier = Modifier

@@ -3806,5 +3806,12 @@
   "预热成功（%s）· 临时会话已清理": "Erfolgreich (%s) · Temp-Chat gelöscht",
   "预热已发送（%s）": "Erfolgreich (%s)",
   "上下文压缩建议": "Kontext-Komprimierung empfohlen",
-  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Meldet bei hohem Kontext oder Leerlauf; tippen für Modus & Schwellenwerte"
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Meldet bei hohem Kontext oder Leerlauf; tippen für Modus & Schwellenwerte",
+  "标准": "Standard",
+  "正文": "Text",
+  "实时预览 · 当前设备气泡行宽": "Live-Vorschau · Aktuelle Blasenbreite",
+  "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Ziehe den Regler oder tippe auf eine Markierung, um Zeilenumbruch und Lesbarkeit live in der Blase zu prüfen.",
+  "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Hält Zeichen pro Zeile und Lesekomfort im Gleichgewicht und skaliert Fließtext und Codeblöcke proportional.",
+  "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Feine Stufen**: Sanfte Anpassung zwischen `100%` und `115%` ohne zu häufige Umbrüche.",
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Code synchron**: Festbreitenschrift skaliert proportional, sodass Logs und Diffs kompakt und klar bleiben."
 }

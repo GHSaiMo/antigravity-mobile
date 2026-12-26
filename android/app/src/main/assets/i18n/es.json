@@ -3806,5 +3806,12 @@
   "预热成功（%s）· 临时会话已清理": "Listo (%s) · Chat temporal borrado",
   "预热已发送（%s）": "Listo (%s)",
   "上下文压缩建议": "Compactación de contexto recomendada",
-  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Notifica con contexto alto o inactivo; toca para ajustar modo y umbrales"
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Notifica con contexto alto o inactivo; toca para ajustar modo y umbrales",
+  "标准": "Estándar",
+  "正文": "Texto",
+  "实时预览 · 当前设备气泡行宽": "Vista previa · Ancho de burbuja actual",
+  "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Arrastra el deslizador o toca una marca para ver en vivo el ajuste de línea y la lectura dentro de la burbuja.",
+  "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Equilibra caracteres por línea y comodidad visual, ajustando texto y bloques de código en proporción.",
+  "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Pasos finos**: Ajusta con suavidad entre `100%` y `115%` sin saturar los saltos de línea.",
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Código sincronizado**: La fuente monoespaciada escala en proporción para mantener claros logs y diffs."
 }

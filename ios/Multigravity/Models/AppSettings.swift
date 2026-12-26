@@ -764,11 +764,48 @@ public final class AppSettings {
 
     public enum FontSizeScale: String, CaseIterable, Identifiable, Sendable {
         case compact = "compact"
+        case scale95 = "scale95"
         case standard = "standard"
+        case scale105 = "scale105"
+        case scale110 = "scale110"
         case comfortable = "comfortable"
+        case scale120 = "scale120"
+        case scale125 = "scale125"
         case large = "large"
 
         public var id: String { rawValue }
+
+        public var percent: Int {
+            switch self {
+            case .compact: return 90
+            case .scale95: return 95
+            case .standard: return 100
+            case .scale105: return 105
+            case .scale110: return 110
+            case .comfortable: return 115
+            case .scale120: return 120
+            case .scale125: return 125
+            case .large: return 130
+            }
+        }
+
+        public var stepIndex: Int {
+            Self.allCases.firstIndex(of: self) ?? 2
+        }
+
+        public static func from(stepIndex: Int) -> FontSizeScale {
+            let cases = Self.allCases
+            let clamped = max(0, min(cases.count - 1, stepIndex))
+            return cases[clamped]
+        }
+
+        public static func fromPersisted(_ raw: String?) -> FontSizeScale {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+                return .standard
+            }
+            if trimmed == "default" { return .standard }
+            return FontSizeScale(rawValue: trimmed) ?? .standard
+        }
 
         public var displayName: String {
             switch self {
@@ -776,23 +813,25 @@ public final class AppSettings {
             case .standard: return String(localized: "标准 (100%)")
             case .comfortable: return String(localized: "舒适 (115%)")
             case .large: return String(localized: "大号 (130%)")
+            case .scale95, .scale105, .scale110, .scale120, .scale125:
+                return "\(percent)%"
             }
         }
 
         public var bodyScale: CGFloat {
-            switch self {
-            case .compact: return 0.90
-            case .standard: return 1.00
-            case .comfortable: return 1.15
-            case .large: return 1.30
-            }
+            CGFloat(percent) / 100.0
         }
 
         public var codeScale: CGFloat {
             switch self {
             case .compact: return 0.88
+            case .scale95: return 0.94
             case .standard: return 1.00
+            case .scale105: return 1.04
+            case .scale110: return 1.08
             case .comfortable: return 1.12
+            case .scale120: return 1.16
+            case .scale125: return 1.20
             case .large: return 1.24
             }
         }
@@ -2549,8 +2588,8 @@ public final class AppSettings {
         self.shareCardSkinID = UserDefaults.standard.string(forKey: shareCardSkinKey) ?? "auto"
         self.displayCurrency = DisplayCurrencyFormatter.normalize(UserDefaults.standard.string(forKey: displayCurrencyKey))
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""
-        let savedScale = UserDefaults.standard.string(forKey: fontSizeScaleKey) ?? "standard"
-        self.fontSizeScale = FontSizeScale(rawValue: savedScale) ?? .standard
+        let savedScale = UserDefaults.standard.string(forKey: fontSizeScaleKey)
+        self.fontSizeScale = FontSizeScale.fromPersisted(savedScale)
         let savedSortOrder = UserDefaults.standard.string(forKey: conversationSortOrderKey) ?? ConversationSortOrder.recent.rawValue
         self.conversationSortOrder = ConversationSortOrder(rawValue: savedSortOrder) ?? .recent
         let defaults = UserDefaults.standard

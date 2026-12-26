@@ -671,14 +671,21 @@ public struct SettingsSheet: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
-                    Picker("字号缩放", selection: $settings.fontSizeScale) {
-                        ForEach(AppSettings.FontSizeScale.allCases) { scale in
-                            Text(scale.displayName).tag(scale)
+                    NavigationLink {
+                        FontSizeSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("字号缩放")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(settings.fontSizeScale.displayName)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: settings.fontSizeScale) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
                     NavigationLink {
@@ -1655,6 +1662,7 @@ extension SettingsSheet {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
+                ("fontSize", String(localized: "字号缩放"), "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小"),
                 ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标"),
                 ("chatInterface", String(localized: "对话界面"), "chat interface bubble color style indigo gray blue iceblue sage teal warm task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
                 ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认"),
@@ -1702,6 +1710,10 @@ extension SettingsSheet {
                         }
                         .onChange(of: settings.tabletDesktopWorkbenchEnabled) { _, _ in
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                    case "fontSize":
+                        NavigationLink(item.title) {
+                            FontSizeSettingsView()
                         }
                     case "homeList":
                         NavigationLink(item.title) {

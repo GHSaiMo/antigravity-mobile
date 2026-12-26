@@ -653,11 +653,17 @@ fun SettingsSheet(
 
                         val isLockedPushEditor = page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && pushEditorBusy
                         val dragModifier = if (isTop && lastIndex > 0 && !isLockedPushEditor) {
-                            Modifier.pointerInput(page, widthPx, navIsRtl) {
+                            Modifier.pointerInput(page, widthPx, heightPx, navIsRtl) {
                                 var totalDragX = 0f
+                                var swipeAllowed = true
                                 detectHorizontalDragGestures(
-                                    onDragStart = { totalDragX = 0f },
+                                    onDragStart = { startOffset ->
+                                        totalDragX = 0f
+                                        // On FONT_SIZE subpage, never steal horizontal drags from the bottom slider dock
+                                        swipeAllowed = (page != SettingsSubpage.FONT_SIZE) || (startOffset.y < heightPx * 0.58f)
+                                    },
                                     onHorizontalDrag = { change, dragAmount ->
+                                        if (!swipeAllowed) return@detectHorizontalDragGestures
                                         val nextDrag = (totalDragX + dragAmount * navDirSign).coerceIn(0f, widthPx)
                                         if (nextDrag > 0f || totalDragX > 0f) {
                                             change.consume()
@@ -671,6 +677,10 @@ fun SettingsSheet(
                                         }
                                     },
                                     onDragEnd = {
+                                        if (!swipeAllowed) {
+                                            totalDragX = 0f
+                                            return@detectHorizontalDragGestures
+                                        }
                                         if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
                                             commitPopAnimated(fromProgress = (totalDragX / widthPx).coerceIn(0f, 1f))
                                         } else {
@@ -685,6 +695,7 @@ fun SettingsSheet(
                                     },
                                     onDragCancel = {
                                         totalDragX = 0f
+                                        swipeAllowed = true
                                         sheetScope.launch {
                                             popProgress.animateTo(
                                                 targetValue = 0f,
@@ -844,6 +855,7 @@ fun SettingsSheet(
                                             onThemeModeChange = onThemeModeChange,
                                             onOpenPairedHosts = { openSubpage(SettingsSubpage.PAIRED_HOSTS) },
                                             onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
+                                            onOpenFontSize = { openSubpage(SettingsSubpage.FONT_SIZE) },
                                             onOpenHomeList = { openSubpage(SettingsSubpage.HOME_LIST) },
                                             onOpenChatInterface = { openSubpage(SettingsSubpage.CHAT_INTERFACE) },
                                             onOpenInputInteraction = { openSubpage(SettingsSubpage.INPUT_INTERACTION) },
@@ -944,6 +956,9 @@ fun SettingsSheet(
                                             onProbeUpstreamLaunch = onProbeUpstreamLaunch,
                                             onLaunchUpstream = onLaunchUpstream,
                                             onUpstreamLaunched = onUpstreamLaunched
+                                        )
+                                        SettingsSubpage.FONT_SIZE -> FontSizeSubpageContent(
+                                            prefs = prefs
                                         )
                                         SettingsSubpage.HOME_LIST -> HomeListSubpageContent(
                                             prefs = prefs,

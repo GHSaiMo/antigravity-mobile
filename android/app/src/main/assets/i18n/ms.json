@@ -3806,5 +3806,12 @@
   "预热成功（%s）· 临时会话已清理": "Berjaya (%s) · Sembang sementara dipadam",
   "预热已发送（%s）": "Berjaya (%s)",
   "上下文压缩建议": "Cadangan Pemadatan Konteks",
-  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Beritahu apabila konteks tinggi atau melahu; ketik untuk tetapkan mod & ambang"
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Beritahu apabila konteks tinggi atau melahu; ketik untuk tetapkan mod & ambang",
+  "标准": "Standard",
+  "正文": "Teks",
+  "实时预览 · 当前设备气泡行宽": "Pratonton Langsung · Lebar Gelembung",
+  "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Seret peluncur atau ketik tanda untuk pratonton pembalutan baris dan keselesaan bacaan dalam gelembung.",
+  "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Mengimbangi bilangan aksara setiap baris dan keselesaan bacaan, melaraskan teks dan blok kod secara berkadar.",
+  "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Langkah halus**: Laras dengan lancar antara `100%` dan `115%` tanpa pembalutan baris terlalu padat.",
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas."
 }

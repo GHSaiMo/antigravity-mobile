@@ -1173,10 +1173,11 @@ class PreferencesManager internal constructor(
 
 
     var fontSizeScale: String
-        get() = prefs.getString(KEY_FONT_SIZE_SCALE, "standard") ?: "standard"
+        get() = normalizeFontSizeScale(prefs.getString(KEY_FONT_SIZE_SCALE, "standard"))
         set(value) {
-            prefs.edit().putString(KEY_FONT_SIZE_SCALE, value).apply()
-            _fontSizeScaleFlow.value = value
+            val normalized = normalizeFontSizeScale(value)
+            prefs.edit().putString(KEY_FONT_SIZE_SCALE, normalized).apply()
+            _fontSizeScaleFlow.value = normalized
         }
 
     internal val _fontSizeScaleFlow = MutableStateFlow(fontSizeScale)
@@ -1878,19 +1879,52 @@ class PreferencesManager internal constructor(
             return "$scheme$authority"
         }
 
-        fun bodyScaleFactor(scale: String): Float = when (scale) {
-            "compact" -> 0.90f
-            "comfortable" -> 1.15f
-            "large" -> 1.30f
-            else -> 1.0f
+        data class FontScaleStep(
+            val key: String,
+            val percent: Int,
+            val bodyScale: Float,
+            val codeScale: Float
+        )
+
+        val FONT_SIZE_SCALE_STEPS: List<FontScaleStep> = listOf(
+            FontScaleStep("compact", 90, 0.90f, 0.88f),
+            FontScaleStep("scale95", 95, 0.95f, 0.94f),
+            FontScaleStep("standard", 100, 1.00f, 1.00f),
+            FontScaleStep("scale105", 105, 1.05f, 1.04f),
+            FontScaleStep("scale110", 110, 1.10f, 1.08f),
+            FontScaleStep("comfortable", 115, 1.15f, 1.12f),
+            FontScaleStep("scale120", 120, 1.20f, 1.16f),
+            FontScaleStep("scale125", 125, 1.25f, 1.20f),
+            FontScaleStep("large", 130, 1.30f, 1.24f)
+        )
+
+        const val FONT_SIZE_BASELINE_INDEX: Int = 2
+
+        fun normalizeFontSizeScale(scale: String?): String {
+            val trimmed = scale?.trim().orEmpty()
+            if (trimmed.isEmpty() || trimmed == "default") return "standard"
+            return if (FONT_SIZE_SCALE_STEPS.any { it.key == trimmed }) trimmed else "standard"
         }
 
-        fun codeScaleFactor(scale: String): Float = when (scale) {
-            "compact" -> 0.88f
-            "comfortable" -> 1.12f
-            "large" -> 1.24f
-            else -> 1.0f
+        fun fontScaleStep(scale: String): FontScaleStep {
+            val normalized = normalizeFontSizeScale(scale)
+            return FONT_SIZE_SCALE_STEPS.firstOrNull { it.key == normalized }
+                ?: FONT_SIZE_SCALE_STEPS[FONT_SIZE_BASELINE_INDEX]
         }
+
+        fun fontScaleIndex(scale: String): Int {
+            val normalized = normalizeFontSizeScale(scale)
+            val idx = FONT_SIZE_SCALE_STEPS.indexOfFirst { it.key == normalized }
+            return if (idx >= 0) idx else FONT_SIZE_BASELINE_INDEX
+        }
+
+        fun fontScaleKeyForIndex(index: Int): String {
+            return FONT_SIZE_SCALE_STEPS[index.coerceIn(0, FONT_SIZE_SCALE_STEPS.lastIndex)].key
+        }
+
+        fun bodyScaleFactor(scale: String): Float = fontScaleStep(scale).bodyScale
+
+        fun codeScaleFactor(scale: String): Float = fontScaleStep(scale).codeScale
 
         @Volatile
         internal var sharedInstance: PreferencesManager? = null

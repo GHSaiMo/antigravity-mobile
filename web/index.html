@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=38"></script>
+  <script src="/js/boot.js?v=39"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=142" />
+  <link rel="stylesheet" href="/style.css?v=143" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -874,15 +874,13 @@
                 <option value="ms" data-i18n-skip="1">Bahasa Melayu</option>
               </select>
             </div>
-            <div class="ios-cell between">
-              <span class="cell-label">界面与代码字号</span>
-              <select id="settings-font-size-scale" aria-label="界面与代码字号" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px;">
-                <option value="compact">紧凑 (90%)</option>
-                <option value="default" selected>标准 (100%)</option>
-                <option value="comfortable">舒适 (115%)</option>
-                <option value="large">大号 (130%)</option>
-              </select>
-            </div>
+            <button id="btn-open-font-size-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小">
+              <span class="cell-label" data-i18n="字号缩放">字号缩放</span>
+              <span class="settings-nav-trailing">
+                <span id="settings-font-size-summary" class="cell-value">标准 (100%)</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
             <button id="btn-open-home-list-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="home interface home list title quota group workspace folder collapse status filter overflow git branch badge pace cursor 首页 界面 列表 标题 配额 分组 工作区 折叠 状态 筛选 分支 标签 堆积抽屉 配额条 匀速 刻度">
               <span class="cell-label" data-i18n="首页界面">首页界面</span>
               <span class="settings-nav-trailing">
@@ -968,6 +966,68 @@
           </div>
         </div>
         <div id="settings-sub-body" class="sheet-body settings-page settings-page-sub">
+          <div id="settings-sub-font-size" class="font-scale-subpage hidden">
+            <div class="font-scale-preview-canvas">
+              <div class="font-scale-preview-caption" data-i18n="实时预览 · 当前设备气泡行宽">实时预览 · 当前设备气泡行宽</div>
+              <div class="message-row user">
+                <div class="bubble font-scale-preview-user-bubble" data-i18n="拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。">拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。</div>
+              </div>
+              <div class="message-row agent">
+                <div class="bubble font-scale-preview-agent-bubble">
+                  <div class="markdown-body">
+                    <p data-i18n="当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。">当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。</p>
+                    <ul class="ios-list">
+                      <li id="font-scale-preview-li-1"></li>
+                      <li id="font-scale-preview-li-2"></li>
+                    </ul>
+                    <div class="code-block-card font-scale-preview-code-wrap">
+                      <div class="code-block-header">
+                        <span class="code-block-lang" data-i18n-skip="1"><span class="code-block-dot" style="background:#3178c6;"></span>TypeScript</span>
+                      </div>
+                      <pre class="code-block-pre"><code data-i18n-skip="1">const bodySize = 15.0 * bodyScale;
+const codeSize = 13.0 * codeScale;</code></pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="font-scale-slider-dock">
+              <div class="font-scale-dock-header">
+                <div class="font-scale-dock-readout">
+                  <span id="font-scale-current-pct" class="font-scale-pct">100%</span>
+                  <span id="font-scale-metrics" class="font-scale-metrics">正文 15.0px · 代码 13.0px</span>
+                </div>
+                <button id="btn-font-scale-reset" class="font-scale-reset-btn hidden" type="button" data-i18n="恢复默认">恢复默认</button>
+              </div>
+              <div class="font-scale-slider-row">
+                <button id="btn-font-scale-dec" class="font-scale-step-btn font-scale-step-small" type="button" aria-label="缩小字号" data-i18n-skip="1">A</button>
+                <div class="font-scale-track-wrap" id="font-scale-track-wrap">
+                  <div class="font-scale-track-base"></div>
+                  <div class="font-scale-track-fill" id="font-scale-track-fill"></div>
+                  <div class="font-scale-ticks" id="font-scale-ticks" aria-hidden="true"></div>
+                  <div class="font-scale-thumb" id="font-scale-thumb" aria-hidden="true"></div>
+                  <input
+                    type="range"
+                    id="settings-font-size-slider"
+                    class="font-scale-range-input"
+                    min="0"
+                    max="8"
+                    step="1"
+                    value="2"
+                    aria-label="字号缩放"
+                  />
+                </div>
+                <button id="btn-font-scale-inc" class="font-scale-step-btn font-scale-step-large" type="button" aria-label="放大字号" data-i18n-skip="1">A</button>
+              </div>
+              <div class="font-scale-anchors" id="font-scale-anchors">
+                <button type="button" class="font-scale-anchor" data-step-index="0" style="--anchor-idx: 0;" data-i18n-skip="1">90%</button>
+                <button type="button" class="font-scale-anchor is-baseline" data-step-index="2" style="--anchor-idx: 2;" data-i18n="标准">标准</button>
+                <button type="button" class="font-scale-anchor" data-step-index="5" style="--anchor-idx: 5;" data-i18n-skip="1">115%</button>
+                <button type="button" class="font-scale-anchor" data-step-index="8" style="--anchor-idx: 8;" data-i18n-skip="1">130%</button>
+              </div>
+            </div>
+          </div>
+
           <div id="settings-sub-home-list" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="标题与配额">标题与配额</div>
             <div class="ios-grouped-section compact-subpanel">
@@ -2716,7 +2776,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=81"></script>
+  <script defer src="/js/i18n.js?v=82"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=8"></script>
@@ -2743,10 +2803,10 @@
   <script defer src="/js/subagents.js?v=9"></script>
   <script defer src="/js/swarm.js?v=17"></script>
   <script defer src="/js/phase3.js?v=48"></script>
-  <script defer src="/js/v233.js?v=36"></script>
+  <script defer src="/js/v233.js?v=37"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=7"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=114"></script>
+  <script defer src="/js/init.js?v=115"></script>
 </body>
 </html>

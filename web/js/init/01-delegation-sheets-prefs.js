@@ -1172,28 +1172,173 @@ function initApp() {
     });
   }
 
-  // Font Size Scale in Settings (Antigravity 2.31+)
-  const fontSelect = document.getElementById("settings-font-size-scale");
-  const applyFontScaleClass = (scale) => {
-    document.body.classList.remove("font-compact", "font-comfortable", "font-large");
-    if (scale === "compact") document.body.classList.add("font-compact");
-    else if (scale === "comfortable") document.body.classList.add("font-comfortable");
-    else if (scale === "large") document.body.classList.add("font-large");
+  // Font Size Scale in Settings (9-tier 5% stepped preview slider: 90%..130%)
+  const FONT_SCALE_STEPS = [
+    { key: "compact", percent: 90, body: 0.90, code: 0.88, bodyClass: "font-compact", labelKey: "紧凑 (90%)" },
+    { key: "scale95", percent: 95, body: 0.95, code: 0.94, bodyClass: "font-scale-95", labelKey: null },
+    { key: "default", percent: 100, body: 1.00, code: 1.00, bodyClass: null, labelKey: "标准 (100%)" },
+    { key: "scale105", percent: 105, body: 1.05, code: 1.04, bodyClass: "font-scale-105", labelKey: null },
+    { key: "scale110", percent: 110, body: 1.10, code: 1.08, bodyClass: "font-scale-110", labelKey: null },
+    { key: "comfortable", percent: 115, body: 1.15, code: 1.12, bodyClass: "font-comfortable", labelKey: "舒适 (115%)" },
+    { key: "scale120", percent: 120, body: 1.20, code: 1.16, bodyClass: "font-scale-120", labelKey: null },
+    { key: "scale125", percent: 125, body: 1.25, code: 1.20, bodyClass: "font-scale-125", labelKey: null },
+    { key: "large", percent: 130, body: 1.30, code: 1.24, bodyClass: "font-large", labelKey: "大号 (130%)" }
+  ];
+  const FONT_SCALE_BASELINE_IDX = 2;
+  const FONT_SCALE_ALL_CLASSES = ["font-scaled", "font-compact", "font-scale-95", "font-scale-105", "font-scale-110", "font-comfortable", "font-scale-120", "font-scale-125", "font-large"];
+
+  const normalizeFontScaleKey = (raw) => {
+    const val = String(raw || "").trim();
+    if (!val || val === "standard") return "default";
+    return FONT_SCALE_STEPS.some((s) => s.key === val) ? val : "default";
   };
-  let rawSavedFontScale = "default";
-  try { rawSavedFontScale = localStorage.getItem("antigravity_font_scale") || "default"; } catch (_) {}
-  const savedFontScale = ["compact", "default", "comfortable", "large"].includes(rawSavedFontScale)
-    ? rawSavedFontScale
-    : "default";
-  applyFontScaleClass(savedFontScale);
-  if (fontSelect) {
-    fontSelect.value = savedFontScale;
-    fontSelect.addEventListener("change", (e) => {
-      const val = e.target.value;
-      try { localStorage.setItem("antigravity_font_scale", val); } catch (_) {}
-      applyFontScaleClass(val);
+
+  const getFontScaleStepByKey = (key) => {
+    const norm = normalizeFontScaleKey(key);
+    return FONT_SCALE_STEPS.find((s) => s.key === norm) || FONT_SCALE_STEPS[FONT_SCALE_BASELINE_IDX];
+  };
+
+  const getFontScaleIndex = (key) => {
+    const norm = normalizeFontScaleKey(key);
+    const idx = FONT_SCALE_STEPS.findIndex((s) => s.key === norm);
+    return idx >= 0 ? idx : FONT_SCALE_BASELINE_IDX;
+  };
+
+  const trFontText = (key) => (typeof t === "function" ? t(key) : key);
+
+  const renderInlinePreviewMarkdown = (rawText) => {
+    const escaped = String(rawText || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/^\s*-\s+/, "");
+    return escaped
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+  };
+
+  const fontSlider = document.getElementById("settings-font-size-slider");
+  const fontSummaryEl = document.getElementById("settings-font-size-summary");
+  const fontPctEl = document.getElementById("font-scale-current-pct");
+  const fontMetricsEl = document.getElementById("font-scale-metrics");
+  const fontResetBtn = document.getElementById("btn-font-scale-reset");
+  const fontDecBtn = document.getElementById("btn-font-scale-dec");
+  const fontIncBtn = document.getElementById("btn-font-scale-inc");
+  const fontFillEl = document.getElementById("font-scale-track-fill");
+  const fontThumbEl = document.getElementById("font-scale-thumb");
+  const fontTicksEl = document.getElementById("font-scale-ticks");
+  const fontLi1El = document.getElementById("font-scale-preview-li-1");
+  const fontLi2El = document.getElementById("font-scale-preview-li-2");
+
+  if (fontTicksEl && fontTicksEl.childElementCount === 0) {
+    FONT_SCALE_STEPS.forEach((_, idx) => {
+      const tick = document.createElement("span");
+      tick.className = "font-scale-tick" + (idx === FONT_SCALE_BASELINE_IDX ? " is-baseline" : "");
+      tick.dataset.tickIndex = String(idx);
+      tick.style.setProperty("--tick-frac", String(idx / (FONT_SCALE_STEPS.length - 1)));
+      fontTicksEl.appendChild(tick);
     });
   }
+
+  let currentFontScaleKey = "default";
+  try { currentFontScaleKey = normalizeFontScaleKey(localStorage.getItem("antigravity_font_scale")); } catch (_) {}
+
+  const syncFontScalePreviewText = () => {
+    if (fontLi1El) {
+      fontLi1El.innerHTML = renderInlinePreviewMarkdown(
+        trFontText("- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。")
+      );
+    }
+    if (fontLi2El) {
+      fontLi2El.innerHTML = renderInlinePreviewMarkdown(
+        trFontText("- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。")
+      );
+    }
+  };
+
+  const syncFontScaleUI = (key = currentFontScaleKey) => {
+    const step = getFontScaleStepByKey(key);
+    const idx = getFontScaleIndex(step.key);
+    const frac = idx / (FONT_SCALE_STEPS.length - 1);
+    const bodyPx = (Math.round(15.0 * step.body * 10) / 10).toFixed(1);
+    const codePx = (Math.round(13.0 * step.code * 10) / 10).toFixed(1);
+
+    if (fontSummaryEl) {
+      fontSummaryEl.textContent = step.labelKey ? trFontText(step.labelKey) : `${step.percent}%`;
+    }
+    if (fontPctEl) fontPctEl.textContent = `${step.percent}%`;
+    if (fontMetricsEl) {
+      fontMetricsEl.textContent = `${trFontText("正文")} ${bodyPx}px · ${trFontText("代码")} ${codePx}px`;
+    }
+    if (fontResetBtn) fontResetBtn.classList.toggle("hidden", step.key === "default");
+    if (fontSlider) {
+      fontSlider.value = String(idx);
+      fontSlider.setAttribute("aria-valuetext", `${step.percent}%`);
+    }
+    if (fontDecBtn) fontDecBtn.disabled = idx <= 0;
+    if (fontIncBtn) fontIncBtn.disabled = idx >= FONT_SCALE_STEPS.length - 1;
+    if (fontFillEl) fontFillEl.style.setProperty("--slider-frac", String(frac));
+    if (fontThumbEl) fontThumbEl.style.setProperty("--slider-frac", String(frac));
+    if (fontTicksEl) {
+      fontTicksEl.querySelectorAll(".font-scale-tick").forEach((el) => {
+        const ti = Number(el.dataset.tickIndex || 0);
+        el.classList.toggle("is-passed", ti <= idx);
+      });
+    }
+    syncFontScalePreviewText();
+  };
+
+  const applyFontScale = (scaleKey, { persist = false } = {}) => {
+    const step = getFontScaleStepByKey(scaleKey);
+    currentFontScaleKey = step.key;
+    document.body.classList.remove(...FONT_SCALE_ALL_CLASSES);
+    if (step.key !== "default") {
+      document.body.classList.add("font-scaled");
+      if (step.bodyClass) document.body.classList.add(step.bodyClass);
+      document.body.style.setProperty("--mgy-body-scale", String(step.body));
+      document.body.style.setProperty("--mgy-code-scale", String(step.code));
+    } else {
+      document.body.style.removeProperty("--mgy-body-scale");
+      document.body.style.removeProperty("--mgy-code-scale");
+    }
+    if (persist) {
+      try { localStorage.setItem("antigravity_font_scale", step.key); } catch (_) {}
+    }
+    syncFontScaleUI(step.key);
+  };
+
+  const applyFontScaleByIndex = (idx, persist = true) => {
+    const clamped = Math.max(0, Math.min(FONT_SCALE_STEPS.length - 1, Math.round(Number(idx) || 0)));
+    applyFontScale(FONT_SCALE_STEPS[clamped].key, { persist });
+  };
+
+  applyFontScale(currentFontScaleKey, { persist: false });
+
+  if (fontSlider) {
+    fontSlider.addEventListener("input", (e) => applyFontScaleByIndex(e.target.value, true));
+    fontSlider.addEventListener("change", (e) => applyFontScaleByIndex(e.target.value, true));
+  }
+  fontDecBtn?.addEventListener("click", () => applyFontScaleByIndex(getFontScaleIndex(currentFontScaleKey) - 1, true));
+  fontIncBtn?.addEventListener("click", () => applyFontScaleByIndex(getFontScaleIndex(currentFontScaleKey) + 1, true));
+  fontResetBtn?.addEventListener("click", () => applyFontScale("default", { persist: true }));
+  document.querySelectorAll("#font-scale-anchors .font-scale-anchor").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetIdx = Number(btn.getAttribute("data-step-index"));
+      if (Number.isFinite(targetIdx)) applyFontScaleByIndex(targetIdx, true);
+    });
+  });
+  window.addEventListener("mgy:languagechange", () => syncFontScaleUI(currentFontScaleKey));
+  window.addEventListener("storage", (e) => {
+    if (e.key === "antigravity_font_scale") {
+      applyFontScale(e.newValue, { persist: false });
+    }
+  });
+  window.MgyFontScale = {
+    steps: FONT_SCALE_STEPS,
+    getKey: () => currentFontScaleKey,
+    apply: (key, opts) => applyFontScale(key, opts || { persist: true }),
+    syncUI: () => syncFontScaleUI(currentFontScaleKey)
+  };
 
   // File Preview, Download & Upload Size Limits (synced with /gateway/file-limits, 64MB relay cap enforced server-side)
   const maxPreviewSelect = document.getElementById("settings-max-preview-mb");

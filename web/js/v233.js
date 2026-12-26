@@ -276,6 +276,7 @@
   function openSettingsSubpage(kind, opts = null) {
     const prevSubpage = activeSettingsSubpage;
     activeSettingsSubpage =
+      kind === "fontSize" ||
       kind === "homeList" ||
       kind === "chatInterface" ||
       kind === "inputInteraction" ||
@@ -307,6 +308,7 @@
     const viewport = document.getElementById("settings-pages-viewport");
     const mainBody = document.getElementById("settings-main-body");
     const subBody = document.getElementById("settings-sub-body");
+    const subFontSize = document.getElementById("settings-sub-font-size");
     const subHomeList = document.getElementById("settings-sub-home-list");
     const subChatInterface = document.getElementById("settings-sub-chat-interface");
     const subInputInteraction = document.getElementById("settings-sub-input-interaction");
@@ -352,11 +354,13 @@
       headerMain?.classList.remove("hidden");
       headerSub?.classList.add("hidden");
       viewport?.classList.remove("subpage-active");
+      subBody?.classList.remove("font-size-subpage-active");
       hostRefreshBtn?.classList.add("hidden");
       subCloseBtn?.classList.remove("hidden");
       return;
     }
 
+    subFontSize?.classList.add("hidden");
     subHomeList?.classList.add("hidden");
     subChatInterface?.classList.add("hidden");
     subInputInteraction?.classList.add("hidden");
@@ -377,6 +381,7 @@
     headerMain?.classList.add("hidden");
     headerSub?.classList.remove("hidden");
     viewport?.classList.add("subpage-active");
+    subBody?.classList.toggle("font-size-subpage-active", activeSettingsSubpage === "fontSize");
     if (subBody) subBody.scrollTop = 0;
 
     if (subBackLabel) {
@@ -384,7 +389,11 @@
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
     }
 
-    if (activeSettingsSubpage === "homeList") {
+    if (activeSettingsSubpage === "fontSize") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("字号缩放") : "字号缩放";
+      subFontSize?.classList.remove("hidden");
+      window.MgyFontScale?.syncUI?.();
+    } else if (activeSettingsSubpage === "homeList") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("首页界面") : "首页界面";
       subHomeList?.classList.remove("hidden");
     } else if (activeSettingsSubpage === "chatInterface") {
@@ -464,6 +473,7 @@
     }
     if (subTitle) {
       const titleMap = {
+        fontSize: "字号缩放",
         homeList: "首页界面",
         chatInterface: "对话界面",
         inputInteraction: "输入与交互",
@@ -500,6 +510,10 @@
 
     subBody.addEventListener("touchstart", (e) => {
       if (!activeSettingsSubpage || e.touches.length !== 1) return;
+      if (e.target && typeof e.target.closest === "function" && e.target.closest(".font-scale-slider-dock")) {
+        rejected = true;
+        return;
+      }
       const touch = e.touches[0];
       startX = touch.clientX;
       startY = touch.clientY;
@@ -614,6 +628,7 @@
         if (mode) applyTheme(mode);
       });
     });
+    document.getElementById("btn-open-font-size-settings")?.addEventListener("click", () => openSettingsSubpage("fontSize"));
     document.getElementById("btn-open-home-list-settings")?.addEventListener("click", () => openSettingsSubpage("homeList"));
     document.getElementById("btn-open-chat-interface-settings")?.addEventListener("click", () => openSettingsSubpage("chatInterface"));
     document.getElementById("btn-open-input-interaction-settings")?.addEventListener("click", () => openSettingsSubpage("inputInteraction"));

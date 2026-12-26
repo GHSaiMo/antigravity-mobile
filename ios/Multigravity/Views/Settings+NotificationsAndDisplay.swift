@@ -1459,6 +1459,274 @@ struct ChatInterfaceSettingsView: View {
     }
 }
 
+// MARK: - 字号缩放实时预览二级页（9 档 5% 离散刻度滑块）
+
+struct FontSizeSettingsView: View {
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var settings = AppSettings.shared
+
+    private var steps: [AppSettings.FontSizeScale] {
+        AppSettings.FontSizeScale.allCases
+    }
+
+    private var baselineIndex: Int {
+        AppSettings.FontSizeScale.standard.stepIndex
+    }
+
+    private func formatRoundedTenth(_ value: CGFloat) -> String {
+        let rounded = (Double(value) * 10.0).rounded() / 10.0
+        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+    }
+
+    private var previewUserMessage: ChatMessage {
+        ChatMessage(
+            id: "font-preview-user",
+            sender: .user,
+            content: String(localized: "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。")
+        )
+    }
+
+    private var previewAgentMessage: ChatMessage {
+        let lead = String(localized: "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。")
+        let bullet1 = String(localized: "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。")
+        let bullet2 = String(localized: "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。")
+        let snippet = """
+        ```swift
+        let bodySize = 15.0 * bodyScale
+        let codeSize = 12.0 * codeScale
+        ```
+        """
+        return ChatMessage(
+            id: "font-preview-agent",
+            sender: .agent,
+            content: "\(lead)\n\n\(bullet1)\n\(bullet2)\n\n\(snippet)"
+        )
+    }
+
+    private func selectStep(_ index: Int) {
+        let target = AppSettings.FontSizeScale.from(stepIndex: index)
+        guard target != settings.fontSizeScale else { return }
+        settings.fontSizeScale = target
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    var body: some View {
+        let scale = settings.fontSizeScale
+        let selectedIdx = scale.stepIndex
+        let bodyPt = formatRoundedTenth(15.0 * scale.bodyScale)
+        let codePt = formatRoundedTenth(12.0 * scale.codeScale)
+        let bodyLabel = String(localized: "正文")
+        let codeLabel = String(localized: "代码")
+
+        GeometryReader { geo in
+            let agentMarkdownWidth = max(geo.size.width - 88, 200)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Text("实时预览 · 当前设备气泡行宽")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 12)
+
+                        MessageBubbleView(message: previewUserMessage)
+                        MessageBubbleView(message: previewAgentMessage)
+                    }
+                    .padding(.bottom, 20)
+                    .environment(\.markdownAvailableWidth, agentMarkdownWidth)
+                    .environment(\.inlineSelectionEnabled, false)
+                    .allowsHitTesting(false)
+                }
+                .background(Color(uiColor: .systemBackground))
+
+                Divider()
+
+                VStack(spacing: 12) {
+                    HStack(alignment: .center, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(scale.percent)%")
+                                .font(.title3.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                            Text("\(bodyLabel) \(bodyPt)pt · \(codeLabel) \(codePt)pt")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        Spacer(minLength: 8)
+                        if scale != .standard {
+                            Button {
+                                settings.fontSizeScale = .standard
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            } label: {
+                                Text("恢复默认")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.indigo)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.indigo.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            selectStep(selectedIdx - 1)
+                        } label: {
+                            Text("A")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(selectedIdx > 0 ? Color.secondary : Color.secondary.opacity(0.35))
+                                .frame(width: 26, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(selectedIdx <= 0)
+
+                        SteppedFontSizeSlider(
+                            stepCount: steps.count,
+                            selectedIndex: selectedIdx,
+                            baselineIndex: baselineIndex,
+                            isRTL: layoutDirection == .rightToLeft,
+                            onSelectIndex: { selectStep($0) }
+                        )
+                        .accessibilityLabel(Text("字号缩放"))
+                        .accessibilityValue(Text("\(scale.percent)%"))
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: selectStep(selectedIdx + 1)
+                            case .decrement: selectStep(selectedIdx - 1)
+                            @unknown default: break
+                            }
+                        }
+
+                        Button {
+                            selectStep(selectedIdx + 1)
+                        } label: {
+                            Text("A")
+                                .font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(selectedIdx < steps.count - 1 ? Color.primary : Color.secondary.opacity(0.35))
+                                .frame(width: 26, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(selectedIdx >= steps.count - 1)
+                    }
+
+                    GeometryReader { labelGeo in
+                        let thumbInset: CGFloat = 13
+                        let usable = max(1, labelGeo.size.width - thumbInset * 2)
+                        let maxStep = CGFloat(max(1, steps.count - 1))
+                        let anchors: [(Int, String)] = [
+                            (0, "90%"),
+                            (baselineIndex, String(localized: "标准")),
+                            (5, "115%"),
+                            (steps.count - 1, "130%")
+                        ]
+                        ZStack(alignment: .topLeading) {
+                            ForEach(anchors, id: \.0) { idx, label in
+                                let rawFrac = CGFloat(idx) / maxStep
+                                let visualFrac = (layoutDirection == .rightToLeft) ? (1 - rawFrac) : rawFrac
+                                let x = thumbInset + usable * visualFrac
+                                Text(label)
+                                    .font(.system(size: 11, weight: idx == baselineIndex ? .semibold : .regular).monospacedDigit())
+                                    .foregroundStyle(idx == baselineIndex ? Color.indigo : Color.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .position(x: x, y: 7)
+                                    .onTapGesture {
+                                        selectStep(idx)
+                                    }
+                            }
+                        }
+                    }
+                    .frame(height: 16)
+                    .padding(.horizontal, 36)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 18)
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground)
+                        .ignoresSafeArea(edges: .bottom)
+                )
+            }
+        }
+        .navigationTitle("字号缩放")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct SteppedFontSizeSlider: View {
+    let stepCount: Int
+    let selectedIndex: Int
+    let baselineIndex: Int
+    let isRTL: Bool
+    let onSelectIndex: (Int) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let thumbSize: CGFloat = 26
+            let horizontalInset = thumbSize / 2
+            let trackWidth = max(1, geo.size.width - thumbSize)
+            let maxStep = max(1, stepCount - 1)
+            let fraction = CGFloat(selectedIndex) / CGFloat(maxStep)
+            let visualFraction = isRTL ? (1 - fraction) : fraction
+            let thumbX = horizontalInset + trackWidth * visualFraction
+            let activeWidth = max(4, trackWidth * fraction)
+
+            ZStack(alignment: isRTL ? .trailing : .leading) {
+                Capsule()
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(height: 4)
+                    .padding(.horizontal, horizontalInset)
+
+                Capsule()
+                    .fill(Color.indigo)
+                    .frame(width: activeWidth, height: 4)
+                    .padding(isRTL ? .trailing : .leading, horizontalInset)
+
+                ForEach(0..<stepCount, id: \.self) { idx in
+                    let idxFrac = CGFloat(idx) / CGFloat(maxStep)
+                    let tickVisualFrac = isRTL ? (1 - idxFrac) : idxFrac
+                    let x = horizontalInset + trackWidth * tickVisualFrac
+                    let isBaseline = (idx == baselineIndex)
+                    let isPassed = (idx <= selectedIndex)
+                    Capsule()
+                        .fill(
+                            isBaseline
+                                ? Color.indigo.opacity(0.88)
+                                : (isPassed ? Color.indigo.opacity(0.55) : Color.secondary.opacity(0.35))
+                        )
+                        .frame(width: isBaseline ? 2.5 : 1.5, height: isBaseline ? 14 : 9)
+                        .position(x: x, y: geo.size.height / 2)
+                }
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: Color.black.opacity(0.22), radius: 3.5, x: 0, y: 1.5)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+                    )
+                    .position(x: thumbX, y: geo.size.height / 2)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let clampedX = min(max(value.location.x - horizontalInset, 0), trackWidth)
+                        let rawRatio = clampedX / trackWidth
+                        let logicalRatio = isRTL ? (1 - rawRatio) : rawRatio
+                        let snapped = Int((logicalRatio * CGFloat(maxStep)).rounded())
+                        onSelectIndex(max(0, min(maxStep, snapped)))
+                    }
+            )
+        }
+        .frame(height: 36)
+    }
+}
+
 // MARK: - 输入与交互二级页
 
 struct InputInteractionSettingsView: View {

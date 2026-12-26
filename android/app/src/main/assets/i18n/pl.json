@@ -3806,5 +3806,12 @@
   "预热成功（%s）· 临时会话已清理": "Gotowe (%s) · Czat temp. usunięty",
   "预热已发送（%s）": "Gotowe (%s)",
   "上下文压缩建议": "Zalecana kompakcja kontekstu",
-  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Powiadamia przy wysokim kontekście lub bezczynności; dotknij, aby ustawić tryb i progi"
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Powiadamia przy wysokim kontekście lub bezczynności; dotknij, aby ustawić tryb i progi",
+  "标准": "Standard",
+  "正文": "Tekst",
+  "实时预览 · 当前设备气泡行宽": "Podgląd na żywo · Szerokość dymka",
+  "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Przeciągnij suwak lub stuknij podziałkę, aby na żywo sprawdzić zawijanie wierszy i czytelność w dymku.",
+  "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Równoważy liczbę znaków w wierszu i komfort czytania, proporcjonalnie skalując tekst i bloki kodu.",
+  "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Płynne kroki**: Precyzyjna regulacja między `100%` a `115%` bez zbyt częstego łamania wierszy.",
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów."
 }
