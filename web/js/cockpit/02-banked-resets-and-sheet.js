@@ -721,7 +721,7 @@ function renderQuotaSheet(data) {
 
     const warmupWrap = document.getElementById("quota-warmup-wrap");
     if (warmupWrap) {
-      const isFreeTier = String(currentAcc?.subscription_tier || "").trim().toUpperCase() === "FREE";
+      const isFreeTier = String(data.current_account?.subscription_tier || "").trim().toUpperCase() === "FREE";
       loadAndRenderQuotaWarmupCard(warmupWrap, { isFreeTier });
     }
   }
@@ -830,7 +830,7 @@ function renderQuotaWarmupCard(container, state, opts = {}) {
       <div class="quota-warmup-inline">
         <span class="quota-autoswitch-sublabel">${escapeHtml(tr("每日最多触发"))}</span>
         <div class="quota-autoswitch-chips">
-          ${[1, 2, 3].map((n) => `<button type="button" class="quota-as-chip ${Number(cfg.max_triggers_per_day || 2) === n ? "active-teal" : ""}" data-wu-cap="${n}">${n} ${escapeHtml(tr("次"))}</button>`).join("")}
+          ${[1, 2, 3].map((n) => `<button type="button" class="quota-as-chip ${Number(cfg.max_triggers_per_day || 2) === n ? "active-teal" : ""}" data-wu-cap="${n}">${escapeHtml(tr(`${n} 次`))}</button>`).join("")}
         </div>
       </div>
 

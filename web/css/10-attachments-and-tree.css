@@ -974,7 +974,7 @@ a.ios-cell-button {
   justify-content: flex-end;
   gap: 7px;
   min-width: 0;
-  max-width: 58%;
+  max-width: 64%;
   flex-shrink: 1;
   margin-inline-start: auto;
 }
@@ -984,6 +984,31 @@ a.ios-cell-button {
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+}
+
+.alert-auto-compact-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.alert-auto-compact-row .compact-subtext {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.alert-auto-compact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.alert-auto-compact-value {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ios-secondary-label);
+  white-space: nowrap;
 }
 
 .settings-chevron {

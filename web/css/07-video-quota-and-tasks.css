@@ -1750,7 +1750,7 @@ body.font-scaled .markdown-body code:not(.code-block-pre code) {
   justify-content: flex-start;
 }
 .font-scale-preview-agent-bubble {
-  max-width: calc(100% - 20px);
+  max-width: 100%;
 }
 .font-scale-preview-code-wrap {
   margin: 8px 0 0;
@@ -1780,9 +1780,11 @@ body.font-scaled .markdown-body code:not(.code-block-pre code) {
 }
 .font-scale-dock-readout {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
-  min-width: 0;
+  gap: 2px 8px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
 }
 .font-scale-pct {
   font-size: 21px;
@@ -1793,11 +1795,10 @@ body.font-scaled .markdown-body code:not(.code-block-pre code) {
 }
 .font-scale-metrics {
   font-size: 12px;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   color: var(--ios-secondary-label);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 .font-scale-reset-btn {
   border: none;
@@ -1805,10 +1806,12 @@ body.font-scaled .markdown-body code:not(.code-block-pre code) {
   padding: 5px 11px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
   color: #5e5ce6;
   background: rgba(94, 92, 230, 0.14);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .font-scale-reset-btn:hover {
   background: rgba(94, 92, 230, 0.22);

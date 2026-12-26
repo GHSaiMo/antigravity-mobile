@@ -1294,3 +1294,62 @@ test("post-v1.3.7 20-language localization, Guest Share RTL/i18n, Token Poster c
   assert.ok(rtlCss.includes('html[dir="rtl"] select.ai-engine-input'), "style.css must restore RTL direction for localized select.ai-engine-input");
   assert.ok(rtlCss.includes("inset-inline-end: 0;"), "voice-name-popover must use logical inset-inline-end");
 });
+
+test("post-v1.3.9 20-locale visual/RTL/i18n audit regressions: missing keys, plurals, warmup crash/contrast, Bidi isolation, and responsive layouts", () => {
+  const newKeys = [
+    "冷却中",
+    "缩小字号",
+    "放大字号",
+    "扫描失败：",
+    "创建终端失败",
+    "关闭终端失败",
+    "1 次",
+    "2 次",
+    "3 次",
+  ];
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    for (const k of newKeys) {
+      const v = pack.dict[k];
+      assert.equal(typeof v, "string", `${lang}.json must define ${k}`);
+      assert.notEqual(v.trim(), "", `${lang}.json[${k}] must not be empty`);
+      if (lang !== "zh-Hant" && lang !== "ja") {
+        assert.equal(/[\u4e00-\u9fff]/.test(v), false, `${lang}.json[${k}] must not leak CJK: ${v}`);
+      }
+    }
+  }
+
+  // Pluralized daily cap chips & linguistic consistency fixes
+  assert.deepEqual([readPackJson("ru").dict["1 次"], readPackJson("ru").dict["2 次"], readPackJson("ru").dict["3 次"]], ["1 раз", "2 раза", "3 раза"]);
+  assert.deepEqual([readPackJson("uk").dict["1 次"], readPackJson("uk").dict["2 次"], readPackJson("uk").dict["3 次"]], ["1 раз", "2 рази", "3 рази"]);
+  assert.deepEqual([readPackJson("ar").dict["1 次"], readPackJson("ar").dict["2 次"], readPackJson("ar").dict["3 次"]], ["مرة", "مرتان", "3 مرات"]);
+  assert.deepEqual([readPackJson("en").dict["1 次"], readPackJson("en").dict["2 次"], readPackJson("en").dict["3 次"]], ["1×", "2×", "3×"]);
+  assert.equal(readPackJson("zh-Hant").dict["撤销"], "撤銷");
+  assert.equal(readPackJson("pt-BR").dict["已归档"], "Arquivadas");
+  assert.equal(readPackJson("uk").dict["周额度偏低"], "Мало на тиждень");
+  assert.ok(!readPackJson("de").dict["实时预览 · 当前设备气泡行宽"].includes("Blasenbreite"), "de.json must use Chatblasen-Breite, not Blasenbreite");
+  assert.ok(!readPackJson("ru").dict["实时预览 · 当前设备气泡行宽"].includes("пузыре"), "ru.json must avoid literal пузыре calque");
+  assert.equal(readPackJson("ar").dict["分支标签"], "شارة الفرع");
+
+  // RTL Bidi LRI/PDI isolation for ≤5% and trailing-paren English model names in ar & he
+  for (const rtlLang of ["ar", "he"]) {
+    const d = readPackJson(rtlLang).dict;
+    assert.ok(d["安全护栏：周额度 ≤5% 或任务运行中自动跳过"].includes("\u2066≤5%\u2069"), `${rtlLang}.json must isolate ≤5% with LRI/PDI`);
+    assert.ok(d["轻量模型：Gemini 4 Hydrogen (Low) · 精准命中 5h 池"].includes("\u2066Gemini 4 Hydrogen (Low)\u2069"), `${rtlLang}.json must isolate Gemini 4 Hydrogen (Low) with LRI/PDI`);
+    assert.ok(d["占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警"].includes("\u2066≥ 70%\u2069"), `${rtlLang}.json must isolate ≥ 70% with LRI/PDI`);
+  }
+
+  // Quota warmup P0 crash fix (`data.current_account`, never undefined `currentAcc`), daily cap wiring, and dark-mode contrast fix
+  const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
+  assert.equal(/\bcurrentAcc\b/.test(cockpitSrc), false, "cockpit.js must not reference undefined currentAcc");
+  assert.ok(cockpitSrc.includes("data.current_account?.subscription_tier"), "renderQuotaSheet must read data.current_account?.subscription_tier");
+  assert.ok(cockpitSrc.includes("tr(`${n} 次`)"), "quota warmup daily cap chips must localize `${n} 次`");
+
+  const cssSrc = readBundledAsset(path.join(__dirname, "style.css"));
+  assert.equal(cssSrc.includes("--ios-system-background"), false, "style.css must not use nonexistent --ios-system-background token");
+  assert.ok(cssSrc.includes(".alert-auto-compact-head"), "style.css must style responsive Auto-Compact alert row header");
+
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(indexHtml.includes('id="btn-font-scale-dec"') && indexHtml.includes('data-i18n-aria="缩小字号"'), "index.html must localize decrease font size aria-label");
+  assert.ok(indexHtml.includes('id="btn-font-scale-inc"') && indexHtml.includes('data-i18n-aria="放大字号"'), "index.html must localize increase font size aria-label");
+});

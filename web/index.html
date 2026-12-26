@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=39"></script>
+  <script src="/js/boot.js?v=40"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=143" />
+  <link rel="stylesheet" href="/style.css?v=144" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -1000,7 +1000,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
                 <button id="btn-font-scale-reset" class="font-scale-reset-btn hidden" type="button" data-i18n="恢复默认">恢复默认</button>
               </div>
               <div class="font-scale-slider-row">
-                <button id="btn-font-scale-dec" class="font-scale-step-btn font-scale-step-small" type="button" aria-label="缩小字号" data-i18n-skip="1">A</button>
+                <button id="btn-font-scale-dec" class="font-scale-step-btn font-scale-step-small" type="button" aria-label="缩小字号" data-i18n-aria="缩小字号"><span aria-hidden="true" data-i18n-skip="1">A</span></button>
                 <div class="font-scale-track-wrap" id="font-scale-track-wrap">
                   <div class="font-scale-track-base"></div>
                   <div class="font-scale-track-fill" id="font-scale-track-fill"></div>
@@ -1017,7 +1017,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
                     aria-label="字号缩放"
                   />
                 </div>
-                <button id="btn-font-scale-inc" class="font-scale-step-btn font-scale-step-large" type="button" aria-label="放大字号" data-i18n-skip="1">A</button>
+                <button id="btn-font-scale-inc" class="font-scale-step-btn font-scale-step-large" type="button" aria-label="放大字号" data-i18n-aria="放大字号"><span aria-hidden="true" data-i18n-skip="1">A</span></button>
               </div>
               <div class="font-scale-anchors" id="font-scale-anchors">
                 <button type="button" class="font-scale-anchor" data-step-index="0" style="--anchor-idx: 0;" data-i18n-skip="1">90%</button>
@@ -1369,15 +1369,15 @@ const codeSize = 13.0 * codeScale;</code></pre>
                 </div>
                 <input type="checkbox" id="settings-alert-cache-miss" data-alert-key="cache_miss" class="ios-switch-input" checked />
               </label>
-              <button type="button" id="btn-alert-auto-compact" class="ios-cell-button between settings-nav-row compact-subcell-page">
+              <button type="button" id="btn-alert-auto-compact" class="ios-cell-button between settings-nav-row compact-subcell-page alert-auto-compact-row">
                 <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="上下文压缩建议">上下文压缩建议</span>
+                  <div class="alert-auto-compact-head">
+                    <span class="cell-label" data-i18n="上下文压缩建议">上下文压缩建议</span>
+                    <span id="settings-alert-auto-compact-summary" class="cell-value alert-auto-compact-value" data-i18n-skip="1">已关闭</span>
+                  </div>
                   <span class="compact-subdesc" data-i18n="上下文达阈值或闲置冷却时提醒，点击配置模式与阈值">上下文达阈值或闲置冷却时提醒，点击配置模式与阈值</span>
                 </div>
-                <span class="settings-nav-trailing">
-                  <span id="settings-alert-auto-compact-summary" class="cell-value" data-i18n-skip="1">已关闭</span>
-                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </button>
             </div>
             <div id="settings-alert-task-footer" class="settings-note" style="margin: 6px 4px 14px;">可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。</div>
@@ -2776,7 +2776,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=82"></script>
+  <script defer src="/js/i18n.js?v=83"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=8"></script>
@@ -2789,7 +2789,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/shared/drafts_sync.js?v=8"></script>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=16"></script>
-  <script defer src="/js/core.js?v=86"></script>
+  <script defer src="/js/core.js?v=87"></script>
   <script defer src="/js/nav.js?v=104"></script>
   <script defer src="/js/wechat_archive.js?v=5"></script>
   <script defer src="/js/chat.js?v=94"></script>
@@ -2802,10 +2802,10 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/models.js?v=12"></script>
   <script defer src="/js/subagents.js?v=9"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=48"></script>
+  <script defer src="/js/phase3.js?v=49"></script>
   <script defer src="/js/v233.js?v=37"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
-  <script defer src="/js/guest_share_host.js?v=7"></script>
+  <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
   <script defer src="/js/init.js?v=115"></script>
 </body>

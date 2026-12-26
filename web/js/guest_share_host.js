@@ -83,13 +83,17 @@
         display: inline-flex; align-items: center; justify-content: center;
       }
       .mgy-share-btn-copy {
-        background: rgba(94, 92, 230, 0.22); color: #8b98ff; border: 1px solid rgba(94, 92, 230, 0.45);
+        background: rgba(94, 92, 230, 0.16); color: var(--ios-indigo, #5e5ce6); border: 1px solid rgba(94, 92, 230, 0.42);
       }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) .mgy-share-btn-copy { color: #9ea8ff; }
+      }
+      :root[data-theme="dark"] .mgy-share-btn-copy { color: #9ea8ff; }
       .mgy-share-btn-renew {
         background: #5e5ce6; color: #ffffff; border: none;
       }
       .mgy-share-btn-revoke {
-        background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.40);
+        background: rgba(239, 68, 68, 0.14); color: var(--ios-red-text, #ef4444); border: 1px solid rgba(239, 68, 68, 0.38);
       }
       .mgy-share-anchor-divider {
         display: flex; align-items: center; gap: 8px; margin: 10px 14px 6px; max-width: calc(100% - 28px);
@@ -113,32 +117,33 @@
       .mgy-share-modal {
         width: 100%; max-width: 368px; border-radius: 20px; padding: 18px;
         background: var(--bg-secondary, #1c1e26); color: var(--text-primary, #f3f4f6);
-        border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        border: 1px solid var(--ios-separator, rgba(128, 128, 128, 0.28)); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
         display: flex; flex-direction: column; gap: 14px; text-align: start;
       }
       .mgy-share-modal h3 { margin: 0; font-size: 16.5px; font-weight: 700; }
       .mgy-share-modal-sub { font-size: 12.5px; color: var(--text-secondary, #9ca3af); margin-top: 2px; }
       .mgy-share-dur-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .mgy-share-dur-btn {
-        min-height: 36px; height: auto; padding: 6px 6px; border-radius: 10px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        background: rgba(255, 255, 255, 0.06); color: inherit;
-        font-size: 12px; font-weight: 500; line-height: 1.25; cursor: pointer;
+        min-height: 36px; height: auto; padding: 6px 8px; border-radius: 10px;
+        border: 1px solid var(--ios-separator, rgba(128, 128, 128, 0.30));
+        background: var(--ios-fill, rgba(128, 128, 128, 0.12)); color: inherit;
+        font-size: 12px; font-weight: 500; line-height: 1.3; cursor: pointer;
       }
       .mgy-share-dur-btn.selected { background: #5e5ce6; border-color: #818cf8; color: #ffffff; font-weight: 600; }
       .mgy-share-notice-box {
         border-radius: 12px; padding: 11px 12px; font-size: 12px; line-height: 1.5;
-        background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(245, 158, 11, 0.30);
+        background: var(--ios-fill, rgba(128, 128, 128, 0.08)); border: 1px solid rgba(245, 158, 11, 0.38);
         display: flex; flex-direction: column; gap: 8px;
       }
-      .mgy-share-notice-warn { color: #fbbf24; font-weight: 600; }
+      .mgy-share-notice-divider { border-top: 1px solid var(--ios-separator-subtle, rgba(128, 128, 128, 0.22)); padding-top: 8px; }
+      .mgy-share-notice-warn { color: var(--ios-orange-text, #d97706); font-weight: 600; }
       .mgy-share-notice-muted { color: var(--text-secondary, #9ca3af); }
       .mgy-share-modal-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
       .mgy-share-modal-btn {
         min-height: 42px; height: auto; padding: 8px 10px; border-radius: 12px; border: none;
-        font-size: 13.5px; font-weight: 600; line-height: 1.25; cursor: pointer;
+        font-size: 13.5px; font-weight: 600; line-height: 1.3; cursor: pointer;
       }
-      .mgy-share-modal-btn.cancel { background: rgba(255, 255, 255, 0.10); color: inherit; }
+      .mgy-share-modal-btn.cancel { background: var(--ios-fill, rgba(128, 128, 128, 0.16)); color: inherit; }
       .mgy-share-modal-btn.primary { background: #5e5ce6; color: #ffffff; }
       .mgy-share-modal-btn.warn { background: #d97706; color: #ffffff; }
       .mgy-share-modal-btn.danger { background: #dc2626; color: #ffffff; }
@@ -350,7 +355,19 @@
             menu.classList.add("hidden");
           } else {
             if (menu && menu.dataset) menu.dataset.anchor = "guest-share";
-            window.Phase3.openPermMenu(btn.getBoundingClientRect(), "below-left");
+            const btnRect = typeof btn.getBoundingClientRect === "function" ? btn.getBoundingClientRect() : null;
+            const barRect = typeof bar.getBoundingClientRect === "function" ? bar.getBoundingClientRect() : null;
+            const anchorRect = btnRect && barRect
+              ? {
+                  left: btnRect.left,
+                  right: btnRect.right,
+                  top: btnRect.top,
+                  bottom: Math.max(btnRect.bottom, barRect.bottom),
+                  width: btnRect.width,
+                  height: btnRect.height,
+                }
+              : btnRect;
+            window.Phase3.openPermMenu(anchorRect, "below-left");
           }
         }
       } else if (act === "renew") {
@@ -552,7 +569,7 @@
             <div class="mgy-share-notice-warn">⚠ ${esc(tr("AI 仍会记得本会话前文"))}</div>
             <div class="mgy-share-notice-muted">${esc(tr("前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。"))}</div>
           </div>
-          <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
+          <div class="mgy-share-notice-divider">
             <div style="font-weight:600;">🛡️ ${esc(tr("默认进入「请求审批」模式"))}</div>
             <div class="mgy-share-notice-muted">${esc(tr("本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。"))}</div>
           </div>
