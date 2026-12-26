@@ -31,7 +31,7 @@ extension APIClient {
         guard let endpoint = comps?.url else { throw APIError.invalidURL }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 14
+        request.timeoutInterval = 20
         
         let (data, response) = try await transport.send(request: request)
         guard let httpResp = response as? HTTPURLResponse else {

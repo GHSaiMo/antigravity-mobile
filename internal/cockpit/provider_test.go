@@ -338,6 +338,12 @@ func TestGetQuotas_ArgonAndSubscriptionTier(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return time.Date(2026, 9, 14, 10, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
 	InvalidateQuotaCache()
 
 	accountsJSON := `{
@@ -566,6 +572,12 @@ func TestGetQuotas_BackupAccountTierPriority(t *testing.T) {
 func TestGetQuotas_ArgonMergedIntoGeminiSuppressed(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return time.Date(2026, 11, 24, 1, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
 	InvalidateQuotaCache()
 
 	accountsJSON := `{
@@ -677,8 +689,13 @@ func TestGetQuotas_StoredAccountQuotaSummaryWithoutLegacyCache(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC) }
 	InvalidateQuotaCache()
-	t.Cleanup(InvalidateQuotaCache)
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
 
 	accountsJSON := `{
 		"current_account_id": "acc-agy-pro",
@@ -855,8 +872,13 @@ func TestGetQuotas_FreshnessPrefersNewerSource(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return time.Date(2026, 12, 6, 19, 0, 0, 0, time.UTC) }
 	InvalidateQuotaCache()
-	t.Cleanup(InvalidateQuotaCache)
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
 
 	accountsJSON := `{
 		"current_account_id": "acc-stored-newer",
@@ -1039,6 +1061,216 @@ func TestSelectAutoSwitchCandidate_SkipsPlaceholderBackup(t *testing.T) {
 	}
 	if chosen2, _ := selectAutoSwitchCandidate(respOnlyPlaceholder, cfg, 5); chosen2 != nil {
 		t.Fatalf("expected nil candidate when only placeholder backup exists, got %+v", chosen2)
+	}
+}
+
+func TestGetQuotas_InactiveBackupReconcilesExpiredResetWindows(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+
+	fixedNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return fixedNow }
+	InvalidateQuotaCache()
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
+
+	accountsJSON := `{
+		"current_account_id": "acc-active",
+		"accounts": [
+			{"id": "acc-active", "email": "active@example.com", "name": "Active"},
+			{"id": "acc-expired", "email": "expired@example.com", "name": "Expired Backup"},
+			{"id": "acc-post-reset", "email": "postreset@example.com", "name": "Post-Reset Snapshot"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accountsDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accountsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Snapshot captured at 05:00Z, before 09:00Z reset_time (while now is 12:00Z).
+	preResetSec := time.Date(2026, 12, 26, 5, 0, 0, 0, time.UTC).Unix()
+	// Snapshot captured at 10:00Z, AFTER 09:00Z reset_time (e.g. lagging reset_time from upstream).
+	postResetSec := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC).Unix()
+
+	mkDoc := func(id, email string, updatedSec int64, g5hPct int, g5hReset string, gWkPct int, gWkReset string, c5hPct int, c5hReset string) string {
+		return fmt.Sprintf(`{
+			"id": %q,
+			"email": %q,
+			"quota": {
+				"subscription_tier": "Google AI Ultra",
+				"last_updated": %d,
+				"quota_summary_updated_at": %d,
+				"quota_summary_groups": [
+					{
+						"id": "gemini",
+						"name": "Gemini Models",
+						"windows": [
+							{"id": "gemini-5h", "period": "5h", "percentage": %d, "reset_time": %q},
+							{"id": "gemini-weekly", "period": "weekly", "percentage": %d, "reset_time": %q}
+						]
+					},
+					{
+						"id": "claude",
+						"name": "Claude and GPT models",
+						"windows": [
+							{"id": "3p-5h", "period": "5h", "percentage": %d, "reset_time": %q},
+							{"id": "3p-weekly", "period": "weekly", "percentage": 55, "reset_time": "2026-12-30T00:00:00Z"}
+						]
+					}
+				]
+			}
+		}`, id, email, updatedSec, updatedSec, g5hPct, g5hReset, gWkPct, gWkReset, c5hPct, c5hReset)
+	}
+
+	// 1. Active account with expired reset_time must NOT be locally reconciled (live LS owns active).
+	if err := os.WriteFile(filepath.Join(accountsDir, "acc-active.json"), []byte(mkDoc(
+		"acc-active", "active@example.com", preResetSec,
+		15, "2026-12-26T09:00:00Z", 70, "2026-12-29T00:00:00Z", 20, "2026-12-26T09:00:00Z",
+	)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 2. Inactive backup captured before expired 5h resets (09:00Z < 12:00Z), with future weekly reset.
+	if err := os.WriteFile(filepath.Join(accountsDir, "acc-expired.json"), []byte(mkDoc(
+		"acc-expired", "expired@example.com", preResetSec,
+		0, "2026-12-26T09:00:00Z", 62, "2026-12-29T00:00:00Z", 35, "2026-12-26T08:30:00Z",
+	)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 3. Inactive backup captured AFTER reset_time (10:00Z >= 09:00Z) must NOT be overwritten to 100%.
+	if err := os.WriteFile(filepath.Join(accountsDir, "acc-post-reset.json"), []byte(mkDoc(
+		"acc-post-reset", "postreset@example.com", postResetSec,
+		40, "2026-12-26T09:00:00Z", 80, "2026-12-29T00:00:00Z", 45, "2026-12-26T09:00:00Z",
+	)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := GetQuotas("active@example.com")
+	if err != nil {
+		t.Fatalf("GetQuotas failed: %v", err)
+	}
+	byID := map[string]AccountQuota{}
+	for _, a := range resp.Accounts {
+		byID[a.ID] = a
+	}
+
+	active := byID["acc-active"]
+	if active.Gemini5h == nil || active.Gemini5h.RemainingPercent != 15.0 {
+		t.Errorf("active account should not be locally reconciled, got Gemini5h=%+v", active.Gemini5h)
+	}
+
+	expired := byID["acc-expired"]
+	if expired.Gemini5h == nil || expired.Gemini5h.RemainingPercent != 100.0 || expired.Gemini5h.ResetTime != "" || expired.Gemini5h.ResetFriendly != "已就绪" || expired.Gemini5h.IsPlaceholder {
+		t.Errorf("expired backup Gemini5h should replenish to 100%% ready, got %+v", expired.Gemini5h)
+	}
+	if expired.Claude5h == nil || expired.Claude5h.RemainingPercent != 100.0 || expired.Claude5h.ResetTime != "" || expired.Claude5h.ResetFriendly != "已就绪" || expired.Claude5h.IsPlaceholder {
+		t.Errorf("expired backup Claude5h should replenish to 100%% ready, got %+v", expired.Claude5h)
+	}
+	if expired.GeminiWeekly == nil || expired.GeminiWeekly.RemainingPercent != 62.0 {
+		t.Errorf("future weekly bucket on backup must remain 62%%, got %+v", expired.GeminiWeekly)
+	}
+	if expired.ClaudeWeekly == nil || expired.ClaudeWeekly.RemainingPercent != 55.0 {
+		t.Errorf("future Claude weekly bucket on backup must remain 55%%, got %+v", expired.ClaudeWeekly)
+	}
+
+	postReset := byID["acc-post-reset"]
+	if postReset.Gemini5h == nil || postReset.Gemini5h.RemainingPercent != 40.0 {
+		t.Errorf("snapshot captured after reset_time must retain 40%%, got %+v", postReset.Gemini5h)
+	}
+	if postReset.Claude5h == nil || postReset.Claude5h.RemainingPercent != 45.0 {
+		t.Errorf("snapshot captured after reset_time must retain 45%%, got %+v", postReset.Claude5h)
+	}
+}
+
+func TestGetQuotas_StarterTierNormalizedAsFree(t *testing.T) {
+	if got := NormalizeSubscriptionTier("Antigravity Starter Quota"); got != "FREE" {
+		t.Fatalf("NormalizeSubscriptionTier(Antigravity Starter Quota) = %q, want FREE", got)
+	}
+
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+
+	fixedNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return fixedNow }
+	InvalidateQuotaCache()
+	t.Cleanup(func() {
+		cockpitNowFunc = origNow
+		InvalidateQuotaCache()
+	})
+
+	accountsJSON := `{
+		"current_account_id": "acc-pro",
+		"accounts": [
+			{"id": "acc-pro", "email": "pro@example.com", "name": "Pro"},
+			{"id": "acc-starter", "email": "starter@example.com", "name": "Starter"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accountsDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accountsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	updatedSec := fixedNow.Add(-5 * time.Minute).Unix()
+	proDoc := fmt.Sprintf(`{"id":"acc-pro","email":"pro@example.com","quota":{"subscription_tier":"Google AI Pro","last_updated":%d}}`, updatedSec)
+	starterDoc := fmt.Sprintf(`{
+		"id": "acc-starter",
+		"email": "starter@example.com",
+		"quota": {
+			"subscription_tier": "Antigravity Starter Quota",
+			"tier_id": null,
+			"last_updated": %d,
+			"quota_summary_updated_at": %d,
+			"quota_summary_groups": [
+				{
+					"id": "gemini",
+					"name": "Gemini Models",
+					"windows": [
+						{"id": "gemini-weekly", "period": "weekly", "percentage": 73, "reset_time": "2026-12-30T11:37:08Z"}
+					]
+				}
+			]
+		}
+	}`, updatedSec, updatedSec)
+	if err := os.WriteFile(filepath.Join(accountsDir, "acc-pro.json"), []byte(proDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(accountsDir, "acc-starter.json"), []byte(starterDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := GetQuotas("pro@example.com")
+	if err != nil {
+		t.Fatalf("GetQuotas failed: %v", err)
+	}
+	var starter *AccountQuota
+	for i := range resp.Accounts {
+		if resp.Accounts[i].ID == "acc-starter" {
+			starter = &resp.Accounts[i]
+			break
+		}
+	}
+	if starter == nil {
+		t.Fatal("expected acc-starter in accounts")
+	}
+	if starter.SubscriptionTier != "FREE" {
+		t.Errorf("starter SubscriptionTier = %q, want FREE", starter.SubscriptionTier)
+	}
+	if starter.Gemini5h != nil || starter.Claude5h != nil {
+		t.Errorf("starter FREE backup must omit 5h placeholder buckets, got g5h=%+v c5h=%+v", starter.Gemini5h, starter.Claude5h)
+	}
+	if starter.GeminiWeekly == nil || starter.GeminiWeekly.RemainingPercent != 73.0 {
+		t.Errorf("starter GeminiWeekly = %+v, want 73.0%%", starter.GeminiWeekly)
 	}
 }
 

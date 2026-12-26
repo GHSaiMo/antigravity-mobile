@@ -575,7 +575,20 @@ type wsAutomationReply struct {
 //   - Reuses Cockpit Tools' own up-to-date Antigravity request stack instead of direct mgy calls.
 //
 // Returns (refreshedCount, automationSupported, err).
-var refreshBackupAccountsViaWS = refreshBackupAccountsViaWSImpl
+var (
+	refreshBackupAccountsViaWS    = refreshBackupAccountsViaWSImpl
+	wsAutomationPerAccountTimeout = 40 * time.Second
+)
+
+func dialCockpitAutomationWS(wsURL string) (*websocket.Conn, error) {
+	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	conn, _, err := dialer.Dial(wsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetReadLimit(cockpitWSReadLimitBytes)
+	return conn, nil
+}
 
 func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 	if len(backupIDs) == 0 {
@@ -597,17 +610,28 @@ func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 		Host:   fmt.Sprintf("127.0.0.1:%d", serverInfo.WsPort),
 		Path:   "/",
 	}
-	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
-	conn, _, err := dialer.Dial(wsURL.String(), nil)
+	conn, err := dialCockpitAutomationWS(wsURL.String())
 	if err != nil {
 		return 0, false, fmt.Errorf("connect cockpit ws (%s): %w", wsURL.String(), err)
 	}
-	defer conn.Close()
-	conn.SetReadLimit(cockpitWSReadLimitBytes)
+	defer func() {
+		if conn != nil {
+			_ = conn.Close()
+		}
+	}()
 
 	refreshed := 0
 	var lastErr error
 	for _, accountID := range backupIDs {
+		if conn == nil {
+			reconn, dErr := dialCockpitAutomationWS(wsURL.String())
+			if dErr != nil {
+				lastErr = fmt.Errorf("reconnect cockpit ws (%s): %w", wsURL.String(), dErr)
+				break
+			}
+			conn = reconn
+		}
+
 		reqID := generateRequestID()
 		env := wsAutomationEnvelope{
 			Type: "request.automation",
@@ -629,16 +653,39 @@ func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 			continue
 		}
 		if wErr := conn.WriteMessage(websocket.TextMessage, rawReq); wErr != nil {
-			return refreshed, true, fmt.Errorf("write automation quota request: %w", wErr)
+			_ = conn.Close()
+			conn = nil
+			reconn, dErr := dialCockpitAutomationWS(wsURL.String())
+			if dErr != nil {
+				lastErr = fmt.Errorf("write automation quota request: %w", wErr)
+				break
+			}
+			conn = reconn
+			if wErr2 := conn.WriteMessage(websocket.TextMessage, rawReq); wErr2 != nil {
+				_ = conn.Close()
+				conn = nil
+				lastErr = fmt.Errorf("write automation quota request for %s: %w", accountID, wErr2)
+				continue
+			}
 		}
 
-		deadline := time.Now().Add(25 * time.Second)
+		timeout := wsAutomationPerAccountTimeout
+		if timeout <= 0 {
+			timeout = 40 * time.Second
+		}
+		deadline := time.Now().Add(timeout)
 		_ = conn.SetReadDeadline(deadline)
 		gotReply := false
 		for !gotReply {
 			_, rawMsg, rErr := conn.ReadMessage()
 			if rErr != nil {
-				return refreshed, true, fmt.Errorf("read automation quota reply for %s: %w", accountID, rErr)
+				// Single-account timeout or socket reset: close this connection so late replies
+				// cannot bleed into the next account, then continue refreshing remaining backups.
+				lastErr = fmt.Errorf("read automation quota reply for %s: %w", accountID, rErr)
+				slog.Warn("[Cockpit] Backup account refresh timed out or disconnected via WS automation; continuing remaining backups", "account_id", accountID, "err", rErr)
+				_ = conn.Close()
+				conn = nil
+				break
 			}
 			var msg wsMessage
 			if json.Unmarshal(rawMsg, &msg) != nil || msg.Type != "response.automation" {

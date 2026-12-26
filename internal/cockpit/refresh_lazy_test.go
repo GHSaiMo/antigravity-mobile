@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -506,6 +507,302 @@ func TestRefreshBackupQuotas_LazyCooldownUsesStoredAccountQuota(t *testing.T) {
 	}
 	if atomic.LoadInt32(&wsCalls) != 2 {
 		t.Fatalf("expected 2nd WS call when stored quota is stale, got %d", wsCalls)
+	}
+}
+
+func TestRefreshBackupQuotas_AccountSwitchClearsCooldownForOutgoingAccount(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_LAZY_REFRESH_COOLDOWN_SEC", "600")
+	InvalidateQuotaCache()
+	ResetRefreshStateForTest()
+
+	origWS := refreshBackupAccountsViaWS
+	origNow := cockpitNowFunc
+	origManualDebounce := manualRefreshDebounce
+	t.Cleanup(func() {
+		refreshBackupAccountsViaWS = origWS
+		cockpitNowFunc = origNow
+		manualRefreshDebounce = origManualDebounce
+		ResetRefreshStateForTest()
+		InvalidateQuotaCache()
+	})
+	manualRefreshDebounce = 0
+
+	accountsJSON := `{
+		"current_account_id": "acc-a",
+		"accounts": [
+			{"id": "acc-a", "email": "a@example.com", "name": "Account A"},
+			{"id": "acc-b", "email": "b@example.com", "name": "Account B"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStored := func(id, email string, updatedSec int64, pct int) {
+		doc := map[string]any{
+			"id":    id,
+			"email": email,
+			"quota": map[string]any{
+				"subscription_tier":        "Google AI Pro",
+				"last_updated":             updatedSec,
+				"quota_summary_updated_at": updatedSec,
+				"quota_summary_groups": []any{
+					map[string]any{
+						"id": "gemini",
+						"windows": []any{
+							map[string]any{"id": "gemini-5h", "period": "5h", "percentage": pct, "reset_time": "2026-12-27T00:00:00Z"},
+						},
+					},
+				},
+			},
+		}
+		b, _ := json.Marshal(doc)
+		if err := os.WriteFile(filepath.Join(accDir, id+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	cockpitNowFunc = func() time.Time { return baseNow }
+
+	// Both accounts start with stale 2-hour-old disk snapshots.
+	writeStored("acc-a", "a@example.com", baseNow.Add(-2*time.Hour).Unix(), 100)
+	writeStored("acc-b", "b@example.com", baseNow.Add(-2*time.Hour).Unix(), 90)
+
+	var lastRefreshedIDs []string
+	var wsCalls int32
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		atomic.AddInt32(&wsCalls, 1)
+		lastRefreshedIDs = append([]string(nil), ids...)
+		for _, id := range ids {
+			if id == "acc-b" {
+				writeStored("acc-b", "b@example.com", cockpitNowFunc().Unix(), 88)
+			} else if id == "acc-a" {
+				writeStored("acc-a", "a@example.com", cockpitNowFunc().Unix(), 15)
+			}
+		}
+		return len(ids), true, nil
+	}
+
+	// 1. User opens quota sheet while A is active -> lazy refresh updates B and sets lastBackupRefreshAt.
+	_, out1 := RefreshBackupQuotas(RefreshModeLazy, "a@example.com")
+	if out1.Status != RefreshStatusRefreshed {
+		t.Fatalf("step 1 status = %q, want %q", out1.Status, RefreshStatusRefreshed)
+	}
+	if len(lastRefreshedIDs) != 1 || lastRefreshedIDs[0] != "acc-b" {
+		t.Fatalf("step 1 refreshed %v, want [acc-b]", lastRefreshedIDs)
+	}
+
+	// 2. One minute later user switches from A -> B (bumps account epoch).
+	// A is now the inactive second account with its 2-hour-old stale disk snapshot!
+	cockpitNowFunc = func() time.Time { return baseNow.Add(1 * time.Minute) }
+	BumpAccountEpoch()
+	InvalidateQuotaCache()
+
+	// 3. Lazy refresh on B must NOT be blocked by the pre-switch lastBackupRefreshAt cooldown;
+	// it must refresh the newly inactive A immediately.
+	quotas2, out2 := RefreshBackupQuotas(RefreshModeLazy, "b@example.com")
+	if out2.Status != RefreshStatusRefreshed {
+		t.Fatalf("post-switch lazy refresh status = %q, want %q (pre-switch cooldown must be cleared)", out2.Status, RefreshStatusRefreshed)
+	}
+	if atomic.LoadInt32(&wsCalls) != 2 {
+		t.Fatalf("expected 2 WS calls across switch, got %d", wsCalls)
+	}
+	if len(lastRefreshedIDs) != 1 || lastRefreshedIDs[0] != "acc-a" {
+		t.Fatalf("post-switch refreshed %v, want [acc-a]", lastRefreshedIDs)
+	}
+	if quotas2 == nil || len(quotas2.Accounts) != 2 || quotas2.Accounts[1].ID != "acc-a" || quotas2.Accounts[1].Gemini5h == nil || quotas2.Accounts[1].Gemini5h.RemainingPercent != 15.0 {
+		t.Fatalf("expected newly inactive acc-a refreshed to 15%%, got %+v", quotas2)
+	}
+}
+
+func TestRefreshBackupQuotas_OldestBackupDrivesLazyCooldownAndExpiredResetRefreshes(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_LAZY_REFRESH_COOLDOWN_SEC", "600")
+	InvalidateQuotaCache()
+	ResetRefreshStateForTest()
+
+	origWS := refreshBackupAccountsViaWS
+	origNow := cockpitNowFunc
+	origManualDebounce := manualRefreshDebounce
+	t.Cleanup(func() {
+		refreshBackupAccountsViaWS = origWS
+		cockpitNowFunc = origNow
+		manualRefreshDebounce = origManualDebounce
+		ResetRefreshStateForTest()
+		InvalidateQuotaCache()
+	})
+	manualRefreshDebounce = 0
+
+	accountsJSON := `{
+		"current_account_id": "acc-main",
+		"accounts": [
+			{"id": "acc-main", "email": "main@example.com", "name": "Main"},
+			{"id": "acc-fresh", "email": "fresh@example.com", "name": "Fresh Backup"},
+			{"id": "acc-stale", "email": "stale@example.com", "name": "Stale Backup"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeStored := func(id, email string, updatedSec int64, pct int, resetISO string) {
+		doc := map[string]any{
+			"id":    id,
+			"email": email,
+			"quota": map[string]any{
+				"subscription_tier":        "Google AI Pro",
+				"last_updated":             updatedSec,
+				"quota_summary_updated_at": updatedSec,
+				"quota_summary_groups": []any{
+					map[string]any{
+						"id": "gemini",
+						"windows": []any{
+							map[string]any{"id": "gemini-5h", "period": "5h", "percentage": pct, "reset_time": resetISO},
+						},
+					},
+				},
+			},
+		}
+		b, _ := json.Marshal(doc)
+		if err := os.WriteFile(filepath.Join(accDir, id+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	cockpitNowFunc = func() time.Time { return baseNow }
+
+	// Case 1: One fresh backup (2m old) + one stale backup (25m old) -> oldest backup is 25m old,
+	// so lazy refresh MUST run instead of letting the fresh backup starve the stale one.
+	writeStored("acc-main", "main@example.com", baseNow.Add(-1*time.Minute).Unix(), 80, "2026-12-26T16:00:00Z")
+	writeStored("acc-fresh", "fresh@example.com", baseNow.Add(-2*time.Minute).Unix(), 90, "2026-12-26T16:00:00Z")
+	writeStored("acc-stale", "stale@example.com", baseNow.Add(-25*time.Minute).Unix(), 50, "2026-12-26T16:00:00Z")
+
+	var wsCalls int32
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		atomic.AddInt32(&wsCalls, 1)
+		return len(ids), true, nil
+	}
+
+	_, out1 := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if out1.Status != RefreshStatusRefreshed || atomic.LoadInt32(&wsCalls) != 1 {
+		t.Fatalf("expected stale second backup to trigger lazy refresh, got status=%q calls=%d", out1.Status, wsCalls)
+	}
+
+	// Case 2: Fresh start where BOTH backups were updated 3 minutes ago, but acc-stale had a
+	// reset_time 1 minute ago (11:59Z < 12:00Z) with <100% remaining -> must bypass disk cooldown and refresh.
+	ResetRefreshStateForTest()
+	InvalidateQuotaCache()
+	writeStored("acc-fresh", "fresh@example.com", baseNow.Add(-3*time.Minute).Unix(), 90, "2026-12-26T16:00:00Z")
+	writeStored("acc-stale", "stale@example.com", baseNow.Add(-3*time.Minute).Unix(), 20, "2026-12-26T11:59:00Z")
+
+	_, out2 := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if out2.Status != RefreshStatusRefreshed || atomic.LoadInt32(&wsCalls) != 2 {
+		t.Fatalf("expected unrefreshed expired reset_time to trigger lazy refresh, got status=%q calls=%d", out2.Status, wsCalls)
+	}
+}
+
+func TestRefreshBackupAccountsViaWSImpl_TimeoutContinuesRemainingBackups(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	InvalidatePortCache()
+
+	origTimeout := wsAutomationPerAccountTimeout
+	wsAutomationPerAccountTimeout = 120 * time.Millisecond
+	t.Cleanup(func() {
+		wsAutomationPerAccountTimeout = origTimeout
+		InvalidatePortCache()
+	})
+
+	const wantToken = "test-ws-timeout-token"
+	var seenAccountIDs []string
+	var seenMu sync.Mutex
+
+	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		for {
+			_, raw, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var env struct {
+				Type    string              `json:"type"`
+				Payload wsAutomationRequest `json:"payload"`
+			}
+			if err := json.Unmarshal(raw, &env); err != nil {
+				return
+			}
+			seenMu.Lock()
+			seenAccountIDs = append(seenAccountIDs, env.Payload.Command.AccountID)
+			seenMu.Unlock()
+
+			// Simulate a hung agy CLI on backup-hang (never replies before client timeout).
+			if env.Payload.Command.AccountID == "backup-hang" {
+				time.Sleep(400 * time.Millisecond)
+				return
+			}
+			_ = conn.WriteJSON(map[string]any{
+				"type": "response.automation",
+				"payload": map[string]any{
+					"version":   1,
+					"requestId": env.Payload.RequestID,
+					"status":    "ok",
+				},
+			})
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	_, portStr, _ := net.SplitHostPort(u.Host)
+	wsPort, _ := strconv.Atoi(portStr)
+
+	serverInfo := CockpitServerInfo{
+		WsPort:            wsPort,
+		Version:           "1.6.9",
+		PID:               os.Getpid(),
+		AuthToken:         wantToken,
+		AutomationVersion: 1,
+	}
+	b, _ := json.Marshal(serverInfo)
+	if err := os.WriteFile(filepath.Join(tmpDir, "server.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	refreshed, supported, err := refreshBackupAccountsViaWSImpl([]string{"backup-1", "backup-hang", "backup-2"})
+	if err != nil {
+		t.Fatalf("refreshBackupAccountsViaWSImpl unexpected error when 2/3 backups succeeded: %v", err)
+	}
+	if !supported {
+		t.Fatalf("expected supported=true")
+	}
+	if refreshed != 2 {
+		t.Fatalf("refreshed = %d, want 2 (hung backup must not abort remaining backups)", refreshed)
+	}
+	seenMu.Lock()
+	gotIDs := append([]string(nil), seenAccountIDs...)
+	seenMu.Unlock()
+	if len(gotIDs) != 3 || gotIDs[0] != "backup-1" || gotIDs[1] != "backup-hang" || gotIDs[2] != "backup-2" {
+		t.Fatalf("unexpected seen account IDs: %v", gotIDs)
 	}
 }
 

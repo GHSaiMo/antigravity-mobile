@@ -1204,6 +1204,9 @@ extension ConversationListViewModel {
         guard let url = settings.serverURL else { return }
         try await apiClient.switchCockpitAccount(baseURL: url, accountId: id)
         await fetchQuotas(force: true)
+        Task { @MainActor [weak self] in
+            await self?.lazyRefreshCockpitQuotas()
+        }
         await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
     }
 

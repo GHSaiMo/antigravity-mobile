@@ -417,19 +417,25 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 	}
 
 	// userTier is authoritative (planName may lag, e.g. Ultra reported as Pro).
-	tier := us.UserStatus.UserTier.Name
-	if tier == "" {
-		tier = us.UserStatus.UserTier.ID
-	}
-	if tier == "" {
-		tier = us.UserStatus.PlanStatus.PlanInfo.PlanName
+	// Normalize Name -> ID -> PlanName in priority order so unrecognized display names
+	// still fall back to canonical tier IDs (e.g. "free-tier", "g1-pro-tier", "g1-ultra-tier").
+	normalizedTier := ""
+	for _, candidate := range []string{
+		us.UserStatus.UserTier.Name,
+		us.UserStatus.UserTier.ID,
+		us.UserStatus.PlanStatus.PlanInfo.PlanName,
+	} {
+		if t := normalizeSubscriptionTier(candidate); t != "" {
+			normalizedTier = t
+			break
+		}
 	}
 
 	acc := &AccountQuota{
 		ID:               "live:" + strings.ToLower(email),
 		Email:            email,
 		Name:             strings.TrimSpace(us.UserStatus.Name),
-		SubscriptionTier: normalizeSubscriptionTier(tier),
+		SubscriptionTier: normalizedTier,
 		IsCurrent:        true,
 		UpdatedAt:        time.Now().UnixMilli(),
 	}

@@ -617,3 +617,72 @@ func TestFetchLiveQuotaDistinguishesSignOutFromTransientError(t *testing.T) {
 		t.Fatalf("HTTP 503 must NOT match ErrNoSignedInUser, got %v", err)
 	}
 }
+
+func TestFetchLiveQuota_TierNormalizationAndIDFallback(t *testing.T) {
+	cases := []struct {
+		name     string
+		tierName string
+		tierID   string
+		planName string
+		wantTier string
+	}{
+		{
+			name:     "Starter display name maps directly to FREE",
+			tierName: "Antigravity Starter Quota",
+			tierID:   "",
+			wantTier: "FREE",
+		},
+		{
+			name:     "Unrecognized display name falls back to userTier.id",
+			tierName: "Custom Plan Label",
+			tierID:   "g1-pro-tier",
+			wantTier: "PRO",
+		},
+		{
+			name:     "Unrecognized Name and ID fall back to planName",
+			tierName: "Custom Label",
+			tierID:   "custom-id",
+			planName: "Google AI Ultra",
+			wantTier: "ULTRA",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+					payload := map[string]any{
+						"userStatus": map[string]any{
+							"name":  "Tester",
+							"email": "tester@example.com",
+							"userTier": map[string]any{
+								"id":   tc.tierID,
+								"name": tc.tierName,
+							},
+							"planStatus": map[string]any{
+								"planInfo": map[string]any{
+									"planName": tc.planName,
+								},
+							},
+						},
+					}
+					_ = json.NewEncoder(w).Encode(payload)
+				case strings.HasSuffix(r.URL.Path, "/RetrieveUserQuotaSummary"):
+					_, _ = w.Write([]byte(`{"response":{"groups":[{"buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.8,"resetTime":"2030-01-20T00:00:00Z"}]}]}}`))
+				default:
+					_, _ = w.Write([]byte(`{}`))
+				}
+			}))
+			defer srv.Close()
+
+			acc, err := FetchLiveQuota(srv.Client(), srv.URL, "tok")
+			if err != nil {
+				t.Fatalf("FetchLiveQuota failed: %v", err)
+			}
+			if acc.SubscriptionTier != tc.wantTier {
+				t.Fatalf("SubscriptionTier = %q, want %q", acc.SubscriptionTier, tc.wantTier)
+			}
+		})
+	}
+}

@@ -1254,7 +1254,7 @@ func normalizeSubscriptionTier(raw string) string {
 	if strings.Contains(t, "pro") {
 		return "PRO"
 	}
-	if strings.Contains(t, "free") || strings.Contains(t, "standard") || strings.Contains(t, "hobby") {
+	if strings.Contains(t, "free") || strings.Contains(t, "starter") || strings.Contains(t, "standard") || strings.Contains(t, "hobby") {
 		return "FREE"
 	}
 	return ""
@@ -1513,6 +1513,44 @@ func placeholderReadyMetric() *QuotaMetric {
 	}
 }
 
+// quotaMetricHasUnrefreshedExpiredReset reports whether a non-placeholder metric has a
+// remaining fraction below 100% whose reset_time has already passed and whose snapshot
+// was captured before that reset_time (or without a timestamp).
+func quotaMetricHasUnrefreshedExpiredReset(m *QuotaMetric, snapshotUpdatedAt, now time.Time) bool {
+	if m == nil || m.IsPlaceholder || m.RemainingFraction >= 1.0 {
+		return false
+	}
+	resetAt, ok := parseQuotaResetTime(m.ResetTime)
+	if !ok || now.Before(resetAt) {
+		return false
+	}
+	if !snapshotUpdatedAt.IsZero() && !snapshotUpdatedAt.Before(resetAt) {
+		return false
+	}
+	return true
+}
+
+// reconcileExpiredBackupMetric mirrors agy-powertools' local expiry replenishment for
+// inactive Cockpit backup accounts: when a cached bucket snapshot was captured before its
+// reset_time and that reset_time has already passed, the rolling window has replenished to
+// 100% ready instead of showing stale pre-reset percentages alongside "Ready".
+func reconcileExpiredBackupMetric(m *QuotaMetric, snapshotUpdatedAt, now time.Time) *QuotaMetric {
+	if !quotaMetricHasUnrefreshedExpiredReset(m, snapshotUpdatedAt, now) {
+		return m
+	}
+	full := 1.0
+	return makeMetric(&full, "")
+}
+
+func snapshotHasUnrefreshedExpiredReset(snap parsedQuotaSnapshot, now time.Time) bool {
+	for _, m := range []*QuotaMetric{snap.gemini5h, snap.geminiWeekly, snap.claude5h, snap.claudeWeekly, snap.gemini4Argon} {
+		if quotaMetricHasUnrefreshedExpiredReset(m, snap.updatedAt, now) {
+			return true
+		}
+	}
+	return false
+}
+
 type quotaCacheEntry struct {
 	data      *CockpitQuotaResponse
 	epoch     uint64
@@ -1576,11 +1614,22 @@ func QuotaCacheGeneration() uint64 {
 	return 1
 }
 
+// resetBackupRefreshCooldown clears the in-memory lazy backup refresh timestamp so a
+// newly inactive account (just switched away from) is not blocked by a pre-switch cooldown.
+func resetBackupRefreshCooldown() {
+	refreshMutex.Lock()
+	lastBackupRefreshAt = time.Time{}
+	refreshMutex.Unlock()
+}
+
 // BumpAccountEpoch increments the monotonic account generation counter so any in-flight
-// quota reads from the previous account cannot write stale snapshots into quotaCacheByEmail.
+// quota reads from the previous account cannot write stale snapshots into quotaCacheByEmail,
+// and resets lazy backup refresh cooldown for the newly inactive outgoing account.
 func BumpAccountEpoch() uint64 {
 	quotaCacheGen.Add(1)
-	return accountEpoch.Add(1)
+	next := accountEpoch.Add(1)
+	resetBackupRefreshCooldown()
+	return next
 }
 
 // writeQuotaCacheIfEpoch stores resp into quotaCacheByEmail ONLY if the active AccountEpoch
@@ -1799,6 +1848,7 @@ func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 	}
 
 	cacheDir := filepath.Join(dataDir, "cache", "quota_api_v1_desktop", "authorized")
+	now := cockpitNowFunc()
 	var accountsList []AccountQuota
 	var currentAcc *AccountQuota
 	maxUpdatedAt := int64(0)
@@ -1895,6 +1945,19 @@ func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 
 		if item.UpdatedAt > maxUpdatedAt {
 			maxUpdatedAt = item.UpdatedAt
+		}
+
+		// Reconcile expired rolling reset windows on inactive backup accounts locally
+		// (matching Power Tools' refreshLocalQuotas behavior) so stale disk snapshots do not
+		// display outdated pre-reset percentages alongside "Ready" when Cockpit is offline or
+		// within cooldown.
+		if !item.IsCurrent {
+			snapTime := parseCacheUpdatedAt(item.UpdatedAt)
+			item.Gemini5h = reconcileExpiredBackupMetric(item.Gemini5h, snapTime, now)
+			item.GeminiWeekly = reconcileExpiredBackupMetric(item.GeminiWeekly, snapTime, now)
+			item.Claude5h = reconcileExpiredBackupMetric(item.Claude5h, snapTime, now)
+			item.ClaudeWeekly = reconcileExpiredBackupMetric(item.ClaudeWeekly, snapTime, now)
+			item.Gemini4Argon = reconcileExpiredBackupMetric(item.Gemini4Argon, snapTime, now)
 		}
 
 		// Ensure fallback defaults for base buckets so UI doesn't crash if an account is brand new or unprobed.
@@ -2006,8 +2069,10 @@ func parseCacheUpdatedAt(ts int64) time.Time {
 }
 
 // selectBackupAccountsForRefresh returns eligible backup account IDs (excluding the active
-// account read via local LS, disabled accounts, and forbidden accounts) along with the newest
-// cache timestamp among those backup accounts.
+// account read via local LS, disabled accounts, and forbidden accounts) along with the oldest
+// effective cache timestamp among those backup accounts (zero if any backup is unprobed, marked
+// stale, or has an un-refreshed expired reset window so a single fresh backup cannot starve
+// older ones during lazy refresh).
 func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, error) {
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
@@ -2024,9 +2089,11 @@ func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, er
 	resolvedCurrentID := resolveCurrentAccountIDForRefresh(dataDir, idx, activeEmail)
 	activeEmailNorm := strings.ToLower(strings.TrimSpace(activeEmail))
 	cacheDir := filepath.Join(dataDir, "cache", "quota_api_v1_desktop", "authorized")
+	now := cockpitNowFunc()
 
 	var backupIDs []string
-	var newestCacheAt time.Time
+	var oldestCacheAt time.Time
+	anyStaleOrUnprobed := false
 
 	for _, acc := range idx.Accounts {
 		emailNorm := strings.ToLower(strings.TrimSpace(acc.Email))
@@ -2035,42 +2102,87 @@ func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, er
 			continue
 		}
 
-		// Skip explicitly disabled or forbidden accounts when detail file is readable,
-		// and track the freshest stored quota timestamp for Cockpit Tools v1.5+ (which no
-		// longer writes cache/quota_api_v1_desktop/authorized/).
-		var storedUpdatedAt time.Time
-		if sq, disabled, ok := getCachedStoredAccountQuotaAndDisabled(dataDir, acc.ID); ok {
+		// Skip explicitly disabled or forbidden accounts when detail file is readable.
+		var (
+			sq        *storedAccountQuota
+			hasStored bool
+		)
+		if storedQuota, disabled, ok := getCachedStoredAccountQuotaAndDisabled(dataDir, acc.ID); ok {
 			if disabled {
 				continue
 			}
-			if sq != nil {
-				if sq.IsForbidden {
-					continue
-				}
-				if hasStoredQuotaData(sq) && !sq.QuotaDataStale {
-					storedUpdatedAt = storedQuotaUpdatedAt(sq)
-				}
+			if storedQuota != nil && storedQuota.IsForbidden {
+				continue
 			}
+			sq = storedQuota
+			hasStored = storedQuota != nil
 		}
 
 		backupIDs = append(backupIDs, acc.ID)
 
-		if storedUpdatedAt.After(newestCacheAt) {
-			newestCacheAt = storedUpdatedAt
+		if anyStaleOrUnprobed {
+			continue
+		}
+		if hasStored && sq.QuotaDataStale {
+			anyStaleOrUnprobed = true
+			continue
 		}
 
+		tier := storedQuotaSubscriptionTier(sq)
+		var (
+			cp       cachePayload
+			hasCache bool
+		)
 		if emailNorm != "" {
 			h := sha256.Sum256([]byte(emailNorm))
 			cachePath := filepath.Join(cacheDir, hex.EncodeToString(h[:])+".json")
-			if cp, ok := loadCachedQuotaPayloadFile(cachePath); ok {
-				if ts := parseCacheUpdatedAt(cp.UpdatedAt); ts.After(newestCacheAt) {
-					newestCacheAt = ts
-				}
+			cp, hasCache = loadCachedQuotaPayloadFile(cachePath)
+			if hasCache && tier == "" && cp.Payload.SubscriptionTier != "" {
+				tier = normalizeSubscriptionTier(cp.Payload.SubscriptionTier)
 			}
+		}
+		isFree := tier == "FREE"
+		var storedSnap parsedQuotaSnapshot
+		if hasStored {
+			storedSnap = parseStoredQuotaSnapshot(sq, isFree)
+		}
+		var cacheSnap parsedQuotaSnapshot
+		if hasCache {
+			cacheSnap = parseCachePayloadSnapshot(cp, isFree)
+		}
+
+		useStoredPrimary := false
+		switch {
+		case !hasCache || !cacheSnap.hasAnyQuotaData:
+			useStoredPrimary = storedSnap.hasAnyQuotaData
+		case !storedSnap.hasAnyQuotaData:
+			useStoredPrimary = false
+		case !storedSnap.updatedAt.IsZero() && (cacheSnap.updatedAt.IsZero() || storedSnap.updatedAt.After(cacheSnap.updatedAt)):
+			useStoredPrimary = true
+		}
+
+		var primarySnap parsedQuotaSnapshot
+		if useStoredPrimary {
+			primarySnap = storedSnap
+		} else if hasCache && cacheSnap.hasAnyQuotaData {
+			primarySnap = cacheSnap
+		} else {
+			primarySnap = storedSnap
+		}
+
+		if primarySnap.updatedAt.IsZero() || snapshotHasUnrefreshedExpiredReset(primarySnap, now) {
+			anyStaleOrUnprobed = true
+			continue
+		}
+		if oldestCacheAt.IsZero() || primarySnap.updatedAt.Before(oldestCacheAt) {
+			oldestCacheAt = primarySnap.updatedAt
 		}
 	}
 
-	return backupIDs, newestCacheAt, nil
+	if anyStaleOrUnprobed {
+		return backupIDs, time.Time{}, nil
+	}
+	return backupIDs, oldestCacheAt, nil
 }
 
 func runCockpitBackupRefresh(backupIDs []string) (string, error) {
@@ -2128,7 +2240,7 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 	}
 	refreshMutex.Unlock()
 
-	backupIDs, newestCacheAt, err := selectBackupAccountsForRefresh(activeEmail)
+	backupIDs, oldestCacheAt, err := selectBackupAccountsForRefresh(activeEmail)
 	if err != nil {
 		return nil, RefreshOutcome{Status: RefreshStatusCockpitOffline, Err: err}
 	}
@@ -2136,6 +2248,7 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
 	}
 
+	startEpoch := CurrentAccountEpoch()
 	now := cockpitNowFunc()
 	refreshMutex.Lock()
 	if isRefreshing {
@@ -2148,8 +2261,8 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 		cooldown := GetLazyRefreshCooldown()
 		if cooldown > 0 {
 			lastTime := lastBackupRefreshAt
-			if newestCacheAt.After(lastTime) {
-				lastTime = newestCacheAt
+			if oldestCacheAt.After(lastTime) {
+				lastTime = oldestCacheAt
 			}
 			if !lastTime.IsZero() {
 				elapsed := now.Sub(lastTime)
@@ -2180,12 +2293,12 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 	refreshDone = done
 	refreshMutex.Unlock()
 
-	go func(ids []string) {
+	go func(ids []string, epoch uint64) {
 		status, rErr := runCockpitBackupRefresh(ids)
 
 		refreshMutex.Lock()
 		lastRefreshStatus = status
-		if status == RefreshStatusRefreshed {
+		if status == RefreshStatusRefreshed && CurrentAccountEpoch() == epoch {
 			lastBackupRefreshAt = cockpitNowFunc()
 		}
 		isRefreshing = false
@@ -2195,7 +2308,7 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 		close(done)
 		refreshMutex.Unlock()
 		_ = rErr
-	}(append([]string(nil), backupIDs...))
+	}(append([]string(nil), backupIDs...), startEpoch)
 
 	return done, RefreshOutcome{Status: RefreshStatusInFlight}
 }
