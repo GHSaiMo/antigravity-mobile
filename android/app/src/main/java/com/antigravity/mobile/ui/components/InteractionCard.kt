@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
 import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
@@ -380,8 +381,9 @@ fun InteractionCard(
                         .background(colors.accentIndigo.copy(alpha = 0.12f))
                         .padding(horizontal = 7.dp, vertical = 2.5.dp)
                 ) {
+                    val isRtlSubagent = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                     Icon(
-                        imageVector = Icons.Default.SubdirectoryArrowRight,
+                        imageVector = if (isRtlSubagent) Icons.Default.SubdirectoryArrowLeft else Icons.Default.SubdirectoryArrowRight,
                         contentDescription = null,
                         tint = colors.accentIndigo,
                         modifier = Modifier.size(12.dp)

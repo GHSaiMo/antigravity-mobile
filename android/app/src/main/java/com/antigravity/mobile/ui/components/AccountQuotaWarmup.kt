@@ -297,7 +297,7 @@ internal fun QuotaWarmupCollapsibleCard(
                                                 .clickable(enabled = !isSaving) {
                                                     updatePatch(buildJsonObject { put("mode", key) })
                                                 }
-                                                .padding(vertical = 6.dp),
+                                                .padding(horizontal = 6.dp, vertical = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -333,7 +333,12 @@ internal fun QuotaWarmupCollapsibleCard(
                                     Text(
                                         text = "生效时段".loc,
                                         fontSize = 12.sp,
-                                        color = colors.textSecondary
+                                        color = colors.textSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +377,12 @@ internal fun QuotaWarmupCollapsibleCard(
                                         Text(
                                             text = "打卡时间点".loc,
                                             fontSize = 12.sp,
-                                            color = colors.textSecondary
+                                            color = colors.textSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -468,7 +478,12 @@ internal fun QuotaWarmupCollapsibleCard(
                                 Text(
                                     text = "每日最多触发".loc,
                                     fontSize = 12.sp,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(1, 2, 3).forEach { count ->

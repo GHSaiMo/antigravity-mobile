@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -188,15 +189,14 @@ internal fun FontSizeSubpageContent(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = "${currentStep.percent}%",
@@ -205,36 +205,37 @@ internal fun FontSizeSubpageContent(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
-                    Text(
-                        text = "${"正文".loc} ${bodySpLabel}sp · ${"代码".loc} ${codeSpLabel}sp",
-                        color = colors.textSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                }
-                if (currentStep.key != "standard") {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentIndigo.copy(alpha = 0.14f))
-                            .clickable {
-                                prefs.fontSizeScale = "standard"
-                                haptic.light()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "恢复默认".loc,
-                            color = colors.accentIndigo,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                    if (currentStep.key != "standard") {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .widthIn(max = 180.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                .clickable {
+                                    prefs.fontSizeScale = "standard"
+                                    haptic.light()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "恢复默认".loc,
+                                color = colors.accentIndigo,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+                Text(
+                    text = "${"正文".loc} ${bodySpLabel}sp · ${"代码".loc} ${codeSpLabel}sp",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Row(
@@ -309,9 +310,10 @@ internal fun FontSizeSubpageContent(
                 )
                 anchors.forEach { (idx, label) ->
                     val rawFrac = idx / maxStep
-                    val visualFrac = if (isRtl) (1f - rawFrac) else rawFrac
-                    val centerX = thumbInset + usable * visualFrac
-                    val boxW = 48.dp
+                    // Modifier.offset(x) is already layout-direction-aware (moves start -> end),
+                    // so use logical rawFrac directly to avoid double-mirroring in RTL.
+                    val centerX = thumbInset + usable * rawFrac
+                    val boxW = if (idx == baselineIndex) 68.dp else 44.dp
                     val targetX = (centerX - boxW / 2).coerceIn(0.dp, (maxWidth - boxW).coerceAtLeast(0.dp))
                     Box(
                         modifier = Modifier
@@ -326,7 +328,8 @@ internal fun FontSizeSubpageContent(
                             fontSize = 11.sp,
                             fontWeight = if (idx == baselineIndex) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -363,7 +366,6 @@ private fun AndroidSteppedFontSizeSlider(
         val inset = thumbSize / 2
         val usableWidth = (maxWidth - thumbSize).coerceAtLeast(1.dp)
         val fraction = selectedIndex.toFloat() / maxStep.toFloat()
-        val visualFraction = if (isRtl) (1f - fraction) else fraction
 
         fun snapFromX(xPx: Float, totalWidthPx: Float, insetPx: Float): Int {
             val trackLen = (totalWidthPx - insetPx * 2f).coerceAtLeast(1f)
@@ -443,10 +445,12 @@ private fun AndroidSteppedFontSizeSlider(
                 }
             }
 
+            // Alignment.CenterStart + Modifier.offset(x) are already layout-direction-aware:
+            // in RTL, CenterStart is the right edge and positive x shifts leftward, matching the Canvas ticks.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = usableWidth * visualFraction)
+                    .offset(x = usableWidth * fraction)
                     .size(thumbSize)
                     .shadow(elevation = 4.dp, shape = CircleShape)
                     .clip(CircleShape)

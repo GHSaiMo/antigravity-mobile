@@ -415,9 +415,10 @@ internal fun HomeListSubpageContent(
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = quickNewTargetSummary,
                             color = colors.textSecondary,

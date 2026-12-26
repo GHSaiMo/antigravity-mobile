@@ -746,10 +746,11 @@ fun GuestShareCreateDialog(
                         color = colors.surfaceVariant.copy(alpha = 0.55f),
                         border = BorderStroke(0.6.dp, colors.border.copy(alpha = 0.4f))
                     ) {
+                        val isolatedPreview = "\u2068${prompt.messagePreview}\u2069"
                         val quotedPreview = when (currentLang) {
-                            L10n.AppLang.ZH, L10n.AppLang.ZH_HANT, L10n.AppLang.JA -> "「${prompt.messagePreview}」"
-                            L10n.AppLang.FR, L10n.AppLang.RU, L10n.AppLang.UK, L10n.AppLang.AR -> "«${prompt.messagePreview}»"
-                            else -> "“${prompt.messagePreview}”"
+                            L10n.AppLang.ZH, L10n.AppLang.ZH_HANT, L10n.AppLang.JA -> "「$isolatedPreview」"
+                            L10n.AppLang.FR, L10n.AppLang.RU, L10n.AppLang.UK, L10n.AppLang.AR -> "«$isolatedPreview»"
+                            else -> "“$isolatedPreview”"
                         }
                         Text(
                             text = quotedPreview,

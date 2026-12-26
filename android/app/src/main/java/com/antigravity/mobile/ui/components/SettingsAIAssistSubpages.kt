@@ -372,9 +372,9 @@ internal fun AIAssistSubpageContent(
                 L10n.AppLang.TH -> "ลงทะเบียน PreInvocation hook ในเครื่องที่ ~/.gemini/config/hooks.json หลัง /compact หรือบีบอัดอัตโนมัติ จะเติมบริบทล่าสุดและไฟล์ที่แก้ไขกลับเข้าไปหนึ่งครั้งในรอบถัดไป"
                 L10n.AppLang.IT -> "Registra un hook locale PreInvocation in ~/.gemini/config/hooks.json. Dopo /compact o la compattazione automatica, reinserisce una volta i turni recenti e i file modificati al turno successivo."
                 L10n.AppLang.PL -> "Rejestruje lokalny hook PreInvocation w ~/.gemini/config/hooks.json. Po /compact lub autokompakcji jednorazowo wstrzykuje ostatnie wypowiedzi i zmodyfikowane pliki w kolejnym kroku."
-                L10n.AppLang.AR -> "يسجّل PreInvocation hook محلياً في ~/.gemini/config/hooks.json. بعد /compact أو الضغط التلقائي، يُعيد حقن أحدث الجولات والملفات المعدّلة مرة واحدة في الجولة التالية."
+                L10n.AppLang.AR -> "يسجّل PreInvocation hook محلياً في \u2066~/.gemini/config/hooks.json\u2069. بعد \u2066/compact\u2069 أو الضغط التلقائي، يُعيد حقن أحدث الجولات والملفات المعدّلة مرة واحدة في الجولة التالية."
                 L10n.AppLang.UK -> "Реєструє локальний PreInvocation-хук у ~/.gemini/config/hooks.json. Після /compact або автостиснення одноразово додає останні запити та змінені файли в наступному кроці."
-                L10n.AppLang.HE -> "רושם PreInvocation hook מקומי ב-~/.gemini/config/hooks.json. לאחר /compact או דחיסה אוטומטית, מזריק פעם אחת את הפניות האחרונות והקבצים שנערכו בתור הבא."
+                L10n.AppLang.HE -> "רושם PreInvocation hook מקומי ב-\u2066~/.gemini/config/hooks.json\u2069. לאחר \u2066/compact\u2069 או דחיסה אוטומטית, מזריק פעם אחת את הפניות האחרונות והקבצים שנערכו בתור הבא."
                 L10n.AppLang.MS -> "Mendaftarkan cangkuk PreInvocation tempatan dalam ~/.gemini/config/hooks.json. Selepas /compact atau pemadatan automatik, menyuntik semula giliran terkini dan fail yang diubah sekali pada giliran seterusnya."
                 L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
                 L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
@@ -399,7 +399,10 @@ internal fun AIAssistSubpageContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = "自动压缩上下文".loc,
                             color = colors.textPrimary,
@@ -411,27 +414,21 @@ internal fun AIAssistSubpageContent(
                             color = colors.textMuted,
                             fontSize = 11.5.sp
                         )
-                    }
-                    Row(
-                        modifier = Modifier.widthIn(max = 156.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
                         Text(
                             text = acSummary,
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
+                            color = colors.accentIndigo,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
                 CompactSubpageToggleRow(

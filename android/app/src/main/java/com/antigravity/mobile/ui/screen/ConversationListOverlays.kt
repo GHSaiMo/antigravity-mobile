@@ -199,7 +199,12 @@ internal fun ArchivedConversationsModalDialog(
                     },
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 IconButton(
                     onClick = onDismiss,
@@ -240,7 +245,7 @@ internal fun ArchivedConversationsModalDialog(
                                     activeTab = idx
                                     if (idx == 1) viewModel.loadArchivedProjects()
                                 }
-                                .padding(vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -333,6 +338,8 @@ internal fun ArchivedConversationsModalDialog(
                                             color = colors.textPrimary.copy(alpha = 0.82f),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier
                                                 .clip(CircleShape)
                                                 .background(colors.surfaceVariant)
@@ -719,6 +726,8 @@ private fun SwipeableArchivedConversationRow(
                 color = colors.textPrimary.copy(alpha = 0.82f),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.surfaceVariant)

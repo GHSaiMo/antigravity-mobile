@@ -1102,7 +1102,7 @@ internal fun NotificationAlertsSubpageContent(
                         modifier = Modifier.padding(start = 16.dp)
                     )
                     CompactSubpageToggleRow(
-                        title = t20("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス", "Ardışık Önbellek Iskaları", "Trượt bộ đệm liên tiếp", "연속 캐시 미스", "Falhas Repetidas de Cache", "Повторные промахи кэша", "Fallos repetidos de caché", "Wiederholte Cache-Misses", "Défauts de cache répétés", "Cache Miss Berulang", "พลาดแคชต่อเนื่อง", "Mancati hit cache ripetuti", "Powtarzające się braki cache", "إخفاقات متكررة في Cache Hit", "Повторні промахи кешу", "החמצות מטמון חוזרות", "Kegagalan Cache Berulang"),
+                        title = t20("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス", "Ardışık Önbellek Iskaları", "Trượt bộ đệm liên tiếp", "연속 캐시 미스", "Falhas Repetidas de Cache", "Повторные промахи кэша", "Fallos repetidos de caché", "Wiederholte Cache-Misses", "Défauts de cache répétés", "Cache Miss Berulang", "พลาดแคชต่อเนื่อง", "Mancati hit cache ripetuti", "Powtarzające się braki cache", "إخفاقات متكررة في التخزين المؤقت", "Повторні промахи кешу", "החמצות מטמון חוזרות", "Kegagalan Cache Berulang"),
                         subtitle = t20(
                             "长任务连续 3 步大上下文未命中缓存时提醒",
                             "長任務連續 3 步大上下文未命中快取時提醒",
@@ -1151,7 +1151,10 @@ internal fun NotificationAlertsSubpageContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = "上下文压缩建议".loc,
                             color = colors.textPrimary,
@@ -1163,27 +1166,21 @@ internal fun NotificationAlertsSubpageContent(
                             color = colors.textMuted,
                             fontSize = 11.5.sp
                         )
-                    }
-                    Row(
-                        modifier = Modifier.widthIn(max = 156.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
                         Text(
                             text = formatAutoCompactSummary(aiAssistPrefs),
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
+                            color = colors.accentIndigo,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

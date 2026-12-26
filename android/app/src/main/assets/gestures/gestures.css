@@ -84,6 +84,8 @@ p { color: var(--muted); line-height: 1.65; font-size: 1.0625rem }
 [dir=rtl] .legend { inset: 0 22px auto 100px }
 .legend bdi { font: 600 .785rem ui-monospace, "SFMono-Regular", Consolas, monospace; white-space: nowrap; letter-spacing: -.03em; direction: ltr }
 .legend bdi::after { content:""; display: inline-block; height: 13px; width: 1px; margin-left: 14px; background: #32447652; vertical-align: -.13em }
+[dir=rtl] .legend bdi::after { display: none }
+[dir=rtl] .legend bdi::before { content:""; display: inline-block; height: 13px; width: 1px; margin-right: 14px; background: #32447652; vertical-align: -.13em }
 .playback,.step { display: none; position: absolute; z-index: 2; inset-inline-end: 0; gap: 3px }
 .playback { top: 7px; inset-inline-end: 12px; color: #243e65 }
 .step { top: calc(var(--height) + 13px) }
@@ -102,6 +104,7 @@ h2 { font-size: 1.625rem; line-height: 1.26; letter-spacing: -.025em; font-weigh
 .caption { padding: 18px 3px 0 }
 .caption h2 { padding-inline-end: 108px; min-height: 35px; display: flex; align-items: center }
 .caption p { margin-top: 12px; text-wrap: pretty }
+.caption bdi[dir="ltr"] { overflow-wrap: normal; white-space: nowrap }
 .caption .setup {
   font-size: .93rem; padding-inline-start: 12px; border-inline-start: 3px solid var(--rule);
   color: var(--muted); line-height: 1.55;
@@ -189,6 +192,7 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
   .legend { font-size: .84rem; min-height: 52px; gap: 9px; inset-inline-start: 16px; inset-inline-end: 96px }
   .legend bdi { font-size: .72rem }
   .legend bdi::after { margin-left: 9px }
+  [dir=rtl] .legend bdi::before { margin-right: 9px }
   .playback { inset-inline-end: 6px; gap: 0; top: 4px }
   .step { top: calc(var(--height) + 9px); gap: 4px }
   .caption { padding: 14px 1px 0 }
@@ -216,13 +220,13 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 }
 :root[data-theme=dark] .stage { --sky: #17263c; --base: #253b5c; --sea: #233252 }
 :root[data-theme=dark] :is(.legend,.playback) { color: #d1e5ff }
-:root[data-theme=dark] .legend bdi::after { background: #cee1ff77 }
+:root[data-theme=dark] .legend bdi::after,:root[data-theme=dark][dir=rtl] .legend bdi::before { background: #cee1ff77 }
 :root[data-theme=dark] .stage::before { background-image: radial-gradient(#badcff32 .8px,transparent 1px) }
 :root[data-theme=dark] .playback button:hover { background: #0003 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) .stage { --sky: #17263c; --base: #253b5c; --sea: #233252 }
   :root:not([data-theme=light]) :is(.legend,.playback) { color: #d1e5ff }
-  :root:not([data-theme=light]) .legend bdi::after { background: #cee1ff77 }
+  :root:not([data-theme=light]) .legend bdi::after,:root:not([data-theme=light])[dir=rtl] .legend bdi::before { background: #cee1ff77 }
   :root:not([data-theme=light]) .stage::before { background-image: radial-gradient(#badcff32 .8px,transparent 1px) }
   :root:not([data-theme=light]) .playback button:hover { background: #0003 }
 }
