@@ -340,3 +340,85 @@ func TestWave8_HubRejectsUnpairedLANDestopUpdateApplyBeforeForwarding(t *testing
 		t.Fatalf("paired POST /gateway/desktop/update/apply status=%d remoteHits=%d, want 200 and 1", recPaired.Code, remoteHits)
 	}
 }
+
+func TestWave8_RejectUnpairedLANSkipsDeviceIDResolverOnNonRestrictedRoutes(t *testing.T) {
+	var resolverCalls int
+	h, err := NewHub(Options{
+		HubID:            "hub-wave8-fastpath",
+		HubName:          "HubFast",
+		DataDir:          t.TempDir(),
+		DisableDiscovery: true,
+		DeviceIDResolver: func(r *http.Request) string {
+			resolverCalls++
+			return "lan-192.168.50.10"
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	req := withDeviceAuth(httptest.NewRequest(http.MethodGet, "/gateway/status", nil), "lan-192.168.50.10")
+	rec := httptest.NewRecorder()
+	if h.rejectUnpairedLANRestrictedRoute(rec, req) {
+		t.Fatal("GET /gateway/status should not be rejected")
+	}
+	if resolverCalls != 0 {
+		t.Fatalf("DeviceIDResolver called %d times for non-restricted route, want 0", resolverCalls)
+	}
+
+	restrictedReq := withDeviceAuth(httptest.NewRequest(http.MethodPost, "/gateway/upstream/stop", nil), "lan-192.168.50.10")
+	rec2 := httptest.NewRecorder()
+	if !h.rejectUnpairedLANRestrictedRoute(rec2, restrictedReq) {
+		t.Fatal("POST /gateway/upstream/stop should be rejected for unpaired LAN caller")
+	}
+	if resolverCalls != 1 {
+		t.Fatalf("DeviceIDResolver called %d times for restricted route, want 1", resolverCalls)
+	}
+}
+
+func TestWave8_TouchHubLinkURLByTokenFastPathAvoidsWriteLockWhenUnchangedOrInvalid(t *testing.T) {
+	agent, err := NewNodeAgent(NodeAgentOptions{
+		DataDir:          t.TempDir(),
+		NodeName:         "NodeFast",
+		DisableDiscovery: true,
+	})
+	if err != nil {
+		t.Fatalf("NewNodeAgent: %v", err)
+	}
+	const tok = "mgy_node_tok_fastpath"
+	const url1 = "http://192.168.50.10:58900"
+	const url2 = "http://192.168.50.20:58900"
+	if err := agent.UpsertHubLink(HubLink{
+		HubID:     "hub-fast",
+		HubName:   "HubFast",
+		HubURL:    url1,
+		NodeToken: tok,
+	}); err != nil {
+		t.Fatalf("UpsertHubLink: %v", err)
+	}
+
+	// Hold exclusive linksSaveMu to prove unchanged and invalid TouchHubLinkURLByToken calls
+	// exit via the RLock fast path without ever blocking on linksSaveMu.
+	agent.linksSaveMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		agent.TouchHubLinkURLByToken(tok, url1)
+		agent.TouchHubLinkURLByToken("invalid_token", url2)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		agent.linksSaveMu.Unlock()
+		t.Fatal("TouchHubLinkURLByToken blocked on linksSaveMu for unchanged/invalid token")
+	}
+	agent.linksSaveMu.Unlock()
+
+	// Actual URL migration still updates and persists properly.
+	agent.TouchHubLinkURLByToken(tok, url2)
+	links := agent.ListHubLinks()
+	if len(links) != 1 || links[0].HubURL != url2 {
+		t.Fatalf("expected HubURL updated to %q, got %+v", url2, links)
+	}
+}

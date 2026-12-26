@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -224,40 +223,7 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 }
 
 func (c *Client) pipeToLocal(ctx context.Context, stream *yamux.Stream) {
-	defer stream.Close()
-
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	localConn, err := dialer.DialContext(ctx, "tcp", c.cfg.LocalAddr)
-	if err != nil {
-		return
-	}
-	defer localConn.Close()
-	stopCancel := context.AfterFunc(ctx, func() {
-		_ = localConn.SetDeadline(time.Unix(1, 0))
-		_ = localConn.Close()
-		_ = stream.SetDeadline(time.Unix(1, 0))
-		_ = stream.Close()
-	})
-	defer stopCancel()
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(localConn, stream)
-		if tc, ok := localConn.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
-		}
-	}()
-
-	go func() {
-		defer wg.Done()
-		_, _ = io.Copy(stream, localConn)
-		_ = stream.Close()
-	}()
-
-	wg.Wait()
+	pipeStreamToTCP(ctx, stream, c.cfg.LocalAddr)
 }
 
 func nextClientBackoff(failures int) time.Duration {

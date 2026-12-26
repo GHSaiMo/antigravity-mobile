@@ -916,6 +916,24 @@ func (a *NodeAgent) TouchHubLinkURLByToken(token, hubURL string) {
 	if token == "" || hubURL == "" || validateLANTargetURL(hubURL) != nil {
 		return
 	}
+
+	// Fast read-only check under RLock: steady-state requests (unchanged HubURL) and invalid tokens
+	// must not contend on exclusive linksSaveMu or a.mu write locks.
+	needsUpdate := false
+	a.mu.RLock()
+	for _, lk := range a.links {
+		if ConstantTimeEquals(token, lk.NodeToken) {
+			if lk.HubURL != hubURL {
+				needsUpdate = true
+			}
+			break
+		}
+	}
+	a.mu.RUnlock()
+	if !needsUpdate {
+		return
+	}
+
 	a.linksSaveMu.Lock()
 	defer a.linksSaveMu.Unlock()
 

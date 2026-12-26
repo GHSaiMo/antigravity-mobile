@@ -1518,6 +1518,8 @@ func redactDialErr(err error) error {
 	return err
 }
 
+var relayStreamCopyPool = newRelayBufferPool(32 << 10)
+
 func pipeStreamToTCP(ctx context.Context, stream *yamux.Stream, localAddr string) {
 	defer stream.Close()
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
@@ -1538,14 +1540,18 @@ func pipeStreamToTCP(ctx context.Context, stream *yamux.Stream, localAddr string
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(localConn, stream)
+		buf := relayStreamCopyPool.Get()
+		defer relayStreamCopyPool.Put(buf)
+		_, _ = io.CopyBuffer(localConn, stream, buf)
 		if tc, ok := localConn.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(stream, localConn)
+		buf := relayStreamCopyPool.Get()
+		defer relayStreamCopyPool.Put(buf)
+		_, _ = io.CopyBuffer(stream, localConn, buf)
 		_ = stream.Close()
 	}()
 	wg.Wait()

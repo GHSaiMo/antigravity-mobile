@@ -399,50 +399,56 @@ func (h *Hub) isUnpairedLANCaller(r *http.Request) bool {
 // rejectUnpairedLANRestrictedRoute enforces pairing-required guards before Hub or virtual-node
 // forwarding can strip synthetic "lan-*" identities behind X-Mgy-Hub-Token / admin-local.
 func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Request) bool {
-	if !h.isUnpairedLANCaller(r) {
+	if r == nil || r.URL == nil {
 		return false
 	}
+	// Check route/method first (O(1), zero allocations) so normal Hub traffic does not
+	// invoke DeviceIDResolver / token extraction / AuthStore lookups on every request.
 	path := r.URL.Path
 	switch path {
 	case "/gateway/upstream/stop":
-		if r.Method == http.MethodPost {
-			writeJSON(w, http.StatusForbidden, proxy.UpstreamStopResponse{
-				OK:      false,
-				Code:    "pairing_required",
-				Error:   "pairing_required",
-				Message: "forbidden: pairing required to remotely quit Antigravity",
-			})
-			return true
+		if r.Method != http.MethodPost || !h.isUnpairedLANCaller(r) {
+			return false
 		}
+		writeJSON(w, http.StatusForbidden, proxy.UpstreamStopResponse{
+			OK:      false,
+			Code:    "pairing_required",
+			Error:   "pairing_required",
+			Message: "forbidden: pairing required to remotely quit Antigravity",
+		})
+		return true
 	case "/gateway/upstream/launch":
-		if r.Method == http.MethodPost {
-			writeJSON(w, http.StatusForbidden, proxy.UpstreamLaunchResponse{
-				OK:      false,
-				Code:    "pairing_required",
-				Error:   "pairing_required",
-				Message: "forbidden: pairing required to launch Antigravity",
-			})
-			return true
+		if r.Method != http.MethodPost || !h.isUnpairedLANCaller(r) {
+			return false
 		}
+		writeJSON(w, http.StatusForbidden, proxy.UpstreamLaunchResponse{
+			OK:      false,
+			Code:    "pairing_required",
+			Error:   "pairing_required",
+			Message: "forbidden: pairing required to launch Antigravity",
+		})
+		return true
 	case "/gateway/desktop/update/apply":
-		if r.Method == http.MethodPost {
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"ok":      false,
-				"code":    "pairing_required",
-				"error":   "pairing_required",
-				"message": "forbidden: pairing required to apply desktop updates",
-			})
-			return true
+		if r.Method != http.MethodPost || !h.isUnpairedLANCaller(r) {
+			return false
 		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":      false,
+			"code":    "pairing_required",
+			"error":   "pairing_required",
+			"message": "forbidden: pairing required to apply desktop updates",
+		})
+		return true
 	case "/api/v1/cockpit/switch", "/api/v1/cockpit/claim-banked-reset", "/api/v1/cockpit/auto-switch",
 		"/api/v1/cockpit/quota-warmup", "/api/v1/cockpit/quota-warmup/trigger":
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "forbidden: pairing required",
-				"code":  "PAIRING_REQUIRED",
-			})
-			return true
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || !h.isUnpairedLANCaller(r) {
+			return false
 		}
+		writeJSON(w, http.StatusForbidden, map[string]string{
+			"error": "forbidden: pairing required",
+			"code":  "PAIRING_REQUIRED",
+		})
+		return true
 	}
 	return false
 }

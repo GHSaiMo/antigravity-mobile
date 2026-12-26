@@ -1,12 +1,17 @@
 package relay
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/yamux"
 )
 
 func TestWave8_PoolProviderStopDuringStartDoesNotLeakOrRace(t *testing.T) {
@@ -97,5 +102,73 @@ func TestWave8_ClientStartStopRestartNoDoneRace(t *testing.T) {
 		}
 		time.Sleep(15 * time.Millisecond)
 		c.Stop()
+	}
+}
+
+func TestWave8_PipeStreamToTCPPooledCopyRoundTrip(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	defer ln.Close()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.Copy(conn, conn)
+	}()
+
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+
+	srvSess, err := yamux.Server(c1, defaultYamuxConfig())
+	if err != nil {
+		t.Fatalf("yamux.Server: %v", err)
+	}
+	defer srvSess.Close()
+
+	cliSess, err := yamux.Client(c2, defaultYamuxConfig())
+	if err != nil {
+		t.Fatalf("yamux.Client: %v", err)
+	}
+	defer cliSess.Close()
+
+	pipeDone := make(chan struct{})
+	go func() {
+		defer close(pipeDone)
+		st, err := cliSess.AcceptStream()
+		if err != nil {
+			return
+		}
+		pipeStreamToTCP(context.Background(), st, ln.Addr().String())
+	}()
+
+	stream, err := srvSess.OpenStream()
+	if err != nil {
+		t.Fatalf("OpenStream: %v", err)
+	}
+
+	payload := bytes.Repeat([]byte("multigravity-pooled-stream-payload-0123456789"), 2048) // ~90 KiB (> 32 KiB pool buf)
+	errCh := make(chan error, 1)
+	go func() {
+		_, wErr := stream.Write(payload)
+		errCh <- wErr
+	}()
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(stream, got); err != nil {
+		t.Fatalf("ReadFull: %v", err)
+	}
+	if wErr := <-errCh; wErr != nil {
+		t.Fatalf("Write: %v", wErr)
+	}
+	_ = stream.Close()
+	<-pipeDone
+
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("round-trip payload mismatch (len=%d vs %d)", len(got), len(payload))
 	}
 }
