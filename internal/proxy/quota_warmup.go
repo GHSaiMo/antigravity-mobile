@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -148,7 +150,20 @@ func (p *Proxy) RunQuotaWarmup(ctx context.Context, requestedModelID string) (co
 	}
 
 	// 1. Start an empty, workspace-free ephemeral cascade.
-	startRaw, startCode, startErr := p.callUpstreamRPC(runCtx, "StartCascade", map[string]interface{}{})
+	// Mirrors HandleCreateCascade's outside-of-project payload so Antigravity 2.43+
+	// never rejects an unspecified CortexTrajectorySource (HTTP 400) or attaches a workspace.
+	startPayload := map[string]interface{}{
+		"source":        "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",
+		"workspaceUris": []string{},
+		"projectEnvConfig": map[string]interface{}{
+			"projectId":                 "outside-of-project",
+			"defaultProjectEnvironment": map[string]interface{}{},
+		},
+	}
+	if modelEnum != "" {
+		startPayload["requestedModel"] = modelEnum
+	}
+	startRaw, startCode, startErr := p.callUpstreamRPC(runCtx, "StartCascade", startPayload)
 	if startErr != nil {
 		res.DurationMs = time.Since(startedAt).Milliseconds()
 		return res, fmt.Errorf("StartCascade failed: %w", startErr)
@@ -168,12 +183,19 @@ func (p *Proxy) RunQuotaWarmup(ctx context.Context, requestedModelID string) (co
 	p.MarkEphemeralWarmupCascade(cascadeID)
 
 	// Guaranteed best-effort cleanup even on error, cancellation, or timeout.
-	cleanup := func() bool {
+	cleanup := func(cancelFirst bool) bool {
 		defer p.FinishEphemeralWarmupCascade(cascadeID)
+		if cancelFirst {
+			cancelCtx, cancelFn := context.WithTimeout(context.Background(), 3*time.Second)
+			_, _, _ = p.callUpstreamRPC(cancelCtx, "CancelCascadeInvocation", map[string]interface{}{
+				"cascadeId": cascadeID,
+			})
+			cancelFn()
+		}
 		delOK := false
 		for attempt := 0; attempt < 3; attempt++ {
 			delCtx, delCancel := context.WithTimeout(context.Background(), 6*time.Second)
-			_, delCode, delErr := p.callUpstreamRPC(delCtx, "DeleteCascadeTrajectory", map[string]interface{}{
+			delBody, delCode, delErr := p.callUpstreamRPC(delCtx, "DeleteCascadeTrajectory", map[string]interface{}{
 				"cascadeId": cascadeID,
 			})
 			delCancel()
@@ -181,10 +203,29 @@ func (p *Proxy) RunQuotaWarmup(ctx context.Context, requestedModelID string) (co
 				delOK = true
 				break
 			}
-			time.Sleep(300 * time.Millisecond)
+			if delErr == nil && delCode >= 500 && cascadeIDRe.MatchString(cascadeID) && isBrainDirNotEmptyDeleteError(delBody, cascadeID) {
+				if brainDir := p.resolveAntigravitySubPath("brain", cascadeID); brainDir != "" {
+					_ = os.RemoveAll(brainDir)
+				}
+			}
+			if attempt < 2 {
+				time.Sleep(300 * time.Millisecond)
+			}
 		}
 		RecordDeletedCascade(cascadeID)
 		ClearTrajectoryCache(cascadeID)
+		p.summariesHub.DeleteEntry(cascadeID)
+		p.invalidateAllTrajectories()
+		if delOK && cascadeIDRe.MatchString(cascadeID) {
+			for _, agDir := range p.antigravityHomeCandidatesFresh() {
+				_ = os.Remove(filepath.Join(agDir, "annotations", cascadeID+".pbtxt"))
+				convDir := filepath.Join(agDir, "conversations")
+				_ = os.Remove(filepath.Join(convDir, cascadeID+".db"))
+				_ = os.Remove(filepath.Join(convDir, cascadeID+".db-wal"))
+				_ = os.Remove(filepath.Join(convDir, cascadeID+".db-shm"))
+				_ = os.RemoveAll(filepath.Join(agDir, "brain", cascadeID))
+			}
+		}
 		if !delOK {
 			slog.Warn("[QuotaWarmup] failed to delete temporary warmup cascade", "cascadeId", shortCascadeID(cascadeID))
 		}
@@ -204,16 +245,19 @@ func (p *Proxy) RunQuotaWarmup(ctx context.Context, requestedModelID string) (co
 	}
 	if cfgObj != nil {
 		msgMap["cascadeConfig"] = cfgObj
+		applyOrchestratorAgentSpec(msgMap, cfgObj)
+	} else {
+		clearOrchestratorAgentSpec(msgMap)
 	}
 
 	sendRaw, sendCode, sendErr := p.callUpstreamRPCLong(runCtx, "SendUserCascadeMessage", msgMap)
 	if sendErr != nil {
-		res.CleanupOK = cleanup()
+		res.CleanupOK = cleanup(true)
 		res.DurationMs = time.Since(startedAt).Milliseconds()
 		return res, fmt.Errorf("SendUserCascadeMessage failed: %w", sendErr)
 	}
 	if sendCode != http.StatusOK {
-		res.CleanupOK = cleanup()
+		res.CleanupOK = cleanup(false)
 		res.DurationMs = time.Since(startedAt).Milliseconds()
 		return res, fmt.Errorf("SendUserCascadeMessage returned HTTP %d: %s", sendCode, strings.TrimSpace(string(sendRaw)))
 	}
@@ -222,7 +266,7 @@ func (p *Proxy) RunQuotaWarmup(ctx context.Context, requestedModelID string) (co
 	pollErr := p.waitForWarmupCascadeIdle(runCtx, cascadeID)
 
 	// 4. Delete temporary cascade immediately so desktop and mobile stay clean (0 residue).
-	res.CleanupOK = cleanup()
+	res.CleanupOK = cleanup(pollErr != nil)
 	res.DurationMs = time.Since(startedAt).Milliseconds()
 	if pollErr != nil {
 		return res, pollErr
@@ -270,7 +314,7 @@ func (p *Proxy) waitForWarmupCascadeIdle(ctx context.Context, cascadeID string) 
 			stepCount = len(traj.Steps)
 		}
 		st := strings.ToUpper(strings.TrimSpace(traj.Status))
-		if st == "CASCADE_RUN_STATUS_RUNNING" || stepCount >= 2 {
+		if st == "CASCADE_RUN_STATUS_RUNNING" || st == "CASCADE_RUN_STATUS_BUSY" || stepCount >= 2 {
 			sawRunningOrSteps = true
 		}
 		switch st {
