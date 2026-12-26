@@ -17,6 +17,17 @@ let currentProceedArtifactUri = null;
 let pendingRenderRaf = null;
 let pendingRenderData = null;
 const scheduledTaskCascadeMap = new Map();
+const MAX_SCHEDULED_TASK_CASCADE_CACHE = 256;
+function markScheduledTaskCascade(cascadeId) {
+  if (!cascadeId) return;
+  if (scheduledTaskCascadeMap.has(cascadeId)) scheduledTaskCascadeMap.delete(cascadeId);
+  while (scheduledTaskCascadeMap.size >= MAX_SCHEDULED_TASK_CASCADE_CACHE) {
+    const oldest = scheduledTaskCascadeMap.keys().next().value;
+    if (oldest === undefined) break;
+    scheduledTaskCascadeMap.delete(oldest);
+  }
+  scheduledTaskCascadeMap.set(cascadeId, true);
+}
 /**
  * 内存级会话阅读位置书签（仅在当前页面生命周期有效；刷新页面或清理缓存后清空）。
  * 仅在用户主动离开底部停留时存储；处于底部、回底或发送消息后直接移除（无书签即默认落底）。

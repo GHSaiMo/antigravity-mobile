@@ -346,23 +346,26 @@
         }
       }
       if (outerResp.status === 401) {
-        if (!retriedClockSkew) {
-          try {
-            const errJson = await outerResp.clone().json();
+        let isClockSkew = false;
+        try {
+          const errJson = await outerResp.clone().json();
+          if (errJson && errJson.error === "e2ee_replay_clock_skew") {
+            isClockSkew = true;
             if (
-              errJson &&
-              errJson.error === "e2ee_replay_clock_skew" &&
+              !retriedClockSkew &&
               typeof errJson.server_ts_ms === "number" &&
               errJson.server_ts_ms > 0
             ) {
               clockOffsetMs = errJson.server_ts_ms - Date.now();
-              return await executeEncryptedRPC(parsedUrl, reqNorm, creds, true);
+              return await executeEncryptedRPC(parsedUrl, reqNorm, creds, true, rateLimitAttempt);
             }
-          } catch (_) {}
-        }
-        const curCreds = getStoredCreds();
-        if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
-          clearStoredCreds();
+          }
+        } catch (_) {}
+        if (!isClockSkew) {
+          const curCreds = getStoredCreds();
+          if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
+            clearStoredCreds();
+          }
         }
       }
       return outerResp;
@@ -767,17 +770,29 @@
 
       this._raw.addEventListener("close", (ev) => {
         const closeReason = ev && typeof ev.reason === "string" ? ev.reason.trim() : "";
+        const closeReasonLower = closeReason.toLowerCase();
         if (closeReason.startsWith("e2ee_replay_clock_skew:")) {
           const parsedTs = parseInt(closeReason.slice("e2ee_replay_clock_skew:".length), 10);
           if (Number.isFinite(parsedTs) && parsedTs > 0) {
             clockOffsetMs = parsedTs - Date.now();
           }
-        } else if (ev && ev.code === 1008 && WS_E2EE_REVOKE_CLOSE_REASONS.has(closeReason.toLowerCase())) {
+        } else if (
+          (ev && ev.code === 4429) ||
+          closeReasonLower === "e2ee_decrypt_rate_limited" ||
+          closeReasonLower.startsWith("e2ee_decrypt_rate_limited:")
+        ) {
+          const suffix = closeReasonLower.startsWith("e2ee_decrypt_rate_limited:")
+            ? closeReason.slice("e2ee_decrypt_rate_limited:".length)
+            : "";
+          const parsedSec = parseInt(suffix, 10);
+          recordDecryptRateLimit(creds.deviceId, Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : 60);
+        } else if (ev && ev.code === 1008 && WS_E2EE_REVOKE_CLOSE_REASONS.has(closeReasonLower)) {
           const curCreds = getStoredCreds();
           if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
             clearStoredCreds();
           }
         }
+        this._pendingSends.length = 0;
         this.readyState = NativeWebSocket.CLOSED;
         const closeEv = new CloseEvent("close", {
           code: ev.code,

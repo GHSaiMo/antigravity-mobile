@@ -12,6 +12,7 @@ const PAIR_QR = {
   stream: null,
   timer: 0,
   detector: null,
+  canvas: null,
   active: false,
   decoding: false,
   jsqrPromise: null,
@@ -87,6 +88,10 @@ function stopLiveCamera() {
     clearTimeout(PAIR_QR.timer);
     PAIR_QR.timer = 0;
   }
+  if (PAIR_QR.canvas) {
+    try { PAIR_QR.canvas.width = 0; PAIR_QR.canvas.height = 0; } catch (_) {}
+    PAIR_QR.canvas = null;
+  }
   if (PAIR_QR.stream) {
     PAIR_QR.stream.getTracks().forEach((t) => t.stop());
     PAIR_QR.stream = null;
@@ -137,11 +142,16 @@ function decodeFromCanvasSource(source, srcW, srcH, maxEdge, invert) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(source, 0, 0, w, h);
-  const img = ctx.getImageData(0, 0, w, h);
-  const hit = window.jsQR(img.data, w, h, { inversionAttempts: invert ? "attemptBoth" : "dontInvert" });
-  return hit && hit.data ? hit.data : "";
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return "";
+    ctx.drawImage(source, 0, 0, w, h);
+    const img = ctx.getImageData(0, 0, w, h);
+    const hit = window.jsQR(img.data, w, h, { inversionAttempts: invert ? "attemptBoth" : "dontInvert" });
+    return hit && hit.data ? hit.data : "";
+  } finally {
+    try { canvas.width = 0; canvas.height = 0; } catch (_) {}
+  }
 }
 
 async function loadImageSource(file) {
@@ -282,6 +292,7 @@ async function startLiveCamera() {
   scanSetStatus("将二维码放入框内");
 
   const canvas = document.createElement("canvas");
+  PAIR_QR.canvas = canvas;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const tick = async () => {
     if (!PAIR_QR.active) return;
@@ -298,6 +309,7 @@ async function startLiveCamera() {
             return;
           }
         }
+      } catch (_) {
       } finally {
         PAIR_QR.decoding = false;
       }

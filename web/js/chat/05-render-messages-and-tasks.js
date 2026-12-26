@@ -614,7 +614,8 @@ const RunningTasksManager = {
       this.tasks = [];
     }
     const expandedKey = `running-tasks-card-expanded-${cascadeId}`;
-    const storedExpanded = localStorage.getItem(expandedKey);
+    let storedExpanded = null;
+    try { storedExpanded = localStorage.getItem(expandedKey); } catch (_) {}
     const defaultExpanded = !window.CompactModePrefs?.shouldCollapseTasks?.();
     this.isExpanded = (storedExpanded !== null) ? (storedExpanded === "true") : defaultExpanded;
     this.render();
@@ -623,7 +624,7 @@ const RunningTasksManager = {
   syncCompactDefault() {
     this.isExpanded = !window.CompactModePrefs?.shouldCollapseTasks?.();
     if (this.cascadeId) {
-      localStorage.removeItem(`running-tasks-card-expanded-${this.cascadeId}`);
+      try { localStorage.removeItem(`running-tasks-card-expanded-${this.cascadeId}`); } catch (_) {}
     }
     this.render();
   },
@@ -648,7 +649,8 @@ const RunningTasksManager = {
   },
 
   async stopTask(stepIndex, taskId, skipConfirm = false) {
-    if (!activeCascadeId) return;
+    const targetCascadeId = this.cascadeId || activeCascadeId;
+    if (!targetCascadeId) return;
     if (!skipConfirm) {
       const targetTask = (this.tasks || []).find((item) => item.stepIndex === stepIndex || (taskId && item.id === taskId));
       const isDaemon = Boolean(targetTask?.isDaemon);
@@ -677,7 +679,7 @@ const RunningTasksManager = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cascadeId: activeCascadeId,
+          cascadeId: targetCascadeId,
           stepIndex: stepIndex,
           taskId: taskId || `task-${stepIndex}`
         })
@@ -686,9 +688,11 @@ const RunningTasksManager = {
         const data = await resp.json().catch(() => ({}));
         throw new Error(data.error || `HTTP ${resp.status}`);
       }
-      // Optimistically remove from local tasks list
-      this.tasks = this.tasks.filter(t => t.stepIndex !== stepIndex && t.id !== taskId);
-      this.render();
+      // Optimistically remove from local tasks list only if still viewing the same conversation
+      if (this.cascadeId === targetCascadeId) {
+        this.tasks = this.tasks.filter(t => t.stepIndex !== stepIndex && t.id !== taskId);
+        this.render();
+      }
     } catch (err) {
       if (window.ErrorDiagnostics?.showChatErrorBanner) {
         window.ErrorDiagnostics.showChatErrorBanner(err, { action: "stopTask" });

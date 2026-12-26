@@ -17,7 +17,7 @@
     turnIdxByStep: new Map(), // stepIndex -> turnIdx (O(1) lookup)
     currentTurnIndex: 0, // 0-based
     chaptersByCascade: new Map(), // cascadeId -> { sig, chapters: [...] }
-    chaptersLoading: false,
+    chaptersInFlight: new Map(), // cascadeId -> sig
     filterText: "",
     scrollBound: false,
     langBound: false,
@@ -233,8 +233,8 @@
     const sig = `${targetCid}:${state.turns.length}`;
     const cached = state.chaptersByCascade.get(targetCid);
     if (cached && cached.sig === sig) return cached.chapters;
-    if (state.chaptersLoading) return cached?.chapters || [];
-    state.chaptersLoading = true;
+    if (state.chaptersInFlight.get(targetCid) === sig) return cached?.chapters || [];
+    state.chaptersInFlight.set(targetCid, sig);
     try {
       const turnsSnapshot = state.turns.slice();
       const chunkSize = turnsSnapshot.length >= 12 ? 5 : 3;
@@ -275,7 +275,9 @@
     } catch (_) {
       return [];
     } finally {
-      state.chaptersLoading = false;
+      if (state.chaptersInFlight.get(targetCid) === sig) {
+        state.chaptersInFlight.delete(targetCid);
+      }
     }
   }
 

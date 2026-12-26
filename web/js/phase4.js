@@ -1488,8 +1488,12 @@
             const sk = localSkills[Number(btn.getAttribute("data-upload-skill"))];
             if (!sk) return;
             btn.disabled = true;
-            await this.uploadRemoteSkill(sk.path, sk.name);
-            btn.disabled = false;
+            try {
+              await this.uploadRemoteSkill(sk.path, sk.name);
+            } catch (_) {
+            } finally {
+              btn.disabled = false;
+            }
           });
         });
         extrasEl.querySelectorAll("[data-default-rplugin]").forEach((btn) => {
@@ -1497,9 +1501,15 @@
             const pid = btn.getAttribute("data-default-rplugin");
             const next = btn.getAttribute("data-default-next") === "1";
             btn.disabled = true;
-            await this.setDefaultRemotePlugin(pid, next);
-            btn.disabled = false;
-            this.renderCloudRemoteExtras(container);
+            try {
+              await this.setDefaultRemotePlugin(pid, next);
+            } catch (_) {
+            } finally {
+              btn.disabled = false;
+            }
+            if (container && container.isConnected) {
+              this.renderCloudRemoteExtras(container);
+            }
           });
         });
       } catch (_) {}
@@ -1555,8 +1565,12 @@
           if (!job) return;
           if (job.status === "prompt" && !promptOpen) {
             promptOpen = true;
-            const ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", { inputType: "password" });
-            promptOpen = false;
+            let ans = null;
+            try {
+              ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", { inputType: "password" });
+            } finally {
+              promptOpen = false;
+            }
             if (pollGen !== this._sshPollGen) return;
             if (ans === null) {
               this.stopSshPoll();

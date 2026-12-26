@@ -520,6 +520,17 @@ function setStepsWindowState(cascadeId, patch) {
 
 // Track cascades that experienced a delta=2 base-length mismatch so reconnect immediately falls back to delta=1.
 const delta2FallbackCascades = new Set();
+const MAX_DELTA2_FALLBACK_CASCADES = 128;
+function markDelta2FallbackCascade(cascadeId) {
+  if (!cascadeId) return;
+  if (delta2FallbackCascades.has(cascadeId)) delta2FallbackCascades.delete(cascadeId);
+  while (delta2FallbackCascades.size >= MAX_DELTA2_FALLBACK_CASCADES) {
+    const oldest = delta2FallbackCascades.values().next().value;
+    if (oldest === undefined) break;
+    delta2FallbackCascades.delete(oldest);
+  }
+  delta2FallbackCascades.add(cascadeId);
+}
 
 function reconstructDelta2Message(prev, incoming) {
   if (!incoming || typeof incoming !== "object") return { ok: true, msg: incoming };
@@ -1153,7 +1164,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
         if (!applyStreamDelta(ws, data)) {
           // Baseline mismatch: clear cached rev, fall back to delta=1 if delta=2 append drifted, and reconnect for a fresh "init".
           if (ws.__delta2Mismatch) {
-            delta2FallbackCascades.add(cascadeId);
+            markDelta2FallbackCascade(cascadeId);
           }
           console.warn("[WS] Delta baseline mismatch, resyncing");
           streamResumeCache.delete(cascadeId);
@@ -1212,7 +1223,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
 
         if (data.isScheduledTask) {
-          scheduledTaskCascadeMap.set(cascadeId, true);
+          markScheduledTaskCascade(cascadeId);
           if (currentTrajectories[cascadeId]) {
             currentTrajectories[cascadeId].isScheduledTask = true;
           }
@@ -1408,7 +1419,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
       const scCfg = trajSidecar.config || {};
       const hasWebUi = Boolean(scCfg.hasWebUi || scCfg.has_web_ui || scCfg.uiConfig || scCfg.ui_config);
       if (scId && !hasWebUi && !scId.includes("/")) {
-        scheduledTaskCascadeMap.set(cascadeId, true);
+        markScheduledTaskCascade(cascadeId);
         if (currentTrajectories[cascadeId]) {
           currentTrajectories[cascadeId].isScheduledTask = true;
         }
@@ -1445,7 +1456,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
           if (info && activeCascadeId === cascadeId && reqSeq === loadChatSeq && wsStreamSyncGen === metaWsGen) {
             if (info.isScheduledTask) {
               const wasScheduled = isCascadeScheduledTask(cascadeId);
-              scheduledTaskCascadeMap.set(cascadeId, true);
+              markScheduledTaskCascade(cascadeId);
               if (currentTrajectories[cascadeId]) {
                 currentTrajectories[cascadeId].isScheduledTask = true;
               }

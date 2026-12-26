@@ -522,7 +522,7 @@
       Boolean(cascadeId) &&
       typeof curActiveId === "string" &&
       curActiveId === cascadeId &&
-      window.location.hash === `#c=${cascadeId}`;
+      getCurrentHashCascadeId() === cascadeId;
     if (isViewingSame) return;
 
     const meta = {

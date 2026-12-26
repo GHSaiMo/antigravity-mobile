@@ -688,12 +688,14 @@
   }
 
   function highlightRCode(rawCode) {
+    const src = String(rawCode || "");
+    if (src.length > 60000) return escapeHtmlLocal(src);
     const tokenRe = /(#[^\n]*)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`[^`\n]+`)|(<<-|->|->>|<-|%>%|\|>|%[A-Za-z0-9_.]+%|:::?|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[Li]?\b|\b(?:0x[0-9a-fA-F]+)\b)|(\b[A-Za-z_.][A-Za-z0-9_.]*)(?=\s*\()|(\b[A-Za-z_.][A-Za-z0-9_.]*\b)/g;
     let out = "";
     let last = 0;
     let m;
-    while ((m = tokenRe.exec(rawCode)) !== null) {
-      if (m.index > last) out += escapeHtmlLocal(rawCode.slice(last, m.index));
+    while ((m = tokenRe.exec(src)) !== null) {
+      if (m.index > last) out += escapeHtmlLocal(src.slice(last, m.index));
       const [full, cmt, str, opOrNum, fnName, ident] = m;
       if (cmt) {
         out += `<span style="color:var(--tok-cmt);">${escapeHtmlLocal(cmt)}</span>`;
@@ -717,12 +719,14 @@
       }
       last = tokenRe.lastIndex;
     }
-    if (last < rawCode.length) out += escapeHtmlLocal(rawCode.slice(last));
+    if (last < src.length) out += escapeHtmlLocal(src.slice(last));
     return out;
   }
 
   function highlightRmdCode(rawCode) {
-    const lines = String(rawCode || "").split("\n");
+    const src = String(rawCode || "");
+    if (src.length > 60000) return escapeHtmlLocal(src);
+    const lines = src.split("\n");
     let inChunk = false;
     let inYaml = false;
     const out = [];
@@ -767,7 +771,7 @@
   function installRHighlighter() {
     if (typeof window.highlightCodeHtml !== "function" || window.highlightCodeHtml.__v233Wrapped) return;
     const orig = window.highlightCodeHtml;
-    const wrapped = function (rawCode, langClean) {
+    const wrapped = function (rawCode, langClean, skipCache) {
       const lang = String(langClean || "").trim().toLowerCase();
       if (lang === "rmd" || lang === "rmarkdown") {
         return highlightRmdCode(rawCode);
@@ -775,7 +779,7 @@
       if (R_LANGS.has(lang)) {
         return highlightRCode(rawCode);
       }
-      return orig(rawCode, langClean);
+      return orig(rawCode, langClean, skipCache);
     };
     wrapped.__v233Wrapped = true;
     window.highlightCodeHtml = wrapped;
@@ -987,7 +991,13 @@
 
   function initTrustBanner() {
     document.getElementById("btn-dismiss-trust")?.addEventListener("click", () => {
-      if (currentTrustPayload?.workspaceUri) dismissedTrust.add(currentTrustPayload.workspaceUri);
+      if (currentTrustPayload?.workspaceUri) {
+        if (dismissedTrust.size >= 128 && !dismissedTrust.has(currentTrustPayload.workspaceUri)) {
+          const oldest = dismissedTrust.values().next().value;
+          if (oldest !== undefined) dismissedTrust.delete(oldest);
+        }
+        dismissedTrust.add(currentTrustPayload.workspaceUri);
+      }
       document.getElementById("workspace-trust-banner")?.classList.add("hidden");
     });
 

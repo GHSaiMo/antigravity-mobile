@@ -233,7 +233,7 @@
       });
     }
 
-    bodyEl.querySelector("#btn-revert-cancel")?.addEventListener("click", () => overlay.classList.add("hidden"));
+    bodyEl.querySelector("#btn-revert-cancel")?.addEventListener("click", () => { openSeq++; overlay.classList.add("hidden"); });
     confirmBtn?.addEventListener("click", async () => {
       const resend = isEditedResend();
       const editedText = editInput ? editInput.value.trim() : "";

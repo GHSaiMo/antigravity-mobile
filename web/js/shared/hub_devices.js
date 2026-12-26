@@ -372,44 +372,64 @@
 
       overlay.querySelector("#mgy-hub-scan")?.addEventListener("click", async () => {
         window.showToast?.(tr("正在扫描局域网节点…"));
-        const next = await fetchHubStatus({ scan: true, probe: true });
-        renderBody(next, loadSavedHosts());
+        try {
+          const next = await fetchHubStatus({ scan: true, probe: true });
+          if (!overlay.isConnected || openSeq !== hubModalOpenSeq) return;
+          renderBody(next, loadSavedHosts());
+        } catch (err) {
+          window.showToast?.(tr("扫描失败：") + (err?.message || ""), 3000);
+        }
       });
 
       overlay.querySelector("#mgy-hub-add-node")?.addEventListener("click", async () => {
-        const urlInput = await window.MgyDialog.prompt(
-          tr("输入远程节点网关地址（例如 http://192.168.1.20:9800）"),
-          "",
-          {
-            title: tr("添加集群节点"),
-            placeholder: "http://192.168.1.20:9800",
-          }
-        );
-        if (!urlInput) return;
+        let urlInput;
+        try {
+          urlInput = await window.MgyDialog.prompt(
+            tr("输入远程节点网关地址（例如 http://192.168.1.20:9800）"),
+            "",
+            {
+              title: tr("添加集群节点"),
+              placeholder: "http://192.168.1.20:9800",
+            }
+          );
+        } catch (_) {
+          return;
+        }
+        if (!urlInput || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
         const cleanUrl = normalizeGatewayUrl(urlInput);
         if (!cleanUrl) {
           window.showToast?.(tr("请输入有效的 http(s) 地址"));
           return;
         }
-        const nameInput = await window.MgyDialog.prompt(
-          tr("节点名称（可选）"),
-          "",
-          {
-            title: tr("节点显示名称"),
-            placeholder: "Mac Studio",
-          }
-        );
-        if (nameInput === null) return;
-        const tokenInput = await window.MgyDialog.prompt(
-          tr("节点访问 Token（如有则填写，留空跳过）"),
-          "",
-          {
-            title: tr("节点凭据"),
-            placeholder: "",
-            inputType: "password",
-          }
-        );
-        if (tokenInput === null) return;
+        let nameInput;
+        try {
+          nameInput = await window.MgyDialog.prompt(
+            tr("节点名称（可选）"),
+            "",
+            {
+              title: tr("节点显示名称"),
+              placeholder: "Mac Studio",
+            }
+          );
+        } catch (_) {
+          return;
+        }
+        if (nameInput === null || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
+        let tokenInput;
+        try {
+          tokenInput = await window.MgyDialog.prompt(
+            tr("节点访问 Token（如有则填写，留空跳过）"),
+            "",
+            {
+              title: tr("节点凭据"),
+              placeholder: "",
+              inputType: "password",
+            }
+          );
+        } catch (_) {
+          return;
+        }
+        if (tokenInput === null || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
         try {
           const res = await fetch("/gateway/hub/nodes", {
             method: "POST",
@@ -425,6 +445,7 @@
           if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
           window.showToast?.(tr("节点已添加"));
           const next = await fetchHubStatus({ probe: true });
+          if (!overlay.isConnected || openSeq !== hubModalOpenSeq) return;
           renderBody(next, loadSavedHosts());
         } catch (err) {
           window.showToast?.(tr("添加节点失败：") + (err?.message || ""), 3200);
@@ -433,8 +454,11 @@
 
       overlay.querySelectorAll("[data-hub-select]").forEach((btn) => {
         btn.onclick = async () => {
-          await setHubFilter(btn.getAttribute("data-hub-select") || "all");
-          renderBody(hubStatusCache, loadSavedHosts());
+          try {
+            await setHubFilter(btn.getAttribute("data-hub-select") || "all");
+            if (!overlay.isConnected || openSeq !== hubModalOpenSeq) return;
+            renderBody(hubStatusCache, loadSavedHosts());
+          } catch (_) {}
         };
       });
 
@@ -442,7 +466,13 @@
         btn.onclick = async () => {
           const id = btn.getAttribute("data-hub-remove");
           if (!id) return;
-          if (!(await window.MgyDialog.confirm(tr("移除集群节点 ") + id + "？", { destructive: true }))) return;
+          let confirmed = false;
+          try {
+            confirmed = Boolean(await window.MgyDialog.confirm(tr("移除集群节点 ") + id + "？", { destructive: true }));
+          } catch (_) {
+            return;
+          }
+          if (!confirmed || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
           try {
             const res = await fetch(`/gateway/hub/nodes/${encodeURIComponent(id)}`, {
               method: "DELETE",
@@ -451,6 +481,7 @@
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             window.showToast?.(tr("节点已移除"));
             const next = await fetchHubStatus({ probe: true });
+            if (!overlay.isConnected || openSeq !== hubModalOpenSeq) return;
             renderBody(next, loadSavedHosts());
           } catch (err) {
             window.showToast?.(tr("移除失败：") + (err?.message || ""), 3000);
@@ -459,28 +490,38 @@
       });
 
       overlay.querySelector("#mgy-host-add")?.addEventListener("click", async () => {
-        const rawUrl = await window.MgyDialog.prompt(
-          tr("输入网关地址（如 https://home.example.com 或 http://100.64.0.2:9800）"),
-          "",
-          {
-            title: tr("收藏宿主机网关"),
-            placeholder: "http://100.64.0.2:9800",
-          }
-        );
-        if (!rawUrl) return;
+        let rawUrl;
+        try {
+          rawUrl = await window.MgyDialog.prompt(
+            tr("输入网关地址（如 https://home.example.com 或 http://100.64.0.2:9800）"),
+            "",
+            {
+              title: tr("收藏宿主机网关"),
+              placeholder: "http://100.64.0.2:9800",
+            }
+          );
+        } catch (_) {
+          return;
+        }
+        if (!rawUrl || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
         const cleanUrl = normalizeGatewayUrl(rawUrl);
         if (!cleanUrl) {
           window.showToast?.(tr("地址格式无效"));
           return;
         }
-        const label = await window.MgyDialog.prompt(
-          tr("给这台电脑起个名字"),
-          new URL(cleanUrl).hostname,
-          {
-            title: tr("宿主机备注名称"),
-          }
-        );
-        if (label === null) return;
+        let label;
+        try {
+          label = await window.MgyDialog.prompt(
+            tr("给这台电脑起个名字"),
+            new URL(cleanUrl).hostname,
+            {
+              title: tr("宿主机备注名称"),
+            }
+          );
+        } catch (_) {
+          return;
+        }
+        if (label === null || !overlay.isConnected || openSeq !== hubModalOpenSeq) return;
         const list = loadSavedHosts().filter((h) => h.url !== cleanUrl);
         list.unshift({ name: label.trim() || new URL(cleanUrl).hostname, url: cleanUrl });
         saveSavedHosts(list);
@@ -521,8 +562,11 @@
   // ---------------------------------------------------------------------------
   // 3. Paired Devices Security Manager (/api/v1/devices)
   // ---------------------------------------------------------------------------
+  let devicesModalOpenSeq = 0;
+
   async function openPairedDevicesModal() {
     ensureStyles();
+    const openSeq = ++devicesModalOpenSeq;
     document.getElementById("mgy-devices-modal-overlay")?.remove();
     const overlay = document.createElement("div");
     overlay.id = "mgy-devices-modal-overlay";
@@ -543,7 +587,10 @@
     `;
     document.body.appendChild(overlay);
 
-    const close = () => overlay.remove();
+    const close = () => {
+      devicesModalOpenSeq++;
+      overlay.remove();
+    };
     overlay.querySelector("#mgy-dev-close").onclick = close;
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) close();
@@ -553,6 +600,7 @@
       const body = overlay.querySelector("#mgy-dev-body");
       try {
         const res = await fetch("/api/v1/devices", { credentials: "same-origin" });
+        if (!overlay.isConnected || openSeq !== devicesModalOpenSeq) return;
         if (res.status === 401 || res.status === 403) {
           body.innerHTML = `
             <div class="mgy-submodal-list">
@@ -566,6 +614,7 @@
           return;
         }
         const data = await res.json().catch(() => ({}));
+        if (!overlay.isConnected || openSeq !== devicesModalOpenSeq) return;
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const list = Array.isArray(data) ? data : Array.isArray(data.devices) ? data.devices : [];
         if (!list.length) {
@@ -593,7 +642,13 @@
           btn.onclick = async () => {
             const devId = btn.getAttribute("data-dev-revoke");
             if (!devId) return;
-            if (!(await window.MgyDialog.confirm(tr("确定吊销此设备的访问凭据？该设备需要重新扫码配对。"), { destructive: true }))) return;
+            let confirmed = false;
+            try {
+              confirmed = Boolean(await window.MgyDialog.confirm(tr("确定吊销此设备的访问凭据？该设备需要重新扫码配对。"), { destructive: true }));
+            } catch (_) {
+              return;
+            }
+            if (!confirmed || !overlay.isConnected || openSeq !== devicesModalOpenSeq) return;
             try {
               const r = await fetch(`/api/v1/devices/${encodeURIComponent(devId)}`, {
                 method: "DELETE",
@@ -601,6 +656,7 @@
               });
               if (!r.ok) throw new Error(`HTTP ${r.status}`);
               window.showToast?.(tr("已吊销设备凭据"));
+              if (!overlay.isConnected || openSeq !== devicesModalOpenSeq) return;
               loadDevices();
             } catch (err) {
               window.showToast?.(tr("吊销失败：") + (err?.message || ""), 3000);
@@ -608,6 +664,7 @@
           };
         });
       } catch (err) {
+        if (!overlay.isConnected || openSeq !== devicesModalOpenSeq) return;
         body.innerHTML = `<div style="color:#ff453a;font-size:13px;">${tr("加载设备列表失败：")}${esc(err?.message || "")}</div>`;
       }
     };
@@ -617,8 +674,11 @@
   // ---------------------------------------------------------------------------
   // 4. Cache-Miss Shadow Audit Diagnostics (/api/v1/audit/cache-miss)
   // ---------------------------------------------------------------------------
+  let cacheAuditModalOpenSeq = 0;
+
   async function openCacheMissDiagnosticsModal() {
     ensureStyles();
+    const openSeq = ++cacheAuditModalOpenSeq;
     document.getElementById("mgy-cache-audit-overlay")?.remove();
     const overlay = document.createElement("div");
     overlay.id = "mgy-cache-audit-overlay";
@@ -638,7 +698,10 @@
       </div>
     `;
     document.body.appendChild(overlay);
-    const close = () => overlay.remove();
+    const close = () => {
+      cacheAuditModalOpenSeq++;
+      overlay.remove();
+    };
     overlay.querySelector("#mgy-cache-close").onclick = close;
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) close();
@@ -647,7 +710,9 @@
     const body = overlay.querySelector("#mgy-cache-body");
     try {
       const res = await fetch("/api/v1/audit/cache-miss", { credentials: "same-origin" });
+      if (!overlay.isConnected || openSeq !== cacheAuditModalOpenSeq) return;
       const d = await res.json();
+      if (!overlay.isConnected || openSeq !== cacheAuditModalOpenSeq) return;
       if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
 
       const episodes = Array.isArray(d.recent_episodes) ? d.recent_episodes : [];
@@ -710,6 +775,7 @@
         };
       });
     } catch (err) {
+      if (!overlay.isConnected || openSeq !== cacheAuditModalOpenSeq) return;
       body.innerHTML = `<div style="color:#ff453a;font-size:13px;">${tr("读取缓存诊断失败：")}${esc(err?.message || "")}</div>`;
     }
   }

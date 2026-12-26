@@ -22,7 +22,15 @@ const QUOTA_BUCKET_TITLES = {
   claude_5h: "Claude · 5h",
   claude_weekly: "Claude · Weekly"
 };
-let selectedQuotaBucket = localStorage.getItem(QUOTA_BUCKET_KEY) || "gemini_5h";
+function safeCockpitStorageGet(key) {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+let selectedQuotaBucket = safeCockpitStorageGet(QUOTA_BUCKET_KEY) || "gemini_5h";
 if (!QUOTA_BUCKET_TITLES[selectedQuotaBucket]) {
   selectedQuotaBucket = "gemini_5h";
 }
@@ -442,7 +450,7 @@ function renderQuotaStatusBar(data) {
   maybeRefreshNewChatLaunchpadFromQuota();
 }
 
-let isCockpitEmailMasked = localStorage.getItem("cockpit_email_masked") === "true";
+let isCockpitEmailMasked = safeCockpitStorageGet("cockpit_email_masked") === "true";
 
 // ---------------------------------------------------------------------------
 // Multi-Currency Live FX Formatter & Click-to-Switch Popover (16 currencies)
@@ -475,7 +483,7 @@ function normalizeDisplayCurrencyCode(raw) {
   return FX_CURRENCY_MAP[u] ? u : "auto";
 }
 
-let selectedDisplayCurrency = normalizeDisplayCurrencyCode(localStorage.getItem(DISPLAY_CURRENCY_KEY) || "auto");
+let selectedDisplayCurrency = normalizeDisplayCurrencyCode(safeCockpitStorageGet(DISPLAY_CURRENCY_KEY) || "auto");
 let lastSelectedInspectorRecord = null;
 
 function defaultCurrencyForActiveLanguage() {

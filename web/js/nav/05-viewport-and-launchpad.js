@@ -277,7 +277,18 @@ window.NewChatLaunchpadPrefs = {
   }
 };
 
-const _launchpadDraftGitCache = {};
+const _launchpadDraftGitCache = new Map();
+const _LP_MAX_DRAFT_GIT_CACHE = 32;
+function _setLaunchpadDraftGitCache(uri, val) {
+  if (!uri) return;
+  if (_launchpadDraftGitCache.has(uri)) _launchpadDraftGitCache.delete(uri);
+  while (_launchpadDraftGitCache.size >= _LP_MAX_DRAFT_GIT_CACHE) {
+    const oldest = _launchpadDraftGitCache.keys().next().value;
+    if (oldest === undefined) break;
+    _launchpadDraftGitCache.delete(oldest);
+  }
+  _launchpadDraftGitCache.set(uri, val);
+}
 let _launchpadKeyboardFocused = false;
 let _launchpadListenersBound = false;
 let _launchpadShuffleSeed = Math.floor(Math.random() * 999999) + 1;
@@ -290,18 +301,24 @@ const _LP_MAX_SLOTS = 4;
 const _LP_MID_CHAT_EXCLUDED = new Set(["compact", "btw", "schedule", "browser"]);
 
 function _loadLocalSlashUsage() {
+  const out = Object.create(null);
   try {
     const raw = localStorage.getItem(_LP_LOCAL_SLASH_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) out[k] = n;
+      }
+    }
+  } catch {}
+  return out;
 }
 
 window.recordLocalSlashUsage = function (name) {
   const clean = String(name || "").trim().replace(/^\/+/, "").toLowerCase();
-  if (!clean) return;
+  if (!clean || clean === "__proto__" || clean === "constructor" || clean === "prototype") return;
   try {
     const map = _loadLocalSlashUsage();
     map[clean] = (Number(map[clean]) || 0) + 1;
@@ -1201,10 +1218,11 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
 }
 
 function _fetchDraftGitStatusIfNeeded(uri) {
-  if (!uri || _launchpadDraftGitCache[uri]?.pending) return;
-  const cached = _launchpadDraftGitCache[uri];
+  if (!uri) return;
+  const cached = _launchpadDraftGitCache.get(uri);
+  if (cached?.pending) return;
   if (cached && Date.now() - cached.fetchedAt < 15000) return;
-  _launchpadDraftGitCache[uri] = { ...(cached || {}), pending: true };
+  _setLaunchpadDraftGitCache(uri, { ...(cached || {}), pending: true });
   const fetcher = typeof postGatewayJson === "function"
     ? postGatewayJson("/gateway/git/status", { cascadeId: "", workspaceUri: uri })
     : fetch("/gateway/git/status", {
@@ -1214,16 +1232,16 @@ function _fetchDraftGitStatusIfNeeded(uri) {
       }).then((r) => (r.ok ? r.json() : null));
   Promise.resolve(fetcher)
     .then((st) => {
-      _launchpadDraftGitCache[uri] = {
+      _setLaunchpadDraftGitCache(uri, {
         branch: st && st.branch ? String(st.branch).trim() : "",
         dirtyCount: st && Array.isArray(st.files) ? st.files.length : 0,
         fetchedAt: Date.now(),
         pending: false
-      };
+      });
       window.refreshNewChatLaunchpad?.();
     })
     .catch(() => {
-      _launchpadDraftGitCache[uri] = { branch: "", dirtyCount: 0, fetchedAt: Date.now(), pending: false };
+      _setLaunchpadDraftGitCache(uri, { branch: "", dirtyCount: 0, fetchedAt: Date.now(), pending: false });
     });
 }
 
@@ -1263,7 +1281,7 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
     _fetchDraftGitStatusIfNeeded(draft.uri);
   }
 
-  const gitInfo = (!isPure && draft.uri) ? (_launchpadDraftGitCache[draft.uri] || {}) : {};
+  const gitInfo = (!isPure && draft.uri) ? (_launchpadDraftGitCache.get(draft.uri) || {}) : {};
   const gitBranch = gitInfo.branch || "";
   const dirtyCount = gitInfo.dirtyCount || 0;
   const isMobile = _isMobileTouchLayout();

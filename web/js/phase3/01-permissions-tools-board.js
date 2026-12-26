@@ -1797,9 +1797,13 @@
           });
 
           document.getElementById("btn-term-create")?.addEventListener("click", async () => {
-            const r = await fetch("/gateway/terminal/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-            const d = await r.json().catch(() => ({}));
-            if (d.terminalId) this.openTerminalStream(d.terminalId);
+            try {
+              const r = await fetch("/gateway/terminal/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+              const d = await r.json().catch(() => ({}));
+              if (d.terminalId) this.openTerminalStream(d.terminalId);
+            } catch (err) {
+              showToast?.(err?.message || "创建终端失败", 2400);
+            }
             this.renderToolsTab(false);
           });
           body.querySelectorAll("[data-term-open]").forEach((b) => {
@@ -1807,11 +1811,23 @@
           });
           body.querySelectorAll("[data-term-close]").forEach((b) => {
             b.addEventListener("click", async () => {
-              await fetch("/gateway/terminal/close", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ terminalId: b.getAttribute("data-term-close") }),
-              });
+              const tid = b.getAttribute("data-term-close");
+              try {
+                await fetch("/gateway/terminal/close", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ terminalId: tid }),
+                });
+                if (tid && this.activeTerminalId === tid) {
+                  this._closeActiveTerminalStream();
+                }
+                if (tid) {
+                  delete this.terminalLogs[tid];
+                  if (this.terminalTitles) delete this.terminalTitles[tid];
+                }
+              } catch (err) {
+                showToast?.(err?.message || "关闭终端失败", 2400);
+              }
               this.renderToolsTab(false);
             });
           });
@@ -1913,6 +1929,12 @@
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${proto}//${location.host}/gateway/terminal/stream?terminalId=${encodeURIComponent(terminalId)}${ticketParam}`);
       this.activeTerminalWs = ws;
+      ws.onclose = () => {
+        if (this.activeTerminalWs === ws) this.activeTerminalWs = null;
+      };
+      ws.onerror = () => {
+        if (this.activeTerminalWs === ws) this.activeTerminalWs = null;
+      };
       ws.onmessage = (ev) => {
         if (this.activeTerminalWs !== ws) return;
         try {
@@ -1921,6 +1943,10 @@
           const liveTitle = msg.type === "title" ? msg.title : (msg.displayTitle || msg.windowTitle || "");
           if (liveTitle && typeof liveTitle === "string") {
             this.terminalTitles = this.terminalTitles || {};
+            const titleKeys = Object.keys(this.terminalTitles);
+            if (!(terminalId in this.terminalTitles) && titleKeys.length >= 32) {
+              delete this.terminalTitles[titleKeys[0]];
+            }
             this.terminalTitles[terminalId] = liveTitle;
             const lbl = document.getElementById("p3-term-active-label");
             if (lbl && this.activeTerminalId === terminalId) {
@@ -1930,6 +1956,10 @@
           }
           const chunk = msg.output || msg.data || msg.chunk || "";
           if (chunk) {
+            const logKeys = Object.keys(this.terminalLogs);
+            if (!(terminalId in this.terminalLogs) && logKeys.length >= 32) {
+              delete this.terminalLogs[logKeys[0]];
+            }
             this.terminalLogs[terminalId] = ((this.terminalLogs[terminalId] || "") + chunk).slice(-8000);
             if (this.activeTerminalId === terminalId) {
               const pre = document.getElementById("p3-term-log");

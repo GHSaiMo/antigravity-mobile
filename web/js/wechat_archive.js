@@ -248,6 +248,14 @@ const WeChatArchiveModal = (() => {
   let currentArchive = null;
   let searchQuery = "";
   let isSearchOpen = false;
+  let searchDebounceTimer = 0;
+
+  function clearSearchDebounce() {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = 0;
+    }
+  }
 
   function ensureModal() {
     if (modalEl) return modalEl;
@@ -307,6 +315,7 @@ const WeChatArchiveModal = (() => {
         if (isSearchOpen) {
           div.querySelector("#wx-archive-search-input")?.focus();
         } else {
+          clearSearchDebounce();
           searchQuery = "";
           const inp = div.querySelector("#wx-archive-search-input");
           if (inp) inp.value = "";
@@ -340,7 +349,13 @@ const WeChatArchiveModal = (() => {
 
     div.querySelector("#wx-archive-search-input")?.addEventListener("input", (e) => {
       searchQuery = e.target.value || "";
-      renderMessages();
+      clearSearchDebounce();
+      searchDebounceTimer = setTimeout(() => {
+        searchDebounceTimer = 0;
+        if (modalEl && !modalEl.classList.contains("hidden")) {
+          renderMessages();
+        }
+      }, 120);
     });
 
     return modalEl;
@@ -455,6 +470,7 @@ const WeChatArchiveModal = (() => {
 
   async function open(uri, fileName) {
     const reqSeq = ++openSeq;
+    clearSearchDebounce();
     const el = ensureModal();
     currentUri = uri;
     currentFileName = fileName || (uri.split("/").pop() || "聊天记录.zip");
@@ -518,6 +534,7 @@ const WeChatArchiveModal = (() => {
 
   function close() {
     openSeq++;
+    clearSearchDebounce();
     if (!modalEl) return;
     modalEl.classList.add("hidden");
     modalEl.querySelectorAll("video").forEach(v => { try { v.pause(); } catch (_) {} });

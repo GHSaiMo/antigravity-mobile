@@ -1001,7 +1001,8 @@ function updateAuthUI() {
   const deviceIdEl = document.getElementById("settings-device-id");
   const btnUnpair = document.getElementById("btn-unpair-device");
   const paired = isDevicePaired();
-  const devId = localStorage.getItem("agy_device_id");
+  let devId = null;
+  try { devId = localStorage.getItem("agy_device_id"); } catch (_) {}
 
   if (paired) {
     if (statusEl) {

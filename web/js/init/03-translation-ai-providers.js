@@ -369,7 +369,9 @@
   }
 
   function resolveWebTitleTargetLanguage() {
-    const pref = window.I18n?.getPreference?.() || localStorage.getItem("antigravity_language") || "system";
+    let storedLang = "";
+    try { storedLang = localStorage.getItem("antigravity_language") || ""; } catch (_) {}
+    const pref = window.I18n?.getPreference?.() || storedLang || "system";
     if (pref === "en") return { kind: "en", bcp47: "en", englishName: "English", isEnglish: true };
     if (pref === "zh-Hant") return { kind: "zh-Hant", bcp47: "zh-Hant", englishName: "Traditional Chinese", isEnglish: false };
     if (pref === "zh-CN") return { kind: "zh-Hans", bcp47: "zh-Hans", englishName: "Simplified Chinese", isEnglish: false };
