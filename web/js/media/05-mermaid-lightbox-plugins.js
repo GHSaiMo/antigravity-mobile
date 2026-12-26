@@ -309,12 +309,13 @@ if (typeof window !== "undefined") {
   window.clearMediaCaches = clearMediaCaches;
 }
 
-function setMarkdownCacheEntry(key, html) {
+function setMarkdownCacheEntry(key, src, html) {
   const bytes = typeof html === "string" ? html.length * 2 : 0;
   if (bytes > MAX_MARKDOWN_CACHE_SINGLE_BYTES) return;
   if (markdownCache.has(key)) {
     const prev = markdownCache.get(key);
-    markdownCacheBytes = Math.max(0, markdownCacheBytes - (typeof prev === "string" ? prev.length * 2 : 0));
+    const prevHtml = typeof prev === "string" ? prev : (prev && typeof prev.html === "string" ? prev.html : "");
+    markdownCacheBytes = Math.max(0, markdownCacheBytes - prevHtml.length * 2);
     markdownCache.delete(key);
   }
   while (
@@ -324,10 +325,11 @@ function setMarkdownCacheEntry(key, html) {
     const oldestKey = markdownCache.keys().next().value;
     if (oldestKey === undefined) break;
     const oldestVal = markdownCache.get(oldestKey);
-    markdownCacheBytes = Math.max(0, markdownCacheBytes - (typeof oldestVal === "string" ? oldestVal.length * 2 : 0));
+    const oldestHtml = typeof oldestVal === "string" ? oldestVal : (oldestVal && typeof oldestVal.html === "string" ? oldestVal.html : "");
+    markdownCacheBytes = Math.max(0, markdownCacheBytes - oldestHtml.length * 2);
     markdownCache.delete(oldestKey);
   }
-  markdownCache.set(key, html);
+  markdownCache.set(key, { src, html });
   markdownCacheBytes += bytes;
 }
 
@@ -568,13 +570,15 @@ function getCachedMarkdown(md, options) {
 
   const key = fnv1aHash(md);
   if (markdownCache.has(key)) {
-    const val = markdownCache.get(key);
-    markdownCache.delete(key);
-    markdownCache.set(key, val);
-    return val;
+    const entry = markdownCache.get(key);
+    if (entry && entry.src === md) {
+      markdownCache.delete(key);
+      markdownCache.set(key, entry);
+      return entry.html;
+    }
   }
   const html = renderMarkdown(md);
-  setMarkdownCacheEntry(key, html);
+  setMarkdownCacheEntry(key, md, html);
   return html;
 }
 
@@ -595,6 +599,7 @@ const ImageViewerManager = {
   isLongScreenshot: false,
   naturalWidth: 0,
   naturalHeight: 0,
+  _transformRaf: 0,
 
   init() {
     const modal = document.getElementById("image-viewer-modal");
@@ -660,12 +665,14 @@ const ImageViewerManager = {
         if (!this.isDragging) return;
         this.translateX = e.clientX - this.dragStartX;
         this.translateY = e.clientY - this.dragStartY;
-        this.applyTransform();
+        this._scheduleTransform();
       });
 
       window.addEventListener("mouseup", () => {
         if (this.isDragging) {
           this.isDragging = false;
+          this._cancelTransformRaf();
+          this.applyTransform();
           if (viewport) viewport.style.cursor = "";
         }
       });
@@ -709,12 +716,13 @@ const ImageViewerManager = {
             e.touches[0].clientY - e.touches[1].clientY
           );
           const ratio = dist / this.initialPinchDist;
-          this.zoomTo(this.initialPinchScale * ratio);
+          this.currentScale = Math.max(this.minScale, Math.min(this.maxScale, this.initialPinchScale * ratio));
+          this._scheduleTransform();
         } else if (e.touches.length === 1 && this.isDragging) {
           e.preventDefault();
           this.translateX = e.touches[0].clientX - this.dragStartX;
           this.translateY = e.touches[0].clientY - this.dragStartY;
-          this.applyTransform();
+          this._scheduleTransform();
         }
       }, { passive: false });
 
@@ -724,18 +732,29 @@ const ImageViewerManager = {
         }
         if (e.touches.length === 0) {
           this.isDragging = false;
+          if (this._transformRaf) {
+            this._cancelTransformRaf();
+            this.applyTransform();
+          }
         }
       });
     }
   },
 
   open(originalUrl, title, thumbUrl, fallbackUrl) {
+    const safeOriginal = this.isSafeNavigableMediaUrl(originalUrl, { allowRasterData: true }) ? String(originalUrl).trim() : "";
+    const safeThumb = this.isSafeNavigableMediaUrl(thumbUrl, { allowRasterData: true }) ? String(thumbUrl).trim() : "";
+    const safeFallback = this.isSafeNavigableMediaUrl(fallbackUrl, { allowRasterData: true }) ? String(fallbackUrl).trim() : "";
+    const resolvedUrl = safeOriginal || safeFallback || safeThumb;
+    if (!resolvedUrl) return;
+
     this.init();
     const modal = document.getElementById("image-viewer-modal");
     if (!modal) return;
 
+    this._cancelTransformRaf();
     const openSeq = (this._openSeq = (this._openSeq || 0) + 1);
-    this.currentUrl = originalUrl;
+    this.currentUrl = resolvedUrl;
     this.currentTitle = title || "图片预览";
     this.currentScale = 1.0;
     this.translateX = 0;
@@ -782,9 +801,9 @@ const ImageViewerManager = {
       tempImg.onerror = () => {
         if (this._openSeq !== openSeq || this.currentUrl !== expectedUrl) return;
         if (loadingEl) loadingEl.classList.add("hidden");
-        const backup = (fallbackUrl && fallbackUrl !== expectedUrl)
-          ? fallbackUrl
-          : ((thumbUrl && thumbUrl !== expectedUrl) ? thumbUrl : "");
+        const backup = (safeFallback && safeFallback !== expectedUrl)
+          ? safeFallback
+          : ((safeThumb && safeThumb !== expectedUrl) ? safeThumb : "");
         if (backup) {
           img.src = backup;
           if (metaEl) metaEl.textContent = "已回退显示缩略图";
@@ -800,6 +819,7 @@ const ImageViewerManager = {
   },
 
   close() {
+    this._cancelTransformRaf();
     this._openSeq = (this._openSeq || 0) + 1;
     this.currentUrl = "";
     this.isDragging = false;
@@ -811,6 +831,25 @@ const ImageViewerManager = {
       img.src = "";
       img.style.transform = "";
     }
+  },
+
+  _cancelTransformRaf() {
+    if (this._transformRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this._transformRaf);
+    }
+    this._transformRaf = 0;
+  },
+
+  _scheduleTransform() {
+    if (typeof requestAnimationFrame !== "function") {
+      this.applyTransform();
+      return;
+    }
+    if (this._transformRaf) return;
+    this._transformRaf = requestAnimationFrame(() => {
+      this._transformRaf = 0;
+      this.applyTransform();
+    });
   },
 
   zoom(delta) {
@@ -855,15 +894,17 @@ const ImageViewerManager = {
   },
 
   isSafeNavigableMediaUrl(rawUrl, { allowRasterData = false } = {}) {
-    const trimmed = String(rawUrl || "").replace(/^[\s\u00A0]+/, "");
-    if (!trimmed) return false;
+    const trimmed = String(rawUrl || "").replace(/^[\s\u00A0]+|[\s\u00A0]+$/g, "");
+    if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return false;
     if (allowRasterData && /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
       return true;
     }
     if (/^blob:/i.test(trimmed)) {
       try {
         const parsed = new URL(trimmed);
-        return parsed.protocol === "blob:";
+        if (parsed.protocol !== "blob:") return false;
+        const inner = trimmed.slice(5);
+        return /^https?:\/\//i.test(inner) || /^null\//i.test(inner);
       } catch (_) {
         return false;
       }

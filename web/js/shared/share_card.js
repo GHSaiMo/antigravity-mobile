@@ -113,6 +113,15 @@
     return typeof window.t === "function" ? window.t(str) : str;
   }
 
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function getSavedSkinId() {
     try {
       const saved = localStorage.getItem(SKIN_STORAGE_KEY);
@@ -865,7 +874,11 @@
 
   function openShareModal({ modalTitle, fileNameBase, showUserToggle, hasUser, renderFn }) {
     ensureStyles();
-    document.getElementById("mgy-share-card-overlay")?.remove();
+    const prevOverlay = document.getElementById("mgy-share-card-overlay");
+    if (prevOverlay) {
+      try { prevOverlay._cleanup?.(); } catch (_) {}
+      prevOverlay.remove();
+    }
 
     let currentSkin = getSavedSkinId();
     let includeUser = Boolean(hasUser);
@@ -879,33 +892,33 @@
 
     const skinPillsHtml = SKINS.map(
       (s) =>
-        `<button type="button" class="mgy-skin-pill${s.id === currentSkin ? " active" : ""}" data-skin="${s.id}">
-          <span class="mgy-skin-swatch" style="background:${s.swatch}"></span>
-          <span>${tr(s.label)}</span>
+        `<button type="button" class="mgy-skin-pill${s.id === currentSkin ? " active" : ""}" data-skin="${esc(s.id)}">
+          <span class="mgy-skin-swatch" style="background:${esc(s.swatch)}"></span>
+          <span>${esc(tr(s.label))}</span>
         </button>`
     ).join("");
 
     overlay.innerHTML = `
       <div class="mgy-share-modal">
         <div class="mgy-share-head">
-          <h3 class="mgy-share-title">${modalTitle}</h3>
-          <button type="button" class="mgy-share-close" id="mgy-share-close">${tr("完成")}</button>
+          <h3 class="mgy-share-title">${esc(modalTitle)}</h3>
+          <button type="button" class="mgy-share-close" id="mgy-share-close">${esc(tr("完成"))}</button>
         </div>
         <div class="mgy-share-skins" id="mgy-share-skins">${skinPillsHtml}</div>
         ${
           showUserToggle && hasUser
             ? `<label class="mgy-share-options" for="mgy-share-include-user" style="cursor:pointer;">
-                 <span>${tr("包含上一条提问")}</span>
+                 <span>${esc(tr("包含上一条提问"))}</span>
                  <input type="checkbox" id="mgy-share-include-user" class="ios-switch-input" checked />
                </label>`
             : ""
         }
         <div class="mgy-share-preview-wrap" id="mgy-share-preview-wrap">
-          <img id="mgy-share-preview-img" alt="${tr("分享长图卡片")}" />
+          <img id="mgy-share-preview-img" alt="${esc(tr("分享长图卡片"))}" />
         </div>
         <div class="mgy-share-actions">
-          <button type="button" class="mgy-share-btn" id="mgy-share-copy">${tr("复制图片")}</button>
-          <button type="button" class="mgy-share-btn primary" id="mgy-share-download">${tr("保存长图 PNG")}</button>
+          <button type="button" class="mgy-share-btn" id="mgy-share-copy">${esc(tr("复制图片"))}</button>
+          <button type="button" class="mgy-share-btn primary" id="mgy-share-download">${esc(tr("保存长图 PNG"))}</button>
         </div>
       </div>
     `;
@@ -942,10 +955,14 @@
       });
     }
 
-    const close = () => {
+    const cleanup = () => {
       releaseCanvas(currentCanvas);
       currentCanvas = null;
       if (previewImg) previewImg.removeAttribute("src");
+    };
+    overlay._cleanup = cleanup;
+    const close = () => {
+      cleanup();
       overlay.remove();
     };
     overlay.querySelector("#mgy-share-close").onclick = close;
@@ -1502,7 +1519,11 @@
       return;
     }
     ensureStyles();
-    document.getElementById("mgy-share-card-overlay")?.remove();
+    const prevOverlay = document.getElementById("mgy-share-card-overlay");
+    if (prevOverlay) {
+      try { prevOverlay._cleanup?.(); } catch (_) {}
+      prevOverlay.remove();
+    }
 
     let currentIndex = 0;
     let currentCanvas = null;
@@ -1518,23 +1539,23 @@
     const pillsHtml = POSTER_STYLES.map(
       (st, idx) =>
         `<button type="button" class="mgy-poster-style-btn${idx === 0 ? " active" : ""}" data-poster-idx="${idx}">
-          <span class="mgy-poster-dot" style="background:${st.accent}"></span>
-          <span>${tr(st.titleKey)}</span>
+          <span class="mgy-poster-dot" style="background:${esc(st.accent)}"></span>
+          <span>${esc(tr(st.titleKey))}</span>
         </button>`
     ).join("");
 
     overlay.innerHTML = `
       <div class="mgy-share-modal mgy-poster-modal">
         <div class="mgy-poster-head">
-          <button type="button" class="mgy-poster-icon-btn" id="mgy-poster-save" title="${tr("保存到相册")}" aria-label="${tr("保存到相册")}">
+          <button type="button" class="mgy-poster-icon-btn" id="mgy-poster-save" title="${esc(tr("保存到相册"))}" aria-label="${esc(tr("保存到相册"))}">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
             </svg>
           </button>
-          <h3 class="mgy-share-title">${tr("分享 Token 海报")}</h3>
-          <button type="button" class="mgy-poster-icon-btn" id="mgy-poster-share" title="${tr("分享")}" aria-label="${tr("分享")}">
+          <h3 class="mgy-share-title">${esc(tr("分享 Token 海报"))}</h3>
+          <button type="button" class="mgy-poster-icon-btn" id="mgy-poster-share" title="${esc(tr("分享"))}" aria-label="${esc(tr("分享"))}">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
               <polyline points="16 6 12 2 8 6"></polyline>
@@ -1543,7 +1564,7 @@
           </button>
         </div>
         <div class="mgy-poster-preview-wrap" id="mgy-poster-preview-wrap">
-          <img id="mgy-poster-preview-img" alt="${tr("分享 Token 海报")}" />
+          <img id="mgy-poster-preview-img" alt="${esc(tr("分享 Token 海报"))}" />
         </div>
         <div class="mgy-poster-switcher-bar">
           <div class="mgy-poster-switcher-pill" id="mgy-poster-switcher">${pillsHtml}</div>

@@ -257,7 +257,7 @@ async function loadSwCreds() {
     .then(([creds, forceFlag]) => {
       // Only commit IDB results if no newer MGY_E2EE_CREDS / 401 clear superseded this read.
       if (gen === swCredsGen) {
-        swCredsCache = creds;
+        swCredsCache = normalizeSwCreds(creds);
         if (forceFlag === true) swForceE2EE = true;
         swCredsLoaded = true;
       }
@@ -562,11 +562,24 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false, rateLim
   });
 }
 
+function normalizeSwCreds(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const deviceId = typeof raw.deviceId === "string" ? raw.deviceId.trim() : "";
+  const keyB64 = typeof raw.keyB64 === "string" ? raw.keyB64.trim() : "";
+  if (!deviceId || !keyB64) return null;
+  const out = { deviceId, keyB64 };
+  if (typeof raw.bearer === "string" && raw.bearer.trim()) {
+    out.bearer = raw.bearer.trim();
+  }
+  return out;
+}
+
 self.addEventListener("message", (event) => {
+  if (event && event.origin && self.location && event.origin !== self.location.origin) return;
   const data = event.data;
   if (!data || data.type !== "MGY_E2EE_CREDS") return;
   swCredsGen++;
-  swCredsCache = data.creds || null;
+  swCredsCache = normalizeSwCreds(data.creds);
   swCredsLoaded = true;
   swAesKey = null;
   swAesKeyB64 = null;
@@ -666,7 +679,12 @@ function isStaticAssetPathname(pathname) {
 }
 
 self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch (_) {
+    return;
+  }
 
   if (url.origin === self.location.origin && shouldBridgeRelayE2EEPath(url.pathname, event.request.method, event.request)) {
     if (isSwRelayOrigin(url) || swCredsCache || !swCredsLoaded) {

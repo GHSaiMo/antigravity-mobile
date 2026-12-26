@@ -593,7 +593,7 @@
   }
 
   function loadFromLocalStorage() {
-    let loaded = { globalRev: 0, drafts: {} };
+    let loaded = { globalRev: 0, drafts: Object.create(null) };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -683,8 +683,8 @@
       localPersistTimer = 0;
     }
     try {
-      const cleanDrafts = {};
-      const legacyMirror = {};
+      const cleanDrafts = Object.create(null);
+      const legacyMirror = Object.create(null);
       for (const [k, d] of Object.entries(store.drafts)) {
         if (!d) continue;
         // Keep active drafts + recent tombstones (rev > 0) so stale push / offline resurrection stays prevented.
@@ -712,7 +712,10 @@
           clearPending: Boolean(d.clearPending),
         };
         if (isConversationScope(k) && !d.deleted && d.text && d.text.trim()) {
-          legacyMirror[conversationIdFromScope(k)] = d.text;
+          const cid = conversationIdFromScope(k);
+          if (cid && cid !== "__proto__" && cid !== "constructor" && cid !== "prototype") {
+            legacyMirror[cid] = d.text;
+          }
         }
       }
       const primaryPayload = JSON.stringify({

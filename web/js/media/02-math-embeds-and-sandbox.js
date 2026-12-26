@@ -296,6 +296,25 @@ function normalizeMediaCascadeId(rawCascadeId) {
   return cid;
 }
 
+function isSafeRasterDataImageUrl(url) {
+  if (!url) return false;
+  return /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(String(url).trim());
+}
+
+function isSafeBlobMediaUrl(url) {
+  if (!url) return false;
+  const trimmed = String(url).trim();
+  if (!/^blob:/i.test(trimmed) || /[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "blob:") return false;
+    const inner = trimmed.slice(5);
+    return /^https?:\/\//i.test(inner) || /^null\//i.test(inner);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Normalizes raw image paths/URIs into a URL loadable by the browser.
  * Converts local filesystem paths (/Users/..., file:///..., etc.) and workspace-relative paths
@@ -309,12 +328,19 @@ function resolveMediaRawUrl(rawPath, cascadeId) {
   }
   // Strip enclosing quotes, backticks, or brackets
   clean = clean.replace(/^[`"'<(\[]+|[`>"')\]]+$/g, "");
-  
-  if (clean.startsWith("data:image/") || clean.startsWith("blob:")) {
-    return clean;
+  if (!clean || /[\u0000-\u001F\u007F]/.test(clean)) return "";
+
+  if (/^data:/i.test(clean)) {
+    return isSafeRasterDataImageUrl(clean) ? clean : "";
   }
-  if (clean.startsWith("http://") || clean.startsWith("https://")) {
-    return clean;
+  if (/^blob:/i.test(clean)) {
+    return isSafeBlobMediaUrl(clean) ? clean : "";
+  }
+  if (/^(?:javascript|vbscript):/i.test(clean)) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(clean)) {
+    return (typeof isSafeURL === "function" ? isSafeURL(clean) : true) ? clean : "";
   }
   const resolvedCid = normalizeMediaCascadeId(
     cascadeId !== undefined
@@ -403,7 +429,7 @@ function isImageResource(url) {
   const clean = stripTrailingLocalLocationSuffix(url).toLowerCase();
   return clean.endsWith(".png") || clean.endsWith(".jpg") || clean.endsWith(".jpeg") ||
          clean.endsWith(".webp") || clean.endsWith(".gif") || clean.endsWith(".svg") ||
-         clean.endsWith(".bmp") || clean.endsWith(".ico") || clean.startsWith("data:image/");
+         clean.endsWith(".bmp") || clean.endsWith(".ico") || isSafeRasterDataImageUrl(url);
 }
 window.isImageResource = isImageResource;
 
@@ -440,6 +466,7 @@ function compactHtmlTemplate(html) {
 function buildImageThumbnailCard(originalPath, thumbPath, altText) {
   if (!originalPath) return "";
   const origRawUrl = resolveMediaRawUrl(originalPath);
+  if (!origRawUrl) return altText ? escapeHtml(String(altText).trim()) : "";
   const isGatewayRaw = origRawUrl.includes("/api/v1/files/raw");
   const previewFullUrl = isGatewayRaw ? withImagePreviewUrl(origRawUrl, "1") : origRawUrl;
   const fallbackThumbUrl = thumbPath ? resolveMediaRawUrl(thumbPath) : "";

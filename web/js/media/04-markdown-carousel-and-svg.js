@@ -1334,11 +1334,52 @@ function scopeSvgCssBlock(cssText, scopeId, _depth = 0) {
     }
     return true;
   };
+  const splitTopLevelSelectors = (selText) => {
+    const parts = [];
+    let cur = "";
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let quote = "";
+    for (let i = 0; i < selText.length; i++) {
+      const c = selText[i];
+      if (quote) {
+        cur += c;
+        if (c === "\\" && i + 1 < selText.length) {
+          cur += selText[++i];
+        } else if (c === quote || c === "\n" || c === "\r" || c === "\f") {
+          quote = "";
+        }
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        cur += c;
+      } else if (c === "[") {
+        bracketDepth++;
+        cur += c;
+      } else if (c === "]") {
+        if (bracketDepth > 0) bracketDepth--;
+        cur += c;
+      } else if (c === "(") {
+        parenDepth++;
+        cur += c;
+      } else if (c === ")") {
+        if (parenDepth > 0) parenDepth--;
+        cur += c;
+      } else if (c === "," && parenDepth === 0 && bracketDepth === 0) {
+        const trimmed = cur.trim();
+        if (trimmed) parts.push(trimmed);
+        cur = "";
+      } else {
+        cur += c;
+      }
+    }
+    const last = cur.trim();
+    if (last) parts.push(last);
+    return parts;
+  };
   const scopeSelectorList = (selText) =>
-    selText
-      .split(",")
-      .map((raw) => raw.trim())
-      .filter(Boolean)
+    splitTopLevelSelectors(selText)
       .map((sel) => (isAlreadyScopedToPrefix(sel) ? sel : `${prefix} ${sel}`))
       .join(", ");
 
@@ -1508,7 +1549,7 @@ function sanitizeSVG(svgStr) {
       for (const attr of attrs) {
         const name = attr.name.toLowerCase();
         const val = (attr.value || "").trim();
-        if (name.startsWith("on") || name === "srcdoc" || name === "formaction") {
+        if (name.startsWith("on") || name === "srcdoc" || name === "formaction" || name === "ping") {
           el.removeAttribute(attr.name);
           continue;
         }
@@ -1535,7 +1576,8 @@ function sanitizeSVG(svgStr) {
           el.removeAttribute(attr.name);
           continue;
         }
-        if (SVG_URL_PRESENTATION_ATTRS.has(name) || /(?:url|image-set|src)\s*\(/i.test(val)) {
+        const decodedForCheck = val.includes("\\") ? decodeCssEscapesForSanitizer(val) : val;
+        if (SVG_URL_PRESENTATION_ATTRS.has(name) || /(?:url|image-set|src|expression)\s*\(/i.test(decodedForCheck)) {
           const safeVal = sanitizeSvgStyleDeclarations(val);
           if (safeVal !== val) {
             el.setAttribute(attr.name, safeVal);

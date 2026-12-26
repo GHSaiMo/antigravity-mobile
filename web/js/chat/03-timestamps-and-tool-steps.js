@@ -442,9 +442,11 @@ function truncateTailOutputWeb(raw, existingAbove = 0, maxLines = 80, maxChars =
 }
 
 function parseStepArgsWeb(s) {
-  const args = {};
+  const args = Object.create(null);
+  const isBlockedProtoKey = (k) => k === "__proto__" || k === "constructor" || k === "prototype";
   if (s?.generic?.args && typeof s.generic.args === "object") {
     for (const [k, v] of Object.entries(s.generic.args)) {
+      if (isBlockedProtoKey(k)) continue;
       if (typeof v === "string") {
         try { args[k] = JSON.parse(v); } catch { args[k] = v; }
       } else {
@@ -458,6 +460,7 @@ function parseStepArgsWeb(s) {
       const parsed = JSON.parse(rawJson);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed)) {
+          if (isBlockedProtoKey(k)) continue;
           if (!(k in args)) args[k] = v;
         }
       }
