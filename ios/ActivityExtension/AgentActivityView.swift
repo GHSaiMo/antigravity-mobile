@@ -369,14 +369,19 @@ private struct AgentCompactLeadingHost: View {
 
     var body: some View {
         let status = AgentDynamicIslandStyle.compactStatus(for: context)
+        #if compiler(>=6.4.4)
         if #available(iOS 27.0, *) {
             AgentCompactLeadingAdaptive(status: status)
         } else {
             AgentActivityWidgetLegacy.standardCompactLeadingView(status: status)
         }
+        #else
+        AgentActivityWidgetLegacy.standardCompactLeadingView(status: status)
+        #endif
     }
 }
 
+#if compiler(>=6.4.4)
 @available(iOS 27.0, *)
 private struct AgentCompactLeadingAdaptive: View {
     let status: DynamicIslandCompactStatus
@@ -390,6 +395,7 @@ private struct AgentCompactLeadingAdaptive: View {
         }
     }
 }
+#endif
 
 private struct AgentCompactTrailingHost: View {
     let context: ActivityViewContext<AgentActivityAttributes>
@@ -397,6 +403,7 @@ private struct AgentCompactTrailingHost: View {
 
     var body: some View {
         let status = AgentDynamicIslandStyle.compactStatus(for: context)
+        #if compiler(>=6.4.4)
         if #available(iOS 27.0, *) {
             AgentCompactTrailingAdaptive(status: status, widgetDirection: widgetDirection)
         } else {
@@ -404,9 +411,15 @@ private struct AgentCompactTrailingHost: View {
                 .environment(\.layoutDirection, widgetDirection)
                 .applyWidgetWesternDigits()
         }
+        #else
+        AgentActivityWidgetLegacy.standardCompactTrailingView(status: status)
+            .environment(\.layoutDirection, widgetDirection)
+            .applyWidgetWesternDigits()
+        #endif
     }
 }
 
+#if compiler(>=6.4.4)
 @available(iOS 27.0, *)
 private struct AgentCompactTrailingAdaptive: View {
     let status: DynamicIslandCompactStatus
@@ -423,6 +436,7 @@ private struct AgentCompactTrailingAdaptive: View {
         }
     }
 }
+#endif
 
 private struct AgentCompactMinimalHost: View {
     let context: ActivityViewContext<AgentActivityAttributes>

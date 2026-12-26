@@ -145,14 +145,19 @@ private struct AudioRecordingCompactTrailingHost: View {
     let state: AudioRecordingActivityAttributes.ContentState
 
     var body: some View {
+        #if compiler(>=6.4.4)
         if #available(iOS 27.0, *) {
             AudioRecordingCompactTrailingAdaptive(state: state)
         } else {
             AudioRecordingCompactTrailingContent(state: state, isLimitedInWidth: false)
         }
+        #else
+        AudioRecordingCompactTrailingContent(state: state, isLimitedInWidth: false)
+        #endif
     }
 }
 
+#if compiler(>=6.4.4)
 @available(iOS 27.0, *)
 private struct AudioRecordingCompactTrailingAdaptive: View {
     let state: AudioRecordingActivityAttributes.ContentState
@@ -162,6 +167,7 @@ private struct AudioRecordingCompactTrailingAdaptive: View {
         AudioRecordingCompactTrailingContent(state: state, isLimitedInWidth: isLimitedInWidth)
     }
 }
+#endif
 
 private struct AudioRecordingCompactTrailingContent: View {
     let state: AudioRecordingActivityAttributes.ContentState
