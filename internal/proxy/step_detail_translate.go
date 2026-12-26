@@ -375,15 +375,29 @@ var (
 	reNonProseBareURL         = regexp.MustCompile(`(?i)\b(?:https?|file)://[^\s<>)"']+`)
 	reNonProseInlineCode      = regexp.MustCompile("`[^`]*`")
 	reNonProseFilePath        = regexp.MustCompile(`(?:^|[\s(])(?:/[\w.+\-]+){2,}`)
-	reNonProseFileName        = regexp.MustCompile(`(?i)\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b`)
+	reNonProseWinPath         = regexp.MustCompile(`(?:^|[\s(])[A-Za-z]:\\[^\s<>)"']+`)
+	reNonProseFileName        = regexp.MustCompile(`(?i)\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|ps1|psm1|bat|cmd|exe|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b`)
 	reNonProseMention         = regexp.MustCompile(`@[a-zA-Z0-9_\-]+`)
 	reNonProseCodeIdent       = regexp.MustCompile(`\b(?:[a-z]+[A-Z]\w*|\w+_\w+)\b`)
 	reShellQuoted             = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
 	reShellEnvAssign          = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
 	reShellFlag               = regexp.MustCompile(`(?:^|\s)--?[A-Za-z0-9][A-Za-z0-9_-]*(?:=\S*)?`)
 	reShellPipeOrChain        = regexp.MustCompile(`(?:\s\|\s|\s&&\s|\s\|\|\s|;\s|\s2>&1|\s>>?\s|\$\(|\$\{)`)
-	reShellPathOrURL          = regexp.MustCompile(`(?:^|\s)(?:\.\.?/|~/|/[A-Za-z0-9_.\-/]+|https?://\S+|:[0-9]{2,5}\b)`)
+	reShellPathOrURL          = regexp.MustCompile(`(?:^|\s)(?:\.\.?/|~/|/[A-Za-z0-9_.\-/]+|[A-Za-z]:\\[^\s<>)"']+|https?://\S+|:[0-9]{2,5}\b)`)
+	rePowerShellPrompt        = regexp.MustCompile(`^(?:PS(?:\s+[A-Za-z]:\\[^>\s]*)?>|\$|%)\s+`)
+	rePowerShellCmdlet        = regexp.MustCompile(`^(?:Get|Set|New|Remove|Add|Clear|Copy|Move|Rename|Select|Where|Sort|Group|Measure|Format|Out|ConvertTo|ConvertFrom|Import|Export|Invoke|Start|Stop|Restart|Test|Resolve|Join|Split|Write|Read|ForEach|Compare|Tee|Update|Enable|Disable|Register|Unregister|Wait|Watch|Show|Hide|Push|Pop|Enter|Exit|Expand|Compress|Send|Receive|Resume|Suspend|Find|Install|Uninstall|Save|Publish|Trace|Debug|Use)-[A-Z][A-Za-z0-9]+$`)
+	rePowerShellCmdletInline  = regexp.MustCompile(`\b(?:Get|Set|New|Remove|Add|Clear|Copy|Move|Rename|Select|Where|Sort|Group|Measure|Format|Out|ConvertTo|ConvertFrom|Import|Export|Invoke|Start|Stop|Restart|Test|Resolve|Join|Split|Write|Read|ForEach|Compare|Tee|Update|Enable|Disable|Register|Unregister|Wait|Watch|Show|Hide|Push|Pop|Enter|Exit|Expand|Compress|Send|Receive|Resume|Suspend|Find|Install|Uninstall|Save|Publish|Trace|Debug|Use)-[A-Z][A-Za-z0-9]+\b`)
+	rePowerShellVar           = regexp.MustCompile(`\$(?:_|[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z0-9_]+)?)\b`)
 )
+
+var windowsShellCmds = map[string]bool{
+	"powershell": true, "powershell.exe": true, "pwsh": true, "pwsh.exe": true,
+	"cmd": true, "cmd.exe": true, "winget": true, "choco": true, "scoop": true,
+	"wmic": true, "netsh": true, "reg": true, "reg.exe": true, "sc.exe": true,
+	"tasklist": true, "taskkill": true, "findstr": true, "robocopy": true, "xcopy": true,
+	"icacls": true, "takeown": true, "schtasks": true, "certutil": true,
+	"wsl": true, "wsl.exe": true, "where.exe": true,
+}
 
 var unambiguousShellCmds = map[string]bool{
 	"git": true, "gh": true, "curl": true, "wget": true,
@@ -452,21 +466,30 @@ func looksLikeShellCommand(t string) bool {
 	if strings.Contains(s, "\n\n") || reNonProsePlaceholder.MatchString(s) {
 		return false
 	}
-	// Strip optional leading shell prompt "$ " / "% "
-	if strings.HasPrefix(s, "$ ") || strings.HasPrefix(s, "% ") {
-		s = strings.TrimSpace(s[2:])
+	// Strip optional leading shell prompt "$ " / "% " / "PS C:\...>"
+	s = strings.TrimSpace(rePowerShellPrompt.ReplaceAllString(s, ""))
+	if s == "" {
+		return false
 	}
 	// Strip quoted arguments before analyzing prose glue words or flags/pipes.
 	unquoted := reShellQuoted.ReplaceAllString(s, " ")
-	if strings.Contains(unquoted, ". ") || strings.HasSuffix(strings.TrimSpace(unquoted), ".") && !reShellPipeOrChain.MatchString(unquoted) && !reShellFlag.MatchString(unquoted) {
+	fields := strings.Fields(unquoted)
+	if len(fields) < 2 {
+		return false
+	}
+	hasPSCmdlet := false
+	for _, f := range fields {
+		cleanTok := strings.Trim(f, ".,;:!?()[]{}|&")
+		if rePowerShellCmdlet.MatchString(cleanTok) {
+			hasPSCmdlet = true
+			break
+		}
+	}
+	if strings.Contains(unquoted, ". ") || strings.HasSuffix(strings.TrimSpace(unquoted), ".") && !reShellPipeOrChain.MatchString(unquoted) && !reShellFlag.MatchString(unquoted) && !hasPSCmdlet {
 		// Natural English sentences often end with a period and lack flags/pipes.
 		if countUnquotedEnglishGlueWords(unquoted) >= 2 {
 			return false
 		}
-	}
-	fields := strings.Fields(unquoted)
-	if len(fields) < 2 {
-		return false
 	}
 
 	// Skip leading environment variable assignments (e.g. CGO_ENABLED=0 GOOS=linux go build ...)
@@ -481,15 +504,30 @@ func looksLikeShellCommand(t string) bool {
 	}
 
 	cmd := fields[idx]
-	// Executable path invocation (e.g. ./scripts/deploy.sh --env=prod or /usr/local/bin/foo bar)
-	if strings.HasPrefix(cmd, "./") || strings.HasPrefix(cmd, "../") || strings.HasPrefix(cmd, "/") || strings.HasPrefix(cmd, "~/") {
+	cmdClean := strings.TrimRight(strings.TrimLeft(cmd, "(&|"), ";,)")
+	cmdLower := strings.ToLower(cmdClean)
+	// Executable path invocation (e.g. ./scripts/deploy.sh --env=prod, C:\Tools\run.exe, or .\script.ps1)
+	if strings.HasPrefix(cmdClean, "./") || strings.HasPrefix(cmdClean, "../") || strings.HasPrefix(cmdClean, "/") || strings.HasPrefix(cmdClean, "~/") ||
+		strings.HasPrefix(cmdClean, `.\`) || (len(cmdClean) >= 3 && cmdClean[1] == ':' && cmdClean[2] == '\\') {
 		return countUnquotedEnglishGlueWords(unquoted) <= 1
 	}
 
 	hasFlag := reShellFlag.MatchString(unquoted)
 	hasPipe := reShellPipeOrChain.MatchString(unquoted)
 	hasPath := reShellPathOrURL.MatchString(unquoted)
+	hasPSVar := rePowerShellVar.MatchString(unquoted)
 	glueCount := countUnquotedEnglishGlueWords(unquoted)
+
+	if rePowerShellCmdlet.MatchString(cmdClean) {
+		return glueCount <= 2 || hasFlag || hasPipe || hasPSVar
+	}
+
+	if windowsShellCmds[cmdLower] {
+		if glueCount >= 3 && !hasFlag && !hasPipe && !hasPath && !hasPSCmdlet {
+			return false
+		}
+		return true
+	}
 
 	if unambiguousShellCmds[cmd] {
 		// Reject accidental English sentences starting with lowercase tool name (unlikely, extra safety).
@@ -506,14 +544,20 @@ func looksLikeShellCommand(t string) bool {
 		if cmd == "swarm" && idx+1 < len(fields) && swarmSubcommands[fields[idx+1]] && glueCount <= 1 {
 			return true
 		}
-		if (hasFlag || hasPipe || hasPath || hadEnvAssign || (cmd == "export" && idx+1 < len(fields) && strings.Contains(fields[idx+1], "="))) && glueCount <= 1 {
+		if (hasFlag || hasPipe || hasPath || hadEnvAssign || hasPSCmdlet || (cmd == "export" && idx+1 < len(fields) && strings.Contains(fields[idx+1], "="))) && glueCount <= 1 {
 			return true
 		}
 		return false
 	}
 
+	// Pipeline containing PowerShell cmdlets (e.g. `foo | Select-Object Name, Length`).
+	// Require a shell pipe/chain so natural-language prose mentioning `Select-Object -First 10`
+	// still translates its prose while protectMachineText shields the cmdlet span.
+	if hasPSCmdlet && hasPipe && glueCount <= 1 {
+		return true
+	}
 	// Generic unlisted binary in a shell pipeline/chain with flags or paths (e.g. `mytool --flag | jq .`)
-	if hasPipe && (hasFlag || hasPath || hadEnvAssign) && glueCount <= 1 {
+	if hasPipe && (hasFlag || hasPath || hadEnvAssign || hasPSVar) && glueCount <= 1 {
 		return true
 	}
 	return false
@@ -525,6 +569,9 @@ func stripNonProseTokensForScriptCheck(s string) string {
 	cleaned = reNonProseMarkdownLinkURL.ReplaceAllString(cleaned, "]")
 	cleaned = reNonProseBareURL.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseFilePath.ReplaceAllString(cleaned, " ")
+	cleaned = reNonProseWinPath.ReplaceAllString(cleaned, " ")
+	cleaned = rePowerShellCmdletInline.ReplaceAllString(cleaned, " ")
+	cleaned = rePowerShellVar.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseFileName.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseMention.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseCodeIdent.ReplaceAllString(cleaned, " ")

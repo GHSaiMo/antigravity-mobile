@@ -16,7 +16,18 @@ var (
 	machinePrefix    = regexp.MustCompile(`^(?:[ \t]+|> ?|#{1,6}[ \t]+|(?:[-+*]|\d+[.)]|\[[ xX]\])[ \t]+)*`)
 	machineSeparator = regexp.MustCompile(`^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$`)
 	machineFence     = regexp.MustCompile("^(`{3,}|~{3,})")
-	machineInline    = regexp.MustCompile("``[^\\n]*?``|`[^`\\n]+`|" + `(?i:https?://|ftp://|www\.)[^\s<>()]+|(?:[A-Za-z]:[\\/]|\\\\|(?:~|\.{1,2})?/|[\w.-]+/)[^\s<>()|]+|\[\[MGY_\d+\]\]|\[REDACTED(?:_[A-Z0-9_]+)?\]|\{\d+\}`)
+	machineCmdPrefix = regexp.MustCompile(`^(?:(?i:(?:Ran|Running|Executed|Executing)\s+command|Ran|Running|Executed|Executing|Command)\s*:\s+|(?:Ran|Running|Executed|Executing)\s+)`)
+	// Protect inline code, URLs, paths, placeholders, PowerShell cmdlet invocations (including trailing
+	// -Flags / PascalCase property lists such as `Select-Object -First 10 Name, Length, LastWriteTime`
+	// and piped cmdlets), PowerShell variables ($_ / $env:PATH), and CLI long/Pascal flags.
+	machinePSCmdSpan = `\b(?:Get|Set|New|Remove|Add|Clear|Copy|Move|Rename|Select|Where|Sort|Group|Measure|Format|Out|ConvertTo|ConvertFrom|Import|Export|Invoke|Start|Stop|Restart|Test|Resolve|Join|Split|Write|Read|ForEach|Compare|Tee|Update|Enable|Disable|Register|Unregister|Wait|Watch|Show|Hide|Push|Pop|Enter|Exit|Expand|Compress|Send|Receive|Resume|Suspend|Find|Install|Uninstall|Save|Publish|Trace|Debug|Use)-[A-Z][A-Za-z0-9]+(?:[ \t]+(?:-[A-Za-z][A-Za-z0-9_-]*(?:[:=][^\s,;)]+)?|\$(?:_|[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z0-9_]+)?)|[A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?:,[ \t]*[A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)*|\d+|\*|[|][ \t]*(?:[A-Z][a-z]+-[A-Z][A-Za-z0-9]+|[%?])|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))*`
+	machineInline    = regexp.MustCompile("``[^\\n]*?``|`[^`\\n]+`|" +
+		`(?i:https?://|ftp://|www\.)[^\s<>()]+|` +
+		`(?:[A-Za-z]:[\\/]|\\\\|(?:~|\.{1,2})?/|[\w.-]+/)[^\s<>()|]+|` +
+		machinePSCmdSpan + `|` +
+		`\$(?:_|[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z0-9_]+)?)\b|` +
+		`--[A-Za-z][A-Za-z0-9_-]*(?:=[^\s,;)]+)?|` +
+		`\[\[MGY_\d+\]\]|\[REDACTED(?:_[A-Z0-9_]+)?\]|\{\d+\}`)
 	machinePlainID   = regexp.MustCompile(`\{(\d+)\}`)
 	machineXMLID     = regexp.MustCompile(`<mgy id="(\d+)"\s*/>`)
 	machineXMLEntity = regexp.MustCompile(`&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);`)
@@ -202,7 +213,18 @@ func shouldProtectMachineToken(tok string) bool {
 		return false
 	}
 	switch tok[0] {
-	case '`', '[', '{', '/', '~':
+	case '`', '[', '{', '/', '~', '$':
+		return true
+	}
+	if strings.HasPrefix(tok, "--") {
+		return true
+	}
+	// PowerShell Verb-Noun cmdlet span (first word matches strict approved Verb-Noun pattern).
+	firstWord := tok
+	if idx := strings.IndexAny(tok, " \t"); idx > 0 {
+		firstWord = tok[:idx]
+	}
+	if rePowerShellCmdlet.MatchString(firstWord) {
 		return true
 	}
 	lower := strings.ToLower(tok)
@@ -284,6 +306,32 @@ func protectMachineText(text string, asXML bool) []machineLine {
 				} else {
 					protected.WriteString(segment)
 				}
+			}
+			// Check prefixed command lines FIRST ("Ran command: <shell>" / "Ran <shell>") so the leading
+			// action label still translates while the entire command tail is protected as one placeholder.
+			if loc := machineCmdPrefix.FindStringIndex(redactedBody); loc != nil && loc[1] < len(redactedBody) {
+				tail := redactedBody[loc[1]:]
+				if looksLikeShellCommand(tail) {
+					writeProse(redactedBody[:loc[1]])
+					id := strconv.Itoa(len(part.values))
+					if asXML {
+						protected.WriteString(`<mgy id="` + id + `"/>`)
+					} else {
+						protected.WriteString("{" + id + "}")
+					}
+					part.values = append(part.values, tail)
+					if hasText {
+						part.local, part.body, part.suffix = prefix, protected.String(), suffix
+					}
+					lines = append(lines, part)
+					continue
+				}
+			}
+			// If the entire line is a raw shell command (without an English action prefix), keep it verbatim.
+			if looksLikeShellCommand(redactedBody) {
+				part.local = prefix + redactedBody + suffix
+				lines = append(lines, part)
+				continue
 			}
 			for _, span := range machineInline.FindAllStringIndex(redactedBody, -1) {
 				tok := redactedBody[span[0]:span[1]]

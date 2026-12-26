@@ -1,4 +1,4 @@
-  const LOCAL_FILE_VERB_RE = /^(Reading|Read|Editing|Edited|Writing|Wrote|Creating|Created|Deleting|Deleted|Viewing|Viewed|Listing|Listed|Searching|Searched|Analyzing|Analyzed|Checking|Checked)\s+([^\s]+(?:\.[a-zA-Z0-9_-]{1,12}|\/[^\s]*))$/;
+  const LOCAL_FILE_VERB_RE = /^(Reading|Read|Editing|Edited|Writing|Wrote|Creating|Created|Deleting|Deleted|Viewing|Viewed|Listing|Listed|Searching|Searched|Analyzing|Analyzed|Checking|Checked|Ran|Running)\s+([^\s]+(?:\.[a-zA-Z0-9_-]{1,12}(?::\d+(?:-\d+)?)?|[\/\\][^\s]*))$/;
   const LOCAL_VERB_MAPS = {
     "zh": {
       Reading: "正在读取", Read: "已读取", Editing: "正在编辑", Edited: "已编辑",
@@ -6,6 +6,8 @@
       Deleting: "正在删除", Deleted: "已删除", Viewing: "正在查看", Viewed: "已查看",
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜索", Searched: "已搜索",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在检查", Checked: "已检查",
+      Ran: "已运行", Running: "正在运行", Killed: "已终止", "Killed task": "已终止任务",
+      Terminated: "已终止", Canceled: "已取消", Rejected: "已拒绝", Interrupted: "已中断", Finished: "已完成",
       "Running command": "正在运行命令", "Exploring": "正在探索", "Explored": "已探索",
       "Working": "工作中", "Thinking": "思考中", "Compacting": "压缩中",
       "Generating": "生成中", "Loading": "加载中", "Waiting": "等待中",
@@ -19,6 +21,8 @@
       Deleting: "正在刪除", Deleted: "已刪除", Viewing: "正在檢視", Viewed: "已檢視",
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜尋", Searched: "已搜尋",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在檢查", Checked: "已檢查",
+      Ran: "已執行", Running: "正在執行", Killed: "已終止", "Killed task": "已終止任務",
+      Terminated: "已終止", Canceled: "已取消", Rejected: "已拒絕", Interrupted: "已中斷", Finished: "已完成",
       "Running command": "正在執行指令", "Exploring": "正在探索", "Explored": "已探索",
       "Working": "工作中", "Thinking": "思考中", "Compacting": "壓縮中",
       "Generating": "產生中", "Loading": "載入中", "Waiting": "等待中",
@@ -32,6 +36,8 @@
       Deleting: "削除中", Deleted: "削除済み", Viewing: "表示中", Viewed: "表示済み",
       Listing: "一覧表示中", Listed: "一覧表示済み", Searching: "検索中", Searched: "検索済み",
       Analyzing: "分析中", Analyzed: "分析済み", Checking: "確認中", Checked: "確認済み",
+      Ran: "実行済み", Running: "実行中", Killed: "終了済み", "Killed task": "タスク終了",
+      Terminated: "終了済み", Canceled: "キャンセル済み", Rejected: "拒否済み", Interrupted: "中断済み", Finished: "完了",
       "Running command": "コマンドを実行中", "Exploring": "探索中", "Explored": "探索済み",
       "Working": "作業中", "Thinking": "思考中", "Compacting": "圧縮中",
       "Generating": "生成中", "Loading": "読み込み中", "Waiting": "待機中",
@@ -45,6 +51,8 @@
       Deleting: "Siliniyor", Deleted: "Silindi", Viewing: "Görüntüleniyor", Viewed: "Görüntülendi",
       Listing: "Listeleniyor", Listed: "Listelendi", Searching: "Aranıyor", Searched: "Arandı",
       Analyzing: "İnceleniyor", Analyzed: "İncelendi", Checking: "Kontrol ediliyor", Checked: "Kontrol edildi",
+      Ran: "Çalıştırıldı", Running: "Çalışıyor", Killed: "Sonlandırıldı", "Killed task": "Görev sonlandırıldı",
+      Terminated: "Sonlandırıldı", Canceled: "İptal edildi", Rejected: "Reddedildi", Interrupted: "Kesildi", Finished: "Tamamlandı",
       "Running command": "Komut çalıştırılıyor", "Exploring": "Keşfediliyor", "Explored": "Keşfedildi",
       "Working": "Çalışıyor", "Thinking": "Düşünüyor", "Compacting": "Sıkıştırılıyor",
       "Generating": "Oluşturuluyor", "Loading": "Yükleniyor", "Waiting": "Bekliyor",
@@ -58,6 +66,8 @@
       Deleting: "Đang xóa", Deleted: "Đã xóa", Viewing: "Đang xem", Viewed: "Đã xem",
       Listing: "Đang liệt kê", Listed: "Đã liệt kê", Searching: "Đang tìm", Searched: "Đã tìm",
       Analyzing: "Đang phân tích", Analyzed: "Đã phân tích", Checking: "Đang kiểm tra", Checked: "Đã kiểm tra",
+      Ran: "Đã chạy", Running: "Đang chạy", Killed: "Đã dừng", "Killed task": "Đã dừng tác vụ",
+      Terminated: "Đã dừng", Canceled: "Đã hủy", Rejected: "Đã từ chối", Interrupted: "Bị gián đoạn", Finished: "Đã xong",
       "Running command": "Đang chạy lệnh", "Exploring": "Đang khám phá", "Explored": "Đã khám phá",
       "Working": "Đang xử lý", "Thinking": "Đang suy nghĩ", "Compacting": "Đang nén",
       "Generating": "Đang tạo", "Loading": "Đang tải", "Waiting": "Đang chờ",
@@ -71,6 +81,8 @@
       Deleting: "삭제 중", Deleted: "삭제됨", Viewing: "보는 중", Viewed: "조회함",
       Listing: "목록 조회 중", Listed: "목록 조회됨", Searching: "검색 중", Searched: "검색됨",
       Analyzing: "분석 중", Analyzed: "분석 완료", Checking: "확인 중", Checked: "확인됨",
+      Ran: "실행됨", Running: "실행 중", Killed: "종료됨", "Killed task": "작업 종료됨",
+      Terminated: "종료됨", Canceled: "취소됨", Rejected: "거부됨", Interrupted: "중단됨", Finished: "완료됨",
       "Running command": "명령 실행 중", "Exploring": "탐색 중", "Explored": "탐색 완료",
       "Working": "작업 중", "Thinking": "생각 중", "Compacting": "압축 중",
       "Generating": "생성 중", "Loading": "불러오는 중", "Waiting": "대기 중",
@@ -84,6 +96,8 @@
       Deleting: "Excluindo", Deleted: "Excluiu", Viewing: "Visualizando", Viewed: "Visualizou",
       Listing: "Listando", Listed: "Listou", Searching: "Buscando", Searched: "Buscou",
       Analyzing: "Analisando", Analyzed: "Analisou", Checking: "Verificando", Checked: "Verificou",
+      Ran: "Executou", Running: "Executando", Killed: "Encerrado", "Killed task": "Tarefa encerrada",
+      Terminated: "Encerrado", Canceled: "Cancelado", Rejected: "Rejeitado", Interrupted: "Interrompido", Finished: "Concluído",
       "Running command": "Executando comando", "Exploring": "Explorando", "Explored": "Explorou",
       "Working": "Trabalhando", "Thinking": "Pensando", "Compacting": "Compactando",
       "Generating": "Gerando", "Loading": "Carregando", "Waiting": "Aguardando",
@@ -97,6 +111,8 @@
       Deleting: "Удаление", Deleted: "Удалено", Viewing: "Просмотр", Viewed: "Просмотрено",
       Listing: "Список", Listed: "Получен список", Searching: "Поиск", Searched: "Найдено",
       Analyzing: "Анализ", Analyzed: "Проанализировано", Checking: "Проверка", Checked: "Проверено",
+      Ran: "Выполнено", Running: "Выполнение", Killed: "Остановлено", "Killed task": "Задача остановлена",
+      Terminated: "Остановлено", Canceled: "Отменено", Rejected: "Отклонено", Interrupted: "Прервано", Finished: "Завершено",
       "Running command": "Выполнение команды", "Exploring": "Изучение", "Explored": "Изучено",
       "Working": "Работает", "Thinking": "Думает", "Compacting": "Сжатие",
       "Generating": "Генерация", "Loading": "Загрузка", "Waiting": "Ожидание",
@@ -110,6 +126,8 @@
       Deleting: "Eliminando", Deleted: "Eliminado", Viewing: "Viendo", Viewed: "Visto",
       Listing: "Listando", Listed: "Listado", Searching: "Buscando", Searched: "Buscado",
       Analyzing: "Analizando", Analyzed: "Analizado", Checking: "Comprobando", Checked: "Comprobado",
+      Ran: "Ejecutó", Running: "Ejecutando", Killed: "Detenido", "Killed task": "Tarea detenida",
+      Terminated: "Detenido", Canceled: "Cancelado", Rejected: "Rechazado", Interrupted: "Interrumpido", Finished: "Finalizado",
       "Running command": "Ejecutando comando", "Exploring": "Explorando", "Explored": "Explorado",
       "Working": "Trabajando", "Thinking": "Pensando", "Compacting": "Compactando",
       "Generating": "Generando", "Loading": "Cargando", "Waiting": "Esperando",
@@ -123,6 +141,8 @@
       Deleting: "Löscht", Deleted: "Gelöscht", Viewing: "Zeigt an", Viewed: "Angesehen",
       Listing: "Listet auf", Listed: "Aufgelistet", Searching: "Sucht", Searched: "Gesucht",
       Analyzing: "Analysiert", Analyzed: "Analysiert", Checking: "Prüft", Checked: "Geprüft",
+      Ran: "Ausgeführt", Running: "Läuft", Killed: "Beendet", "Killed task": "Aufgabe beendet",
+      Terminated: "Beendet", Canceled: "Abgebrochen", Rejected: "Abgelehnt", Interrupted: "Unterbrochen", Finished: "Abgeschlossen",
       "Running command": "Befehl wird ausgeführt", "Exploring": "Erkundet", "Explored": "Erkundet",
       "Working": "Arbeitet", "Thinking": "Denkt nach", "Compacting": "Komprimiert",
       "Generating": "Generiert", "Loading": "Lädt", "Waiting": "Wartet",
@@ -136,6 +156,8 @@
       Deleting: "Suppression", Deleted: "Supprimé", Viewing: "Consultation", Viewed: "Consulté",
       Listing: "Listage", Listed: "Listé", Searching: "Recherche", Searched: "Recherché",
       Analyzing: "Analyse", Analyzed: "Analysé", Checking: "Vérification", Checked: "Vérifié",
+      Ran: "Exécuté", Running: "Exécution", Killed: "Arrêté", "Killed task": "Tâche arrêtée",
+      Terminated: "Arrêté", Canceled: "Annulé", Rejected: "Rejeté", Interrupted: "Interrompu", Finished: "Terminé",
       "Running command": "Exécution de la commande", "Exploring": "Exploration", "Explored": "Exploré",
       "Working": "En cours", "Thinking": "Réflexion", "Compacting": "Compression",
       "Generating": "Génération", "Loading": "Chargement", "Waiting": "En attente",
@@ -149,6 +171,8 @@
       Deleting: "Menghapus", Deleted: "Dihapus", Viewing: "Melihat", Viewed: "Dilihat",
       Listing: "Memuat daftar", Listed: "Daftar dimuat", Searching: "Mencari", Searched: "Dicari",
       Analyzing: "Menganalisis", Analyzed: "Dianalisis", Checking: "Memeriksa", Checked: "Diperiksa",
+      Ran: "Dijalankan", Running: "Berjalan", Killed: "Dihentikan", "Killed task": "Tugas dihentikan",
+      Terminated: "Dihentikan", Canceled: "Dibatalkan", Rejected: "Ditolak", Interrupted: "Terputus", Finished: "Selesai",
       "Running command": "Menjalankan perintah", "Exploring": "Menjelajahi", "Explored": "Dijelajahi",
       "Working": "Bekerja", "Thinking": "Berpikir", "Compacting": "Memadatkan",
       "Generating": "Menghasilkan", "Loading": "Memuat", "Waiting": "Menunggu",
@@ -162,6 +186,8 @@
       Deleting: "กำลังลบ", Deleted: "ลบแล้ว", Viewing: "กำลังดู", Viewed: "ดูแล้ว",
       Listing: "กำลังแสดงรายการ", Listed: "แสดงรายการแล้ว", Searching: "กำลังค้นหา", Searched: "ค้นหาแล้ว",
       Analyzing: "กำลังวิเคราะห์", Analyzed: "วิเคราะห์แล้ว", Checking: "กำลังตรวจสอบ", Checked: "ตรวจสอบแล้ว",
+      Ran: "รันแล้ว", Running: "กำลังรัน", Killed: "ยุติแล้ว", "Killed task": "ยุติงานแล้ว",
+      Terminated: "ยุติแล้ว", Canceled: "ยกเลิกแล้ว", Rejected: "ปฏิเสธแล้ว", Interrupted: "ถูกขัดจังหวะ", Finished: "เสร็จสิ้น",
       "Running command": "กำลังรันคำสั่ง", "Exploring": "กำลังสำรวจ", "Explored": "สำรวจแล้ว",
       "Working": "กำลังทำงาน", "Thinking": "กำลังคิด", "Compacting": "กำลังบีบอัด",
       "Generating": "กำลังสร้าง", "Loading": "กำลังโหลด", "Waiting": "กำลังรอ",
@@ -175,6 +201,8 @@
       Deleting: "Eliminazione", Deleted: "Eliminato", Viewing: "Visualizzazione", Viewed: "Visualizzato",
       Listing: "Elenco", Listed: "Elencato", Searching: "Ricerca", Searched: "Cercato",
       Analyzing: "Analisi", Analyzed: "Analizzato", Checking: "Verifica", Checked: "Verificato",
+      Ran: "Eseguito", Running: "In esecuzione", Killed: "Terminato", "Killed task": "Attività terminata",
+      Terminated: "Terminato", Canceled: "Annullato", Rejected: "Rifiutato", Interrupted: "Interrotto", Finished: "Completato",
       "Running command": "Esecuzione comando", "Exploring": "Esplorazione", "Explored": "Esplorato",
       "Working": "In esecuzione", "Thinking": "Riflessione", "Compacting": "Compattazione",
       "Generating": "Generazione", "Loading": "Caricamento", "Waiting": "In attesa",
@@ -188,6 +216,8 @@
       Deleting: "Usuwanie", Deleted: "Usunięto", Viewing: "Przeglądanie", Viewed: "Przejrzano",
       Listing: "Listowanie", Listed: "Wylistowano", Searching: "Wyszukiwanie", Searched: "Wyszukano",
       Analyzing: "Analizowanie", Analyzed: "Przeanalizowano", Checking: "Sprawdzanie", Checked: "Sprawdzono",
+      Ran: "Uruchomiono", Running: "Uruchamianie", Killed: "Zakończono", "Killed task": "Zakończono zadanie",
+      Terminated: "Zakończono", Canceled: "Anulowano", Rejected: "Odrzucono", Interrupted: "Przerwano", Finished: "Zakończono",
       "Running command": "Wykonywanie polecenia", "Exploring": "Eksplorowanie", "Explored": "Przejrzano",
       "Working": "Pracuje", "Thinking": "Myśli", "Compacting": "Kompaktowanie",
       "Generating": "Generowanie", "Loading": "Ładowanie", "Waiting": "Oczekiwanie",
@@ -201,6 +231,8 @@
       Deleting: "جارٍ حذف", Deleted: "تم حذف", Viewing: "جارٍ عرض", Viewed: "تم عرض",
       Listing: "جارٍ سرد", Listed: "تم سرد", Searching: "جارٍ البحث", Searched: "تم البحث",
       Analyzing: "جارٍ تحليل", Analyzed: "تم تحليل", Checking: "جارٍ فحص", Checked: "تم فحص",
+      Ran: "تم تشغيل", Running: "قيد التشغيل", Killed: "تم إنهاء", "Killed task": "تم إنهاء المهمة",
+      Terminated: "تم الإنهاء", Canceled: "تم الإلغاء", Rejected: "تم الرفض", Interrupted: "تمت المقاطعة", Finished: "اكتمل",
       "Running command": "جارٍ تشغيل الأمر", "Exploring": "جارٍ الاستكشاف", "Explored": "تم الاستكشاف",
       "Working": "يعمل", "Thinking": "يفكر", "Compacting": "جارٍ الضغط",
       "Generating": "جارٍ الإنشاء", "Loading": "جارٍ التحميل", "Waiting": "بانتظار",
@@ -214,6 +246,8 @@
       Deleting: "Видалення", Deleted: "Видалено", Viewing: "Перегляд", Viewed: "Переглянуто",
       Listing: "Перелік", Listed: "Отримано перелік", Searching: "Пошук", Searched: "Знайдено",
       Analyzing: "Аналіз", Analyzed: "Проаналізовано", Checking: "Перевірка", Checked: "Перевірено",
+      Ran: "Виконано", Running: "Виконання", Killed: "Зупинено", "Killed task": "Завдання зупинено",
+      Terminated: "Зупинено", Canceled: "Скасовано", Rejected: "Відхилено", Interrupted: "Перервано", Finished: "Завершено",
       "Running command": "Виконання команди", "Exploring": "Дослідження", "Explored": "Досліджено",
       "Working": "Працює", "Thinking": "Міркує", "Compacting": "Стиснення",
       "Generating": "Генерація", "Loading": "Завантаження", "Waiting": "Очікування",
@@ -227,6 +261,8 @@
       Deleting: "מוחק", Deleted: "נמחק", Viewing: "מציג", Viewed: "נצפה",
       Listing: "מפרט", Listed: "פורט", Searching: "מחפש", Searched: "נמצא",
       Analyzing: "מנתח", Analyzed: "נותח", Checking: "בודק", Checked: "נבדק",
+      Ran: "הורץ", Running: "פועל", Killed: "הופסק", "Killed task": "המשימה הופסקה",
+      Terminated: "הופסק", Canceled: "בוטל", Rejected: "נדחה", Interrupted: "הופרע", Finished: "הסתיים",
       "Running command": "מריץ פקודה", "Exploring": "חוקר", "Explored": "נחקר",
       "Working": "עובד", "Thinking": "חושב", "Compacting": "דוחס",
       "Generating": "מייצר", "Loading": "טוען", "Waiting": "ממתין",
@@ -240,6 +276,8 @@
       Deleting: "Memadam", Deleted: "Dipadam", Viewing: "Melihat", Viewed: "Dilihat",
       Listing: "Menyenaraikan", Listed: "Disenaraikan", Searching: "Mencari", Searched: "Dicari",
       Analyzing: "Menganalisis", Analyzed: "Dianalisis", Checking: "Menyemak", Checked: "Disemak",
+      Ran: "Dijalankan", Running: "Berjalan", Killed: "Dihentikan", "Killed task": "Tugas dihentikan",
+      Terminated: "Dihentikan", Canceled: "Dibatalkan", Rejected: "Ditolak", Interrupted: "Terganggu", Finished: "Selesai",
       "Running command": "Menjalankan arahan", "Exploring": "Meneroka", "Explored": "Diteroka",
       "Working": "Sedang bekerja", "Thinking": "Sedang berfikir", "Compacting": "Memadatkan",
       "Generating": "Menjana", "Loading": "Memuatkan", "Waiting": "Menunggu",
@@ -286,6 +324,81 @@
     "ja": { modified: "変更済み", updated: "更新済み", inspected: "確認済み", ran: "実行済み", executed: "実行済み" },
     "ko": { modified: "수정됨", updated: "업데이트됨", inspected: "확인됨", ran: "실행됨", executed: "실행됨" }
   };
+
+  // 0-token local translations for Antigravity ctd() tool-group summary clauses
+  // (e.g. "Explored file", "Explored files, ran commands", "Edited files, checked memory")
+  const LOCAL_TOOL_GROUP_CLAUSES = {
+    "zh": {
+      "explored": "已探索", "explored file": "浏览文件", "explored files": "浏览文件",
+      "explored artifact": "浏览产物", "explored artifacts": "浏览产物",
+      "ran command": "运行命令", "ran commands": "运行命令",
+      "edited file": "编辑文件", "edited files": "编辑文件",
+      "edited artifact": "编辑产物", "edited artifacts": "编辑产物",
+      "editing file": "正在编辑文件", "editing files": "正在编辑文件",
+      "editing artifact": "正在编辑产物", "editing artifacts": "正在编辑产物",
+      "checked memory": "检查记忆", "checked memories": "检查记忆",
+      "updated memory": "更新记忆", "updated memories": "更新记忆"
+    },
+    "zh-hant": {
+      "explored": "已探索", "explored file": "瀏覽檔案", "explored files": "瀏覽檔案",
+      "explored artifact": "瀏覽產物", "explored artifacts": "瀏覽產物",
+      "ran command": "執行指令", "ran commands": "執行指令",
+      "edited file": "編輯檔案", "edited files": "編輯檔案",
+      "edited artifact": "編輯產物", "edited artifacts": "編輯產物",
+      "editing file": "正在編輯檔案", "editing files": "正在編輯檔案",
+      "editing artifact": "正在編輯產物", "editing artifacts": "正在編輯產物",
+      "checked memory": "檢查記憶", "checked memories": "檢查記憶",
+      "updated memory": "更新記憶", "updated memories": "更新記憶"
+    },
+    "ja": {
+      "explored": "探索済み", "explored file": "ファイルを探索", "explored files": "ファイルを探索",
+      "explored artifact": "成果物を探索", "explored artifacts": "成果物を探索",
+      "ran command": "コマンドを実行", "ran commands": "コマンドを実行",
+      "edited file": "ファイルを編集", "edited files": "ファイルを編集",
+      "edited artifact": "成果物を編集", "edited artifacts": "成果物を編集",
+      "editing file": "ファイルを編集中", "editing files": "ファイルを編集中",
+      "editing artifact": "成果物を編集中", "editing artifacts": "成果物を編集中",
+      "checked memory": "メモリを確認", "checked memories": "メモリを確認",
+      "updated memory": "メモリを更新", "updated memories": "メモリを更新"
+    },
+    "ko": {
+      "explored": "탐색 완료", "explored file": "파일 탐색", "explored files": "파일 탐색",
+      "explored artifact": "아티팩트 탐색", "explored artifacts": "아티팩트 탐색",
+      "ran command": "명령 실행", "ran commands": "명령 실행",
+      "edited file": "파일 편집", "edited files": "파일 편집",
+      "edited artifact": "아티팩트 편집", "edited artifacts": "아티팩트 편집",
+      "editing file": "파일 편집 중", "editing files": "파일 편집 중",
+      "editing artifact": "아티팩트 편집 중", "editing artifacts": "아티팩트 편집 중",
+      "checked memory": "메모리 확인", "checked memories": "메모리 확인",
+      "updated memory": "메모리 업데이트", "updated memories": "메모리 업데이트"
+    }
+  };
+  const LOCAL_FINISHED_SUBJECTS = {
+    "zh": { "background command": "后台命令", "background task": "后台任务", "command": "命令", "task": "任务", "agent": "智能体", "subagent": "子智能体", "script": "脚本", "build": "构建", "test": "测试", "tests": "测试" },
+    "zh-hant": { "background command": "背景指令", "background task": "背景任務", "command": "指令", "task": "任務", "agent": "智能體", "subagent": "子智能體", "script": "腳本", "build": "建置", "test": "測試", "tests": "測試" },
+    "ja": { "background command": "バックグラウンドコマンド", "background task": "バックグラウンドタスク", "command": "コマンド", "task": "タスク", "agent": "エージェント", "subagent": "サブエージェント", "script": "スクリプト", "build": "ビルド", "test": "テスト", "tests": "テスト" },
+    "ko": { "background command": "백그라운드 명령", "background task": "백그라운드 작업", "command": "명령", "task": "작업", "agent": "에이전트", "subagent": "하위 에이전트", "script": "스크립트", "build": "빌드", "test": "테스트", "tests": "테스트" }
+  };
+  const RE_LOCAL_KILLED_TASK = /^Killed\s+task\s+(.+)$/i;
+  const RE_LOCAL_FINISHED_BANNER = /^(.+?)\s+finished([.。!?]?)$/i;
+  const RE_LOCAL_RAN_CMD_PREFIX = /^(Ran|Running|Executed|Executing)\s+command(?::\s*(.+))?$/i;
+  const RE_LOCAL_RAN_SHELL = /^(Ran|Running|Executed|Executing)\s+(.+)$/;
+
+  function tryLocalToolGroupSummary(t, mapKey) {
+    const clauseMap = LOCAL_TOOL_GROUP_CLAUSES[mapKey];
+    if (!clauseMap) return null;
+    const hasOwn = Object.prototype.hasOwnProperty;
+    const parts = t.split(/\s*,\s*/);
+    if (!parts.length) return null;
+    const translated = [];
+    for (let i = 0; i < parts.length; i++) {
+      const key = parts[i].trim().toLowerCase();
+      if (!key || !hasOwn.call(clauseMap, key)) return null;
+      translated.push(clauseMap[key]);
+    }
+    const sep = (mapKey === "zh" || mapKey === "zh-hant") ? "，" : (mapKey === "ja" ? "、" : ", ");
+    return translated.join(sep);
+  }
 
   function normalizeCountNounKey(rawNoun) {
     const n = String(rawNoun || "").toLowerCase();
@@ -358,6 +471,58 @@
       if (mapKey === "ja") return m[2] + " を" + dict[m[1]];
       if (mapKey === "ko") return m[2] + " " + dict[m[1]];
       return dict[m[1]] + " " + m[2];
+    }
+    // 0-token ctd() tool-group summaries (e.g. "Explored file", "Explored files, ran commands")
+    const grpSummary = tryLocalToolGroupSummary(t, mapKey);
+    if (grpSummary) return grpSummary;
+    // 0-token "Killed task <name>" (preserves task/command identifier verbatim)
+    const mk = RE_LOCAL_KILLED_TASK.exec(t);
+    if (mk && hasOwn.call(dict, "Killed task")) {
+      return dict["Killed task"] + " " + mk[1].trim();
+    }
+    const isShellCmd = (s) => (typeof looksLikeShellCommand === "function" ? looksLikeShellCommand(s) : false);
+    const needsTr = (s) => (typeof needsTranslation === "function" ? needsTranslation(s, targetLang) : true);
+    // 0-token "Ran command" / "Ran command: <cmd>" when command body is a shell/code snippet
+    const mrc = RE_LOCAL_RAN_CMD_PREFIX.exec(t);
+    if (mrc) {
+      const rawV = mrc[1].toLowerCase();
+      const vLabel = rawV === "running" || rawV === "executing"
+        ? (dict["Running command"] || dict.Running || "")
+        : ((LOCAL_TOOL_GROUP_CLAUSES[mapKey] && LOCAL_TOOL_GROUP_CLAUSES[mapKey]["ran command"]) || dict.Ran || "");
+      if (vLabel) {
+        const rest = (mrc[2] || "").trim();
+        if (!rest) return vLabel;
+        if (isShellCmd(rest) || (rest.startsWith("`") && rest.endsWith("`"))) {
+          return vLabel + ": " + rest;
+        }
+      }
+    }
+    // 0-token "Ran <shell command>" (without "command:" colon, e.g. "Ran Get-ChildItem | Select-Object Name")
+    const mrs = RE_LOCAL_RAN_SHELL.exec(t);
+    if (mrs) {
+      const rest = mrs[2].trim();
+      if (isShellCmd(rest) || (rest.startsWith("`") && rest.endsWith("`"))) {
+        const rawV = mrs[1].toLowerCase();
+        const vLabel = rawV === "running" || rawV === "executing"
+          ? (dict.Running || dict.Executing || "")
+          : (dict.Ran || "");
+        if (vLabel) return vLabel + " " + rest;
+      }
+    }
+    // 0-token "<subject> finished" task completion banners
+    const mf = RE_LOCAL_FINISHED_BANNER.exec(t);
+    if (mf && hasOwn.call(dict, "Finished")) {
+      const subj = mf[1].trim();
+      const subjMap = LOCAL_FINISHED_SUBJECTS[mapKey];
+      const subjTr = subjMap && hasOwn.call(subjMap, subj.toLowerCase()) ? subjMap[subj.toLowerCase()] : "";
+      if (subjTr) {
+        return subjTr + (mapKey === "zh" || mapKey === "zh-hant" || mapKey === "ja" ? "" : " ") + dict.Finished;
+      }
+      // Only localize the "finished" suffix locally when the subject is a command/code/already-localized token
+      // (avoid producing half-translated natural-language English banners).
+      if (subj.length <= 140 && (isShellCmd(subj) || !needsTr(subj))) {
+        return subj + " " + dict.Finished;
+      }
     }
     // 0-token dynamic duration labels (e.g. "Worked for 12s", "Thought for 5s", "Running for 1m 20s")
     const md = RE_LOCAL_DURATION_LABEL.exec(t);
@@ -436,9 +601,10 @@
     }
 
     const lang = effectiveTargetLang();
-    if (!needsTranslation(trimmed, lang)) return;
+    if (isEnglishTarget(lang)) return;
 
-    // 0ms / 0-token local translation for standard file-verb labels (e.g. "Reading foo.png", "Editing triad.css")
+    // 0ms / 0-token local translation BEFORE needsTranslation so short verbs like "Ran" (3 chars),
+    // "Ran foo.sh", "Explored file", "Killed task ...", and "... finished" are never dropped by length>=4.
     if (kind === "tool_title" || kind === "focus") {
       const localTr = tryLocalToolLabelTranslate(trimmed, lang);
       if (localTr) {
@@ -446,6 +612,8 @@
         return;
       }
     }
+
+    if (!needsTranslation(trimmed, lang)) return;
 
     const ck = getCacheKey(kind, lang, trimmed);
     if (state.cache.has(ck)) {
@@ -506,6 +674,7 @@
       let idx = 0;
 
       const textMap = textBucketMap.get(bucketKey);
+      let hasOverflow = false;
       if (textMap) {
         for (const [orig, entrySet] of textMap.entries()) {
           const liveEntries = Array.from(entrySet).filter((e) => e && e.node && e.node.isConnected);
@@ -517,16 +686,30 @@
             continue;
           }
           if (state.inFlight.has(ck)) continue;
+          if (batchItems.length >= 16) {
+            let requeueBucket = state.inlineQueues.get(bucketKey);
+            if (!requeueBucket) {
+              requeueBucket = new Map();
+              state.inlineQueues.set(bucketKey, requeueBucket);
+            }
+            let requeueSet = requeueBucket.get(orig);
+            if (!requeueSet) {
+              requeueSet = new Set();
+              requeueBucket.set(orig, requeueSet);
+            }
+            liveEntries.forEach((e) => requeueSet.add(e));
+            hasOverflow = true;
+            continue;
+          }
           state.inFlight.add(ck);
           const id = "i" + (idx++);
           batchItems.push({ id: id, text: orig, ck: ck });
           nodesById.set(id, { orig: orig, ck: ck, entries: liveEntries });
-          if (batchItems.length >= 16) break;
         }
       }
 
       const blockMap = blockBucketMap.get(bucketKey);
-      if (blockMap && batchItems.length < 16) {
+      if (blockMap) {
         for (const [origSer, entrySet] of blockMap.entries()) {
           const liveBlocks = Array.from(entrySet).filter((e) => e && e.blk && e.blk.isConnected);
           if (!liveBlocks.length) continue;
@@ -537,12 +720,30 @@
             continue;
           }
           if (state.inFlight.has(ck)) continue;
+          if (batchItems.length >= 16) {
+            let requeueBucket = state.blockQueues.get(bucketKey);
+            if (!requeueBucket) {
+              requeueBucket = new Map();
+              state.blockQueues.set(bucketKey, requeueBucket);
+            }
+            let requeueSet = requeueBucket.get(origSer);
+            if (!requeueSet) {
+              requeueSet = new Set();
+              requeueBucket.set(origSer, requeueSet);
+            }
+            liveBlocks.forEach((e) => requeueSet.add(e));
+            hasOverflow = true;
+            continue;
+          }
           state.inFlight.add(ck);
           const id = "b" + (idx++);
           batchItems.push({ id: id, text: origSer, ck: ck });
           blocksById.set(id, { orig: origSer, ck: ck, entries: liveBlocks });
-          if (batchItems.length >= 16) break;
         }
+      }
+
+      if (hasOverflow && !state.inlineTimer) {
+        state.inlineTimer = setTimeout(flushInlineQueues, 180);
       }
 
       if (!batchItems.length) continue;
@@ -595,10 +796,11 @@
             }
           }
         })
-        .catch(() => {
+        .catch((err) => {
+          const backoffMs = (err && err.status === 429) ? RATE_LIMIT_BACKOFF_MS : NETWORK_FAIL_BACKOFF_MS;
           for (const it of batchItems) {
             state.inFlight.delete(it.ck);
-            recordFailedUntil(it.ck, NETWORK_FAIL_BACKOFF_MS);
+            recordFailedUntil(it.ck, backoffMs);
           }
         });
     }
@@ -611,6 +813,12 @@
       if (host) {
         const cid = (host.getAttribute("data-cascade-id") || "").trim();
         if (cid) return cid;
+      }
+      const tabBtn = el.closest('button[data-tab-id^="side_question__"]');
+      if (tabBtn) {
+        const rawTabId = (tabBtn.getAttribute("data-tab-id") || "").trim();
+        const cid = rawTabId.slice("side_question__".length);
+        if (cid && cid !== "draft" && !cid.startsWith("draft__")) return cid;
       }
     }
     return getActiveCascadeId();
@@ -991,14 +1199,60 @@
       });
     }
 
+    const seenStepRows = new Set();
+    const seenSystemRows = new Set();
+    const isProtectedStepToken = (tn) => {
+      const p = tn && tn.parentElement;
+      if (!p) return false;
+      return !!p.closest('code, pre, kbd, .font-mono, .google-symbols, [data-testid="tool-group-elapsed"], [data-screenshot-volatile], [data-testid="background-task-command"], [data-testid="cascade-system-message-toolbar"]');
+    };
+
     const scanCollapsibleHeaders = (root) => {
       if (!toolOrFocusOn) return;
       root.querySelectorAll('[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"], [data-testid="progress-updates-collapsible"], [data-testid="subagent-group-collapsible"]').forEach((btn) => {
         if (seenCollapsibles.has(btn) || !nearView(btn)) return;
         seenCollapsibles.add(btn);
         collectLeafTextNodes(btn).forEach((tn) => {
-          if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"]')) return;
+          if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"], .google-symbols')) return;
           addInlineTask(tn, "desktop.tool_group", "tool_title");
+        });
+      });
+    };
+
+    const scanStepHeaderRows = (root) => {
+      if (!toolOrFocusOn) return;
+      root.querySelectorAll('.group.flex.w-full.min-w-0.items-center.min-h-8').forEach((row) => {
+        if (seenStepRows.has(row) || !nearView(row)) return;
+        if (row.tagName === "BUTTON" && row.hasAttribute("data-testid")) return;
+        if (!row.closest("[data-step-index], [data-step-rows]")) return;
+        seenStepRows.add(row);
+        collectLeafTextNodes(row).forEach((tn) => {
+          if (isProtectedStepToken(tn)) return;
+          addInlineTask(tn, "desktop.step_header", "tool_title");
+        });
+      });
+    };
+
+    const scanSystemMessageRows = (root) => {
+      if (!toolOrFocusOn) return;
+      root.querySelectorAll('[data-testid="system-message-row"]').forEach((sysRow) => {
+        if (seenSystemRows.has(sysRow) || !nearView(sysRow)) return;
+        seenSystemRows.add(sysRow);
+        // Collapsible system-message-row (e.g. "<task> finished" via J0): translate ONLY the banner trigger
+        // button label, and NEVER translate the expanded raw tool/command output body underneath.
+        const triggerBtn = sysRow.querySelector(':scope > div > button[aria-expanded], :scope > div > div > button[aria-expanded]');
+        if (triggerBtn) {
+          if (!nearView(triggerBtn)) return;
+          collectLeafTextNodes(triggerBtn).forEach((tn) => {
+            if (isProtectedStepToken(tn)) return;
+            addInlineTask(tn, "desktop.system_message", "tool_title");
+          });
+          return;
+        }
+        collectLeafTextNodes(sysRow).forEach((tn) => {
+          if (tn.parentElement && tn.parentElement.closest('button')) return;
+          if (isProtectedStepToken(tn)) return;
+          addInlineTask(tn, "desktop.system_message", "tool_title");
         });
       });
     };
@@ -1023,22 +1277,15 @@
 
     containers.forEach((root) => {
       scanCollapsibleHeaders(root);
-      if (toolOrFocusOn) {
-        root.querySelectorAll(":scope > div > .group.flex.w-full.min-w-0.items-center.min-h-8").forEach((row) => {
-          if (!nearView(row)) return;
-          collectLeafTextNodes(row).forEach((tn) => {
-            if (tn.parentElement && tn.parentElement.closest('[data-testid="tool-group-elapsed"], [data-screenshot-volatile]')) return;
-            addInlineTask(tn, "desktop.step_header", "tool_title");
-          });
-        });
-      }
-
+      scanStepHeaderRows(root);
+      scanSystemMessageRows(root);
       scanThinkingTriggers(root);
 
       if (subagentOn) {
         root.querySelectorAll('[data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="subagent-node"]').forEach((node) => {
           if (!nearView(node)) return;
           collectLeafTextNodes(node).forEach((tn) => {
+            if (isProtectedStepToken(tn)) return;
             addInlineTask(tn, "desktop.subagent_step", "subagent");
           });
         });
@@ -1051,38 +1298,24 @@
     agentResponses.forEach((resp) => {
       if (!nearView(resp)) return;
       scanCollapsibleHeaders(resp);
+      scanStepHeaderRows(resp);
+      scanSystemMessageRows(resp);
       scanThinkingTriggers(resp);
-
-      if (toolOrFocusOn) {
-        resp.querySelectorAll('[data-testid="system-message-row"]').forEach((sysRow) => {
-          if (!nearView(sysRow)) return;
-          collectLeafTextNodes(sysRow).forEach((tn) => {
-            if (tn.parentElement && tn.parentElement.closest('button, kbd, [data-testid="tool-group-elapsed"], [data-testid="cascade-system-message-toolbar"]')) return;
-            addInlineTask(tn, "desktop.system_message", "tool_title");
-          });
-        });
-      }
     });
 
-    // Side-question tab conversation body (Side Panel V2 subtrajectory view): ensure any collapsibles,
-    // thinking triggers, system messages, or subagent nodes mounted outside [data-step-rows] are covered.
+    // Side-question tab conversation body (Side Panel V2 subtrajectory view): ensure collapsibles,
+    // expanded single-step headers, thinking triggers, system messages, and subagent nodes are covered.
     sideQuestionTabConvs.forEach((sqConv) => {
       if (!nearView(sqConv)) return;
       scanCollapsibleHeaders(sqConv);
+      scanStepHeaderRows(sqConv);
+      scanSystemMessageRows(sqConv);
       scanThinkingTriggers(sqConv);
-      if (toolOrFocusOn) {
-        sqConv.querySelectorAll('[data-testid="system-message-row"]').forEach((sysRow) => {
-          if (!nearView(sysRow)) return;
-          collectLeafTextNodes(sysRow).forEach((tn) => {
-            if (tn.parentElement && tn.parentElement.closest('button, kbd, [data-testid="tool-group-elapsed"], [data-testid="cascade-system-message-toolbar"]')) return;
-            addInlineTask(tn, "desktop.system_message", "tool_title");
-          });
-        });
-      }
       if (subagentOn) {
         sqConv.querySelectorAll('[data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="subagent-node"]').forEach((node) => {
           if (!nearView(node)) return;
           collectLeafTextNodes(node).forEach((tn) => {
+            if (isProtectedStepToken(tn)) return;
             addInlineTask(tn, "desktop.subagent_step", "subagent");
           });
         });
@@ -1094,6 +1327,8 @@
     sideQuestionPanels.forEach((sqPanel) => {
       if (!nearView(sqPanel)) return;
       scanCollapsibleHeaders(sqPanel);
+      scanStepHeaderRows(sqPanel);
+      scanSystemMessageRows(sqPanel);
       scanThinkingTriggers(sqPanel);
       const sqAns = sqPanel.querySelector('[data-testid="side-question-answer"]');
       if (sqAns && nearView(sqAns)) {
@@ -1102,6 +1337,7 @@
           if (toolOrFocusOn && !seenCollapsibles.has(btn)) {
             seenCollapsibles.add(btn);
             collectLeafTextNodes(btn).forEach((tn) => {
+              if (isProtectedStepToken(tn)) return;
               addInlineTask(tn, "desktop.tool_group", "tool_title");
             });
           }
@@ -1111,12 +1347,22 @@
     });
 
     // Side-question titles across all Desktop surfaces (Overview list, Side Panel New Tab list,
-    // Side Question Tab header name, and inline side-question panel header).
+    // Side Panel top Tab Strip, Side Question Tab header name, and inline side-question panel header).
     if (sideTitleOn) {
       document.querySelectorAll('[data-testid="side-question-row"]').forEach((el) => {
         if (!nearView(el)) return;
         collectLeafTextNodes(el).forEach((tn) => {
           if (tn.parentElement && tn.parentElement.closest('[data-testid="side-question-row-delete"], button, kbd')) return;
+          addInlineTask(tn, "desktop.side_question_title", "side_question_title");
+        });
+      });
+      document.querySelectorAll('[data-testid="side-panel-tab-strip-scroller"] button[data-tab-id^="side_question__"]').forEach((tabBtn) => {
+        const rawTabId = (tabBtn.getAttribute("data-tab-id") || "").trim();
+        if (!rawTabId || rawTabId === "side_question__draft" || rawTabId.startsWith("side_question__draft__")) return;
+        if (!nearView(tabBtn)) return;
+        const titleEl = tabBtn.querySelector(".agy-aux-tab-title");
+        if (!titleEl) return;
+        collectLeafTextNodes(titleEl).forEach((tn) => {
           addInlineTask(tn, "desktop.side_question_title", "side_question_title");
         });
       });

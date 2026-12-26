@@ -2108,3 +2108,146 @@ func TestMachineTransportErrorDiagnosticPreservedAndRedacted(t *testing.T) {
 		t.Fatalf("expected redacted Youdao transport diagnostic, got %q", err.Error())
 	}
 }
+
+func TestMachineProtectPowerShellAndCommandLines(t *testing.T) {
+	// 1. Standalone PowerShell / Windows commands must be detected as shell commands and skipped by protectMachineText.
+	shellLines := []string{
+		`Select-Object Name, Length, LastWriteTime`,
+		`Get-ChildItem -Recurse | Where-Object { $_.Length -gt 0 } | Select-Object -First 5 FullName, LastWriteTime`,
+		`PS C:\Users\dev> powershell -NoProfile -Command "Get-Process | Select-Object Name, Id"`,
+		`Format-Table -AutoSize Name, Status`,
+		`pwsh -NoProfile -File .\scripts\check.ps1`,
+	}
+	for _, cmd := range shellLines {
+		if !looksLikeShellCommand(cmd) {
+			t.Errorf("looksLikeShellCommand(%q) = false, want true", cmd)
+		}
+		if stepDetailNeedsTranslation(cmd, "zh-Hans") {
+			t.Errorf("stepDetailNeedsTranslation(%q, zh-Hans) = true, want false", cmd)
+		}
+		lines := protectMachineText(cmd, false)
+		if len(lines) != 1 || lines[0].body != "" || lines[0].local != cmd {
+			t.Errorf("protectMachineText(%q) should keep raw shell command untouched: body=%q local=%q", cmd, lines[0].body, lines[0].local)
+		}
+	}
+
+	// 2. Ordinary English prose with hyphens or slashes must NOT be misclassified or over-protected.
+	proseSamples := []string{
+		"Verify real-time side-question translation on Windows desktop web.",
+		"Get started with the high-level guide before switching accounts.",
+		"Select an option from the drop-down menu and save changes.",
+	}
+	for _, prose := range proseSamples {
+		if looksLikeShellCommand(prose) {
+			t.Errorf("looksLikeShellCommand(%q) = true, want false", prose)
+		}
+		lines := protectMachineText(prose, false)
+		if len(lines) != 1 || lines[0].body != prose || len(lines[0].values) != 0 {
+			t.Errorf("protectMachineText(%q) over-protected prose: body=%q values=%v", prose, lines[0].body, lines[0].values)
+		}
+	}
+
+	// 3. Prefixed command lines and prose containing inline PowerShell cmdlets + PascalCase property lists
+	//    must replace the PowerShell segment with a placeholder so MT (e.g. Youdao) never translates cmdlets/properties.
+	mixedCases := []struct {
+		input       string
+		mustHide    []string
+		fakeMT      func(body string) string
+		wantRestored string
+	}{
+		{
+			input:    "Ran command: Get-Process | Select-Object -First 5 Name, Id",
+			mustHide: []string{"Get-Process", "Select-Object", "Name", "Id", "-First"},
+			fakeMT: func(body string) string {
+				return strings.Replace(body, "Ran command:", "已运行命令：", 1)
+			},
+			wantRestored: "已运行命令： Get-Process | Select-Object -First 5 Name, Id",
+		},
+		{
+			input:    "Ran Get-ChildItem -Recurse | Select-Object Name, LastWriteTime",
+			mustHide: []string{"Get-ChildItem", "Select-Object", "Name", "LastWriteTime"},
+			fakeMT: func(body string) string {
+				return strings.Replace(body, "Ran ", "已运行 ", 1)
+			},
+			wantRestored: "已运行 Get-ChildItem -Recurse | Select-Object Name, LastWriteTime",
+		},
+		{
+			input:    "Filtered results using Select-Object -First 10 Name, Length, LastWriteTime before export",
+			mustHide: []string{"Select-Object", "-First", "Name", "Length", "LastWriteTime"},
+			fakeMT: func(body string) string {
+				s := strings.Replace(body, "Filtered results using", "使用以下规则筛选结果：", 1)
+				return strings.Replace(s, "before export", "后再导出", 1)
+			},
+			wantRestored: "使用以下规则筛选结果： Select-Object -First 10 Name, Length, LastWriteTime 后再导出",
+		},
+	}
+	for _, tc := range mixedCases {
+		lines := protectMachineText(tc.input, false)
+		if len(lines) != 1 || lines[0].body == "" {
+			t.Fatalf("protectMachineText(%q) unexpected lines=%+v", tc.input, lines)
+		}
+		for _, tok := range tc.mustHide {
+			if strings.Contains(lines[0].body, tok) {
+				t.Fatalf("token %q leaked into outbound MT body %q (input=%q)", tok, lines[0].body, tc.input)
+			}
+		}
+		got, ok := lines[0].restore(tc.fakeMT(lines[0].body), false)
+		if !ok || got != tc.wantRestored {
+			t.Fatalf("restore(%q) = (%q, %v), want (%q, true)", tc.input, got, ok, tc.wantRestored)
+		}
+	}
+
+	// 4. End-to-end Youdao API check via /gateway/ai-assist/translate:
+	//    pure PowerShell snippet never hits Youdao, and inline Select-Object properties survive round-trip verbatim.
+	var seenQueries []string
+	var seenMu sync.Mutex
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		bodyBytes, _ := io.ReadAll(req.Body)
+		vals, _ := url.ParseQuery(string(bodyBytes))
+		q := vals.Get("q")
+		seenMu.Lock()
+		seenQueries = append(seenQueries, q)
+		seenMu.Unlock()
+		if strings.Contains(q, "Select-Object") || strings.Contains(q, "LastWriteTime") {
+			t.Errorf("PowerShell cmdlet or property leaked to Youdao API: q=%q", q)
+		}
+		tr := strings.Replace(q, "Filtered entries with", "筛选条目使用", 1)
+		tr = strings.Replace(tr, "in workspace", "在工作区中", 1)
+		raw, _ := json.Marshal(map[string]any{"errorCode": "0", "translation": []string{tr}})
+		return 200, string(raw)
+	})
+	_, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TranslateEngineMode:        new(engineYoudao),
+		TranslateCustomBaseURL:     new("https://openapi.youdao.com/api"),
+		TranslateCustomAPIKey:      new("app123456:secret654321"),
+		TitleTranslateLang:         new("zh-Hans"),
+		StepDetailTranslateEnabled: new(true),
+		FocusTranslateEnabled:      new(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"targetLang":"zh-Hans","client":"desktop","sourceModule":"desktop.step_header","items":[` +
+		`{"id":"raw_ps","kind":"tool_title","text":"Select-Object Name, Length, LastWriteTime"},` +
+		`{"id":"mixed_ps","kind":"tool_title","text":"Filtered entries with Select-Object -First 3 Name, LastWriteTime in workspace"}` +
+		`]}`
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(payload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp AIAssistTranslateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := resp.Translations["raw_ps"]; sent {
+		t.Fatalf("raw PowerShell command should not be translated, got %q", resp.Translations["raw_ps"])
+	}
+	wantMixed := "筛选条目使用 Select-Object -First 3 Name, LastWriteTime 在工作区中"
+	if got := resp.Translations["mixed_ps"]; got != wantMixed {
+		t.Fatalf("mixed_ps = %q, want %q", got, wantMixed)
+	}
+	if len(seenQueries) != 1 {
+		t.Fatalf("expected exactly 1 Youdao query (mixed_ps only), got %d: %v", len(seenQueries), seenQueries)
+	}
+}
