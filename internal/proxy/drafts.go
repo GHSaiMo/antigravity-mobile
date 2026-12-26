@@ -1915,6 +1915,18 @@ func (p *Proxy) HandleDrafts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func projectDisplayName(prj ProjectItem) string {
+	if alias := strings.TrimSpace(prj.Alias); alias != "" {
+		return alias
+	}
+	return strings.TrimSpace(prj.Name)
+}
+
+func isPlaceholderWorkspaceName(raw string) bool {
+	s := strings.TrimSpace(raw)
+	return s == "" || strings.EqualFold(s, "chat") || strings.EqualFold(s, "outside-of-project")
+}
+
 func (p *Proxy) resolveDraftProjectMetadata(scopeKey string, allowUpstreamFetch bool) (uri string, name string) {
 	if p == nil || !strings.HasPrefix(scopeKey, "new:project:") {
 		return "", ""
@@ -1926,12 +1938,12 @@ func (p *Proxy) resolveDraftProjectMetadata(scopeKey string, allowUpstreamFetch 
 	matchProjects := func(list []ProjectItem) (string, string, bool) {
 		for _, prj := range list {
 			if prj.ID != "" && prj.ID == pid {
-				return strings.TrimSpace(prj.URI), strings.TrimSpace(prj.Name), true
+				return strings.TrimSpace(prj.URI), projectDisplayName(prj), true
 			}
 		}
 		for _, prj := range list {
-			if (prj.URI != "" && prj.URI == pid) || (prj.Path != "" && prj.Path == pid) || (prj.Name != "" && prj.Name == pid) {
-				return strings.TrimSpace(prj.URI), strings.TrimSpace(prj.Name), true
+			if (prj.URI != "" && prj.URI == pid) || (prj.Path != "" && prj.Path == pid) || (prj.Name != "" && prj.Name == pid) || (prj.Alias != "" && prj.Alias == pid) {
+				return strings.TrimSpace(prj.URI), projectDisplayName(prj), true
 			}
 		}
 		return "", "", false
@@ -1960,19 +1972,126 @@ func (p *Proxy) resolveDraftProjectMetadata(scopeKey string, allowUpstreamFetch 
 	return "", ""
 }
 
+func (p *Proxy) lookupCachedConversationDraftMeta(cascadeID string) (uri string, name string, title string) {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" {
+		return "", "", ""
+	}
+	var raw json.RawMessage
+	p.enrichedList.perIDMu.RLock()
+	if len(p.enrichedList.perIDEntries) > 0 {
+		for _, variant := range []string{"desktop", "api", "api-active"} {
+			if entry := p.enrichedList.perIDEntries[perIDCacheMapKey(variant, cid)]; entry != nil && len(entry.marshaled) > 0 {
+				raw = entry.marshaled
+				break
+			}
+		}
+	}
+	p.enrichedList.perIDMu.RUnlock()
+	if len(raw) == 0 {
+		return "", "", ""
+	}
+	var item struct {
+		Summary       string `json:"summary"`
+		WorkspaceName string `json:"workspaceName"`
+		Annotations   struct {
+			Title     string `json:"title"`
+			ProjectID string `json:"projectId"`
+		} `json:"annotations"`
+		TrajectoryMetadata struct {
+			ProjectID     string   `json:"projectId"`
+			WorkspaceUris []string `json:"workspaceUris"`
+		} `json:"trajectoryMetadata"`
+		Workspaces []struct {
+			WorkspaceFolderAbsoluteUri string `json:"workspaceFolderAbsoluteUri"`
+			GitRootAbsoluteUri         string `json:"gitRootAbsoluteUri"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		return "", "", ""
+	}
+	title = strings.TrimSpace(item.Annotations.Title)
+	if title == "" {
+		title = strings.TrimSpace(item.Summary)
+	}
+	annPID := strings.TrimSpace(item.Annotations.ProjectID)
+	if annPID == "outside-of-project" {
+		return "", "", title
+	}
+	pid := annPID
+	if pid == "" {
+		pid = strings.TrimSpace(item.TrajectoryMetadata.ProjectID)
+	}
+	if pid == "outside-of-project" {
+		return "", "", title
+	}
+	for _, u := range item.TrajectoryMetadata.WorkspaceUris {
+		if clean := strings.TrimSpace(u); clean != "" {
+			uri = clean
+			break
+		}
+	}
+	if uri == "" {
+		for _, ws := range item.Workspaces {
+			if clean := strings.TrimSpace(ws.WorkspaceFolderAbsoluteUri); clean != "" {
+				uri = clean
+				break
+			}
+			if clean := strings.TrimSpace(ws.GitRootAbsoluteUri); clean != "" {
+				uri = clean
+				break
+			}
+		}
+	}
+	if !isPlaceholderWorkspaceName(item.WorkspaceName) {
+		name = strings.TrimSpace(item.WorkspaceName)
+	}
+	if pid != "" && (name == "" || uri == "") {
+		resolvedURI, resolvedName := p.resolveDraftProjectMetadata("new:project:"+pid, false)
+		if uri == "" && resolvedURI != "" {
+			uri = resolvedURI
+		}
+		if name == "" && !isPlaceholderWorkspaceName(resolvedName) {
+			name = strings.TrimSpace(resolvedName)
+		}
+	}
+	return uri, name, title
+}
+
 func (p *Proxy) enrichDraftProjectMetadata(d *RoamingDraft, allowUpstreamFetch bool) {
-	if d == nil || d.Deleted || !strings.HasPrefix(d.ScopeKey, "new:project:") {
+	if d == nil || d.Deleted {
 		return
 	}
-	if strings.TrimSpace(d.WorkspaceURI) != "" && strings.TrimSpace(d.WorkspaceName) != "" {
+	if strings.HasPrefix(d.ScopeKey, "new:project:") {
+		if strings.TrimSpace(d.WorkspaceURI) != "" && !isPlaceholderWorkspaceName(d.WorkspaceName) {
+			return
+		}
+		uri, name := p.resolveDraftProjectMetadata(d.ScopeKey, allowUpstreamFetch)
+		if strings.TrimSpace(d.WorkspaceURI) == "" && uri != "" {
+			d.WorkspaceURI = uri
+		}
+		if isPlaceholderWorkspaceName(d.WorkspaceName) && !isPlaceholderWorkspaceName(name) {
+			d.WorkspaceName = name
+		}
 		return
 	}
-	uri, name := p.resolveDraftProjectMetadata(d.ScopeKey, allowUpstreamFetch)
-	if strings.TrimSpace(d.WorkspaceURI) == "" && uri != "" {
-		d.WorkspaceURI = uri
-	}
-	if strings.TrimSpace(d.WorkspaceName) == "" && name != "" {
-		d.WorkspaceName = name
+	if strings.HasPrefix(d.ScopeKey, "conv:") {
+		needURI := strings.TrimSpace(d.WorkspaceURI) == ""
+		needName := isPlaceholderWorkspaceName(d.WorkspaceName)
+		needTitle := strings.TrimSpace(d.Title) == ""
+		if !needURI && !needName && !needTitle {
+			return
+		}
+		uri, name, title := p.lookupCachedConversationDraftMeta(strings.TrimPrefix(d.ScopeKey, "conv:"))
+		if needURI && uri != "" {
+			d.WorkspaceURI = uri
+		}
+		if needName && !isPlaceholderWorkspaceName(name) {
+			d.WorkspaceName = name
+		}
+		if needTitle && title != "" {
+			d.Title = title
+		}
 	}
 }
 
@@ -2099,13 +2218,25 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	isEmpty := req.Clear || (strings.TrimSpace(req.Text) == "" && len(cleanAtts) == 0)
 	if !isEmpty && strings.HasPrefix(scopeKey, "new:project:") &&
-		(strings.TrimSpace(req.WorkspaceURI) == "" || strings.TrimSpace(req.WorkspaceName) == "") {
+		(strings.TrimSpace(req.WorkspaceURI) == "" || isPlaceholderWorkspaceName(req.WorkspaceName)) {
 		resolvedURI, resolvedName := p.resolveDraftProjectMetadata(scopeKey, true)
 		if strings.TrimSpace(req.WorkspaceURI) == "" && resolvedURI != "" {
 			req.WorkspaceURI = resolvedURI
 		}
-		if strings.TrimSpace(req.WorkspaceName) == "" && resolvedName != "" {
+		if isPlaceholderWorkspaceName(req.WorkspaceName) && !isPlaceholderWorkspaceName(resolvedName) {
 			req.WorkspaceName = resolvedName
+		}
+	} else if !isEmpty && strings.HasPrefix(scopeKey, "conv:") &&
+		(strings.TrimSpace(req.WorkspaceURI) == "" || isPlaceholderWorkspaceName(req.WorkspaceName) || strings.TrimSpace(req.Title) == "") {
+		resolvedURI, resolvedName, resolvedTitle := p.lookupCachedConversationDraftMeta(strings.TrimPrefix(scopeKey, "conv:"))
+		if strings.TrimSpace(req.WorkspaceURI) == "" && resolvedURI != "" {
+			req.WorkspaceURI = resolvedURI
+		}
+		if isPlaceholderWorkspaceName(req.WorkspaceName) && !isPlaceholderWorkspaceName(resolvedName) {
+			req.WorkspaceName = resolvedName
+		}
+		if strings.TrimSpace(req.Title) == "" && resolvedTitle != "" {
+			req.Title = resolvedTitle
 		}
 	}
 	nowMs := time.Now().UnixMilli()
@@ -2360,11 +2491,28 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		resolvedRich = sanitizeRichText(existing.RichText, nextHash)
 	}
 
+	resolvedWSURI := strings.TrimSpace(req.WorkspaceURI)
+	resolvedWSName := strings.TrimSpace(req.WorkspaceName)
+	resolvedTitle := strings.TrimSpace(req.Title)
+	if existing != nil && !existing.Deleted &&
+		(strings.HasPrefix(scopeKey, "conv:") || strings.HasPrefix(scopeKey, "new:project:")) {
+		if resolvedWSURI == "" {
+			resolvedWSURI = existing.WorkspaceURI
+		}
+		if isPlaceholderWorkspaceName(resolvedWSName) && !isPlaceholderWorkspaceName(existing.WorkspaceName) {
+			resolvedWSName = existing.WorkspaceName
+		}
+		if resolvedTitle == "" {
+			resolvedTitle = existing.Title
+		}
+	}
+
 	// No-op write deduplication: if text, attachments, and metadata are identical to active draft, avoid rev churn.
 	if existing != nil && !existing.Deleted && existing.TextHash == nextHash &&
 		draftAttachmentsEqual(existing.Attachments, cleanAtts) &&
-		existing.WorkspaceURI == strings.TrimSpace(req.WorkspaceURI) &&
-		existing.Title == strings.TrimSpace(req.Title) &&
+		existing.WorkspaceURI == resolvedWSURI &&
+		existing.WorkspaceName == resolvedWSName &&
+		existing.Title == resolvedTitle &&
 		draftRichTextEqual(existing.RichText, resolvedRich) {
 		snap := cloneDraft(existing)
 		gRev := draftsGlobalRev
@@ -2421,9 +2569,9 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 		RichText:             resolvedRich,
 		Attachments:          cleanAtts,
 		RemovedAttachmentIDs: combinedRemoved,
-		WorkspaceURI:         strings.TrimSpace(req.WorkspaceURI),
-		WorkspaceName:        strings.TrimSpace(req.WorkspaceName),
-		Title:                strings.TrimSpace(req.Title),
+		WorkspaceURI:         resolvedWSURI,
+		WorkspaceName:        resolvedWSName,
+		Title:                resolvedTitle,
 		UpdatedAtMs:          nowMs,
 		UpdatedByDeviceID:    deviceID,
 		UpdatedByDeviceLabel: deviceLabel,

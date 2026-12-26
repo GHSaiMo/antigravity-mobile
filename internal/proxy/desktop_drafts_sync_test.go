@@ -84,6 +84,11 @@ func TestDesktopDraftsSyncScriptKeyHooks(t *testing.T) {
 		`mgy-drafts-popover`,
 		`mgy-draft-attachments-bar`,
 		`mgy-draft-conflict-bar`,
+		`mgy-dr-ws-pill`,
+		`scopeIndividual`,
+		`Individual Chat`,
+		`独立对话`,
+		`resolveDraftCardMeta`,
 	}
 	for _, needle := range required {
 		if !strings.Contains(script, needle) {
@@ -362,6 +367,7 @@ function makeSandbox(opts = {}) {
       appendChild(c) { if (c && c.id) elementsById.set(c.id, c); c.parentElement = el; },
       insertBefore(c) { if (c && c.id) elementsById.set(c.id, c); c.parentElement = el; },
       closest() { return null; },
+      getBoundingClientRect() { return { left: 920, right: 1120, top: 8, bottom: 36, width: 200, height: 28 }; },
       remove() { this.isConnected = false; if (this.id) elementsById.delete(this.id); },
       get innerHTML() { return this._html; },
       set innerHTML(v) { this._html = String(v); },
@@ -371,6 +377,9 @@ function makeSandbox(opts = {}) {
 
   const sandbox = {
     console,
+    __MGY_DESKTOP_LANG__: opts.lang || "en",
+    innerWidth: 1280,
+    innerHeight: 800,
     setTimeout: () => 0,
     clearTimeout: () => {},
     setInterval: () => 0,
@@ -906,6 +915,174 @@ function makeSandbox(opts = {}) {
   safeWs._emitMessage(JSON.stringify({ streamId: "send-existing-1", type: "end", statusCode: 200 }));
   const bogusHomeDel = safeTab.fetchCalls.find((c) => c.init && c.init.method === "DELETE" && String(c.url).includes("new%3Ahome"));
   assert.strictEqual(bogusHomeDel, undefined, "Sending in an existing chat must NOT delete an unrelated unfinished new:home draft");
+
+  // 14. Issue #258: Cross-Device Drafts popover displays project/workspace pill and explicit Individual Chat label
+  //     across new:home, new:project:*, session:* (with & without project), and conv:* (with & without project).
+  const convProjCid = "12121212-aaaa-4bbb-8ccc-121212121212";
+  const convSoloCid = "34343434-aaaa-4bbb-8ccc-343434343434";
+  const popTab = makeSandbox({
+    lang: "en",
+    pathname: "/c/99999999-1111-4222-8333-444444444444",
+    fetchHandler: async (url) => {
+      if (url === "/gateway/projects") {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => [
+            { id: "proj-alpha", name: "alpha-raw", alias: "Alpha Workspace", uri: "file:///Users/dev/alpha-raw", path: "/Users/dev/alpha-raw" },
+          ],
+        };
+      }
+      if (String(url).includes("GetAllCascadeTrajectories")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({
+            trajectorySummaries: {
+              [convProjCid]: {
+                summary: "Fix auth retry",
+                workspaceName: "antigravity-mobile",
+                trajectoryMetadata: { projectId: "proj-mgy", workspaceUris: ["file:///Users/dev/antigravity-mobile"] },
+              },
+              [convSoloCid]: {
+                summary: "Weekend notes",
+                workspaceName: "Chat",
+                annotations: { projectId: "outside-of-project", title: "Weekend notes" },
+                trajectoryMetadata: { projectId: "outside-of-project" },
+              },
+            },
+          }),
+        };
+      }
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ globalRev: 1, drafts: {} }) };
+    },
+  });
+  vm.runInNewContext(draftsSrc, popTab.sandbox);
+  await new Promise((r) => setImmediate(r));
+  const popApi = popTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+
+  // Verify outside-of-project normalizes to new:home
+  assert.strictEqual(popApi.mapLocalKeyToScopeKey("__home__", "outside-of-project"), "new:home", "outside-of-project must normalize to new:home");
+
+  // Seed 6 distinct drafts covering all scopes and edge cases:
+  popApi.applyRemoteDraft({
+    scopeKey: "new:home",
+    rev: 1,
+    text: "fix issue #213",
+    updatedByDeviceId: "desk-other",
+    updatedByDeviceLabel: "Desktop Web",
+    updatedAtMs: Date.now() - 360000,
+    deleted: false,
+  }, { silent: true });
+  popApi.applyRemoteDraft({
+    scopeKey: "new:project:proj-alpha",
+    rev: 1,
+    text: "draft inside alpha without pre-filled workspaceName",
+    updatedByDeviceId: "desk-other",
+    updatedByDeviceLabel: "Desktop Web",
+    updatedAtMs: Date.now() - 120000,
+    deleted: false,
+  }, { silent: true });
+  popApi.applyRemoteDraft({
+    scopeKey: "session:mobile-proj-1",
+    rev: 1,
+    text: "refactor draft popover badges",
+    title: "refactor draft popover badges",
+    workspaceName: "LinePulse",
+    workspaceUri: "file:///Users/dev/LinePulse",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now() - 60000,
+    deleted: false,
+  }, { silent: true });
+  popApi.applyRemoteDraft({
+    scopeKey: "session:mobile-pure-1",
+    rev: 1,
+    text: "quick brainstorm from android",
+    title: "quick brainstorm from android",
+    workspaceName: "Chat",
+    updatedByDeviceId: "android-other",
+    updatedByDeviceLabel: "Android",
+    updatedAtMs: Date.now() - 90000,
+    deleted: false,
+  }, { silent: true });
+  popApi.applyRemoteDraft({
+    scopeKey: "conv:" + convProjCid,
+    rev: 1,
+    text: "add jitter to retry loop",
+    updatedByDeviceId: "android-other",
+    updatedByDeviceLabel: "Android",
+    updatedAtMs: Date.now() - 180000,
+    deleted: false,
+  }, { silent: true });
+  popApi.applyRemoteDraft({
+    scopeKey: "conv:" + convSoloCid,
+    rev: 1,
+    text: "book Saturday train tickets",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now() - 240000,
+    deleted: false,
+  }, { silent: true });
+
+  // Open popover -> triggers lazy project & trajectory fetches, then re-renders automatically via updated popSig!
+  popApi.openInboxPopover();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const popEl = popTab.elementsById.get("mgy-drafts-popover");
+  assert.ok(popEl && popEl.style.display === "flex", "popover should be visible");
+  const html = popEl.innerHTML;
+
+  // 1) new:home shows explicit Individual Chat pill
+  const homeMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("new:home"), popApi.getScopeState("new:home").serverDraft, "fix issue #213");
+  assert.strictEqual(homeMeta.isIndividual, true);
+  assert.strictEqual(homeMeta.workspaceLabel, "Individual Chat");
+  assert.ok(html.includes('data-dr-workspace="individual"') && html.includes("Individual Chat"), "new:home card must render Individual Chat badge");
+
+  // 2) new:project:proj-alpha resolved async to Alias 'Alpha Workspace' and updated open popover HTML
+  const alphaMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("new:project:proj-alpha"), popApi.getScopeState("new:project:proj-alpha").serverDraft, "draft inside alpha");
+  assert.strictEqual(alphaMeta.isIndividual, false);
+  assert.strictEqual(alphaMeta.workspaceLabel, "Alpha Workspace");
+  assert.ok(html.includes("Alpha Workspace"), "open popover must re-render with resolved project alias 'Alpha Workspace'");
+
+  // 3) session:mobile-proj-1 shows LinePulse (NOT shadowed by title) and does NOT duplicate title in convTitle
+  const mobProjMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("session:mobile-proj-1"), popApi.getScopeState("session:mobile-proj-1").serverDraft, "refactor draft popover badges");
+  assert.strictEqual(mobProjMeta.isIndividual, false);
+  assert.strictEqual(mobProjMeta.workspaceLabel, "LinePulse");
+  assert.strictEqual(mobProjMeta.convTitle, "", "session draft title identical to previewText must not be duplicated");
+  assert.ok(html.includes("LinePulse"), "session project draft must display LinePulse");
+
+  // 4) session:mobile-pure-1 with Android sentinel workspaceName='Chat' normalizes to Individual Chat
+  const mobPureMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("session:mobile-pure-1"), popApi.getScopeState("session:mobile-pure-1").serverDraft, "quick brainstorm from android");
+  assert.strictEqual(mobPureMeta.isIndividual, true);
+  assert.strictEqual(mobPureMeta.workspaceLabel, "Individual Chat");
+  assert.strictEqual(mobPureMeta.convTitle, "");
+
+  // 5) conv:convProjCid resolves workspaceName='antigravity-mobile' AND convTitle='Fix auth retry' from GetAllCascadeTrajectories
+  const convProjMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("conv:" + convProjCid), popApi.getScopeState("conv:" + convProjCid).serverDraft, "add jitter to retry loop");
+  assert.strictEqual(convProjMeta.isIndividual, false);
+  assert.strictEqual(convProjMeta.workspaceLabel, "antigravity-mobile");
+  assert.strictEqual(convProjMeta.convTitle, "Fix auth retry");
+  assert.ok(html.includes("antigravity-mobile") && html.includes("Fix auth retry"), "conv project draft must show both project badge and conversation title");
+
+  // 6) conv:convSoloCid (outside-of-project) resolves as Individual Chat + convTitle='Weekend notes'
+  const convSoloMeta = popApi.resolveDraftCardMeta(popApi.getScopeState("conv:" + convSoloCid), popApi.getScopeState("conv:" + convSoloCid).serverDraft, "book Saturday train tickets");
+  assert.strictEqual(convSoloMeta.isIndividual, true);
+  assert.strictEqual(convSoloMeta.workspaceLabel, "Individual Chat");
+  assert.strictEqual(convSoloMeta.convTitle, "Weekend notes");
+  assert.ok(html.includes("Weekend notes"), "standalone conv draft must show conversation title alongside Individual Chat badge");
+
+  // 7) Verify Chinese locale renders '独立对话'
+  const zhTab = makeSandbox({ lang: "zh", pathname: "/" });
+  vm.runInNewContext(draftsSrc, zhTab.sandbox);
+  const zhApi = zhTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  const zhMeta = zhApi.resolveDraftCardMeta({ scopeKey: "new:home" }, null, "测试草稿");
+  assert.strictEqual(zhMeta.isIndividual, true);
+  assert.strictEqual(zhMeta.workspaceLabel, "独立对话");
 
   process.stdout.write("OK");
 })().catch((err) => {

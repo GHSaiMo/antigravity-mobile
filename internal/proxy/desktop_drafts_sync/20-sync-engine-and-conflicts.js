@@ -79,7 +79,19 @@
         if (!payload.workspaceUri && projMeta.workspaceUri) payload.workspaceUri = projMeta.workspaceUri;
         if (!payload.workspaceName && projMeta.workspaceName) payload.workspaceName = projMeta.workspaceName;
       } else {
-        refreshProjectsCacheIfNeeded(false);
+        refreshProjectsCacheIfNeeded(false, { allowWithoutActiveProject: true });
+      }
+    } else if (!isEmpty && scopeKey.startsWith("conv:") && (!payload.workspaceUri || !payload.workspaceName || !payload.title)) {
+      const tMeta = typeof trajectoryMetaByCid !== "undefined" ? trajectoryMetaByCid.get(scopeKey.slice(5)) : null;
+      if (tMeta) {
+        if (!tMeta.isOutsideProject) {
+          const projMeta = tMeta.projectId ? lookupProjectMetadata(tMeta.projectId) : null;
+          const wsUri = tMeta.workspaceUri || (projMeta && projMeta.workspaceUri) || "";
+          const wsName = tMeta.workspaceName || (projMeta && projMeta.workspaceName) || "";
+          if (!payload.workspaceUri && wsUri) payload.workspaceUri = wsUri;
+          if (!payload.workspaceName && wsName) payload.workspaceName = wsName;
+        }
+        if (!payload.title && tMeta.title) payload.title = tMeta.title;
       }
     }
     return { payload, text, textHash: sha256TextPrefix(payload.text), attSig: attachmentsSignature(atts), isEmpty };

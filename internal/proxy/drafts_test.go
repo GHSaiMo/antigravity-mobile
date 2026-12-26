@@ -1432,3 +1432,201 @@ func TestDraftsPutAndGet_EnrichesNewProjectMetadataFromProjectsCache(t *testing.
 		t.Fatalf("expected GET to enrich legacy new:project metadata, got %+v", getResp.Draft)
 	}
 }
+
+func TestDraftsPutAndGet_AliasConvEnrichmentAndMetadataPreservation(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+	p.projectsCacheMu.Lock()
+	p.cachedProjectsList = []ProjectItem{
+		{
+			ID:          "proj-alias-1",
+			Name:        "raw-repo",
+			Alias:       "Custom Alias",
+			URI:         "file:///Users/dev/raw-repo",
+			Path:        "/Users/dev/raw-repo",
+			IsWorkspace: true,
+		},
+	}
+	p.projectsCacheMu.Unlock()
+
+	// 1. new:project:* prefers Alias over Name.
+	recAlias := doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:proj-alias-1",
+		"baseRev":  0,
+		"deviceId": "desk-1",
+		"text":     "fix issue #258",
+	})
+	if recAlias.Code != http.StatusOK {
+		t.Fatalf("PUT alias project status=%d body=%s", recAlias.Code, recAlias.Body.String())
+	}
+	var aliasResp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(recAlias.Body.Bytes(), &aliasResp); err != nil {
+		t.Fatal(err)
+	}
+	if aliasResp.Draft == nil || aliasResp.Draft.WorkspaceName != "Custom Alias" {
+		t.Fatalf("expected Alias 'Custom Alias', got %+v", aliasResp.Draft)
+	}
+
+	// 2. Seed enrichedList per-ID cache for a project conversation and an outside-of-project conversation.
+	const projCID = "11111111-aaaa-4bbb-8ccc-111111111111"
+	const soloCID = "22222222-aaaa-4bbb-8ccc-222222222222"
+	p.enrichedList.putPerIDBatch([]*perIDEnrichedSummaryEntry{
+		{
+			key: perIDEnrichedSummaryKey{id: projCID, variant: "desktop"},
+			marshaled: json.RawMessage(`{
+				"summary": "Auth timeout fix",
+				"workspaceName": "antigravity-mobile",
+				"trajectoryMetadata": {"projectId": "proj-mgy", "workspaceUris": ["file:///Users/dev/antigravity-mobile"]}
+			}`),
+		},
+		{
+			key: perIDEnrichedSummaryKey{id: soloCID, variant: "desktop"},
+			marshaled: json.RawMessage(`{
+				"summary": "Weekend travel ideas",
+				"workspaceName": "Chat",
+				"annotations": {"projectId": "outside-of-project", "title": "Weekend travel"},
+				"trajectoryMetadata": {"projectId": "outside-of-project"}
+			}`),
+		},
+	})
+
+	// PUT conv draft without workspace metadata -> enriched from per-ID cache.
+	recConv := doDraftPut(t, p, map[string]any{
+		"scopeKey":    "conv:" + projCID,
+		"baseRev":     0,
+		"deviceId":    "desk-1",
+		"deviceLabel": "Desktop Web",
+		"text":        "check backoff logic",
+	})
+	if recConv.Code != http.StatusOK {
+		t.Fatalf("PUT conv status=%d body=%s", recConv.Code, recConv.Body.String())
+	}
+	var convResp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(recConv.Body.Bytes(), &convResp); err != nil {
+		t.Fatal(err)
+	}
+	if convResp.Draft == nil || convResp.Draft.WorkspaceName != "antigravity-mobile" || convResp.Draft.WorkspaceURI != "file:///Users/dev/antigravity-mobile" || convResp.Draft.Title != "Auth timeout fix" {
+		t.Fatalf("expected conv draft enriched from cache, got %+v", convResp.Draft)
+	}
+
+	// PUT standalone conv draft -> keeps empty workspaceName (individual chat) while capturing title.
+	recSolo := doDraftPut(t, p, map[string]any{
+		"scopeKey":    "conv:" + soloCID,
+		"baseRev":     0,
+		"deviceId":    "desk-1",
+		"deviceLabel": "Desktop Web",
+		"text":        "compare trains vs flights",
+	})
+	if recSolo.Code != http.StatusOK {
+		t.Fatalf("PUT solo conv status=%d", recSolo.Code)
+	}
+	var soloResp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(recSolo.Body.Bytes(), &soloResp); err != nil {
+		t.Fatal(err)
+	}
+	if soloResp.Draft == nil || soloResp.Draft.WorkspaceName != "" || soloResp.Draft.Title != "Weekend travel" {
+		t.Fatalf("expected solo conv empty workspaceName + title 'Weekend travel', got %+v", soloResp.Draft)
+	}
+
+	// 3. Fast-path PUT on conv:* without workspace metadata must preserve existing workspace attribution.
+	const preserveCID = "33333333-aaaa-4bbb-8ccc-333333333333"
+	r1 := doDraftPut(t, p, map[string]any{
+		"scopeKey":      "conv:" + preserveCID,
+		"baseRev":       0,
+		"deviceId":      "ios-1",
+		"text":          "initial draft",
+		"workspaceName": "LinePulse",
+		"workspaceUri":  "file:///Users/dev/LinePulse",
+		"title":         "Release prep",
+	})
+	if r1.Code != http.StatusOK {
+		t.Fatalf("r1 status=%d", r1.Code)
+	}
+	r2 := doDraftPut(t, p, map[string]any{
+		"scopeKey": "conv:" + preserveCID,
+		"baseRev":  1,
+		"deviceId": "desk-1",
+		"text":     "initial draft updated",
+	})
+	if r2.Code != http.StatusOK {
+		t.Fatalf("r2 status=%d", r2.Code)
+	}
+	var r2Resp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(r2.Body.Bytes(), &r2Resp); err != nil {
+		t.Fatal(err)
+	}
+	if r2Resp.Draft == nil || r2Resp.Draft.WorkspaceName != "LinePulse" || r2Resp.Draft.WorkspaceURI != "file:///Users/dev/LinePulse" || r2Resp.Draft.Title != "Release prep" {
+		t.Fatalf("expected fast-path conv PUT to preserve existing project metadata, got %+v", r2Resp.Draft)
+	}
+
+	// 4. session:* fast-path PUT must STILL allow switching from a project to Pure Chat (empty workspaceName/URI).
+	s1 := doDraftPut(t, p, map[string]any{
+		"scopeKey":      "session:switch-pure",
+		"baseRev":       0,
+		"deviceId":      "ios-1",
+		"text":          "switch me",
+		"workspaceName": "LinePulse",
+		"workspaceUri":  "file:///Users/dev/LinePulse",
+	})
+	if s1.Code != http.StatusOK {
+		t.Fatalf("s1 status=%d", s1.Code)
+	}
+	s2 := doDraftPut(t, p, map[string]any{
+		"scopeKey":      "session:switch-pure",
+		"baseRev":       1,
+		"deviceId":      "ios-1",
+		"text":          "switch me",
+		"workspaceName": "",
+		"workspaceUri":  "",
+	})
+	if s2.Code != http.StatusOK {
+		t.Fatalf("s2 status=%d", s2.Code)
+	}
+	var s2Resp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(s2.Body.Bytes(), &s2Resp); err != nil {
+		t.Fatal(err)
+	}
+	if s2Resp.Draft == nil || s2Resp.Draft.WorkspaceName != "" || s2Resp.Draft.WorkspaceURI != "" || s2Resp.Draft.Rev != 2 {
+		t.Fatalf("expected session:* Pure Chat switch to clear workspace metadata and bump rev, got %+v", s2Resp.Draft)
+	}
+
+	// 5. Updating only workspaceName on identical text must NOT be dropped as a no-op.
+	m1 := doDraftPut(t, p, map[string]any{
+		"scopeKey":      "session:rename-ws",
+		"baseRev":       0,
+		"deviceId":      "ios-1",
+		"text":          "same text",
+		"workspaceName": "OldName",
+	})
+	if m1.Code != http.StatusOK {
+		t.Fatalf("m1 status=%d", m1.Code)
+	}
+	m2 := doDraftPut(t, p, map[string]any{
+		"scopeKey":      "session:rename-ws",
+		"baseRev":       1,
+		"deviceId":      "ios-1",
+		"text":          "same text",
+		"workspaceName": "NewName",
+	})
+	if m2.Code != http.StatusOK {
+		t.Fatalf("m2 status=%d", m2.Code)
+	}
+	var m2Resp struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(m2.Body.Bytes(), &m2Resp); err != nil {
+		t.Fatal(err)
+	}
+	if m2Resp.Draft == nil || m2Resp.Draft.WorkspaceName != "NewName" || m2Resp.Draft.Rev != 2 {
+		t.Fatalf("expected workspaceName-only update to persist and bump rev, got %+v", m2Resp.Draft)
+	}
+}
