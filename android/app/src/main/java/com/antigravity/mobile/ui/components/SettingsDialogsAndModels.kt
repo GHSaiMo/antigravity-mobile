@@ -769,14 +769,16 @@ internal fun OrchestratorExecutorModelPickerRow(
     onSelect: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
-    val currentLang = L10n.currentLang
+    val langPref by L10n.currentLangFlow.collectAsState()
+    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+    val currentLang = remember(langPref, localeTags) { L10n.currentLang }
     val autoLabel = "自动（默认）".loc
     val selectedName = if (selectedId.isBlank()) {
         autoLabel
     } else {
         options.firstOrNull { it.id == selectedId }?.let {
-            ModelDefaults.formatPickerLabel(it.name, it.tag)
-        } ?: ModelDefaults.displayName(selectedId, options)
+            ModelDefaults.formatPickerLabel(it.name, it.tag, currentLang)
+        } ?: ModelDefaults.formatPickerLabel(ModelDefaults.displayName(selectedId, options), null, currentLang)
     }
     val selectedColor = if (selectedId.isBlank()) {
         colors.textSecondary
@@ -811,7 +813,7 @@ internal fun OrchestratorExecutorModelPickerRow(
             list.add(
                 PickerMenuOption(
                     id = opt.id,
-                    label = ModelDefaults.formatPickerLabel(opt.name, opt.tag),
+                    label = ModelDefaults.formatPickerLabel(opt.name, opt.tag, currentLang),
                     accentColor = colors.modelProviderAccent(kind),
                     isGroupStart = isNewGroup,
                     groupHeader = header
@@ -842,8 +844,12 @@ internal fun FavoriteModelPickerRow(
     onSelect: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
-    val currentLang = L10n.currentLang
-    val selectedName = ModelDefaults.displayName(selectedId, options)
+    val langPref by L10n.currentLangFlow.collectAsState()
+    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+    val currentLang = remember(langPref, localeTags) { L10n.currentLang }
+    val selectedName = options.firstOrNull { it.id == selectedId }?.let {
+        ModelDefaults.formatPickerLabel(it.name, it.tag, currentLang)
+    } ?: ModelDefaults.formatPickerLabel(ModelDefaults.displayName(selectedId, options), null, currentLang)
     val selectedColor = colors.modelProviderAccent(ModelDefaults.providerKind(selectedId))
     val menuOptions = remember(options, colors, currentLang) {
         var prevGroup: String? = null
@@ -864,7 +870,7 @@ internal fun FavoriteModelPickerRow(
             prevGroup = kind
             PickerMenuOption(
                 id = opt.id,
-                label = ModelDefaults.formatPickerLabel(opt.name, opt.tag),
+                label = ModelDefaults.formatPickerLabel(opt.name, opt.tag, currentLang),
                 accentColor = colors.modelProviderAccent(kind),
                 isGroupStart = isStart,
                 groupHeader = header

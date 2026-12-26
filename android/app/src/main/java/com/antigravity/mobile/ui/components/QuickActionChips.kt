@@ -64,6 +64,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -148,8 +149,11 @@ fun QuickActionChips(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
-    val compactName = remember(activeModel, modelCatalog) {
-        ModelDefaults.compactDisplayName(activeModel, modelCatalog?.models.orEmpty())
+    val langPref by L10n.currentLangFlow.collectAsState()
+    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+    val currentLang = remember(langPref, localeTags) { L10n.currentLang }
+    val compactName = remember(activeModel, modelCatalog, currentLang) {
+        ModelDefaults.compactDisplayName(activeModel, modelCatalog?.models.orEmpty(), currentLang)
     }
     val providerKind = remember(activeModel) {
         ModelDefaults.providerKind(activeModel)

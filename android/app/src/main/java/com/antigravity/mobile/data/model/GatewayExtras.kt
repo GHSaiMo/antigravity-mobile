@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.serialization.Serializable
 
@@ -294,7 +295,11 @@ data class ModelOption(
     val quotaPool: String? = null
 )
 
-enum class ModelEffortRank(val rank: Int, val displayLabel: String, val shortLabel: String) {
+enum class ModelEffortRank(
+    val rank: Int,
+    val englishLabel: String,
+    val englishShortLabel: String
+) {
     NONE(0, "None", "None"),
     MINIMAL(1, "Minimal", "Min"),
     LOW(2, "Low", "Low"),
@@ -303,6 +308,46 @@ enum class ModelEffortRank(val rank: Int, val displayLabel: String, val shortLab
     EXTRA(5, "XHigh", "XHigh"),
     MAX(6, "Max", "Max"),
     ULTRA(7, "Ultra", "Ultra");
+
+    fun displayLabelFor(lang: L10n.AppLang): String {
+        if (!L10n.usesIdeographicComma(lang)) return englishLabel
+        return when (this) {
+            NONE -> when (lang) {
+                L10n.AppLang.ZH_HANT -> "無"
+                L10n.AppLang.JA -> "なし"
+                else -> "无"
+            }
+            MINIMAL -> when (lang) {
+                L10n.AppLang.ZH_HANT -> "極低"
+                L10n.AppLang.JA -> "最小"
+                else -> "极低"
+            }
+            LOW -> "低"
+            MEDIUM -> "中"
+            HIGH -> "高"
+            EXTRA -> when (lang) {
+                L10n.AppLang.ZH_HANT, L10n.AppLang.JA -> "極高"
+                else -> "极高"
+            }
+            MAX -> if (lang == L10n.AppLang.JA) "最大" else "最高"
+            ULTRA -> when (lang) {
+                L10n.AppLang.ZH_HANT -> "極致"
+                L10n.AppLang.JA -> "極限"
+                else -> "极致"
+            }
+        }
+    }
+
+    val displayLabel: String
+        get() = displayLabelFor(L10n.currentLang)
+
+    fun shortLabelFor(lang: L10n.AppLang): String {
+        if (!L10n.usesIdeographicComma(lang)) return englishShortLabel
+        return displayLabelFor(lang)
+    }
+
+    val shortLabel: String
+        get() = shortLabelFor(L10n.currentLang)
 
     companion object {
         fun parsePure(raw: String): ModelEffortRank? = when (raw.trim().lowercase()) {
@@ -383,8 +428,19 @@ data class ModelVariant(
     val effortRank: ModelEffortRank?
         get() = ModelEffortRank.parse(label) ?: ModelEffortRank.parse(id)
 
+    fun effortDisplayLabelFor(lang: L10n.AppLang): String {
+        effortRank?.let { return it.displayLabelFor(lang) }
+        val clean = label.trim()
+        if (L10n.usesIdeographicComma(lang) &&
+            (clean.equals("thinking", ignoreCase = true) || clean.equals("think", ignoreCase = true))
+        ) {
+            return "思考"
+        }
+        return label
+    }
+
     val effortDisplayLabel: String
-        get() = effortRank?.displayLabel ?: label
+        get() = effortDisplayLabelFor(L10n.currentLang)
 }
 
 @Serializable
@@ -747,9 +803,22 @@ object ModelDefaults {
         return formatIDAsDisplayName(key)
     }
 
-    /** 格式化模型选择器选项展示名：过滤掉 "New" / "Fast" / "Notice" 等冗余特性标签及前导的点符号，保持手机端菜单简洁。 */
-    fun formatPickerLabel(name: String, tag: String?): String {
-        val normalizedName = normalizeDisplayName(name)
+    /** 格式化模型选择器选项展示名：过滤掉 "New" / "Fast" / "Notice" 等冗余特性标签及前导的点符号，并在中文/日文环境下本地化思考强度后缀。 */
+    fun formatPickerLabel(name: String, tag: String?, lang: L10n.AppLang = L10n.currentLang): String {
+        var normalizedName = normalizeDisplayName(name)
+        if (L10n.usesIdeographicComma(lang)) {
+            val openParen = normalizedName.lastIndexOf('(')
+            if (openParen > 0 && normalizedName.endsWith(')')) {
+                val prefix = normalizedName.substring(0, openParen).trim()
+                val inside = normalizedName.substring(openParen + 1, normalizedName.length - 1).trim()
+                val rank = ModelEffortRank.parsePure(inside)
+                if (rank != null) {
+                    normalizedName = "$prefix (${rank.displayLabelFor(lang)})"
+                } else if (inside.equals("thinking", ignoreCase = true) || inside.equals("think", ignoreCase = true)) {
+                    normalizedName = "$prefix (思考)"
+                }
+            }
+        }
         val cleanTag = tag?.trim()
         return if (!cleanTag.isNullOrBlank() && cleanTag.lowercase() !in IGNORED_PICKER_TAGS) {
             "$normalizedName · $cleanTag"
@@ -777,23 +846,42 @@ object ModelDefaults {
         }
     }
 
-    /** 顶栏芯片紧凑展示名（优先查预设表，再对全名进行自然紧凑格式化）。 */
-    fun compactDisplayName(id: String, options: List<ModelOption> = emptyList()): String {
+    /** 顶栏与输入栏芯片紧凑展示名（优先查预设表，并在中文/日文环境下将思考强度缩写为「无 / 极低 / 低 / 中 / 高 / 极高 / 最高 / 极致 / 思考」）。 */
+    fun compactDisplayName(
+        id: String,
+        options: List<ModelOption> = emptyList(),
+        lang: L10n.AppLang = L10n.currentLang
+    ): String {
         val key = id.trim()
         if (key.isEmpty()) return ""
-        STATIC_COMPACT_DISPLAY_NAME_BY_ID[key.lowercase()]?.let { return it }
+        STATIC_COMPACT_DISPLAY_NAME_BY_ID[key.lowercase()]?.let { return localizeCompactEffortSuffix(it, lang) }
         val full = displayName(key, options)
-        return formatFullNameToCompact(full)
+        return localizeCompactEffortSuffix(formatFullNameToCompact(full, lang), lang)
     }
 
-    fun formatFullNameToCompact(full: String): String {
+    private fun localizeCompactEffortSuffix(compact: String, lang: L10n.AppLang = L10n.currentLang): String {
+        if (!L10n.usesIdeographicComma(lang)) return compact
+        val sepIdx = compact.lastIndexOf(" · ")
+        if (sepIdx < 0) return compact
+        val base = compact.substring(0, sepIdx)
+        val suffix = compact.substring(sepIdx + " · ".length).trim()
+        ModelEffortRank.parsePure(suffix)?.let { rank ->
+            return "$base · ${rank.shortLabelFor(lang)}"
+        }
+        return when (suffix.lowercase()) {
+            "think", "thinking" -> "$base · 思考"
+            else -> compact
+        }
+    }
+
+    fun formatFullNameToCompact(full: String, lang: L10n.AppLang = L10n.currentLang): String {
         val trimmed = normalizeDisplayName(full).trim()
         if (trimmed.isEmpty()) return ""
         if (trimmed.lowercase().startsWith("orchestrator")) {
             val (modelName, effort) = parseOrchestratorName(trimmed)
             val base = if (modelName.isEmpty()) "Orch" else "Orch $modelName"
             if (effort != null) {
-                return "$base · ${effort.shortLabel}"
+                return "$base · ${effort.shortLabelFor(lang)}"
             }
             return base
         }
@@ -1036,7 +1124,7 @@ object ModelDefaults {
                 val (modelName, effort) = parseOrchestratorName(fullName, opt.id)
                 familyName = if (modelName.isEmpty()) "Orchestrator" else "Orchestrator ($modelName)"
                 if (effort != null) {
-                    variantLabel = effort.displayLabel
+                    variantLabel = effort.englishLabel
                 }
             } else {
                 val openParen = fullName.lastIndexOf('(')

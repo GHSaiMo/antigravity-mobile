@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -794,12 +796,15 @@ fun BtwSideQuestionBottomSheet(
     val isModelOverridden = selectedModelId?.trim()?.let {
         it.isNotEmpty() && !it.equals(effectiveParentModelId, ignoreCase = true)
     } == true
-    val parentCompactModelName = remember(effectiveParentModelId, sortedModels) {
-        ModelDefaults.compactDisplayName(effectiveParentModelId, sortedModels).ifBlank { "默认模型".loc }
+    val langPref by L10n.currentLangFlow.collectAsState()
+    val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+    val currentLang = remember(langPref, localeTags) { L10n.currentLang }
+    val parentCompactModelName = remember(effectiveParentModelId, sortedModels, currentLang) {
+        ModelDefaults.compactDisplayName(effectiveParentModelId, sortedModels, currentLang).ifBlank { "默认模型".loc }
     }
-    val selectedCompactModelName = remember(selectedModelId, effectiveParentModelId, sortedModels, parentCompactModelName) {
+    val selectedCompactModelName = remember(selectedModelId, effectiveParentModelId, sortedModels, parentCompactModelName, currentLang) {
         val targetId = if (isModelOverridden) selectedModelId.orEmpty() else effectiveParentModelId
-        ModelDefaults.compactDisplayName(targetId, sortedModels).ifBlank { parentCompactModelName }
+        ModelDefaults.compactDisplayName(targetId, sortedModels, currentLang).ifBlank { parentCompactModelName }
     }
 
     LaunchedEffect(parentCascadeId) {
@@ -1131,7 +1136,11 @@ fun BtwSideQuestionBottomSheet(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = ModelDefaults.displayName(opt.id, sortedModels),
+                                            text = ModelDefaults.formatPickerLabel(
+                                                ModelDefaults.displayName(opt.id, sortedModels),
+                                                null,
+                                                currentLang
+                                            ),
                                             fontSize = 13.sp,
                                             fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (isPicked) colors.accentIndigo else colors.textPrimary
@@ -1158,8 +1167,8 @@ fun BtwSideQuestionBottomSheet(
 
                     quickLightModels.forEach { opt ->
                         val isSelected = isModelOverridden && selectedModelId.equals(opt.id, ignoreCase = true)
-                        val shortName = remember(opt.id, sortedModels) {
-                            ModelDefaults.compactDisplayName(opt.id, sortedModels)
+                        val shortName = remember(opt.id, sortedModels, currentLang) {
+                            ModelDefaults.compactDisplayName(opt.id, sortedModels, currentLang)
                         }
                         Row(
                             modifier = Modifier

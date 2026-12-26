@@ -1,13 +1,27 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.ui.util.L10n
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class ModelDefaultsTest {
     private val g = "gemini-3.8-flash-medium"
     private val c = "claude-sonnet-4-6"
+
+    @Before
+    fun setUpLocale() {
+        // Keep existing canonical English assertions deterministic regardless of host JVM locale.
+        L10n.setLanguagePreference("en")
+    }
+
+    @After
+    fun tearDownLocale() {
+        L10n.setLanguagePreference("system")
+    }
 
     @Test
     fun providerDetectionAndLabel() {
@@ -478,5 +492,147 @@ class ModelDefaultsTest {
             listOf("gemini-helium-medium"),
             ModelDefaults.btwQuickLightModels(mediumOnlyCatalog, excludingModelId = "gemini-helium-high", limit = 3).map { it.id }
         )
+    }
+
+    @Test
+    fun effortLabelsLocalizeForCjkAndStayEnglishForOtherLocalesAligningWithIos() {
+        val ranks = listOf(
+            ModelEffortRank.NONE,
+            ModelEffortRank.MINIMAL,
+            ModelEffortRank.LOW,
+            ModelEffortRank.MEDIUM,
+            ModelEffortRank.HIGH,
+            ModelEffortRank.EXTRA,
+            ModelEffortRank.MAX,
+            ModelEffortRank.ULTRA
+        )
+
+        // Simplified Chinese (zh)
+        L10n.setLanguagePreference("zh")
+        assertEquals(
+            listOf("无", "极低", "低", "中", "高", "极高", "最高", "极致"),
+            ranks.map { it.displayLabel }
+        )
+        assertEquals(
+            listOf("无", "极低", "低", "中", "高", "极高", "最高", "极致"),
+            ranks.map { it.shortLabel }
+        )
+
+        // Traditional Chinese (zh-Hant)
+        L10n.setLanguagePreference("zh-Hant")
+        assertEquals(
+            listOf("無", "極低", "低", "中", "高", "極高", "最高", "極致"),
+            ranks.map { it.displayLabel }
+        )
+        assertEquals(
+            listOf("無", "極低", "低", "中", "高", "極高", "最高", "極致"),
+            ranks.map { it.shortLabel }
+        )
+
+        // Japanese (ja)
+        L10n.setLanguagePreference("ja")
+        assertEquals(
+            listOf("なし", "最小", "低", "中", "高", "極高", "最大", "極限"),
+            ranks.map { it.displayLabel }
+        )
+        assertEquals(
+            listOf("なし", "最小", "低", "中", "高", "極高", "最大", "極限"),
+            ranks.map { it.shortLabel }
+        )
+
+        // English and non-ideographic locales stay concise English (matches iOS usesIdeographicComma)
+        for (pref in listOf("en", "ko", "de", "tr", "ar", "ru")) {
+            L10n.setLanguagePreference(pref)
+            assertEquals(
+                "Expected English displayLabel for $pref",
+                listOf("None", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra"),
+                ranks.map { it.displayLabel }
+            )
+            assertEquals(
+                "Expected English shortLabel for $pref",
+                listOf("None", "Min", "Low", "Med", "High", "XHigh", "Max", "Ultra"),
+                ranks.map { it.shortLabel }
+            )
+        }
+    }
+
+    @Test
+    fun pickerCompactAndVariantEffortLabelsLocalizeAcrossLanguages() {
+        val options = listOf(
+            ModelOption(id = "gpt-6-3-astra-none", name = "GPT-6.3-Astra (None)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-minimal", name = "GPT-6.3-Astra (Minimal)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-low", name = "GPT-6.3-Astra (Low)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-medium", name = "GPT-6.3-Astra (Medium)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-high", name = "GPT-6.3-Astra (High)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-xhigh", name = "GPT-6.3-Astra (XHigh)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-max", name = "GPT-6.3-Astra (Max)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-ultra", name = "GPT-6.3-Astra (Ultra)", provider = "other"),
+            ModelOption(id = "gpt-6-3-astra-turbo", name = "GPT-6.3-Astra (Turbo)", provider = "other"),
+            // Orchestrator variant whose ID omits effort suffix: rank must still parse regardless of active language.
+            ModelOption(id = "orchestrator-neon-custom", name = "Orchestrator (Neon, High)", provider = "orchestrator"),
+            ModelOption(id = "orchestrator-neon-custom-x", name = "Orchestrator (Neon, Extra High)", provider = "orchestrator")
+        )
+
+        val thinkingVariant = ModelVariant(
+            id = "claude-opus-4-6-thinking",
+            label = "Thinking",
+            rawName = "Claude Opus 4.6 (Thinking)"
+        )
+
+        L10n.setLanguagePreference("zh")
+        val familiesZh = ModelDefaults.modelFamilies(options)
+        val astraZh = familiesZh.first { it.name == "GPT-6.3-Astra" }
+        assertEquals(
+            listOf("无", "极低", "低", "中", "高", "极高", "最高", "极致", "Turbo"),
+            astraZh.variantsTopToBottom.map { it.effortDisplayLabel }
+        )
+        val orchZh = familiesZh.first { it.name == "Orchestrator (Neon)" }
+        assertTrue(orchZh.hasEffortVariants)
+        assertEquals(listOf("高", "极高"), orchZh.variantsTopToBottom.map { it.effortDisplayLabel })
+        assertEquals("思考", thinkingVariant.effortDisplayLabel)
+
+        // Static + dynamic compactDisplayName in zh
+        assertEquals("Neon · 极高", ModelDefaults.compactDisplayName("gemini-4-neon-xhigh"))
+        assertEquals("Carbon · 中", ModelDefaults.compactDisplayName("gemini-4-carbon-medium"))
+        assertEquals("Opus 4.6 · 思考", ModelDefaults.compactDisplayName("claude-opus-4-6-thinking"))
+        assertEquals("GPT-6.3-Astra · 无", ModelDefaults.compactDisplayName("gpt-6-3-astra-none", options))
+        assertEquals("GPT-6.3-Astra · 极低", ModelDefaults.compactDisplayName("gpt-6-3-astra-minimal", options))
+        assertEquals("GPT-6.3-Astra · 最高", ModelDefaults.compactDisplayName("gpt-6-3-astra-max", options))
+        assertEquals("GPT-6.3-Astra · 极致", ModelDefaults.compactDisplayName("gpt-6-3-astra-ultra", options))
+        assertEquals("Orch Neon · 高", ModelDefaults.compactDisplayName("orchestrator-neon-custom", options))
+
+        // formatPickerLabel in zh
+        assertEquals("Gemini 4 Neon (极高)", ModelDefaults.formatPickerLabel("Gemini 4 Neon (XHigh)", "New"))
+        assertEquals("Claude Opus 4.6 (思考)", ModelDefaults.formatPickerLabel("Claude Opus 4.6 (Thinking)", "Notice"))
+        assertEquals("Orchestrator (Neon) (高)", ModelDefaults.formatPickerLabel("Orchestrator (Neon) (High)", null))
+        assertEquals("GPT-OSS 120B (中) · Beta", ModelDefaults.formatPickerLabel("GPT-OSS 120B (Medium)", "Beta"))
+
+        // Switching to zh-Hant and ja updates existing family variants dynamically
+        L10n.setLanguagePreference("zh-Hant")
+        assertEquals(listOf("高", "極高"), orchZh.variantsTopToBottom.map { it.effortDisplayLabel })
+        assertEquals("Neon · 極高", ModelDefaults.compactDisplayName("gemini-4-neon-xhigh"))
+        assertEquals("GPT-6.3-Astra · 無", ModelDefaults.compactDisplayName("gpt-6-3-astra-none", options))
+        assertEquals("GPT-6.3-Astra · 極低", ModelDefaults.compactDisplayName("gpt-6-3-astra-minimal", options))
+        assertEquals("GPT-6.3-Astra · 極致", ModelDefaults.compactDisplayName("gpt-6-3-astra-ultra", options))
+        assertEquals("Gemini 4 Neon (極高)", ModelDefaults.formatPickerLabel("Gemini 4 Neon (Extra High)", null))
+        assertEquals("思考", thinkingVariant.effortDisplayLabel)
+
+        L10n.setLanguagePreference("ja")
+        assertEquals(listOf("高", "極高"), orchZh.variantsTopToBottom.map { it.effortDisplayLabel })
+        assertEquals("Neon · 極高", ModelDefaults.compactDisplayName("gemini-4-neon-xhigh"))
+        assertEquals("GPT-6.3-Astra · なし", ModelDefaults.compactDisplayName("gpt-6-3-astra-none", options))
+        assertEquals("GPT-6.3-Astra · 最小", ModelDefaults.compactDisplayName("gpt-6-3-astra-minimal", options))
+        assertEquals("GPT-6.3-Astra · 最大", ModelDefaults.compactDisplayName("gpt-6-3-astra-max", options))
+        assertEquals("GPT-6.3-Astra · 極限", ModelDefaults.compactDisplayName("gpt-6-3-astra-ultra", options))
+        assertEquals("Gemini 4 Neon (極高)", ModelDefaults.formatPickerLabel("Gemini 4 Neon (XHigh)", null))
+        assertEquals("GPT-6.3-Astra (最大)", ModelDefaults.formatPickerLabel("GPT-6.3-Astra (Max)", null))
+        assertEquals("思考", thinkingVariant.effortDisplayLabel)
+
+        // Non-CJK keeps English
+        L10n.setLanguagePreference("ko")
+        assertEquals("Neon · XHigh", ModelDefaults.compactDisplayName("gemini-4-neon-xhigh"))
+        assertEquals("Opus 4.6 · Think", ModelDefaults.compactDisplayName("claude-opus-4-6-thinking"))
+        assertEquals("Gemini 4 Neon (XHigh)", ModelDefaults.formatPickerLabel("Gemini 4 Neon (XHigh)", null))
+        assertEquals("Thinking", thinkingVariant.effortDisplayLabel)
     }
 }

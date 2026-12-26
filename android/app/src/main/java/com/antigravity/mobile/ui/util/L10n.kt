@@ -691,6 +691,12 @@ object L10n {
     val isChinese: Boolean
         get() = currentLang == AppLang.ZH || currentLang == AppLang.ZH_HANT
 
+    fun usesIdeographicComma(lang: AppLang = currentLang): Boolean =
+        lang == AppLang.ZH || lang == AppLang.ZH_HANT || lang == AppLang.JA
+
+    val usesIdeographicComma: Boolean
+        get() = usesIdeographicComma(currentLang)
+
     internal data class PatternRule(
         val regex: Regex,
         val transform: (MatchResult) -> String
