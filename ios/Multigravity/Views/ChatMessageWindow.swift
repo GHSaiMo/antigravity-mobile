@@ -65,7 +65,7 @@ struct ChatMessageWindow {
         // crossing each budget so there is always a neighbor to scroll into.
         var bytes = 0
         for index in (lower..<center).reversed() {
-            bytes += messages[index].content.utf8.count
+            bytes += messages[index].windowRenderByteWeight
             if bytes >= neighborByteBudget {
                 lower = index
                 break
@@ -73,7 +73,7 @@ struct ChatMessageWindow {
         }
         bytes = 0
         for index in min(center + 1, upper)..<upper {
-            bytes += messages[index].content.utf8.count
+            bytes += messages[index].windowRenderByteWeight
             if bytes >= neighborByteBudget {
                 upper = index + 1
                 break
@@ -149,7 +149,7 @@ struct ChatMessageWindow {
         guard count < rowMargin else { return false }
         var bytes = 0
         for message in slice {
-            bytes += message.content.utf8.count
+            bytes += message.windowRenderByteWeight
             if bytes >= byteMargin { return false }
         }
         return true
@@ -158,7 +158,7 @@ struct ChatMessageWindow {
     private static func totalUTF8Bytes(in slice: ArraySlice<ChatMessage>) -> Int {
         var bytes = 0
         for message in slice {
-            bytes += message.content.utf8.count
+            bytes += message.windowRenderByteWeight
         }
         return bytes
     }

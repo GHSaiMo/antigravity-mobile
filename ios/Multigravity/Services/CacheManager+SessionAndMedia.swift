@@ -59,26 +59,233 @@ extension CacheManager {
     }
 
     /// Keep full loaded conversation history on disk (up to configurable retention days & 1 GB cap)
-    /// so jumping to previous turns hits local cache with 0 network latency; only strip huge inline
-    /// base64 blobs when remote image URLs are already available.
+    /// so jumping to previous turns hits local cache with 0 network latency; enforce a per-session
+    /// byte budget and per-message tool compaction so 14k+ step sessions never trigger Jetsam OOM
+    /// when saved or reloaded on startup/open.
     nonisolated static let maxDiskCachedMessages = 10_000
+    nonisolated static let maxDiskSessionBytes = 6 * 1024 * 1024
+    nonisolated static let maxLoadableDiskSessionBytes = 24 * 1024 * 1024
+    nonisolated static let maxDiskToolDetailsPerMessage = 120
+    nonisolated static let maxDiskToolNamesPerMessage = 120
+    nonisolated static let maxDiskThinkingBlocksPerMessage = 60
+    nonisolated static let maxDiskThinkingBytes = 32 * 1024
+    nonisolated static let maxDiskThinkingDupBytes = 8 * 1024
 
-    /// Returns a disk-safe copy preserving full loaded history (no 40-message truncation) while
-    /// keeping `turnOutline` and `historyEpoch` intact for incremental tail catch-up on reopen.
+    private nonisolated static func isPriorityToolStatus(_ status: String) -> Bool {
+        switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "running", "waiting", "error": return true
+        default: return false
+        }
+    }
+
+    private nonisolated static func selectPriorityAndTailToolDetails(
+        _ details: [ToolDetailItem],
+        limit: Int
+    ) -> [ToolDetailItem] {
+        guard details.count > limit else { return details }
+        var keep = Array(repeating: false, count: details.count)
+        var kept = 0
+        let maxPriority = max(1, limit / 4)
+        var idx = details.count - 1
+        while idx >= 0 && kept < maxPriority {
+            if isPriorityToolStatus(details[idx].status) {
+                keep[idx] = true
+                kept += 1
+            }
+            idx -= 1
+        }
+        idx = details.count - 1
+        while idx >= 0 && kept < limit {
+            if !keep[idx] {
+                keep[idx] = true
+                kept += 1
+            }
+            idx -= 1
+        }
+        var out: [ToolDetailItem] = []
+        out.reserveCapacity(kept)
+        for i in details.indices where keep[i] {
+            out.append(details[i])
+        }
+        return out
+    }
+
+    private nonisolated static func utf8TailTruncated(_ s: String, maxBytes: Int) -> String {
+        guard s.utf8.count > maxBytes else { return s }
+        let prefix = "…\n"
+        let budget = max(0, maxBytes - prefix.utf8.count)
+        let utf8 = s.utf8
+        let targetOffset = max(0, utf8.count - budget)
+        var idx = utf8.index(utf8.startIndex, offsetBy: targetOffset)
+        while idx < utf8.endIndex && idx.samePosition(in: s) == nil {
+            idx = utf8.index(after: idx)
+        }
+        guard let scalarIdx = idx.samePosition(in: s) else { return prefix }
+        return prefix + String(s[scalarIdx...])
+    }
+
+    private nonisolated static func estimatedDiskBytes(of msg: ChatMessage) -> Int {
+        var total = 256 + msg.id.utf8.count + msg.content.utf8.count
+        if let t = msg.thinking { total += t.utf8.count }
+        for n in msg.toolNames { total += n.utf8.count + 4 }
+        for d in msg.imageDataList { total += (d.count * 4) / 3 + 16 }
+        for u in msg.imageUrls { total += u.utf8.count + 4 }
+        if let details = msg.toolDetails {
+            for td in details {
+                total += 160 + td.name.utf8.count + td.summary.utf8.count +
+                    (td.title?.utf8.count ?? 0) + (td.command?.utf8.count ?? 0) +
+                    (td.output?.utf8.count ?? 0) + (td.markdown?.utf8.count ?? 0) +
+                    (td.errorText?.utf8.count ?? 0)
+            }
+        }
+        if let blocks = msg.thinkingBlocks {
+            for tb in blocks {
+                total += 72 + tb.text.utf8.count
+            }
+        }
+        if let wf = msg.workflow {
+            total += 256 + (wf.script?.utf8.count ?? 0) + (wf.output?.utf8.count ?? 0) + (wf.resultJson?.utf8.count ?? 0)
+        }
+        return total
+    }
+
+    private nonisolated static func messageNeedsDiskCompaction(_ msg: ChatMessage) -> Bool {
+        if (msg.toolDetails?.count ?? 0) > maxDiskToolDetailsPerMessage { return true }
+        if msg.toolNames.count > maxDiskToolNamesPerMessage { return true }
+        if (msg.thinkingBlocks?.count ?? 0) > maxDiskThinkingBlocksPerMessage { return true }
+        if let t = msg.thinking {
+            if !(msg.thinkingBlocks?.isEmpty ?? true) && t.utf8.count > maxDiskThinkingDupBytes { return true }
+            if t.utf8.count > maxDiskThinkingBytes { return true }
+        }
+        if !msg.imageUrls.isEmpty && !msg.imageDataList.isEmpty { return true }
+        return false
+    }
+
+    private nonisolated static func compactedMessageForDisk(_ msg: ChatMessage) -> ChatMessage {
+        guard messageNeedsDiskCompaction(msg) else { return msg }
+        let preservedToolCount = max(msg.toolCount, max(msg.toolDetails?.count ?? 0, msg.toolNames.count))
+        let compactedDetails: [ToolDetailItem]? = msg.toolDetails.map {
+            selectPriorityAndTailToolDetails($0, limit: maxDiskToolDetailsPerMessage)
+        }
+        let compactedNames: [String] = msg.toolNames.count > maxDiskToolNamesPerMessage
+            ? Array(msg.toolNames.suffix(maxDiskToolNamesPerMessage))
+            : msg.toolNames
+        let compactedBlocks: [ThinkingBlockItem]? = msg.thinkingBlocks.map {
+            $0.count > maxDiskThinkingBlocksPerMessage ? Array($0.suffix(maxDiskThinkingBlocksPerMessage)) : $0
+        }
+        let compactedThinking: String? = msg.thinking.map { t in
+            let hasBlocks = !(compactedBlocks?.isEmpty ?? true)
+            let cap = hasBlocks ? maxDiskThinkingDupBytes : maxDiskThinkingBytes
+            return t.utf8.count > cap ? utf8TailTruncated(t, maxBytes: cap) : t
+        }
+        let compactedSender: ChatMessage.MessageSender
+        if case .toolBatch(let count, _) = msg.sender {
+            compactedSender = .toolBatch(count: max(count, preservedToolCount), tools: compactedNames)
+        } else {
+            compactedSender = msg.sender
+        }
+        let compactedImageData: [Data] = !msg.imageUrls.isEmpty ? [] : msg.imageDataList
+
+        return ChatMessage(
+            id: msg.id,
+            sender: compactedSender,
+            content: msg.content,
+            thinking: compactedThinking,
+            toolCount: preservedToolCount,
+            toolNames: compactedNames,
+            imageDataList: compactedImageData,
+            imageUrls: msg.imageUrls,
+            artifacts: msg.artifacts,
+            stepIndex: msg.stepIndex,
+            attemptCount: msg.attemptCount,
+            maxAttempts: msg.maxAttempts,
+            model: msg.model,
+            modelName: msg.modelName,
+            subagent: msg.subagent,
+            workflow: msg.workflow,
+            stepPlan: msg.stepPlan,
+            answeredQuestion: msg.answeredQuestion,
+            focusText: msg.focusText,
+            startedAt: msg.startedAt,
+            timestamp: msg.timestamp,
+            durationMs: msg.durationMs,
+            slashCommands: msg.slashCommands,
+            quotes: msg.quotes,
+            clientMessageId: msg.clientMessageId,
+            errorKind: msg.errorKind,
+            isOverflow: msg.isOverflow,
+            thinkingDuration: msg.thinkingDuration,
+            thinkingBlocks: compactedBlocks,
+            toolDetails: compactedDetails,
+            isScheduledTask: msg.isScheduledTask,
+            voiceChat: msg.voiceChat
+        )
+    }
+
+    private nonisolated static func diskSessionFileSize(_ fileURL: URL) -> Int64? {
+        guard let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize else {
+            return nil
+        }
+        return Int64(size)
+    }
+
+    /// Returns a disk-safe copy preserving loaded history within `maxDiskCachedMessages` and
+    /// `maxDiskSessionBytes` while keeping `turnOutline`, `historyEpoch`, and `toolCount` intact.
     nonisolated static func trimmedForDiskPersistence(_ session: CachedChatSession) -> CachedChatSession {
-        guard session.messages.count > maxDiskCachedMessages else { return session }
-        let dropped = session.messages.count - maxDiskCachedMessages
-        let tail = Array(session.messages.suffix(maxDiskCachedMessages))
-        let adjustedOffset = max(0, session.nextOffset) + dropped
+        var needsWork = session.messages.count > maxDiskCachedMessages
+        var estimatedTotal = 0
+        for msg in session.messages {
+            estimatedTotal += estimatedDiskBytes(of: msg)
+            if !needsWork && messageNeedsDiskCompaction(msg) {
+                needsWork = true
+            }
+        }
+        if !needsWork && estimatedTotal <= maxDiskSessionBytes {
+            return session
+        }
+
+        var dropped = 0
+        var working: [ChatMessage]
+        if session.messages.count > maxDiskCachedMessages {
+            dropped = session.messages.count - maxDiskCachedMessages
+            working = Array(session.messages.suffix(maxDiskCachedMessages))
+        } else {
+            working = session.messages
+        }
+
+        var sizes = Array(repeating: 0, count: working.count)
+        var totalBytes = 0
+        for i in working.indices {
+            working[i] = compactedMessageForDisk(working[i])
+            let sz = estimatedDiskBytes(of: working[i])
+            sizes[i] = sz
+            totalBytes += sz
+        }
+
+        if totalBytes > maxDiskSessionBytes && working.count > 1 {
+            var trimStart = 0
+            while trimStart < working.count - 1 && totalBytes > maxDiskSessionBytes {
+                totalBytes -= sizes[trimStart]
+                trimStart += 1
+            }
+            if trimStart > 0 {
+                dropped += trimStart
+                working = Array(working[trimStart...])
+            }
+        }
+
+        let adjustedOffset = dropped > 0 ? (max(0, session.nextOffset) + dropped) : session.nextOffset
+        let adjustedHasMore = dropped > 0 ? true : session.hasMore
         return CachedChatSession(
             cascadeId: session.cascadeId,
             status: session.status,
             duration: session.duration,
             stepCount: session.stepCount,
             totalTools: session.totalTools,
-            hasMore: true,
+            hasMore: adjustedHasMore,
             nextOffset: adjustedOffset,
-            messages: tail,
+            messages: working,
             turnOutline: session.turnOutline,
             title: session.title,
             cascadeConfigRaw: session.cascadeConfigRaw,
@@ -594,6 +801,12 @@ extension CacheManager {
         let fileURL = directory(forNamespace: targetNS).appendingPathComponent("sessions/\(cascadeId).json")
         lock.unlock()
         
+        if let fileSize = Self.diskSessionFileSize(fileURL),
+           fileSize > Int64(Self.maxLoadableDiskSessionBytes) {
+            try? FileManager.default.removeItem(at: fileURL)
+            return nil
+        }
+
         guard let data = try? Data(contentsOf: fileURL),
               let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) else {
             return nil
@@ -658,6 +871,10 @@ extension CacheManager {
                 let session: CachedChatSession?
                 if let existingMem {
                     session = existingMem
+                } else if let fileSize = Self.diskSessionFileSize(fileURL),
+                          fileSize > Int64(Self.maxLoadableDiskSessionBytes) {
+                    try? FileManager.default.removeItem(at: fileURL)
+                    session = nil
                 } else if let data = try? Data(contentsOf: fileURL),
                           let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) {
                     let healed = decoded.healingMisclassifiedTools()

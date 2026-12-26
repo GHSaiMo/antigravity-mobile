@@ -1149,6 +1149,29 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         isScheduledTask == true
     }
 
+    /// Estimated layout/memory weight for `ChatMessageWindow` neighbor byte budgeting.
+    /// Includes thinking, toolDetails, thinkingBlocks, workflow, and voiceChat payloads so
+    /// giant tool capsules with short `content` summaries cannot bypass the window budget.
+    public nonisolated var windowRenderByteWeight: Int {
+        var total = content.utf8.count
+        if let thinking, !thinking.isEmpty {
+            total += min(thinking.utf8.count, 32 * 1024)
+        }
+        if let blocks = thinkingBlocks, !blocks.isEmpty {
+            total += min(blocks.count, 120) * 256
+        }
+        if let details = toolDetails, !details.isEmpty {
+            total += min(details.count, 200) * 192
+        }
+        if workflow != nil {
+            total += 2048
+        }
+        if voiceChat != nil {
+            total += 2048
+        }
+        return total
+    }
+
     /// Self-heals cached `tools-*` messages that were briefly misclassified as `.agent`
     /// when `case "tools":` was missing from REST decoding.
     public nonisolated func repairedFromLegacyToolMisclassification() -> ChatMessage {

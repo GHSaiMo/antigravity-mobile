@@ -590,7 +590,9 @@ func (p *Proxy) fetchUpstreamTrajectoryFullUncached(ctx context.Context, cascade
 	return &data, nil
 }
 
-const maxTrajectoryStepPages = 64
+// Allow paging up to 256 RPC pages (~50k+ steps at ~200 steps/page) so 14k+ step
+// sessions are not silently truncated at ~12.8k steps, while still guarding against loops.
+const maxTrajectoryStepPages = 256
 
 // decodeUpstreamTrajectoryStepsStreaming decodes a GetCascadeTrajectorySteps JSON payload
 // incrementally, compacting inline media per step without buffering huge responses in memory.

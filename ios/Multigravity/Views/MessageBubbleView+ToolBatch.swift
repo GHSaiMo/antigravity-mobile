@@ -834,6 +834,32 @@ enum DesktopToolSummaryFormatter {
         if e > 0 { return "#L1-\(e)" }
         return ""
     }
+
+    static func formatShowEarlierSteps(_ hiddenCount: Int) -> String {
+        let n = max(1, hiddenCount)
+        switch DesktopToolLocale.current {
+        case .zhHans: return "显示更早 \(n) 项"
+        case .zhHant: return "顯示更早 \(n) 項"
+        case .ja: return "前の \(n) 件を表示"
+        case .ko: return "이전 \(n)개 표시"
+        case .tr: return "Önceki \(n) adımı göster"
+        case .vi: return "Hiển thị \(n) bước trước"
+        case .ptBR: return "Mostrar \(n) etapas anteriores"
+        case .ru: return "Показать ещё \(n)"
+        case .es: return "Mostrar \(n) pasos anteriores"
+        case .de: return "\(n) frühere Schritte anzeigen"
+        case .fr: return "Afficher \(n) étapes précédentes"
+        case .id: return "Tampilkan \(n) langkah sebelumnya"
+        case .th: return "แสดงก่อนหน้าอีก \(n) รายการ"
+        case .it: return "Mostra \(n) passaggi precedenti"
+        case .pl: return "Pokaż wcześniejsze (\(n))"
+        case .ar: return "عرض \(n) خطوات سابقة"
+        case .uk: return "Показати ще \(n)"
+        case .he: return "הצג \(n) שלבים קודמים"
+        case .ms: return "Tunjuk \(n) langkah terdahulu"
+        case .en: return n == 1 ? "Show 1 earlier step" : "Show \(n) earlier steps"
+        }
+    }
 }
 
 // MARK: - Chronological Timeline Entry (Interleaved Thinking + Tools)
@@ -949,6 +975,9 @@ struct LiveRowEntranceModifier: ViewModifier {
 }
 
 public struct DesktopToolTimelineListView: View {
+    private static let initialVisibleEntries = 80
+    private static let visibleStepIncrement = 80
+
     public let thinking: String?
     public let thinkingDuration: String?
     public let thinkingBlocks: [ThinkingBlockItem]?
@@ -958,6 +987,7 @@ public struct DesktopToolTimelineListView: View {
     public let scrollAnchorID: String?
 
     @State private var initialEntryIds: Set<String>? = nil
+    @State private var visibleEntryLimit: Int = DesktopToolTimelineListView.initialVisibleEntries
     @State private var translatedToolTitles: [String: String] = [:]
     @State private var inFlightToolTitles: Set<String> = []
     @State private var toolTranslateTask: Task<Void, Never>? = nil
@@ -990,13 +1020,34 @@ public struct DesktopToolTimelineListView: View {
         )
     }
 
+    private func visibleSlice(of allEntries: [DesktopTimelineEntry]) -> ArraySlice<DesktopTimelineEntry> {
+        if allEntries.count <= visibleEntryLimit {
+            return allEntries[...]
+        }
+        return allEntries.suffix(visibleEntryLimit)
+    }
+
+    private var visibleToolDetails: [ToolDetailItem] {
+        let allEntries = entries
+        let slice = visibleSlice(of: allEntries)
+        var out: [ToolDetailItem] = []
+        out.reserveCapacity(slice.count)
+        for entry in slice {
+            if case .tool(_, _, let detail) = entry {
+                out.append(detail)
+            }
+        }
+        return out
+    }
+
     private var isThinkingOnly: Bool {
         let hasTools = !(toolDetails?.isEmpty ?? true) || !fallbackTools.isEmpty
         return !hasTools
     }
 
     private var toolTitlesSignature: String {
-        guard let details = toolDetails, !details.isEmpty else { return "" }
+        let details = visibleToolDetails
+        guard !details.isEmpty else { return "" }
         return details.compactMap { item -> String? in
             let norm = DesktopToolSummaryFormatter.normalizedLegacyFields(for: item)
             guard norm.fileName == nil, !norm.title.isEmpty else { return nil }
@@ -1005,8 +1056,44 @@ public struct DesktopToolTimelineListView: View {
     }
 
     public var body: some View {
+        let allEntries = entries
+        let visibleEntries = visibleSlice(of: allEntries)
+        let hiddenCount = max(0, allEntries.count - visibleEntries.count)
+
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(entries) { entry in
+            if hiddenCount > 0 {
+                Button {
+                    let nextLimit = visibleEntryLimit + Self.visibleStepIncrement
+                    let newlyRevealedStart = max(0, allEntries.count - nextLimit)
+                    let prevStart = max(0, allEntries.count - visibleEntryLimit)
+                    if newlyRevealedStart < prevStart {
+                        let revealedIds = allEntries[newlyRevealedStart..<prevStart].map(\.id)
+                        if initialEntryIds == nil {
+                            initialEntryIds = Set(visibleEntries.map(\.id))
+                        }
+                        initialEntryIds?.formUnion(revealedIds)
+                    }
+                    visibleEntryLimit = nextLimit
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.circle")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(DesktopToolSummaryFormatter.formatShowEarlierSteps(hiddenCount))
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 4)
+            }
+
+            ForEach(visibleEntries) { entry in
                 let isLiveNewEntry = (initialEntryIds != nil) && !(initialEntryIds?.contains(entry.id) ?? true)
                 Group {
                     switch entry {
@@ -1047,7 +1134,7 @@ public struct DesktopToolTimelineListView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .onAppear {
             if initialEntryIds == nil {
-                initialEntryIds = Set(entries.map(\.id))
+                initialEntryIds = Set(visibleEntries.map(\.id))
             }
             triggerToolTitlesTranslationIfNeeded()
         }
@@ -1060,6 +1147,11 @@ public struct DesktopToolTimelineListView: View {
                 triggerToolTitlesTranslationIfNeeded()
             } else {
                 toolTranslateTask?.cancel()
+            }
+        }
+        .onChange(of: visibleEntryLimit) { _, _ in
+            if isParentExpanded {
+                triggerToolTitlesTranslationIfNeeded()
             }
         }
         .onChange(of: toolTitlesSignature) { _, _ in
@@ -1090,9 +1182,10 @@ public struct DesktopToolTimelineListView: View {
 
     private func triggerToolTitlesTranslationIfNeeded() {
         let assist = AIAssistManager.shared
+        let details = visibleToolDetails
         guard isParentExpanded,
               assist.isStepDetailTranslateActive,
-              let details = toolDetails, !details.isEmpty else {
+              !details.isEmpty else {
             return
         }
 
