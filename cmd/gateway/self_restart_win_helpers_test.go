@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -576,6 +577,7 @@ func TestBuildWindowsOneShotNativeTaskScriptAndFallbackGuards(t *testing.T) {
 		`$mgyExe = 'C:\Users\O''Brien\.local\bin\mgy.exe'`,
 		`__self-restart-helper --wait-pid 5555 --task MultigravityGateway`,
 		`--once-task MultigravityGatewayRestartOnce-5555-1798300123`,
+		`$td.Settings.ExecutionTimeLimit = 'PT0S'`,
 		`$curUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name`,
 		`if ([int]$td.Principal.LogonType -ne 3 -or [int]$td.Principal.RunLevel -ne 0 -or $td.Principal.UserId -ne $curUser)`,
 		`$td.Principal.UserId = $curUser`,
@@ -612,5 +614,56 @@ func TestWaitForWindowsHelperReadyDistinguishesReapedPID(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "pid already reaped") {
 		t.Fatalf("expected pid already reaped error, got %v", err)
+	}
+}
+
+func TestSignalWindowsHelperReadyMarkerAbortsWhenRemoved(t *testing.T) {
+	dir := t.TempDir()
+	readyPath, err := createWindowsRestartReadyFile(dir)
+	if err != nil {
+		t.Fatalf("createWindowsRestartReadyFile: %v", err)
+	}
+	// Normal path: pre-created marker file exists -> write succeeds.
+	if err := signalWindowsHelperReadyMarker(readyPath); err != nil {
+		t.Fatalf("signalWindowsHelperReadyMarker(existing) = %v", err)
+	}
+	if !isWindowsRestartReadyMarkerSet(readyPath) {
+		t.Fatalf("expected ready marker to be written")
+	}
+
+	// Timeout/abort path: parent removed readyPath before switching fallback -> helper aborts
+	// without recreating the deleted file.
+	if err := os.Remove(readyPath); err != nil {
+		t.Fatalf("remove readyPath: %v", err)
+	}
+	err = signalWindowsHelperReadyMarker(readyPath)
+	if !errors.Is(err, errSelfRestartReadyMarkerAborted) {
+		t.Fatalf("signalWindowsHelperReadyMarker(removed) = %v, want %v", err, errSelfRestartReadyMarkerAborted)
+	}
+	if _, statErr := os.Stat(readyPath); !os.IsNotExist(statErr) {
+		t.Fatalf("aborted helper must not recreate removed readyPath, statErr=%v", statErr)
+	}
+
+	// Legacy PowerShell helper must also guard against recreating a parent-removed ready marker.
+	psReady := buildWindowsHelperReadyLines(`C:\Users\O'Brien\ready.ok`)
+	if !strings.Contains(psReady, `if (-not (Test-Path -LiteralPath 'C:\Users\O''Brien\ready.ok'))`) || !strings.Contains(psReady, "exit 0") {
+		t.Fatalf("PowerShell ready lines missing parent-removal abort guard:\n%s", psReady)
+	}
+}
+
+func TestShouldAttachWindowsTaskInJobFallback(t *testing.T) {
+	if !shouldAttachWindowsTaskInJobFallback("", true) {
+		t.Fatalf("expected default instance in-job fallback to attach task name")
+	}
+	if shouldAttachWindowsTaskInJobFallback("work", true) {
+		t.Fatalf("isolated --profile instance must not attach default task name")
+	}
+	if shouldAttachWindowsTaskInJobFallback("", false) {
+		t.Fatalf("custom --data-dir instance must not attach default task name")
+	}
+
+	delLines := buildWindowsDeleteOnceTaskLines("O'BrienTaskOnce-1-2")
+	if !strings.Contains(delLines, `DeleteTask('O''BrienTaskOnce-1-2', 0)`) || !strings.Contains(delLines, `/tn 'O''BrienTaskOnce-1-2' /f`) {
+		t.Fatalf("unexpected delete once-task cleanup script:\n%s", delLines)
 	}
 }

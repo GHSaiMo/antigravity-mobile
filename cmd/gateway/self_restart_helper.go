@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -10,6 +12,32 @@ const (
 	selfRestartHelperSubcommand = "__self-restart-helper"
 	selfRestartHelperProbeMark  = "MGY_RESTART_HELPER_V1"
 )
+
+var errSelfRestartReadyMarkerAborted = errors.New("ready marker removed by parent (attempt aborted)")
+
+// signalWindowsHelperReadyMarker writes winHelperReadyMarker into the parent's pre-created
+// readyPath WITHOUT O_CREATE. If the parent timed out on this launch attempt and deleted
+// readyPath before falling back to the next strategy, errSelfRestartReadyMarkerAborted tells
+// the late helper to abort cleanly instead of racing with a fallback helper.
+func signalWindowsHelperReadyMarker(readyPath string) error {
+	rp := strings.TrimSpace(readyPath)
+	if rp == "" {
+		return nil
+	}
+	f, err := os.OpenFile(rp, os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return errSelfRestartReadyMarkerAborted
+		}
+		return err
+	}
+	_, writeErr := f.WriteString(winHelperReadyMarker)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
+}
 
 // selfRestartHelperConfig holds the parsed CLI arguments for the internal
 // `mgy __self-restart-helper` process.

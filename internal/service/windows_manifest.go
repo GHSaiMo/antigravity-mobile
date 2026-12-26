@@ -492,22 +492,19 @@ func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 			"$sddl = $task.GetSecurityDescriptor(0x4)\n"+
 			"$sd = New-Object System.Security.AccessControl.CommonSecurityDescriptor($false, $false, $sddl)\n"+
 			"if (-not $sd.DiscretionaryAcl.IsCanonical) {\n"+
-			"  $canon = New-Object System.Security.AccessControl.DiscretionaryAcl($false, $false, 0)\n"+
+			"  $raw = New-Object System.Security.AccessControl.RawAcl($sd.DiscretionaryAcl.Revision, $sd.DiscretionaryAcl.Count)\n"+
 			"  $exp = @(); $inh = @()\n"+
 			"  foreach ($ace in $sd.DiscretionaryAcl) {\n"+
 			"    if ($ace.IsInherited) { $inh += $ace } else { $exp += $ace }\n"+
 			"  }\n"+
+			"  $denyTypes = @([System.Security.AccessControl.AceType]::AccessDenied, [System.Security.AccessControl.AceType]::AccessDeniedObject, [System.Security.AccessControl.AceType]::AccessDeniedCallback, [System.Security.AccessControl.AceType]::AccessDeniedCallbackObject)\n"+
+			"  $allowTypes = @([System.Security.AccessControl.AceType]::AccessAllowed, [System.Security.AccessControl.AceType]::AccessAllowedObject, [System.Security.AccessControl.AceType]::AccessAllowedCallback, [System.Security.AccessControl.AceType]::AccessAllowedCallbackObject)\n"+
 			"  foreach ($grp in @($exp, $inh)) {\n"+
-			"    foreach ($t in @([System.Security.AccessControl.AceType]::AccessDenied, [System.Security.AccessControl.AceType]::AccessAllowed)) {\n"+
-			"      foreach ($a in $grp) {\n"+
-			"        if ($a.AceType -eq $t) {\n"+
-			"          $ct = if ($t -eq [System.Security.AccessControl.AceType]::AccessDenied) { [System.Security.AccessControl.AccessControlType]::Deny } else { [System.Security.AccessControl.AccessControlType]::Allow }\n"+
-			"          $canon.AddAccess($ct, $a.SecurityIdentifier, $a.AccessMask, $a.InheritanceFlags, $a.PropagationFlags)\n"+
-			"        }\n"+
-			"      }\n"+
-			"    }\n"+
+			"    foreach ($a in $grp) { if ($denyTypes -contains $a.AceType) { $raw.InsertAce($raw.Count, $a) } }\n"+
+			"    foreach ($a in $grp) { if ($allowTypes -contains $a.AceType) { $raw.InsertAce($raw.Count, $a) } }\n"+
+			"    foreach ($a in $grp) { if (($denyTypes -notcontains $a.AceType) -and ($allowTypes -notcontains $a.AceType)) { $raw.InsertAce($raw.Count, $a) } }\n"+
 			"  }\n"+
-			"  $sd.DiscretionaryAcl = $canon\n"+
+			"  $sd.DiscretionaryAcl = New-Object System.Security.AccessControl.DiscretionaryAcl($false, $false, $raw)\n"+
 			"}\n"+
 			"$sd.DiscretionaryAcl.AddAccess([System.Security.AccessControl.AccessControlType]::Allow, $sid, 0x1200A9, [System.Security.AccessControl.InheritanceFlags]::None, [System.Security.AccessControl.PropagationFlags]::None)\n"+
 			"$newSddl = $sd.GetSddlForm([System.Security.AccessControl.AccessControlSections]::Access)\n"+

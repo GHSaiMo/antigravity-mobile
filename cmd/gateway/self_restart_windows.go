@@ -24,7 +24,7 @@ import (
 const (
 	winServiceDetectTimeout = 10 * time.Second
 	winHelperLaunchTimeout  = 15 * time.Second
-	winNativeProbeTimeout   = 3 * time.Second
+	winNativeProbeTimeout   = 8 * time.Second
 
 	winProcessTerminate               = 0x0001
 	winProcessQueryLimitedInformation = 0x1000
@@ -173,7 +173,12 @@ func probeNativeSelfRestartHelper(ctx context.Context, binaryPath string) bool {
 		CreationFlags: winCreateNoWindow,
 	}
 	out, err := cmd.Output()
-	return err == nil && strings.Contains(string(out), selfRestartHelperProbeMark)
+	if err == nil && strings.Contains(string(out), selfRestartHelperProbeMark) {
+		return true
+	}
+	slog.Warn("⚠️ [SelfRestart] 探测新版本原生重启助手未通过，回退 PowerShell 助手",
+		"binary", target, "err", err)
+	return false
 }
 
 func launchWindowsNativeHelperViaExplorer(target string, helperArgs []string, workDir, readyPath string) error {
@@ -629,9 +634,13 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string, logP
 		}
 		if inJob {
 			onceTaskName := windowsRestartUniqueOnceTaskName(taskName, pid, time.Now())
+			fallbackTaskName := ""
+			if shouldAttachWindowsTaskInJobFallback(config.ActiveProfile(), isDefaultGatewayDataDir(config.GetDataDir())) {
+				fallbackTaskName = taskName
+			}
 			onceArgs := buildSelfRestartHelperArgs(selfRestartHelperConfig{
 				WaitPID:      pid,
-				TaskName:     taskName,
+				TaskName:     fallbackTaskName,
 				OnceTaskName: onceTaskName,
 				LogPath:      logPath,
 				WorkDir:      workDir,
@@ -714,7 +723,13 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string, logP
 	}
 	if inJob {
 		onceTaskName := windowsRestartUniqueOnceTaskName(taskName, pid, time.Now())
-		inJobScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath, "")
+		var inJobScript string
+		if shouldAttachWindowsTaskInJobFallback(config.ActiveProfile(), isDefaultGatewayDataDir(config.GetDataDir())) {
+			inJobScript = buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath, "")
+		} else {
+			inJobScript = buildWindowsSpawnRestartHelperScript(pid, target, args, workDir, logPath, "") +
+				buildWindowsDeleteOnceTaskLines(onceTaskName)
+		}
 		inJobHelper, cleanupInJob := stageWindowsHelperCommand(scriptDir, inJobScript)
 		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, inJobHelper); err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",

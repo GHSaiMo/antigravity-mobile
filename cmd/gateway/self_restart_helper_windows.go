@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -209,8 +210,14 @@ func runSelfRestartHelperCmd(args []string) int {
 	))
 
 	// Immediately signal readiness BEFORE waiting for the old gateway PID to exit.
+	// If the parent already timed out on this attempt and deleted readyPath, abort cleanly
+	// so a late Explorer-spawned helper can never race with a fallback helper.
 	if rp := strings.TrimSpace(cfg.ReadyPath); rp != "" {
-		if wErr := os.WriteFile(rp, []byte(winHelperReadyMarker), 0600); wErr != nil {
+		if wErr := signalWindowsHelperReadyMarker(rp); wErr != nil {
+			if errors.Is(wErr, errSelfRestartReadyMarkerAborted) {
+				appendSelfRestartHelperLog(cfg.LogPath, fmt.Sprintf("Ready marker %s already removed by parent; aborting stale helper", rp))
+				return 0
+			}
 			appendSelfRestartHelperLog(cfg.LogPath, fmt.Sprintf("Failed writing ready marker %s: %v", rp, wErr))
 		}
 	}

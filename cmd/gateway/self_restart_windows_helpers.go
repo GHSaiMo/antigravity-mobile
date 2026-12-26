@@ -110,6 +110,30 @@ func windowsRestartUniqueOnceTaskName(taskName string, pid int, now time.Time) s
 	return fmt.Sprintf("%s-%d-%d", base, pid, ts)
 }
 
+// shouldAttachWindowsTaskInJobFallback reports whether a process running inside an enclosing
+// Job Object where isRunningUnderWindowsTask returned false (e.g. non-elevated ACL blocked
+// GetTask) may safely ask the one-shot fallback helper to restart the default scheduled task.
+// Isolated --profile or custom --data-dir gateways must return false so they direct-spawn
+// themselves instead of stopping/restarting an unrelated default MultigravityGateway service.
+func shouldAttachWindowsTaskInJobFallback(activeProfile string, isDefaultDataDir bool) bool {
+	return strings.TrimSpace(activeProfile) == "" && isDefaultDataDir
+}
+
+// buildWindowsDeleteOnceTaskLines emits best-effort cleanup statements to remove a temporary
+// one-shot restart task once a spawn-only helper completes.
+func buildWindowsDeleteOnceTaskLines(onceTaskName string) string {
+	name := strings.TrimSpace(onceTaskName)
+	if name == "" {
+		return ""
+	}
+	escOnce := escapePowerShellSingleQuoted(name)
+	return fmt.Sprintf(
+		"try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $svc.GetFolder('\\').DeleteTask(%s, 0) } catch { & schtasks.exe /delete /tn %s /f 2>&1 | Out-Null }\n",
+		escOnce,
+		escOnce,
+	)
+}
+
 // buildWindowsNativeHelperLaunch formats the executable and argument string for launching
 // `mgy.exe __self-restart-helper ...` directly (zero PowerShell). When wrapConhost is true
 // and conhostPath is available, it wraps with `conhost.exe --headless` so interactive
@@ -330,9 +354,12 @@ func buildWindowsHelperReadyLines(readyPath string) string {
 	if p == "" {
 		return ""
 	}
+	esc := escapePowerShellSingleQuoted(p)
 	return fmt.Sprintf(
-		"try { [System.IO.File]::WriteAllText(%s, %s, [System.Text.Encoding]::UTF8) } catch {}\n",
-		escapePowerShellSingleQuoted(p),
+		"if (-not (Test-Path -LiteralPath %s)) { Write-MgyLog 'Ready marker already removed by parent; aborting stale helper'; exit 0 }\n"+
+			"try { [System.IO.File]::WriteAllText(%s, %s, [System.Text.Encoding]::UTF8) } catch {}\n",
+		esc,
+		esc,
 		escapePowerShellSingleQuoted(winHelperReadyMarker),
 	)
 }
@@ -575,6 +602,7 @@ func buildWindowsOneShotTaskScript(taskName, onceTaskName string, helper windows
 	sb.WriteString("$td.Settings.Enabled = $true\n")
 	sb.WriteString("$td.Settings.Hidden = $true\n")
 	sb.WriteString("$td.Settings.DeleteExpiredTaskAfter = 'PT1M'\n")
+	sb.WriteString("$td.Settings.ExecutionTimeLimit = 'PT0S'\n")
 	sb.WriteString("$td.Settings.DisallowStartIfOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StopIfGoingOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StartWhenAvailable = $true\n")
@@ -658,6 +686,7 @@ func buildWindowsOneShotNativeTaskScript(taskName, onceTaskName, target string, 
 	sb.WriteString("$td.Settings.Enabled = $true\n")
 	sb.WriteString("$td.Settings.Hidden = $true\n")
 	sb.WriteString("$td.Settings.DeleteExpiredTaskAfter = 'PT1M'\n")
+	sb.WriteString("$td.Settings.ExecutionTimeLimit = 'PT0S'\n")
 	sb.WriteString("$td.Settings.DisallowStartIfOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StopIfGoingOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StartWhenAvailable = $true\n")

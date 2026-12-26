@@ -45,10 +45,23 @@ func (v *winCOMVariant) dispatchObj() *winCOMObject {
 }
 
 type winCOMDispParams struct {
-	rgvarg            uintptr
-	rgdispidNamedArgs uintptr
+	rgvarg            *winCOMVariant
+	rgdispidNamedArgs *int32
 	cArgs             uint32
 	cNamedArgs        uint32
+}
+
+// winCOMExcepInfo matches OLE Automation EXCEPINFO on both 64-bit (64 bytes) and 32-bit (32 bytes).
+type winCOMExcepInfo struct {
+	wCode             uint16
+	wReserved         uint16
+	bstrSource        uintptr
+	bstrDescription   uintptr
+	bstrHelpFile      uintptr
+	dwHelpContext     uint32
+	pvReserved        uintptr
+	pfnDeferredFillIn uintptr
+	scode             int32
 }
 
 const (
@@ -57,12 +70,14 @@ const (
 	winCLSCTXLocalServer       = 0x4
 	winCLSCTXAll               = winCLSCTXInprocServer | winCLSCTXLocalServer
 	winRPCEChangedMode         = 0x80010106
+	winDispEException          = 0x80020009
 	winLocaleUserDefault       = 0x0400
 
-	winDispatchMethod      = 0x1
-	winDispatchPropertyGet = 0x2
-	winDispatchPropertyPut = 0x4
-	winDispidPropertyPut   = int32(-3)
+	winDispatchMethod         = 0x1
+	winDispatchPropertyGet    = 0x2
+	winDispatchPropertyPut    = 0x4
+	winDispatchPropertyPutRef = 0x8
+	winDispidPropertyPut      = int32(-3)
 
 	winVTEmpty    = 0
 	winVTNull     = 1
@@ -193,18 +208,20 @@ func winCOMInvoke(disp *winCOMObject, name string, flags uint16, args ...winCOMV
 		for i := range args {
 			reversed[len(args)-1-i] = args[i]
 		}
-		params.rgvarg = uintptr(unsafe.Pointer(&reversed[0]))
+		params.rgvarg = &reversed[0]
 		params.cArgs = uint32(len(reversed))
 	}
-	if flags == winDispatchPropertyPut {
+	isPropPut := flags&(winDispatchPropertyPut|winDispatchPropertyPutRef) != 0
+	if isPropPut {
 		namedArg = winDispidPropertyPut
-		params.rgdispidNamedArgs = uintptr(unsafe.Pointer(&namedArg))
+		params.rgdispidNamedArgs = &namedArg
 		params.cNamedArgs = 1
 	}
 	var argErr uint32
-	var resultPtr uintptr
-	if flags != winDispatchPropertyPut {
-		resultPtr = uintptr(unsafe.Pointer(&res))
+	var excep winCOMExcepInfo
+	var resPtr *winCOMVariant
+	if !isPropPut {
+		resPtr = &res
 	}
 	hr, _, _ := syscall.SyscallN(
 		disp.vtbl.slots[6], // IDispatch::Invoke
@@ -214,15 +231,21 @@ func winCOMInvoke(disp *winCOMObject, name string, flags uint16, args ...winCOMV
 		winLocaleUserDefault,
 		uintptr(flags),
 		uintptr(unsafe.Pointer(&params)),
-		resultPtr,
-		0,
+		uintptr(unsafe.Pointer(resPtr)),
+		uintptr(unsafe.Pointer(&excep)),
 		uintptr(unsafe.Pointer(&argErr)),
 	)
 	runtime.KeepAlive(reversed)
 	runtime.KeepAlive(params)
 	runtime.KeepAlive(namedArg)
+	winCOMFreeBSTR(excep.bstrSource)
+	winCOMFreeBSTR(excep.bstrDescription)
+	winCOMFreeBSTR(excep.bstrHelpFile)
 	if int32(hr) < 0 {
 		winCOMVariantClear(&res)
+		if uint32(hr) == winDispEException && (excep.scode != 0 || excep.wCode != 0) {
+			return winCOMVariant{}, fmt.Errorf("Invoke(%s): hr=0x%08x scode=0x%08x wCode=%d argErr=%d", name, uint32(hr), uint32(excep.scode), excep.wCode, argErr)
+		}
 		return winCOMVariant{}, fmt.Errorf("Invoke(%s): hr=0x%08x argErr=%d", name, uint32(hr), argErr)
 	}
 	return res, nil
@@ -544,7 +567,7 @@ func launchViaWindowsWMICOM(cmdLine, workDir string) (int, error) {
 				return fmt.Errorf("set CurrentDirectory: %w", err)
 			}
 		}
-		if _, err := winCOMInvoke(inParams, "ProcessStartupInformation", winDispatchPropertyPut, startupInstVar); err != nil {
+		if _, err := winCOMInvoke(inParams, "ProcessStartupInformation", winDispatchPropertyPut|winDispatchPropertyPutRef, startupInstVar); err != nil {
 			return fmt.Errorf("set ProcessStartupInformation: %w", err)
 		}
 
