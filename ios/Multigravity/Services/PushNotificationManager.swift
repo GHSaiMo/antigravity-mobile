@@ -334,6 +334,7 @@ public final class PushNotificationManager: NSObject {
     public enum NotificationRoute: Equatable, Sendable {
         case cascade(cascadeId: String, gatewayId: String? = nil)
         case quota(gatewayId: String? = nil)
+        case notificationCenter(highlightCascadeId: String? = nil, gatewayId: String? = nil)
         case deepLink(URL)
     }
 
@@ -1560,7 +1561,7 @@ public final class PushNotificationManager: NSObject {
         _ = try? await NetworkTransport.shared.send(request: request)
     }
 
-    nonisolated private static func extractCascadeId(from userInfo: [AnyHashable: Any]) -> String? {
+    nonisolated public static func extractCascadeId(from userInfo: [AnyHashable: Any]) -> String? {
         if let raw = userInfo["cascadeId"] as? String {
             let cid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if CacheManager.isValidCascadeId(cid) {
@@ -2066,6 +2067,10 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
             : ((userInfo["category"] as? String)
                 ?? ((userInfo["aps"] as? [AnyHashable: Any])?["category"] as? String)
                 ?? "")
+        let notifTitle = content.title
+        let notifSubtitle = content.subtitle
+        let notifBody = content.body
+        let notifDate = notification.date
 
         DispatchQueue.main.async {
             let activeProfile = GatewayProfileStore.shared.activeProfile
@@ -2082,6 +2087,18 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
                 activeViewingCascadeId: PushNotificationManager.shared.activeViewingCascadeId,
                 hasBlockingModalPresented: PushNotificationManager.shared.hasBlockingModalPresented
             )
+            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
+                DuoNotificationStore.shared.ingestRemotePush(
+                    title: notifTitle,
+                    subtitle: notifSubtitle,
+                    body: notifBody,
+                    categoryIdentifier: rawCategory,
+                    cascadeId: cid,
+                    gatewayId: gwId,
+                    timestamp: notifDate,
+                    isRead: isViewingSame
+                )
+            }
             if isViewingSame {
                 if let cid, let hapticType = Self.foregroundHapticType(for: rawCategory) {
                     PushNotificationManager.shared.triggerForegroundCompletionHapticIfNeeded(
@@ -2133,8 +2150,39 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
             from: content.userInfo,
             categoryIdentifier: content.categoryIdentifier
         )
+        let tappedCascadeId = Self.extractCascadeId(from: content.userInfo)
+        let tappedTitle = content.title
+        let tappedSubtitle = content.subtitle
+        let tappedBody = content.body
+        let tappedDate = response.notification.date
 
         DispatchQueue.main.async {
+            let isDuo = NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset()
+            let shouldOpenNotifCenter = DuoNotificationFeedEngine.shouldRoutePushTapToNotificationCenter(
+                isPhoneDuoHardware: NavigationPopWorkaround.isPhoneDuoHardware,
+                hasVerticalEdge: NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset(),
+                tapBehavior: AppSettings.shared.duoNotificationTapBehavior,
+                isQuickAction: false
+            )
+            if isDuo {
+                DuoNotificationStore.shared.ingestRemotePush(
+                    title: tappedTitle,
+                    subtitle: tappedSubtitle,
+                    body: tappedBody,
+                    categoryIdentifier: rawCategory,
+                    cascadeId: tappedCascadeId,
+                    gatewayId: gwId,
+                    timestamp: tappedDate,
+                    isRead: !shouldOpenNotifCenter
+                )
+            }
+            if shouldOpenNotifCenter {
+                PushNotificationManager.shared.route(
+                    .notificationCenter(highlightCascadeId: tappedCascadeId, gatewayId: gwId)
+                )
+                completionHandler()
+                return
+            }
             if rawCategory == Self.categoryError {
                 AppReviewManager.shared.recordFriction()
             } else if rawCategory == Self.categoryComplete,

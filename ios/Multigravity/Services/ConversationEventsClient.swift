@@ -35,6 +35,7 @@ public final class ConversationEventsClient {
     public var onSummariesDelta: ((SummariesDeltaEvent) -> Void)?
     public var onAccountSwitched: ((AccountSwitchEvent) -> Void)?
     public var onQuotaChanged: ((AccountSwitchEvent) -> Void)?
+    public var onAlert: ((GatewayAlertEvent) -> Void)?
     public var onDraftChange: ((DraftChangeEvent) -> Void)?
     public var onUIPreferencesChange: (() -> Void)?
     public var onConversationOrderChange: (() -> Void)?
@@ -465,6 +466,8 @@ public final class ConversationEventsClient {
                             self.onAccountSwitched?(acc)
                         } else if frame.type == "quota_changed", let acc = frame.account {
                             self.onQuotaChanged?(acc)
+                        } else if frame.type == "alert", let alert = frame.alert {
+                            self.onAlert?(alert)
                         } else if frame.type == "ui_preferences_changed" {
                             if let uRev = frame.uiPrefsRev, uRev > (self.lastUIPrefsRev ?? 0) {
                                 self.lastUIPrefsRev = uRev

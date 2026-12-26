@@ -51,6 +51,12 @@ extension ConversationListViewModel {
                 await self.fetchQuotas(force: true)
             }
         }
+        eventsClient.onAlert = { alert in
+            guard NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() else {
+                return
+            }
+            DuoNotificationStore.shared.ingestGatewayAlert(alert)
+        }
         eventsClient.onUIPreferencesChange = { [weak self] in
             guard let self, let url = self.settings.serverURL else { return }
             Task { await self.settings.syncUIPreferencesFromGateway(baseURL: url) }
@@ -104,6 +110,7 @@ extension ConversationListViewModel {
         eventsClient.onSummariesDelta = nil
         eventsClient.onAccountSwitched = nil
         eventsClient.onQuotaChanged = nil
+        eventsClient.onAlert = nil
         eventsClient.stop()
         eventsClient.onChange = nil
     }

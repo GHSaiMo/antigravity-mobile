@@ -132,7 +132,12 @@ public final class ConversationListViewModel {
     @ObservationIgnored var manualOrderRevision: UInt64 = 0
 
     public var conversations: [ConversationItem] = [] {
-        didSet { conversationsRevision &+= 1 }
+        didSet {
+            conversationsRevision &+= 1
+            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
+                DuoNotificationStore.shared.reconcileConversations(conversations)
+            }
+        }
     }
     public var archivedProjects: [ProjectItem] = []
     public var isLoadingArchivedProjects: Bool = false

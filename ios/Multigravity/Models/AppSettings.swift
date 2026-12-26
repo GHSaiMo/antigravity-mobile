@@ -556,6 +556,7 @@ public final class AppSettings {
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let sortProjectFoldersByRecentActivityKey = "antigravity.sort_project_folders_by_recent_activity"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
+    private let duoNotificationTapBehaviorKey = "antigravity.duo_notification_tap_behavior"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let cardIconWorkspaceFilterEnabledKey = "antigravity.card_icon_workspace_filter_enabled"
     private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
@@ -626,6 +627,13 @@ public final class AppSettings {
     public var showHomeStatusFilterBar: Bool {
         didSet {
             UserDefaults.standard.set(showHomeStatusFilterBar, forKey: showHomeStatusFilterBarKey)
+        }
+    }
+
+    /// iPhone Duo 点击系统推送通知的跳转目标（直达对应会话 / 打开通知中心；默认直达对应会话）
+    public var duoNotificationTapBehavior: DuoNotificationTapBehavior {
+        didSet {
+            UserDefaults.standard.set(duoNotificationTapBehavior.rawValue, forKey: duoNotificationTapBehaviorKey)
         }
     }
 
@@ -2685,6 +2693,7 @@ public final class AppSettings {
             self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)
         }
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
+        self.duoNotificationTapBehavior = DuoNotificationTapBehavior.normalized(defaults.string(forKey: duoNotificationTapBehaviorKey))
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
         if defaults.object(forKey: cardIconWorkspaceFilterEnabledKey) == nil {
             self.cardIconWorkspaceFilterEnabled = true

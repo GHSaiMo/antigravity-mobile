@@ -124,7 +124,7 @@ enum NavigationPopWorkaround {
     }
 
     @MainActor
-    private static func hasActivePortraitVerticalBarSafeAreaInset(in window: UIWindow? = nil) -> Bool {
+    internal static func hasActivePortraitVerticalBarSafeAreaInset(in window: UIWindow? = nil) -> Bool {
         guard #available(iOS 27.1, *) else { return false }
         guard let targetWindow = window ?? activeKeyWindow() else { return false }
         // In portrait, regular iPhones/iPads have zero horizontal safe-area insets;

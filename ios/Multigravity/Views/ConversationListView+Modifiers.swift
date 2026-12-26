@@ -162,6 +162,25 @@ extension ConversationListView {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showDuoNotificationCenter) {
+            DuoNotificationCenterSheet(
+                store: duoNotificationStore,
+                viewModel: viewModel,
+                initialFilter: duoNotificationInitialFilter,
+                onOpenItem: { notifItem in
+                    showDuoNotificationCenter = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                        handleDuoNotificationSelection(notifItem)
+                    }
+                },
+                onOpenNotificationSettings: {
+                    settingsInitialDestination = .notificationAlerts
+                    showSettings = true
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showSyncWarningTroubleshootSheet, onDismiss: {
             syncWarningTroubleshootError = nil
             if pendingOpenSettingsAfterSyncTroubleshoot {

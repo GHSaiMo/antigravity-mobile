@@ -13,6 +13,19 @@ public struct AccountSwitchEvent: Equatable, Sendable {
     public let reason: String?
 }
 
+/// Real-time task alert pushed by `/gateway/events` (`type == "alert"`).
+public struct GatewayAlertEvent: Equatable, Sendable {
+    public let kind: String
+    public let cascadeId: String?
+    public let title: String
+    public let body: String
+    public let conversationTitle: String
+    public let workspaceName: String
+    public let summary: String
+    public let stepCount: Int
+    public let ts: Int64?
+}
+
 /// One frame of the gateway's `/gateway/events` channel.
 struct ConversationEventFrame: Equatable {
     let type: String
@@ -29,6 +42,8 @@ struct ConversationEventFrame: Equatable {
     var summariesDelta: SummariesDeltaEvent? = nil
     /// Present when `type == "account_switched"` or `type == "quota_changed"`.
     var account: AccountSwitchEvent? = nil
+    /// Present when `type == "alert"`.
+    var alert: GatewayAlertEvent? = nil
     /// Optional roaming state watermarks emitted on `hello` frames.
     var orderRev: Int64? = nil
     var uiPrefsRev: Int64? = nil
@@ -40,7 +55,7 @@ struct ConversationEventFrame: Equatable {
         type == "hello" || type == "beat" || type == "changed" || type == "summaries_delta"
             || type == "drafts_changed" || type == "ui_preferences_changed"
             || type == "conversation_order_changed" || type == "account_switched"
-            || type == "quota_changed"
+            || type == "quota_changed" || type == "alert"
     }
 
     /// `changed` and `hello` (when not `unchanged`) mean "refetch the conversation list".
@@ -82,6 +97,22 @@ struct ConversationEventFrame: Equatable {
             let reason = accDict["reason"] as? String
             accountEvent = AccountSwitchEvent(email: email, epoch: epoch, reason: reason)
         }
+        var alertEvent: GatewayAlertEvent? = nil
+        if let alertDict = obj["alert"] as? [String: Any],
+           let kind = alertDict["kind"] as? String, !kind.isEmpty {
+            let cid = (alertDict["cascadeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            alertEvent = GatewayAlertEvent(
+                kind: kind,
+                cascadeId: (cid?.isEmpty == false) ? cid : nil,
+                title: (alertDict["title"] as? String) ?? "",
+                body: (alertDict["body"] as? String) ?? "",
+                conversationTitle: (alertDict["conversationTitle"] as? String) ?? "",
+                workspaceName: (alertDict["workspaceName"] as? String) ?? "",
+                summary: (alertDict["summary"] as? String) ?? "",
+                stepCount: (alertDict["stepCount"] as? NSNumber)?.intValue ?? 0,
+                ts: ts
+            )
+        }
         let orderRev = (obj["orderRev"] as? NSNumber)?.int64Value
         let uiPrefsRev = (obj["uiPrefsRev"] as? NSNumber)?.int64Value
         let draftsRev = (obj["draftsRev"] as? NSNumber)?.int64Value
@@ -95,6 +126,7 @@ struct ConversationEventFrame: Equatable {
             draft: draftEvent,
             summariesDelta: deltaEvent,
             account: accountEvent,
+            alert: alertEvent,
             orderRev: orderRev,
             uiPrefsRev: uiPrefsRev,
             draftsRev: draftsRev,

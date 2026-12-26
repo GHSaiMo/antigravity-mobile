@@ -8,6 +8,7 @@ public enum SettingsInitialDestination: Hashable, Sendable {
     case hostUpdates(profileId: String? = nil)
     case pairedHosts
     case networkDiagnostics
+    case notificationAlerts
 }
 
 public struct SettingsSheet: View {
@@ -652,6 +653,25 @@ public struct SettingsSheet: View {
                                 .allowsTightening(true)
                         }
                     }
+
+                    if NavigationPopWorkaround.isPhoneDuoHardware {
+                        Picker(selection: $settings.duoNotificationTapBehavior) {
+                            ForEach(DuoNotificationTapBehavior.allCases, id: \.self) { option in
+                                Text(option.localizedTitle).tag(option)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("点击推送通知时")
+                                Text("多任务并行时可选择先打开通知中心总览全部状态")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .onChange(of: settings.duoNotificationTapBehavior) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                        .accessibilityIdentifier("mgy.duoPushTapBehaviorPicker")
+                    }
                 }
                 
                 // MARK: - 5. 外观与界面
@@ -1012,6 +1032,8 @@ public struct SettingsSheet: View {
                         linkMonitor: linkMonitor,
                         onUpstreamLaunched: onUpstreamLaunched
                     )
+                case .notificationAlerts:
+                    NotificationAlertsSettingsView()
                 }
             }
         }
@@ -1020,7 +1042,7 @@ public struct SettingsSheet: View {
             if !hasAppliedInitialDestination, let dest = initialDestination {
                 hasAppliedInitialDestination = true
                 let canOpenInitialDestination: Bool = switch dest {
-                case .networkDiagnostics:
+                case .networkDiagnostics, .notificationAlerts:
                     settings.isPaired
                 case .hostUpdates, .pairedHosts:
                     settings.isPaired && !settings.isDemoMode
@@ -1691,6 +1713,11 @@ extension SettingsSheet {
                     at: 6
                 )
             }
+            if NavigationPopWorkaround.isPhoneDuoHardware {
+                list.append(
+                    ("duoPushTap", String(localized: "点击推送通知时"), "notification center push tap behavior duo open session directly 通知中心 点击 推送 跳转 行为")
+                )
+            }
             return list.filter { entry in
                 entry.title.lowercased().contains(q) || entry.keywords.lowercased().contains(q)
             }
@@ -1748,6 +1775,15 @@ extension SettingsSheet {
                     case "sounds":
                         NavigationLink(item.title) {
                             NotificationSoundSettingsView()
+                        }
+                    case "duoPushTap":
+                        Picker(item.title, selection: $settings.duoNotificationTapBehavior) {
+                            ForEach(DuoNotificationTapBehavior.allCases, id: \.self) { option in
+                                Text(option.localizedTitle).tag(option)
+                            }
+                        }
+                        .onChange(of: settings.duoNotificationTapBehavior) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
                     case "network":
                         NavigationLink(item.title) {
