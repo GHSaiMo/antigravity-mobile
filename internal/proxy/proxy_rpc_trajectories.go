@@ -472,6 +472,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	// Build zombie-filtered ID set without mutating shared cached raw maps.
 	zombieCheck := make(map[string]map[string]interface{}, len(parsedEntries))
 	for id, cs := range parsedEntries {
+		if p.IsEphemeralWarmupCascade(id) {
+			continue
+		}
 		zombieCheck[id] = cs.data
 	}
 	if zombies := p.filterDeletedZombieSummaries(zombieCheck); len(zombies) > 0 {

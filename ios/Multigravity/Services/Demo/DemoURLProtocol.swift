@@ -427,6 +427,16 @@ private enum DemoRouter {
                 "cockpit_installed": true
             ])
 
+        case ("GET", "/api/v1/cockpit/quota-warmup"):
+            return json(gw.quotaWarmupPayload())
+
+        case ("POST", "/api/v1/cockpit/quota-warmup"):
+            let obj = bodyJSON(body)
+            return json(gw.updateQuotaWarmup(patch: obj))
+
+        case ("POST", "/api/v1/cockpit/quota-warmup/trigger"):
+            return json(gw.triggerQuotaWarmup())
+
         case ("GET", "/api/v1/version"):
             return json(["version": "2.36.0-demo", "gateway": "multigravity-demo"])
 

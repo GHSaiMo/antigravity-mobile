@@ -90,6 +90,22 @@
       "ios": "supported",
       "android": "supported"
     },
+    "/api/v1/cockpit/quota-warmup": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Opt-in 5h rolling quota auto-warmup config and status (default disabled)."
+    },
+    "/api/v1/cockpit/quota-warmup/trigger": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Manual on-demand 5h quota warmup test trigger."
+    },
     "/api/v1/cockpit/claim-banked-reset": {
       "category": "cockpit",
       "desktop_web": "native_upstream",

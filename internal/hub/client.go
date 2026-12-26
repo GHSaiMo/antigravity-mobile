@@ -379,7 +379,7 @@ func (h *Hub) forwardHTTPToNode(
 		strings.HasPrefix(reqPath, "/api/v1/files/") || strings.HasPrefix(reqPath, "/api/v1/attachments") ||
 		isRPCMethod(reqPath, "SendUserCascadeMessage") ||
 		reqPath == "/gateway/btw/start" || reqPath == "/gateway/btw/reply" ||
-		reqPath == "/api/v1/cockpit/switch" {
+		reqPath == "/api/v1/cockpit/switch" || reqPath == "/api/v1/cockpit/quota-warmup/trigger" {
 		client = h.streamClient
 	}
 

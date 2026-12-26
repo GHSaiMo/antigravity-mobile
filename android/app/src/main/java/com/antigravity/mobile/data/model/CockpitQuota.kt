@@ -479,6 +479,51 @@ data class AutoSwitchResponse(
 )
 
 @Serializable
+data class QuotaWarmupConfig(
+    val enabled: Boolean = false,
+    val mode: String = "smart",
+    @SerialName("active_start") val activeStart: String = "07:30",
+    @SerialName("active_end") val activeEnd: String = "20:00",
+    @SerialName("scheduled_times") val scheduledTimes: List<String> = listOf("07:30", "12:35", "17:40"),
+    @SerialName("max_triggers_per_day") val maxTriggersPerDay: Int = 2,
+    @SerialName("min_weekly_remaining_pct") val minWeeklyRemainingPct: Double = 5.0,
+    @SerialName("model_id") val modelId: String = "gemini-4-hydrogen-low"
+)
+
+@Serializable
+data class QuotaWarmupStatus(
+    val state: String = "disabled",
+    val reason: String? = null,
+    @SerialName("last_check_at") val lastCheckAt: Long = 0L,
+    @SerialName("last_trigger_at") val lastTriggerAt: Long = 0L,
+    @SerialName("last_trigger_duration_ms") val lastTriggerDurationMs: Long = 0L,
+    @SerialName("last_trigger_model") val lastTriggerModel: String? = null,
+    @SerialName("last_trigger_error") val lastTriggerError: String? = null,
+    @SerialName("last_cleanup_ok") val lastCleanupOk: Boolean = false,
+    @SerialName("last_manual") val lastManual: Boolean = false,
+    @SerialName("triggers_today") val triggersToday: Int = 0,
+    @SerialName("triggers_today_date") val triggersTodayDate: String? = null,
+    @SerialName("next_check_hint") val nextCheckHint: String? = null
+)
+
+@Serializable
+data class QuotaWarmupTriggerResult(
+    val ok: Boolean = false,
+    @SerialName("model_id") val modelId: String? = null,
+    @SerialName("model_enum") val modelEnum: String? = null,
+    @SerialName("duration_ms") val durationMs: Long = 0L,
+    @SerialName("cleanup_ok") val cleanupOk: Boolean = false,
+    val error: String? = null
+)
+
+@Serializable
+data class QuotaWarmupResponse(
+    val config: QuotaWarmupConfig = QuotaWarmupConfig(),
+    val status: QuotaWarmupStatus = QuotaWarmupStatus(),
+    @SerialName("trigger_result") val triggerResult: QuotaWarmupTriggerResult? = null
+)
+
+@Serializable
 data class CockpitQuotaResponse(
     @SerialName("current_account") val currentAccount: CockpitAccountQuota? = null,
     val accounts: List<CockpitAccountQuota> = emptyList(),

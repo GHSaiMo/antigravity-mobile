@@ -153,6 +153,15 @@ object DemoGateway {
     private var demoUltraQuotaRestored: Boolean = false
     private var autoSwitchEnabled: Boolean = true
     private var autoSwitchThreshold: Double = 15.0
+    private var warmupEnabled: Boolean = false
+    private var warmupMode: String = "smart"
+    private var warmupStart: String = "07:30"
+    private var warmupEnd: String = "20:00"
+    private var warmupSlots: List<String> = listOf("07:30", "12:35", "17:40")
+    private var warmupMaxPerDay: Int = 2
+    private var warmupTriggersToday: Int = 0
+    private var warmupLastTriggerAt: Long = 0L
+    private var warmupLastDurationMs: Long = 0L
 
     private fun currentLangKey(): String =
         when (L10n.currentLang) {
@@ -242,6 +251,15 @@ object DemoGateway {
             activeAccountId = "demo-ultra-1"
             autoSwitchEnabled = true
             autoSwitchThreshold = 15.0
+            warmupEnabled = false
+            warmupMode = "smart"
+            warmupStart = "07:30"
+            warmupEnd = "20:00"
+            warmupSlots = listOf("07:30", "12:35", "17:40")
+            warmupMaxPerDay = 2
+            warmupTriggersToday = 0
+            warmupLastTriggerAt = 0L
+            warmupLastDurationMs = 0L
             ensureSeededLocked()
         }
         notifyListMutated()
@@ -1113,6 +1131,88 @@ object DemoGateway {
                     })
                     put("status", buildJsonObject {
                         put("state", if (autoSwitchEnabled) "watching" else "disabled")
+                    })
+                })
+            }
+
+            path == "/api/v1/cockpit/quota-warmup" -> {
+                if (method == "POST" || method == "PUT") {
+                    val obj = parseBody(requestBody)
+                    synchronized(lock) {
+                        obj?.get("enabled")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { warmupEnabled = it }
+                        obj?.get("mode")?.jsonPrimitive?.contentOrNull?.takeIf { it == "smart" || it == "scheduled" }?.let { warmupMode = it }
+                        obj?.get("active_start")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { warmupStart = it }
+                        obj?.get("active_end")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { warmupEnd = it }
+                        obj?.get("max_triggers_per_day")?.jsonPrimitive?.contentOrNull?.toIntOrNull()?.takeIf { it in 1..4 }?.let { warmupMaxPerDay = it }
+                        (obj?.get("scheduled_times") as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { s -> s.isNotBlank() } }
+                            ?.distinct()?.sorted()?.take(4)?.takeIf { it.isNotEmpty() }?.let { warmupSlots = it }
+                    }
+                }
+                val st = when {
+                    !warmupEnabled -> "disabled"
+                    warmupTriggersToday >= warmupMaxPerDay -> "daily_cap_reached"
+                    warmupLastTriggerAt > 0L -> "triggered"
+                    else -> "watching"
+                }
+                jsonOk(buildJsonObject {
+                    put("config", buildJsonObject {
+                        put("enabled", warmupEnabled)
+                        put("mode", warmupMode)
+                        put("active_start", warmupStart)
+                        put("active_end", warmupEnd)
+                        put("scheduled_times", buildJsonArray { warmupSlots.forEach { add(JsonPrimitive(it)) } })
+                        put("max_triggers_per_day", warmupMaxPerDay)
+                        put("min_weekly_remaining_pct", 5.0)
+                        put("model_id", "gemini-4-hydrogen-low")
+                    })
+                    put("status", buildJsonObject {
+                        put("state", st)
+                        put("triggers_today", warmupTriggersToday)
+                        put("last_cleanup_ok", warmupLastTriggerAt > 0L)
+                        if (warmupLastTriggerAt > 0L) {
+                            put("last_trigger_at", warmupLastTriggerAt)
+                            put("last_trigger_duration_ms", warmupLastDurationMs)
+                            put("last_trigger_model", "gemini-4-hydrogen-low")
+                        } else if (warmupMode == "scheduled" && warmupSlots.isNotEmpty()) {
+                            put("next_check_hint", warmupSlots.first())
+                        }
+                    })
+                })
+            }
+
+            path == "/api/v1/cockpit/quota-warmup/trigger" -> {
+                synchronized(lock) {
+                    warmupTriggersToday += 1
+                    warmupLastTriggerAt = System.currentTimeMillis()
+                    warmupLastDurationMs = 3180L
+                }
+                val st = if (!warmupEnabled) "disabled" else if (warmupTriggersToday >= warmupMaxPerDay) "daily_cap_reached" else "triggered"
+                jsonOk(buildJsonObject {
+                    put("config", buildJsonObject {
+                        put("enabled", warmupEnabled)
+                        put("mode", warmupMode)
+                        put("active_start", warmupStart)
+                        put("active_end", warmupEnd)
+                        put("scheduled_times", buildJsonArray { warmupSlots.forEach { add(JsonPrimitive(it)) } })
+                        put("max_triggers_per_day", warmupMaxPerDay)
+                        put("min_weekly_remaining_pct", 5.0)
+                        put("model_id", "gemini-4-hydrogen-low")
+                    })
+                    put("status", buildJsonObject {
+                        put("state", st)
+                        put("triggers_today", warmupTriggersToday)
+                        put("last_trigger_at", warmupLastTriggerAt)
+                        put("last_trigger_duration_ms", warmupLastDurationMs)
+                        put("last_trigger_model", "gemini-4-hydrogen-low")
+                        put("last_cleanup_ok", true)
+                        put("last_manual", true)
+                    })
+                    put("trigger_result", buildJsonObject {
+                        put("ok", true)
+                        put("model_id", "gemini-4-hydrogen-low")
+                        put("model_enum", "MODEL_PLACEHOLDER_M527")
+                        put("duration_ms", warmupLastDurationMs)
+                        put("cleanup_ok", true)
                     })
                 })
             }

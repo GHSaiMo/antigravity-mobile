@@ -230,9 +230,11 @@ type Proxy struct {
 	desktopRemoteUpdate        desktopRemoteUpdateState
 	desktopRemoteUpdateCheckFn func(ctx context.Context, curVer string, force bool) (string, error)
 
-	slashCache  slashCommandCache
-	compat      compatState
-	autoCompact autoCompactTracker
+	slashCache         slashCommandCache
+	compat             compatState
+	autoCompact        autoCompactTracker
+	ephemeralWarmupMu  sync.RWMutex
+	ephemeralWarmupIDs map[string]time.Time
 
 	// allTrajectories shares one GetAllCascadeTrajectories response across Watcher, list polls and lookups.
 	allTrajectories allTrajectoriesSnapshot

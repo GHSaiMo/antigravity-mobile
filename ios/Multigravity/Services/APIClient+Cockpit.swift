@@ -221,5 +221,77 @@ extension APIClient {
         }
         return try JSONDecoder().decode(AutoSwitchResponse.self, from: data)
     }
+
+    public func fetchQuotaWarmupConfig(baseURL: URL) async throws -> QuotaWarmupResponse {
+        let endpoint = baseURL.appendingPathComponent("api/v1/cockpit/quota-warmup")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
+        }
+        return try JSONDecoder().decode(QuotaWarmupResponse.self, from: data)
+    }
+
+    public func updateQuotaWarmupConfig(baseURL: URL, body: [String: Any]) async throws -> QuotaWarmupResponse {
+        let endpoint = baseURL.appendingPathComponent("api/v1/cockpit/quota-warmup")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 10
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
+        }
+        return try JSONDecoder().decode(QuotaWarmupResponse.self, from: data)
+    }
+
+    public func triggerQuotaWarmupNow(baseURL: URL) async throws -> QuotaWarmupResponse {
+        let endpoint = baseURL.appendingPathComponent("api/v1/cockpit/quota-warmup/trigger")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        request.timeoutInterval = 45
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            if let decoded = try? JSONDecoder().decode(QuotaWarmupResponse.self, from: data),
+               let errText = decoded.triggerResult?.error ?? decoded.status.lastTriggerError,
+               !errText.isEmpty {
+                throw APIError.serverError(statusCode: httpResp.statusCode, message: errText)
+            }
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
+        }
+        return try JSONDecoder().decode(QuotaWarmupResponse.self, from: data)
+    }
     
 }

@@ -750,6 +750,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	if !w.hasInitialSync {
 		var deferred []func()
 		for id, s := range summaries {
+			if w.proxy != nil && w.proxy.IsEphemeralWarmupCascade(id) {
+				continue
+			}
 			status, _ := s["status"].(string)
 			steps := extractStepCount(s["stepCount"])
 			title := extractTitle(s)
@@ -880,6 +883,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 
 	// 2. Pass 1: fast state scan & collect active/transitioning sessions requiring detail fetch
 	for id, s := range summaries {
+		if w.proxy != nil && w.proxy.IsEphemeralWarmupCascade(id) {
+			continue
+		}
 		status, _ := s["status"].(string)
 		steps := extractStepCount(s["stepCount"])
 		title := extractTitle(s)

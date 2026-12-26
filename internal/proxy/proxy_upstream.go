@@ -465,6 +465,17 @@ func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, n
 	return email, name, nil
 }
 
+// IsOwnedAccountSwitchActive reports whether a gateway-initiated account switch is currently in progress.
+func (p *Proxy) IsOwnedAccountSwitchActive() bool {
+	if p == nil {
+		return false
+	}
+	p.userStatusMu.Lock()
+	active := p.ownedAccountSwitchDepth > 0
+	p.userStatusMu.Unlock()
+	return active
+}
+
 // BeginOwnedAccountSwitch suppresses spurious external_switch invalidations while a
 // gateway-initiated account switch (SwitchAccount -> ForceScan -> FinalizeAccountSwitch) is active.
 func (p *Proxy) BeginOwnedAccountSwitch() func() {
