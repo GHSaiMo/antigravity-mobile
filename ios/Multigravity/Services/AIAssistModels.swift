@@ -393,6 +393,18 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         normalizedAutoCompactMode != "off"
     }
 
+    public var autoCompactSummaryText: String {
+        let mode = normalizedAutoCompactMode
+        guard mode != "off" else { return String(localized: "已关闭") }
+        let modeLabel = mode == "notify" ? String(localized: "仅推送提醒") : String(localized: "自动压缩")
+        let pct = effectiveAutoCompactThresholdPercent
+        let tok = effectiveAutoCompactThresholdTokens
+        if tok > 0 {
+            return "\(modeLabel) · \(pct)% / \(tok / 1000)K"
+        }
+        return "\(modeLabel) · \(pct)%"
+    }
+
     public var effectiveAutoCompactThresholdPercent: Int {
         let v = autoCompactThresholdPercent ?? 75
         return v > 0 ? min(max(v, 50), 90) : 75

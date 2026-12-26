@@ -3622,7 +3622,9 @@
     "今日已触发": "Hari ini",
     "预热成功": "Berjaya",
     "临时会话已清理": "Sembang sementara dipadam",
-    "次": "kali"
+    "次": "kali",
+    "上下文压缩建议": "Cadangan Pemadatan Konteks",
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Beritahu apabila konteks tinggi atau melahu; ketik untuk tetapkan mod & ambang"
   },
   "rules": [
     [

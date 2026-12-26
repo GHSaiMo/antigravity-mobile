@@ -257,4 +257,24 @@ class SettingsNavStackTest {
         assertFalse(mutedApproval.taskError)
         assertEquals(4, mutedApproval.enabledCount)
     }
+
+    @Test
+    fun formatAutoCompactSummaryMatchesModesAndThresholds() {
+        val off = com.antigravity.mobile.data.service.AIAssistPrefsPayload(autoCompactMode = "off")
+        assertEquals("已关闭", formatAutoCompactSummary(off))
+
+        val notifyWithTokens = com.antigravity.mobile.data.service.AIAssistPrefsPayload(
+            autoCompactMode = "notify",
+            autoCompactThresholdPercent = 75,
+            autoCompactThresholdTokens = 200000L
+        )
+        assertEquals("仅推送提醒 · 75% / 200K", formatAutoCompactSummary(notifyWithTokens))
+
+        val autoPctOnly = com.antigravity.mobile.data.service.AIAssistPrefsPayload(
+            autoCompactMode = "auto",
+            autoCompactThresholdPercent = 85,
+            autoCompactThresholdTokens = 0L
+        )
+        assertEquals("自动压缩 · 85%", formatAutoCompactSummary(autoPctOnly))
+    }
 }

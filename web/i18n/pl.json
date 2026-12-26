@@ -3622,7 +3622,9 @@
     "今日已触发": "Dziś",
     "预热成功": "Gotowe",
     "临时会话已清理": "Czat temp. usunięty",
-    "次": "×"
+    "次": "×",
+    "上下文压缩建议": "Zalecana kompakcja kontekstu",
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Powiadamia przy wysokim kontekście lub bezczynności; dotknij, aby ustawić tryb i progi"
   },
   "rules": [
     [

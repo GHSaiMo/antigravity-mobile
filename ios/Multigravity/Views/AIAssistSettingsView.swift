@@ -18,15 +18,7 @@ struct AIAssistSettingsView: View {
     }
 
     private var autoCompactSummary: String {
-        let mode = manager.prefs.normalizedAutoCompactMode
-        guard mode != "off" else { return String(localized: "已关闭") }
-        let modeLabel = mode == "notify" ? String(localized: "仅推送提醒") : String(localized: "自动压缩")
-        let pct = manager.prefs.effectiveAutoCompactThresholdPercent
-        let tok = manager.prefs.effectiveAutoCompactThresholdTokens
-        if tok > 0 {
-            return "\(modeLabel) · \(pct)% / \(tok / 1000)K"
-        }
-        return "\(modeLabel) · \(pct)%"
+        manager.prefs.autoCompactSummaryText
     }
 
     var body: some View {

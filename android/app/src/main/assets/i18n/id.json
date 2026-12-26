@@ -3804,5 +3804,7 @@
   "今日 %d/%d · 下次检查 %s": "Hari ini %d/%d · Berikutnya %s",
   "今日已触发 %d/%d": "Hari ini %d/%d",
   "预热成功（%s）· 临时会话已清理": "Berhasil (%s) · Sesi sementara dihapus",
-  "预热已发送（%s）": "Berhasil (%s)"
+  "预热已发送（%s）": "Berhasil (%s)",
+  "上下文压缩建议": "Rekomendasi Pemadatan Konteks",
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Beri tahu saat konteks tinggi atau diam; ketuk untuk atur mode & ambang"
 }

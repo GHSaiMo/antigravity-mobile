@@ -3622,7 +3622,9 @@
     "今日已触发": "Bugün",
     "预热成功": "Başarılı",
     "临时会话已清理": "Geçici sohbet silindi",
-    "次": "×"
+    "次": "×",
+    "上下文压缩建议": "Bağlam Sıkıştırma Önerisi",
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Yüksek bağlam veya boşta soğumada bildirir; mod ve eşikler için dokunun"
   },
   "rules": [
     [

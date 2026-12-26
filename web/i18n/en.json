@@ -3622,7 +3622,9 @@
     "今日已触发": "Triggered today",
     "预热成功": "Warmed up",
     "临时会话已清理": "Temp chat deleted",
-    "次": "×"
+    "次": "×",
+    "上下文压缩建议": "Context Compact Recommended",
+    "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Notify on high context or idle cooldown; tap to set mode & thresholds"
   },
   "rules": [
     [

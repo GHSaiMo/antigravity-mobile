@@ -10,6 +10,7 @@ struct NotificationAlertsSettingsView: View {
     @State private var pushManager = PushNotificationManager.shared
     @State private var settings = AppSettings.shared
     @State private var pushChannelsStore = ExternalPushChannelsStore.shared
+    @State private var aiAssist = AIAssistManager.shared
 
     private static let presetDesktopIdleSeconds: [Int] = [30, 60, 120, 300, 600]
 
@@ -183,6 +184,25 @@ struct NotificationAlertsSettingsView: View {
                         isOn: pushManager.alertPreferences.cacheMiss
                     )
                 }
+                NavigationLink {
+                    AutoCompactSettingsView()
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "上下文压缩建议"))
+                            Text(String(localized: "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(aiAssist.prefs.autoCompactSummaryText)
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                }
+                .disabled(settings.isDemoMode)
             }
 
             Section(
@@ -386,7 +406,8 @@ struct NotificationAlertsSettingsView: View {
         .task {
             async let prefsRefresh: Void = pushManager.fetchAlertPreferences()
             async let channelsRefresh: Void = pushChannelsStore.refreshIfNeeded()
-            _ = await (prefsRefresh, channelsRefresh)
+            async let aiAssistRefresh: Void = aiAssist.fetchStatus()
+            _ = await (prefsRefresh, channelsRefresh, aiAssistRefresh)
         }
     }
 

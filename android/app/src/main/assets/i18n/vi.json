@@ -3804,5 +3804,7 @@
   "今日 %d/%d · 下次检查 %s": "Hôm nay %d/%d · Tiếp theo %s",
   "今日已触发 %d/%d": "Hôm nay %d/%d",
   "预热成功（%s）· 临时会话已清理": "Thành công (%s) · Đã xóa phiên tạm",
-  "预热已发送（%s）": "Thành công (%s)"
+  "预热已发送（%s）": "Thành công (%s)",
+  "上下文压缩建议": "Gợi ý nén ngữ cảnh",
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Thông báo khi ngữ cảnh cao hoặc nhàn rỗi; nhấn để chọn chế độ & ngưỡng"
 }

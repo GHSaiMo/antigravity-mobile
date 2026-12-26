@@ -730,7 +730,9 @@ internal fun NotificationAlertsSubpageContent(
     onUpdateDesktopIdle: (Int) -> Unit,
     onOpenDesktopApprovalStrategy: () -> Unit,
     onUpdateQuietHours: (enabled: Boolean?, start: String?, end: String?, allow: String?) -> Unit,
-    onOpenExternalPushChannels: () -> Unit
+    onOpenExternalPushChannels: () -> Unit,
+    aiAssistPrefs: com.antigravity.mobile.data.service.AIAssistPrefsPayload = com.antigravity.mobile.data.service.AIAssistPrefsPayload(),
+    onPatchAutoCompact: ((com.antigravity.mobile.data.service.AIAssistPrefsPayload, kotlinx.serialization.json.JsonObject) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = AntigravityTheme.colors
@@ -751,6 +753,7 @@ internal fun NotificationAlertsSubpageContent(
     }
     var showDesktopIdleMenu by remember { mutableStateOf(false) }
     var showQuietAllowMenu by remember { mutableStateOf(false) }
+    var showAutoCompactDialog by remember { mutableStateOf(false) }
 
     fun t20(
         zh: String,
@@ -1129,6 +1132,58 @@ internal fun NotificationAlertsSubpageContent(
                             onToggle("cache_miss", it)
                         }
                     )
+                }
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                val autoCompactClickable = isPaired && !isDemo && onPatchAutoCompact != null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (autoCompactClickable) 1f else 0.5f)
+                        .clickable(enabled = autoCompactClickable) {
+                            haptic.light()
+                            showAutoCompactDialog = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "上下文压缩建议".loc,
+                            color = colors.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值".loc,
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.widthIn(max = 156.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = formatAutoCompactSummary(aiAssistPrefs),
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1817,6 +1872,14 @@ internal fun NotificationAlertsSubpageContent(
             isSupported = pushChannelsSupported,
             loadedOnce = pushChannelsLoadedOnce,
             onClick = onOpenExternalPushChannels
+        )
+    }
+
+    if (showAutoCompactDialog && onPatchAutoCompact != null) {
+        AutoCompactSettingsDialog(
+            prefs = aiAssistPrefs,
+            onDismiss = { showAutoCompactDialog = false },
+            onPatch = { optimistic, patch -> onPatchAutoCompact(optimistic, patch) }
         )
     }
 }

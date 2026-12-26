@@ -3804,5 +3804,7 @@
   "今日 %d/%d · 下次检查 %s": "Aujourd'hui %d/%d · Prochain %s",
   "今日已触发 %d/%d": "Aujourd'hui %d/%d",
   "预热成功（%s）· 临时会话已清理": "Réussi (%s) · Session temp. supprimée",
-  "预热已发送（%s）": "Réussi (%s)"
+  "预热已发送（%s）": "Réussi (%s)",
+  "上下文压缩建议": "Compactage du contexte recommandé",
+  "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值": "Notifie en cas de contexte élevé ou d'inactivité ; touchez pour régler mode et seuils"
 }

@@ -888,6 +888,9 @@ fun SettingsSheet(
                                                             alertPrefsError = null
                                                         }
                                                     }
+                                                    sheetScope.launch {
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
                                                 }
                                                 refreshPushChannels()
                                             },
@@ -1038,6 +1041,23 @@ fun SettingsSheet(
                                                 pushChannelsStatusBanner = null
                                                 openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNELS)
                                                 refreshPushChannels()
+                                            },
+                                            aiAssistPrefs = aiAssistStatus.prefs,
+                                            onPatchAutoCompact = { optimistic, patch ->
+                                                val prev = aiAssistStatus.prefs
+                                                com.antigravity.mobile.data.service.AIAssistCache.updatePrefs(optimistic)
+                                                alertPrefsError = null
+                                                if (prefs.isPaired() && !DemoGateway.isEnabled) {
+                                                    sheetScope.launch {
+                                                        val res = ApiClient.defaultInstance?.patchAIAssistPrefs(patch)
+                                                        if (res != null && res.isSuccess) {
+                                                            com.antigravity.mobile.data.service.AIAssistCache.update(res.getOrThrow())
+                                                        } else {
+                                                            com.antigravity.mobile.data.service.AIAssistCache.updatePrefs(prev)
+                                                            alertPrefsError = alertPrefSyncFailedError()
+                                                        }
+                                                    }
+                                                }
                                             }
                                         )
                                         SettingsSubpage.EXTERNAL_PUSH_CHANNELS -> ExternalPushChannelsSubpageContent(

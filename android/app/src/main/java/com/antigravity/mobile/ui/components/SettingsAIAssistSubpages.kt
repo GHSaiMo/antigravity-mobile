@@ -387,19 +387,7 @@ internal fun AIAssistSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                val acSummary = run {
-                    val mode = prefs.normalizedAutoCompactMode
-                    if (mode == "off") {
-                        "已关闭".loc
-                    } else {
-                        val modeLabel = if (mode == "notify") "仅推送提醒".loc else "自动压缩".loc
-                        val pctStr = L10n.formatPercent(prefs.effectiveAutoCompactThresholdPercent.toDouble())
-                        val tok = prefs.effectiveAutoCompactThresholdTokens
-                        val threshold = if (tok > 0L) "$pctStr / ${tok / 1000L}K" else pctStr
-                        val formattedThreshold = if (L10n.isRtl) "\u2066$threshold\u2069" else threshold
-                        "$modeLabel · $formattedThreshold"
-                    }
-                }
+                val acSummary = formatAutoCompactSummary(prefs)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1893,8 +1881,21 @@ private fun AutoCompactChipRow(
     }
 }
 
+internal fun formatAutoCompactSummary(prefs: com.antigravity.mobile.data.service.AIAssistPrefsPayload): String {
+    val mode = prefs.normalizedAutoCompactMode
+    if (mode == "off") {
+        return "已关闭".loc
+    }
+    val modeLabel = if (mode == "notify") "仅推送提醒".loc else "自动压缩".loc
+    val pctStr = L10n.formatPercent(prefs.effectiveAutoCompactThresholdPercent.toDouble())
+    val tok = prefs.effectiveAutoCompactThresholdTokens
+    val threshold = if (tok > 0L) "$pctStr / ${tok / 1000L}K" else pctStr
+    val formattedThreshold = if (L10n.isRtl) "\u2066$threshold\u2069" else threshold
+    return "$modeLabel · $formattedThreshold"
+}
+
 @Composable
-private fun AutoCompactSettingsDialog(
+internal fun AutoCompactSettingsDialog(
     prefs: com.antigravity.mobile.data.service.AIAssistPrefsPayload,
     onDismiss: () -> Unit,
     onPatch: (com.antigravity.mobile.data.service.AIAssistPrefsPayload, kotlinx.serialization.json.JsonObject) -> Unit

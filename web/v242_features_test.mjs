@@ -125,3 +125,36 @@ test("v2.42 image upload max dimension >= 2000px and 5s quota refresh timers acr
   assert.match(androidQuota, /delay\(5_000L\)/);
   assert.match(androidModelPicker, /delay\(5_000L\)/);
 });
+
+test("#245 Alert Types surfaces Auto-Compact shortcut with single source of truth across Web, iOS, and Android", () => {
+  const html = fs.readFileSync(path.join(repoRoot, "web/index.html"), "utf8");
+  assert.match(html, /id="btn-alert-auto-compact"/);
+  assert.match(html, /id="settings-alert-auto-compact-summary"/);
+  assert.match(html, /data-i18n="上下文压缩建议"/);
+
+  const v233 = fs.readFileSync(path.join(repoRoot, "web/js/v233.js"), "utf8");
+  assert.match(v233, /btn-alert-auto-compact/);
+  assert.match(v233, /returnTo:\s*"alerts"/);
+  assert.match(v233, /focusAutoCompact:\s*true/);
+  assert.match(v233, /if \(parent === "alerts"\) return "提醒内容";/);
+
+  const initJs = readBundledAsset(path.join(repoRoot, "web/js/init.js"));
+  assert.match(initJs, /settings-alert-auto-compact-summary/);
+
+  const iosView = fs.readFileSync(
+    path.join(repoRoot, "ios/Multigravity/Views/Settings+NotificationsAndDisplay.swift"),
+    "utf8"
+  );
+  assert.match(iosView, /AutoCompactSettingsView\(\)/);
+  assert.match(iosView, /上下文压缩建议/);
+  assert.match(iosView, /aiAssist\.prefs\.autoCompactSummaryText/);
+  assert.match(iosView, /aiAssist\.fetchStatus\(\)/);
+
+  const androidAlerts = fs.readFileSync(
+    path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/ui/components/SettingsNotificationsSubpages.kt"),
+    "utf8"
+  );
+  assert.match(androidAlerts, /"上下文压缩建议"\.loc/);
+  assert.match(androidAlerts, /formatAutoCompactSummary\(aiAssistPrefs\)/);
+  assert.match(androidAlerts, /AutoCompactSettingsDialog\(/);
+});

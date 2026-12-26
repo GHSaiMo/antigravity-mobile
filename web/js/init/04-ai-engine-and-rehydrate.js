@@ -1662,6 +1662,19 @@
     if (rehydrateHint) {
       rehydrateHint.classList.toggle("hidden", mode === "off" || Boolean(p?.postCompactRehydrateEnabled));
     }
+    const alertSummaryEl = document.getElementById("settings-alert-auto-compact-summary");
+    if (alertSummaryEl) {
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      if (mode === "off") {
+        alertSummaryEl.textContent = tr("已关闭");
+      } else {
+        const modeLabel = mode === "notify" ? tr("仅推送提醒") : tr("自动压缩");
+        const rawThreshold = tokens > 0 ? `${pct}% / ${Math.round(tokens / 1000)}K` : `${pct}%`;
+        const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+        const threshold = isRtl ? `\u2066${rawThreshold}\u2069` : rawThreshold;
+        alertSummaryEl.textContent = `${modeLabel} · ${threshold}`;
+      }
+    }
   }
   document.getElementById("settings-ai-auto-compact-mode")?.addEventListener("change", (e) => {
     const mode = String(e.target.value || "off").trim().toLowerCase();
