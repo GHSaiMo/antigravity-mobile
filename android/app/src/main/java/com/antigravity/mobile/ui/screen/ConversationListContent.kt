@@ -630,8 +630,14 @@ internal fun ConversationListContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (showWorkbenchToolbar) {
+                        val toolbarSectionCount = if (conversationGroupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT) {
+                            headerSections.count { !it.isPinnedSection }
+                        } else {
+                            headerSections.size
+                        }
                         WorkspaceSectionsToolbar(
-                            sectionCount = headerSections.size,
+                            sectionCount = toolbarSectionCount,
+                            hasMultipleSections = headerSections.size > 1,
                             isGroupedByWorkspace = isGroupedByWorkspace,
                             allCollapsed = headerSections.isNotEmpty() && headerSections.all { it.isCollapsed },
                             conversationSortOrder = conversationSortOrder,
@@ -831,7 +837,7 @@ internal fun ConversationListContent(
                                 conversation = conversation,
                                 hasDraft = hasDraft,
                                 isEmbeddedBranchChild = false,
-                                isInWorkspaceFolder = true,
+                                isInWorkspaceFolder = !section.isPinnedSection,
                                 isRecentlyReturned = (lastReturnedConversationId == conversation.id),
                                 isSelectedInSplit = (selectedConversationId != null && selectedConversationId == conversation.id),
                                 showConversationBranchBadge = showConversationBranchBadge,

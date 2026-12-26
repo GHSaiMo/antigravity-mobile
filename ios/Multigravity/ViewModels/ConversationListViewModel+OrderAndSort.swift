@@ -5,9 +5,11 @@ import QuartzCore
 import SwiftUI
 
 extension ConversationListViewModel {
+    public static let pinnedConversationsSectionID = "pinned:conversations"
+
     func reorderablePeers(of item: ConversationItem) -> [ConversationItem] {
         Self.groupConversationsWithBranches(visibleConversations).map(\.root).filter {
-            !$0.isDraft && $0.manualFolderID == item.manualFolderID && $0.isPinned == item.isPinned
+            !$0.isDraft && !$0.isArchived && $0.isPinned == item.isPinned && (item.isPinned || $0.manualFolderID == item.manualFolderID)
         }
     }
 
@@ -183,7 +185,10 @@ extension ConversationListViewModel {
     }
 
     static func isNonProjectGroupID(_ folderID: String) -> Bool {
-        folderID.hasPrefix("status:") || folderID.hasPrefix("env:") || folderID.hasPrefix("repo:")
+        folderID == pinnedConversationsSectionID
+            || folderID.hasPrefix("status:")
+            || folderID.hasPrefix("env:")
+            || folderID.hasPrefix("repo:")
     }
 
     func orderedPinnedFolderIDs() -> [String] {
@@ -207,6 +212,7 @@ extension ConversationListViewModel {
     }
 
     func savePinnedConversationOrder(syncRemote: Bool = true) {
+        manualOrderRevision &+= 1
         UserDefaults.standard.set(pinnedConversationOrder, forKey: pinnedConversationOrderStorageKey)
         if syncRemote {
             schedulePushConversationOrderPrefsToGateway(fields: [.pinnedConversationOrder])
@@ -460,21 +466,21 @@ extension ConversationListViewModel {
     }
 
     public func canMoveConversation(_ item: ConversationItem, down: Bool) -> Bool {
-        guard canReorderConversations, !item.isDraft else { return false }
+        guard canReorderConversation(item), !item.isDraft else { return false }
         let peers = reorderablePeers(of: item)
         guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return false }
         return peers.indices.contains(index + (down ? 1 : -1))
     }
 
     public func canMoveConversationToTop(_ item: ConversationItem) -> Bool {
-        guard canReorderConversations, !item.isDraft else { return false }
+        guard canReorderConversation(item), !item.isDraft else { return false }
         let peers = reorderablePeers(of: item)
         guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return false }
         return index > 0
     }
 
     func moveConversation(_ item: ConversationItem, down: Bool) {
-        guard canReorderConversations else { return }
+        guard canReorderConversation(item) else { return }
         let peers = reorderablePeers(of: item)
         guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return }
         let neighbor = index + (down ? 1 : -1)
@@ -483,7 +489,7 @@ extension ConversationListViewModel {
     }
 
     public func moveConversationToTop(_ item: ConversationItem) {
-        guard canReorderConversations, !item.isDraft else { return }
+        guard canReorderConversation(item), !item.isDraft else { return }
         let peers = reorderablePeers(of: item)
         guard let first = peers.first, first.id != item.id else { return }
         moveConversation(item.id, relativeTo: first, after: false, gatewayEpoch: GatewayRuntimeState.shared.epoch)
@@ -516,6 +522,11 @@ extension ConversationListViewModel {
             pinnedConversationOrder = ConversationManualOrder.merging(order, into: pinnedConversationOrder)
             savePinnedConversationOrder(syncRemote: false)
             changedFields.insert(.pinnedConversationOrder)
+            if animated {
+                withAnimation(.snappy) { refreshConversationOrder() }
+            } else {
+                refreshConversationOrder()
+            }
         } else {
             var ranks = manualOrder
             ranks[target.manualFolderID] = ConversationManualOrder.merging(
@@ -523,14 +534,14 @@ extension ConversationListViewModel {
             )
             saveManualOrder(ranks)
             changedFields.insert(.customConversationOrder)
-        }
-        if settings.conversationListOrder != .creationTime {
-            settings.conversationListOrder = .creationTime
-            changedFields.insert(.orderMode)
-        } else if animated {
-            withAnimation(.snappy) { refreshConversationOrder() }
-        } else {
-            refreshConversationOrder()
+            if settings.conversationListOrder != .creationTime {
+                settings.conversationListOrder = .creationTime
+                changedFields.insert(.orderMode)
+            } else if animated {
+                withAnimation(.snappy) { refreshConversationOrder() }
+            } else {
+                refreshConversationOrder()
+            }
         }
         schedulePushConversationOrderPrefsToGateway(fields: changedFields)
         return true

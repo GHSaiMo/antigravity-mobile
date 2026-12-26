@@ -721,9 +721,9 @@ class PreferencesManager internal constructor(
     internal val _conversationGroupByFlow = MutableStateFlow(conversationGroupBy)
     val conversationGroupByFlow: StateFlow<ConversationGroupBy> = _conversationGroupByFlow.asStateFlow()
 
-    /** 按项目分组且「最近活动」排序时，允许解除项目顺序锁定并按最近活动动态排序（默认关闭） */
+    /** 按项目分组且「最近活动」排序时，允许解除项目顺序锁定并按最近活动动态排序（默认开启，手动拖动项目后自动关闭以锁定顺序） */
     var sortProjectFoldersByRecentActivity: Boolean
-        get() = prefs.getBoolean(KEY_SORT_PROJECT_FOLDERS_BY_RECENT_ACTIVITY, false)
+        get() = prefs.getBoolean(KEY_SORT_PROJECT_FOLDERS_BY_RECENT_ACTIVITY, true)
         set(value) {
             prefs.edit().putBoolean(KEY_SORT_PROJECT_FOLDERS_BY_RECENT_ACTIVITY, value).apply()
             _sortProjectFoldersByRecentActivityFlow.value = value

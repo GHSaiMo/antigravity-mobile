@@ -1592,6 +1592,9 @@ extension ConversationListView {
     }
 
     func sectionHeaderIconName(for section: ConversationListViewModel.WorkspaceSection) -> String {
+        if section.isPinnedSection {
+            return "pin.fill"
+        }
         if section.groupBy == .project {
             return section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill"
         }
@@ -1599,6 +1602,9 @@ extension ConversationListView {
     }
 
     func sectionHeaderIconColor(for section: ConversationListViewModel.WorkspaceSection) -> Color {
+        if section.isPinnedSection {
+            return .orange
+        }
         switch section.groupBy {
         case .project:
             return section.isPinned ? .orange : .indigo
@@ -1627,7 +1633,12 @@ extension ConversationListView {
         let groupBy = settings.conversationGroupBy
         let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
         let isCreation = settings.conversationListOrder == .creationTime
-        let countSummary = groupCountSummaryText(count: sections.count, groupBy: groupBy)
+        let projectDisplayCount = groupBy == .project
+            ? sections.filter { !$0.isPinnedSection }.count
+            : sections.count
+        let countSummary: String = (groupBy == .project && projectDisplayCount == 0 && sections.first?.isPinnedSection == true)
+            ? String(localized: "已固定")
+            : groupCountSummaryText(count: projectDisplayCount, groupBy: groupBy)
 
         let leadingControl = Group {
             if isGrouped && sections.count > 1 {

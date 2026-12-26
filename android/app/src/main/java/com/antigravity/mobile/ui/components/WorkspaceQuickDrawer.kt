@@ -208,8 +208,14 @@ fun WorkspaceQuickDrawerOverlay(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
+                    val drawerCount = if (drawerIsProject) {
+                        val projectsOnly = sections.count { !it.isPinnedSection }
+                        if (projectsOnly > 0) projectsOnly else sections.size
+                    } else {
+                        sections.size
+                    }
                     Text(
-                        text = sections.size.toString(),
+                        text = drawerCount.toString(),
                         color = colors.textSecondary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -352,7 +358,7 @@ fun WorkspaceQuickDrawerOverlay(
                                         .size(30.dp)
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(
-                                            if (section.isPinned) {
+                                            if (section.isPinned || section.isPinnedSection) {
                                                 colors.accentOrange.copy(alpha = 0.16f)
                                             } else {
                                                 colors.textPrimary.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
@@ -384,7 +390,7 @@ fun WorkspaceQuickDrawerOverlay(
                                                 modifier = Modifier.size(10.dp)
                                             )
                                         }
-                                        val useDrawerMono = (section.groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !section.isPureChat) ||
+                                        val useDrawerMono = (section.groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !section.isPureChat && !section.isPinnedSection) ||
                                             (section.groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.REPO && section.folderId != "repo:none")
                                         Text(
                                             text = section.displayName,

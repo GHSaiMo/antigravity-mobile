@@ -349,4 +349,125 @@ class WorkbenchGroupingAndFilterTest {
         assertFalse(sections[1].isPinned)
         assertTrue(sections[2].isPureChat)
     }
+
+    @Test
+    fun projectGroupingExtractsTopPinnedSectionWithoutDuplicationAndHonorsPinnedOrder() {
+        val chatPinnedA = ConversationItem.fromSummary(
+            id = "pin-chat-a",
+            summary = TrajectorySummary(
+                summary = "Pinned standalone A",
+                lastModifiedTime = "2026-12-03T08:00:00Z",
+                trajectoryMetadata = TrajectoryMetadata(projectId = "outside-of-project")
+            )
+        ).copy(isPinned = true)
+        val projPinnedB = makeItem(
+            id = "pin-proj-b",
+            workspaceName = "alpha",
+            projectId = "proj-a",
+            lastModifiedTime = "2026-12-03T09:00:00Z",
+            isPinned = true
+        )
+        val projUnpinned = makeItem(
+            id = "reg-proj-a",
+            workspaceName = "alpha",
+            projectId = "proj-a",
+            lastModifiedTime = "2026-12-03T10:00:00Z",
+            isPinned = false
+        )
+        val betaOnlyPinned = makeItem(
+            id = "pin-beta-c",
+            workspaceName = "beta",
+            projectId = "proj-b",
+            lastModifiedTime = "2026-12-03T11:00:00Z",
+            isPinned = true
+        )
+
+        val sections = WorkbenchGroupingEngine.buildWorkspaceSections(
+            items = listOf(chatPinnedA, projPinnedB, projUnpinned, betaOnlyPinned),
+            sortOrder = PreferencesManager.SORT_ORDER_RECENT,
+            pinnedFolderIds = emptySet(),
+            customFolderOrder = emptyList(),
+            collapsedFolderIds = emptySet(),
+            expandedOverflowFolderKeys = emptySet(),
+            manualConversationRanks = emptyMap(),
+            pinnedConversationOrder = listOf("pin-proj-b", "pin-chat-a")
+        )
+
+        // Top Pinned section + alpha (only its unpinned conv); beta & standalone chat omitted since all their convs are pinned.
+        assertEquals(2, sections.size)
+        val pinnedSec = sections[0]
+        assertEquals(WorkbenchGroupingEngine.PINNED_CONVERSATIONS_SECTION_ID, pinnedSec.folderId)
+        assertTrue(pinnedSec.isPinnedSection)
+        assertFalse(pinnedSec.isPinned)
+        assertFalse(pinnedSec.supportsProjectActions)
+        assertFalse(pinnedSec.isCollapsed)
+        // Newly pinned unranked item ("pin-beta-c") stays ahead of saved order ["pin-proj-b", "pin-chat-a"].
+        assertEquals(listOf("pin-beta-c", "pin-proj-b", "pin-chat-a"), pinnedSec.groups.map { it.root.id })
+
+        val alphaSec = sections[1]
+        assertEquals("project:proj-a", alphaSec.folderId)
+        assertFalse(alphaSec.isPinnedSection)
+        assertTrue(alphaSec.supportsProjectActions)
+        assertEquals(listOf("reg-proj-a"), alphaSec.groups.map { it.root.id })
+
+        // Local-only section ID guard prevents leaking pinned section into gateway folder sync.
+        assertTrue(isLocalOnlySectionId(WorkbenchGroupingEngine.PINNED_CONVERSATIONS_SECTION_ID))
+        assertFalse(isLocalOnlySectionId("project:proj-a"))
+
+        // Archived scope never extracts a synthetic top Pinned section.
+        val archivedSections = WorkbenchGroupingEngine.buildWorkspaceSections(
+            items = listOf(projPinnedB.copy(isArchived = true)),
+            sortOrder = PreferencesManager.SORT_ORDER_RECENT,
+            pinnedFolderIds = emptySet(),
+            customFolderOrder = emptyList(),
+            collapsedFolderIds = emptySet(),
+            expandedOverflowFolderKeys = emptySet(),
+            manualConversationRanks = emptyMap(),
+            isArchivedScope = true
+        )
+        assertEquals(1, archivedSections.size)
+        assertFalse(archivedSections[0].isPinnedSection)
+        assertEquals("project:proj-a", archivedSections[0].folderId)
+    }
+
+    @Test
+    fun sortProjectFoldersByRecentActivityDefaultsToTrueWhenUnset() {
+        val backing = HashMap<String, Any>()
+        val fakePrefs = object : android.content.SharedPreferences {
+            override fun getAll(): MutableMap<String, *> = backing
+            override fun getString(key: String?, defValue: String?): String? = backing[key] as? String ?: defValue
+            @Suppress("UNCHECKED_CAST")
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+                (backing[key] as? Set<String>)?.toMutableSet() ?: defValues
+            override fun getInt(key: String?, defValue: Int): Int = backing[key] as? Int ?: defValue
+            override fun getLong(key: String?, defValue: Long): Long = backing[key] as? Long ?: defValue
+            override fun getFloat(key: String?, defValue: Float): Float = backing[key] as? Float ?: defValue
+            override fun getBoolean(key: String?, defValue: Boolean): Boolean = backing[key] as? Boolean ?: defValue
+            override fun contains(key: String?): Boolean = backing.containsKey(key)
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+                override fun putString(k: String?, v: String?) = apply { if (k != null && v != null) backing[k] = v }
+                override fun putStringSet(k: String?, v: MutableSet<String>?) = apply { if (k != null && v != null) backing[k] = v.toSet() }
+                override fun putInt(k: String?, v: Int) = apply { if (k != null) backing[k] = v }
+                override fun putLong(k: String?, v: Long) = apply { if (k != null) backing[k] = v }
+                override fun putFloat(k: String?, v: Float) = apply { if (k != null) backing[k] = v }
+                override fun putBoolean(k: String?, v: Boolean) = apply { if (k != null) backing[k] = v }
+                override fun remove(k: String?) = apply { if (k != null) backing.remove(k) }
+                override fun clear() = apply { backing.clear() }
+                override fun commit(): Boolean = true
+                override fun apply() {}
+            }
+            override fun registerOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun unregisterOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        }
+        val fakeCtx = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences = fakePrefs
+            override fun getFilesDir(): java.io.File = java.io.File(System.getProperty("java.io.tmpdir"), "mgy-pref-test-files")
+            override fun getCacheDir(): java.io.File = java.io.File(System.getProperty("java.io.tmpdir"), "mgy-pref-test-cache")
+        }
+        val prefs = PreferencesManager(fakeCtx)
+        assertTrue("sortProjectFoldersByRecentActivity should default to true when unset", prefs.sortProjectFoldersByRecentActivity)
+        prefs.sortProjectFoldersByRecentActivity = false
+        assertFalse(prefs.sortProjectFoldersByRecentActivity)
+    }
 }

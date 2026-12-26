@@ -162,11 +162,12 @@ data class WorkspaceSection(
     val isCollapsed: Boolean = false,
     val isExpandedOverflow: Boolean = false,
     val isPinned: Boolean = false,
+    val isPinnedSection: Boolean = false,
     val hasCustomOrder: Boolean = false
 ) {
     val id: String get() = folderId
     val supportsProjectActions: Boolean
-        get() = groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT
+        get() = groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !isPinnedSection
 }
 
 /**
@@ -176,6 +177,7 @@ data class WorkspaceSection(
 object WorkbenchGroupingEngine {
     const val DEFAULT_FOLDER_VISIBLE_CAP = 5
     const val FOLDER_OVERFLOW_THRESHOLD = 6
+    const val PINNED_CONVERSATIONS_SECTION_ID = "pinned:conversations"
 
     private data class OrderBucket(
         val folderId: String,
@@ -353,6 +355,7 @@ object WorkbenchGroupingEngine {
         collapsedFolderIds: Set<String>,
         expandedOverflowFolderKeys: Set<String>,
         manualConversationRanks: Map<String, List<String>>,
+        pinnedConversationOrder: List<String> = emptyList(),
         groupBy: com.antigravity.mobile.data.service.ConversationGroupBy = com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT,
         sortProjectFoldersByRecentActivity: Boolean = false,
         isArchivedScope: Boolean = false,
@@ -364,6 +367,25 @@ object WorkbenchGroupingEngine {
         if (groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.NONE) return emptyList()
         val allGroups = ConversationListViewModel.groupConversationsWithBranches(items)
         if (allGroups.isEmpty()) return emptyList()
+
+        // In Project grouping (outside Archived scope), extract pinned root conversations
+        // into a dedicated top "Pinned" section matching Desktop Antigravity & iOS.
+        val extractPinnedSection =
+            groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !isArchivedScope
+        val pinnedGroupsRaw = ArrayList<BranchGroup>()
+        val bucketInputGroups = if (extractPinnedSection) {
+            val regular = ArrayList<BranchGroup>(allGroups.size)
+            for (group in allGroups) {
+                if (group.root.isPinned && !group.root.isDraft && !group.root.isArchived) {
+                    pinnedGroupsRaw.add(group)
+                } else {
+                    regular.add(group)
+                }
+            }
+            regular
+        } else {
+            allGroups
+        }
 
         class RawBucket(
             val folderId: String,
@@ -382,7 +404,7 @@ object WorkbenchGroupingEngine {
         val bucketOrder = ArrayList<String>()
         val buckets = LinkedHashMap<String, RawBucket>()
 
-        for (group in allGroups) {
+        for (group in bucketInputGroups) {
             val root = group.root
             val groupNeedsAction = root.status.needsAction || group.branches.any { it.status.needsAction }
             val folderId: String
@@ -518,8 +540,73 @@ object WorkbenchGroupingEngine {
             }
         }
         val overflowThreshold = visibleCap + 1
+        val resultSections = ArrayList<WorkspaceSection>(orderedBuckets.size + if (pinnedGroupsRaw.isNotEmpty()) 1 else 0)
 
-        return orderedBuckets.map { bucket ->
+        if (pinnedGroupsRaw.isNotEmpty()) {
+            val orderedPinned = applyingOrderedIds(pinnedConversationOrder, pinnedGroupsRaw) { it.root.id }
+            val pinnedId = PINNED_CONVERSATIONS_SECTION_ID
+            val collapsed = if (forceExpandedAll) false else collapsedFolderIds.contains(pinnedId)
+            val overflowKey = overflowFolderKey(pinnedId, isArchivedScope)
+            val isOverflowExpandedRaw = expandedOverflowFolderKeys.contains(overflowKey)
+            val exceedsCap = orderedPinned.size >= overflowThreshold
+            val shouldTruncate = !isSearchOrStatusFiltered && !isOverflowExpandedRaw && exceedsCap
+            val visibleGroups = if (shouldTruncate) orderedPinned.take(visibleCap) else orderedPinned
+            val hiddenGroups = if (shouldTruncate) orderedPinned.drop(visibleCap) else emptyList()
+
+            var runningCount = 0
+            var needsActionCount = 0
+            var errorCount = 0
+            var unreadCount = 0
+            var draftCount = 0
+            var activeCount = 0
+            for (g in orderedPinned) {
+                val allInGroup = buildList(1 + g.branches.size) {
+                    add(g.root)
+                    addAll(g.branches)
+                }
+                for (c in allInGroup) {
+                    if (c.isWorking) runningCount++
+                    if (c.status.needsAction) needsActionCount++
+                    if (c.status.isError) errorCount++
+                    if (c.isUnread) unreadCount++
+                    if (c.isDraft || hasLocalDraft(c.id)) draftCount++
+                    if (c.isWorking || c.status.needsAction || c.status.isError) activeCount++
+                }
+            }
+            val pinnedTitle = "已固定".loc
+            resultSections.add(
+                WorkspaceSection(
+                    folderId = pinnedId,
+                    displayName = pinnedTitle,
+                    subtitle = null,
+                    workspaceName = pinnedTitle,
+                    workspaceUri = null,
+                    projectId = null,
+                    groupBy = groupBy,
+                    isPureChat = false,
+                    isScheduledTask = false,
+                    activeCount = activeCount,
+                    runningCount = runningCount,
+                    needsActionCount = needsActionCount,
+                    errorCount = errorCount,
+                    unreadCount = unreadCount,
+                    draftCount = draftCount,
+                    totalCount = orderedPinned.size,
+                    groups = orderedPinned,
+                    visibleGroups = visibleGroups,
+                    hiddenGroups = hiddenGroups,
+                    visibleItems = visibleGroups.map { it.root },
+                    hiddenOverflowCount = hiddenGroups.size,
+                    isCollapsed = collapsed,
+                    isExpandedOverflow = isOverflowExpandedRaw && exceedsCap,
+                    isPinned = false,
+                    isPinnedSection = true,
+                    hasCustomOrder = false
+                )
+            )
+        }
+
+        orderedBuckets.mapTo(resultSections) { bucket ->
             val collapsed = if (forceExpandedAll) false else collapsedFolderIds.contains(bucket.folderId)
             val overflowKey = overflowFolderKey(bucket.folderId, isArchivedScope)
             val isOverflowExpandedRaw = expandedOverflowFolderKeys.contains(overflowKey)
@@ -585,9 +672,11 @@ object WorkbenchGroupingEngine {
                 isCollapsed = collapsed,
                 isExpandedOverflow = isOverflowExpandedRaw && exceedsCap,
                 isPinned = effectivePinnedSet.contains(bucket.folderId),
+                isPinnedSection = false,
                 hasCustomOrder = hasCustom
             )
         }
+        return resultSections
     }
 }
 
