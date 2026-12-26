@@ -822,6 +822,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		sliced = []CascadeMessageItem{}
 	}
 	sliced = localizeTrajectoryMessagesForLang(sliced, uiLang)
+	sliced = compactMessagesForMobileWire(sliced, defaultMobileWireBudgetBytes)
 	pendingInteraction := LocalizePendingInteractionForLang(details.PendingInteraction, uiLang)
 	turnOutline := localizeTurnOutlineForLang(details.TurnOutline, uiLang)
 	duration := localizeDurationTextForLang(details.Duration, uiLang)

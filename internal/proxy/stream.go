@@ -1435,6 +1435,10 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			payload.Type = "init"
 		}
 
+		if len(payload.Messages) > 0 {
+			payload.Messages = compactMessagesForMobileWire(payload.Messages, defaultMobileWireBudgetBytes)
+		}
+
 		fp := payload.FingerprintWithStepLightHashes(stepLightHashesWindow)
 		if firstPush && resumedFromRev && fp == lastFingerprint {
 			firstPush = false

@@ -5,6 +5,17 @@
 struct ChatMessage {
     let id: String
     let content: String
+    let extraRenderBytes: Int
+
+    init(id: String, content: String, extraRenderBytes: Int = 0) {
+        self.id = id
+        self.content = content
+        self.extraRenderBytes = extraRenderBytes
+    }
+
+    var windowRenderByteWeight: Int {
+        content.utf8.count + extraRenderBytes
+    }
 }
 
 @main
@@ -152,6 +163,18 @@ enum ChatMessageWindowTests {
         precondition(mixedMid.nextCenter(around: "mix-60", nearEnd: false) == nil)
         precondition(mixedMid.nextCenter(around: "mix-59", nearEnd: false) == "mix-59")
         traverse(mixedHeavy)
+
+        // Issue #239 regression: mega tool-batch capsules have tiny `content` strings
+        // ("Worked for 2m") but carry heavy toolDetails/thinking payloads. `windowRenderByteWeight`
+        // must bound how many heavy tool capsules mount simultaneously around the reader.
+        let heavyToolBatches = (0..<120).map {
+            ChatMessage(id: "tools-\($0)", content: "Worked for 2m", extraRenderBytes: 40_000)
+        }
+        let toolMid = ChatMessageWindow(heavyToolBatches, centeredOn: "tools-60")
+        precondition(!toolMid.atStart && !toolMid.atEnd)
+        // Center + 2 neighbors on each side (2 * 40KB >= 64KB) -> 5 rows instead of 40.
+        precondition(toolMid.rows.count == 5)
+        traverse(heavyToolBatches)
 
         print("ChatMessageWindowTests passed")
     }

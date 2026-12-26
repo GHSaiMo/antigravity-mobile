@@ -217,17 +217,8 @@ class CacheManager(context: Context) {
         }
     }
 
-    private fun trimmedForDiskPersistence(session: CachedChatSession): CachedChatSession {
-        if (session.messages.size <= MAX_DISK_CACHED_MESSAGES) return session
-        val dropped = session.messages.size - MAX_DISK_CACHED_MESSAGES
-        val tail = session.messages.takeLast(MAX_DISK_CACHED_MESSAGES)
-        val adjustedOffset = maxOf(0, session.nextOffset) + dropped
-        return session.copy(
-            hasMore = true,
-            nextOffset = adjustedOffset,
-            messages = tail
-        )
-    }
+    private fun trimmedForDiskPersistence(session: CachedChatSession): CachedChatSession =
+        compactSessionForDiskPersistence(session)
 
     /** Persistent sent/viewed media cache keyed by attachmentId / URL / path (deduplicated 1x physical copy + alias index, rolling TTL + LRU cap). */
     private fun mediaKeyHash(key: String): String {
@@ -542,6 +533,11 @@ class CacheManager(context: Context) {
         return try {
             val file = File(sessionsDir, "$cascadeId.json")
             if (file.exists() && file.length() > 0) {
+                if (file.length() > MAX_LOADABLE_DISK_SESSION_BYTES) {
+                    Log.w(TAG, "Skipping oversized session cache $cascadeId (${file.length()} bytes)")
+                    runCatching { file.delete() }
+                    return null
+                }
                 val content = file.readText(Charsets.UTF_8)
                 val session = json.decodeFromString<CachedChatSession>(content)
                 memSessions.put(cascadeId, session)
@@ -570,6 +566,11 @@ class CacheManager(context: Context) {
                 try {
                     val file = File(sessionsDir, "$cid.json")
                     if (file.exists() && file.length() > 0) {
+                        if (file.length() > MAX_LOADABLE_DISK_SESSION_BYTES) {
+                            Log.w(TAG, "Skipping oversized prewarm session $cid (${file.length()} bytes)")
+                            runCatching { file.delete() }
+                            continue
+                        }
                         val content = file.readText(Charsets.UTF_8)
                         val session = json.decodeFromString<CachedChatSession>(content)
                         memSessions.put(cid, session)
@@ -724,8 +725,181 @@ class CacheManager(context: Context) {
         private const val TAG = "CacheManager"
         private const val MAX_MEM_SESSIONS = 24
         private const val MAX_CACHED_SESSIONS = 200
-        private const val MAX_DISK_CACHED_MESSAGES = 10_000
+        internal const val MAX_DISK_CACHED_MESSAGES = 10_000
+        internal const val MAX_DISK_SESSION_BYTES = 6L * 1024L * 1024L
+        internal const val MAX_LOADABLE_DISK_SESSION_BYTES = 24L * 1024L * 1024L
+        internal const val MAX_DISK_TOOL_DETAILS_PER_MESSAGE = 120
+        internal const val MAX_DISK_TOOL_NAMES_PER_MESSAGE = 120
+        internal const val MAX_DISK_THINKING_BLOCKS_PER_MESSAGE = 60
+        internal const val MAX_DISK_THINKING_BYTES = 32 * 1024
+        internal const val MAX_DISK_THINKING_DUP_BYTES = 8 * 1024
         private const val SESSION_WRITE_INTERVAL_MS = 1500L
+
+        private fun isPriorityToolStatus(status: String): Boolean {
+            return when (status.trim().lowercase()) {
+                "running", "waiting", "error" -> true
+                else -> false
+            }
+        }
+
+        private fun selectPriorityAndTailToolDetails(
+            details: List<com.antigravity.mobile.data.model.ToolDetailItem>,
+            limit: Int
+        ): List<com.antigravity.mobile.data.model.ToolDetailItem> {
+            if (details.size <= limit) return details
+            val keep = BooleanArray(details.size)
+            var kept = 0
+            val maxPriority = maxOf(1, limit / 4)
+            var idx = details.size - 1
+            while (idx >= 0 && kept < maxPriority) {
+                if (isPriorityToolStatus(details[idx].status)) {
+                    keep[idx] = true
+                    kept++
+                }
+                idx--
+            }
+            idx = details.size - 1
+            while (idx >= 0 && kept < limit) {
+                if (!keep[idx]) {
+                    keep[idx] = true
+                    kept++
+                }
+                idx--
+            }
+            val out = ArrayList<com.antigravity.mobile.data.model.ToolDetailItem>(kept)
+            for (i in details.indices) {
+                if (keep[i]) out.add(details[i])
+            }
+            return out
+        }
+
+        private fun tailTruncateChars(s: String, maxChars: Int): String {
+            if (s.length <= maxChars) return s
+            val prefix = "…\n"
+            val keepLen = maxOf(0, maxChars - prefix.length)
+            var start = maxOf(0, s.length - keepLen)
+            if (start < s.length && Character.isLowSurrogate(s[start])) {
+                start++
+            }
+            return prefix + s.substring(start)
+        }
+
+        private fun estimatedDiskBytes(msg: com.antigravity.mobile.data.model.GatewayMessageItem): Long {
+            var total = 256L + msg.id.length + msg.text.length + msg.content.length +
+                (msg.thinking?.length ?: 0)
+            msg.toolNames?.forEach { total += it.length + 4 }
+            msg.media?.forEach { total += it.length + 4 }
+            msg.imageUrls?.forEach { total += it.length + 4 }
+            msg.toolDetails?.forEach { td ->
+                total += 160L + td.name.length + td.summary.length + td.detail.length +
+                    (td.title?.length ?: 0) + (td.command?.length ?: 0) +
+                    (td.output?.length ?: 0) + (td.markdown?.length ?: 0) +
+                    (td.errorText?.length ?: 0)
+            }
+            msg.thinkingBlocks?.forEach { tb ->
+                total += 72L + tb.text.length
+            }
+            msg.workflow?.let { wf ->
+                total += 256L + (wf.script?.length ?: 0) + (wf.output?.length ?: 0) + (wf.resultJson?.length ?: 0)
+            }
+            return total
+        }
+
+        private fun messageNeedsDiskCompaction(msg: com.antigravity.mobile.data.model.GatewayMessageItem): Boolean {
+            if ((msg.toolDetails?.size ?: 0) > MAX_DISK_TOOL_DETAILS_PER_MESSAGE) return true
+            if ((msg.toolNames?.size ?: 0) > MAX_DISK_TOOL_NAMES_PER_MESSAGE) return true
+            if ((msg.thinkingBlocks?.size ?: 0) > MAX_DISK_THINKING_BLOCKS_PER_MESSAGE) return true
+            val thinkingLen = msg.thinking?.length ?: 0
+            if (!msg.thinkingBlocks.isNullOrEmpty() && thinkingLen > MAX_DISK_THINKING_DUP_BYTES) return true
+            if (thinkingLen > MAX_DISK_THINKING_BYTES) return true
+            if (!msg.imageUrls.isNullOrEmpty() && !msg.media.isNullOrEmpty()) return true
+            return false
+        }
+
+        private fun compactMessageForDisk(
+            msg: com.antigravity.mobile.data.model.GatewayMessageItem
+        ): com.antigravity.mobile.data.model.GatewayMessageItem {
+            if (!messageNeedsDiskCompaction(msg)) return msg
+            val preservedCount = maxOf(
+                msg.toolCount ?: 0,
+                maxOf(msg.toolDetails?.size ?: 0, msg.toolNames?.size ?: 0)
+            )
+            val compactedDetails = msg.toolDetails?.let {
+                selectPriorityAndTailToolDetails(it, MAX_DISK_TOOL_DETAILS_PER_MESSAGE)
+            }
+            val compactedNames = msg.toolNames?.let {
+                if (it.size > MAX_DISK_TOOL_NAMES_PER_MESSAGE) it.takeLast(MAX_DISK_TOOL_NAMES_PER_MESSAGE) else it
+            }
+            val compactedBlocks = msg.thinkingBlocks?.let {
+                if (it.size > MAX_DISK_THINKING_BLOCKS_PER_MESSAGE) it.takeLast(MAX_DISK_THINKING_BLOCKS_PER_MESSAGE) else it
+            }
+            val compactedThinking = msg.thinking?.let { t ->
+                val cap = if (!compactedBlocks.isNullOrEmpty()) MAX_DISK_THINKING_DUP_BYTES else MAX_DISK_THINKING_BYTES
+                if (t.length > cap) tailTruncateChars(t, cap) else t
+            }
+            val compactedMedia = if (!msg.imageUrls.isNullOrEmpty()) null else msg.media
+            return msg.copy(
+                toolCount = if (preservedCount > 0) preservedCount else msg.toolCount,
+                toolNames = compactedNames,
+                toolDetails = compactedDetails,
+                thinkingBlocks = compactedBlocks,
+                thinking = compactedThinking,
+                media = compactedMedia
+            )
+        }
+
+        internal fun compactSessionForDiskPersistence(session: CachedChatSession): CachedChatSession {
+            var needsWork = session.messages.size > MAX_DISK_CACHED_MESSAGES
+            var estimatedTotal = 0L
+            for (msg in session.messages) {
+                estimatedTotal += estimatedDiskBytes(msg)
+                if (!needsWork && messageNeedsDiskCompaction(msg)) {
+                    needsWork = true
+                }
+            }
+            if (!needsWork && estimatedTotal <= MAX_DISK_SESSION_BYTES) {
+                return session
+            }
+
+            var dropped = 0
+            val working = if (session.messages.size > MAX_DISK_CACHED_MESSAGES) {
+                dropped = session.messages.size - MAX_DISK_CACHED_MESSAGES
+                session.messages.takeLast(MAX_DISK_CACHED_MESSAGES).toMutableList()
+            } else {
+                session.messages.toMutableList()
+            }
+
+            val sizes = LongArray(working.size)
+            var totalBytes = 0L
+            for (i in working.indices) {
+                working[i] = compactMessageForDisk(working[i])
+                val sz = estimatedDiskBytes(working[i])
+                sizes[i] = sz
+                totalBytes += sz
+            }
+
+            var trimStart = 0
+            if (totalBytes > MAX_DISK_SESSION_BYTES && working.size > 1) {
+                while (trimStart < working.size - 1 && totalBytes > MAX_DISK_SESSION_BYTES) {
+                    totalBytes -= sizes[trimStart]
+                    trimStart++
+                }
+            }
+            val finalMessages = if (trimStart > 0) {
+                dropped += trimStart
+                working.subList(trimStart, working.size).toList()
+            } else {
+                working.toList()
+            }
+
+            val adjustedOffset = if (dropped > 0) maxOf(0, session.nextOffset) + dropped else session.nextOffset
+            val adjustedHasMore = if (dropped > 0) true else session.hasMore
+            return session.copy(
+                hasMore = adjustedHasMore,
+                nextOffset = adjustedOffset,
+                messages = finalMessages
+            )
+        }
         private val SAFE_CASCADE_ID_REGEX = Regex("^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
         private val SAFE_STORAGE_NAMESPACE_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
         private val SAFE_MEDIA_EXT_REGEX = Regex("^[a-z0-9]{1,16}$")

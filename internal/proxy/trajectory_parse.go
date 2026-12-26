@@ -595,6 +595,19 @@ func buildTrajectoryMessagesIncremental(
 		}
 	}
 
+	// Adaptive checkpoint budget: keep normal sessions (<= 2048 steps) identical while
+	// preventing 10k-50k step cold parses from taking hundreds of deep-clone checkpoints
+	// and pinning multi-hundred-MB ToolDetails clones inside stepParseCache.
+	effectiveCheckpointStride := stepParseCheckpointStride
+	checkpointRetentionCap := maxStepParseCheckpoints
+	if len(steps) > 2048 {
+		if adaptive := len(steps) / 16; adaptive > effectiveCheckpointStride {
+			effectiveCheckpointStride = adaptive
+		}
+		checkpointRetentionCap = 12
+	}
+	tailFineCheckpointStart := len(steps) - stepParseCheckpointStride*4
+
 	recordCheckpoint := func(stepCount int) {
 		if len(stepHashes) != len(steps) || stepCount <= 0 || stepCount >= len(steps) {
 			return
@@ -638,14 +651,25 @@ func buildTrajectoryMessagesIncremental(
 			turnArtifacts:           append([]ArtifactItem(nil), turnArtifacts...),
 			seenArtifactURIs:        seenCopy,
 		})
-		if len(keptCheckpoints) > maxStepParseCheckpoints {
-			// Retain the newest half + keep the earliest boundary stride so long chats stay bounded.
-			trimmed := make([]stepParseCheckpoint, 0, maxStepParseCheckpoints)
-			for i := 0; i < len(keptCheckpoints)-maxStepParseCheckpoints/2; i += 2 {
-				trimmed = append(trimmed, keptCheckpoints[i])
+		capLimit := checkpointRetentionCap
+		if len(toolDetails)+len(pendingThinkingBlocks) > 512 && capLimit > 4 {
+			// Giant single-turn tool batch: keep only the newest 4 checkpoints to avoid
+			// pinning dozens of multi-thousand-element ToolDetails clones in memory.
+			capLimit = 4
+		}
+		if len(keptCheckpoints) > capLimit {
+			if capLimit <= 4 {
+				keptCheckpoints = append([]stepParseCheckpoint(nil), keptCheckpoints[len(keptCheckpoints)-capLimit:]...)
+			} else {
+				// Retain the newest half + keep the earliest boundary stride so long chats stay bounded.
+				half := capLimit / 2
+				trimmed := make([]stepParseCheckpoint, 0, capLimit)
+				for i := 0; i < len(keptCheckpoints)-half; i += 2 {
+					trimmed = append(trimmed, keptCheckpoints[i])
+				}
+				trimmed = append(trimmed, keptCheckpoints[len(keptCheckpoints)-half:]...)
+				keptCheckpoints = trimmed
 			}
-			trimmed = append(trimmed, keptCheckpoints[len(keptCheckpoints)-maxStepParseCheckpoints/2:]...)
-			keptCheckpoints = trimmed
 		}
 	}
 
@@ -789,8 +813,22 @@ func buildTrajectoryMessagesIncremental(
 		if stepType == "CORTEX_STEP_TYPE_USER_INPUT" || stepType == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" {
 			lookaheadOpen = false
 		}
-		if !lookaheadOpen && idx > startIdx && (stepType == "CORTEX_STEP_TYPE_USER_INPUT" || idx%stepParseCheckpointStride == 0) {
-			recordCheckpoint(idx)
+		if !lookaheadOpen && idx > startIdx {
+			shouldCheckpoint := false
+			if len(steps) <= 2048 || idx >= tailFineCheckpointStart {
+				shouldCheckpoint = (stepType == "CORTEX_STEP_TYPE_USER_INPUT" || idx%stepParseCheckpointStride == 0)
+			} else if stepType == "CORTEX_STEP_TYPE_USER_INPUT" {
+				lastCP := 0
+				if len(keptCheckpoints) > 0 {
+					lastCP = keptCheckpoints[len(keptCheckpoints)-1].stepCount
+				}
+				shouldCheckpoint = (idx-lastCP >= effectiveCheckpointStride)
+			} else if idx%effectiveCheckpointStride == 0 {
+				shouldCheckpoint = true
+			}
+			if shouldCheckpoint {
+				recordCheckpoint(idx)
+			}
 		}
 
 		// Extract any artifacts created or edited in this step
