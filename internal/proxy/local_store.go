@@ -105,6 +105,7 @@ var (
 	// Cold scans and brand-new unknown cascade IDs bypass these cooldowns immediately.
 	hierarchyRunningRecheckCooldown = 3 * time.Second
 	visibilityMetaRefreshCooldown   = 3 * time.Second
+	hierarchyNowFn                  = time.Now
 )
 
 const maxHierarchyCacheEntries = 8192
@@ -192,7 +193,7 @@ func isHierarchyVisibilityRefreshDue(dbPath string) bool {
 		return false
 	}
 	if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
-		now := time.Now()
+		now := hierarchyNowFn()
 		hierarchyMu.RLock()
 		if hierarchyDBStamp != "" {
 			if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastScannedAt.IsZero() && now.Sub(st.lastScannedAt) < cooldown {
@@ -971,7 +972,7 @@ func seedHierarchyCacheFromSummariesForDB(dbPath string, summaries map[string]ma
 	}
 	if dbPath != "" && hasStamp {
 		if now.IsZero() {
-			now = time.Now()
+			now = hierarchyNowFn()
 		}
 		recordHierarchyDBRefreshLocked(dbPath, stampVal, true, now, false)
 	}
@@ -1055,7 +1056,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 	onlyRunningRecheck := len(missingIDs) == 0
 	if onlyRunningRecheck {
 		if cooldown := hierarchyRunningRecheckCooldown; cooldown > 0 {
-			now := time.Now()
+			now := hierarchyNowFn()
 			hierarchyMu.RLock()
 			if hierarchyDBStamp != "" {
 				if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastRecheckAt.IsZero() && now.Sub(st.lastRecheckAt) < cooldown {
@@ -1085,7 +1086,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 	// writes during active sessions never launch overlapping parallel pure-Go SQLite scans.
 	flightKey := dbPath
 	_, err := hierarchyFlights.do(flightKey, func() (map[string]hierarchyMeta, error) {
-		now := time.Now()
+		now := hierarchyNowFn()
 		if onlyRunningRecheck {
 			if cooldown := hierarchyRunningRecheckCooldown; cooldown > 0 {
 				hierarchyMu.RLock()
@@ -1221,7 +1222,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		// Commit scanned rows and DB+WAL stamp inside the singleflight leader BEFORE
 		// releasing the flight key, so waiters and late-arriving callers immediately see
 		// the updated cache/stamp instead of triggering a duplicate scan in the gap.
-		doneAt := time.Now()
+		doneAt := hierarchyNowFn()
 		hierarchyMu.Lock()
 		hierarchyReadOnlySnap = nil
 		if len(hierarchyCache)+len(res) >= maxHierarchyCacheEntries {
@@ -1303,7 +1304,7 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil
 	}
-	now := time.Now()
+	now := hierarchyNowFn()
 	if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
 		hierarchyMu.RLock()
 		if hierarchyDBStamp != "" {
@@ -1340,7 +1341,7 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so concurrent callers
 	// during active WAL churn coalesce into at most one pure-Go SQLite scan.
 	_, _ = hierarchyFlights.do(dbPath, func() (map[string]hierarchyMeta, error) {
-		flightNow := time.Now()
+		flightNow := hierarchyNowFn()
 		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
 		hierarchyMu.RLock()
 		if hierarchyDBStamp != "" {
@@ -1389,7 +1390,7 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 				registerSubagentLink(pid, r.ConversationID)
 			}
 		}
-		doneAt := time.Now()
+		doneAt := hierarchyNowFn()
 		hierarchyMu.Lock()
 		hierarchyReadOnlySnap = nil
 		if len(hierarchyCache)+len(res) >= maxHierarchyCacheEntries {

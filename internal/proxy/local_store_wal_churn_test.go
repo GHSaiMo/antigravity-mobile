@@ -38,6 +38,7 @@ func resetHierarchyStoreForTest(t testing.TB) {
 
 	origRecheckCD := hierarchyRunningRecheckCooldown
 	origVisCD := visibilityMetaRefreshCooldown
+	origNowFn := hierarchyNowFn
 
 	t.Cleanup(func() {
 		hierarchyMu.Lock()
@@ -50,6 +51,7 @@ func resetHierarchyStoreForTest(t testing.TB) {
 		hierarchyMu.Unlock()
 		hierarchyRunningRecheckCooldown = origRecheckCD
 		visibilityMetaRefreshCooldown = origVisCD
+		hierarchyNowFn = origNowFn
 	})
 }
 
@@ -76,6 +78,21 @@ func TestHighFreqWALChurn_CoalescesAndThrottlesVisibilityAndHierarchyScans(t *te
 
 	hierarchyRunningRecheckCooldown = 120 * time.Millisecond
 	visibilityMetaRefreshCooldown = 120 * time.Millisecond
+
+	// Use a deterministic virtual clock so cooldown boundary assertions never flake
+	// under shared CI runner CPU starvation or slow os.WriteFile syscalls.
+	var clockMu sync.Mutex
+	curTime := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	hierarchyNowFn = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		curTime = curTime.Add(d)
+		clockMu.Unlock()
+	}
 
 	var (
 		scanCalls     atomic.Int32
@@ -180,7 +197,12 @@ func TestHighFreqWALChurn_CoalescesAndThrottlesVisibilityAndHierarchyScans(t *te
 
 	// 3. After cooldown elapses and WAL changes, visibility refresh picks up updated flags accurately.
 	phase.Store(2)
-	time.Sleep(140 * time.Millisecond)
+	advanceClock(60 * time.Millisecond)
+	_ = os.WriteFile(walPath, []byte("wal-visibility-still-in-cooldown-123"), 0o600)
+	if isHierarchyVisibilityRefreshDue(dbPath) {
+		t.Fatalf("expected isHierarchyVisibilityRefreshDue=false before cooldown elapses")
+	}
+	advanceClock(80 * time.Millisecond)
 	_ = os.WriteFile(walPath, []byte("wal-visibility-change-frame-abcdef"), 0o600)
 	if !isHierarchyVisibilityRefreshDue(dbPath) {
 		t.Fatalf("expected isHierarchyVisibilityRefreshDue=true after cooldown + WAL change")
@@ -189,10 +211,18 @@ func TestHighFreqWALChurn_CoalescesAndThrottlesVisibilityAndHierarchyScans(t *te
 	if refreshed["cli-hidden"].defaultCLIProject {
 		t.Fatalf("expected cli-hidden defaultCLIProject=false after cooldown refresh, got %+v", refreshed["cli-hidden"])
 	}
-	// Immediately after refresh, isHierarchyVisibilityRefreshDue must suppress further churn within cooldown.
+	// Immediately after refresh (and still within cooldown), isHierarchyVisibilityRefreshDue must suppress further churn.
 	_ = os.WriteFile(walPath, []byte("wal-immediate-churn-frame-zyxwvu"), 0o600)
 	if isHierarchyVisibilityRefreshDue(dbPath) {
 		t.Fatalf("expected isHierarchyVisibilityRefreshDue=false immediately within cooldown")
+	}
+	advanceClock(100 * time.Millisecond)
+	if isHierarchyVisibilityRefreshDue(dbPath) {
+		t.Fatalf("expected isHierarchyVisibilityRefreshDue=false while still inside cooldown")
+	}
+	advanceClock(30 * time.Millisecond)
+	if !isHierarchyVisibilityRefreshDue(dbPath) {
+		t.Fatalf("expected isHierarchyVisibilityRefreshDue=true once cooldown expires again")
 	}
 }
 
@@ -276,7 +306,16 @@ BEGIN;
 	sb.WriteString("COMMIT;\n")
 	runSQL(sb.String())
 
-	// Warm initial snapshot.
+	// Warm initial snapshot under a deterministic virtual clock so slow sqlite3 subprocess
+	// I/O on busy CI runners cannot accidentally push the 40-iteration loop past the 3s cooldown.
+	var clockMu sync.Mutex
+	curTime := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	hierarchyNowFn = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+
 	meta0 := snapshotLocalVisibilityMeta(dbPath)
 	if !meta0["22222222-2222-2222-2222-222222222222"].hiddenAlways {
 		t.Fatalf("expected hiddenAlways=true from raw_summary, got %+v", meta0["22222222-2222-2222-2222-222222222222"])
@@ -285,6 +324,9 @@ BEGIN;
 	// Simulate 40 rapid WAL writes + 40 pairs of visibility/hierarchy polls within cooldown.
 	beforeBytes := cockpit.PureSQLiteReadBytesTotal()
 	for i := 0; i < 40; i++ {
+		clockMu.Lock()
+		curTime = curTime.Add(10 * time.Millisecond)
+		clockMu.Unlock()
 		if i%5 == 0 {
 			runSQL("PRAGMA wal_autocheckpoint=0; INSERT INTO fts_noise(body) VALUES (randomblob(16384));")
 		}

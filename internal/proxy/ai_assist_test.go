@@ -4233,7 +4233,9 @@ func TestTitleTranslator_DiskAheadOfJetboxRaceSelfHealsAndProtectsManualRenames(
 	ClearNewestAnnotationCache()
 
 	oldDebounce := titleTranslateDebounce
-	titleTranslateDebounce = 120 * time.Millisecond
+	// Keep debounce well above Windows 15.6ms timer ticks + focus-watcher scan latency so
+	// Step 2's .pbtxt write is observed before manualRenameCID's auto-translate debounce fires.
+	titleTranslateDebounce = 400 * time.Millisecond
 	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
 
 	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
@@ -4361,17 +4363,56 @@ func TestTitleTranslator_DiskAheadOfJetboxRaceSelfHealsAndProtectsManualRenames(
 	if err := os.WriteFile(twoStepPath, []byte("title:\"Draft Raw Title\" last_user_view_time:{seconds:1797838900 nanos:0}\n"), 0o600); err != nil {
 		t.Fatalf("write two-step draft pbtxt: %v", err)
 	}
+	waitTentative := func(want map[string]string, label string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			p.titleTranslator.mu.Lock()
+			matched := true
+			for k, wantVal := range want {
+				if p.titleTranslator.tentativeDiskEdits[k] != wantVal {
+					matched = false
+					break
+				}
+			}
+			p.titleTranslator.mu.Unlock()
+			if matched {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		p.titleTranslator.mu.Lock()
+		got := map[string]string{}
+		for k, v := range p.titleTranslator.tentativeDiskEdits {
+			got[k] = v
+		}
+		handledSnap := map[string]bool{}
+		for k, v := range p.titleTranslator.handled {
+			handledSnap[k] = v
+		}
+		p.titleTranslator.mu.Unlock()
+		t.Fatalf("timed out waiting for tentativeDiskEdits (%s): want=%+v got=%+v handled=%+v", label, want, got, handledSnap)
+	}
+
 	manualPath := filepath.Join(annDir, manualRenameCID+".pbtxt")
 	if err := os.WriteFile(manualPath, []byte("title:\"My Custom English Name\" last_user_view_time:{seconds:1797838900 nanos:0}\n"), 0o600); err != nil {
 		t.Fatalf("write manual rename pbtxt: %v", err)
 	}
-	time.Sleep(55 * time.Millisecond)
+	waitTentative(map[string]string{
+		raceShortPromptCID: "Proxy Routing Availability Check",
+		raceTwoStepDiskCID: "Draft Raw Title",
+		manualRenameCID:    "My Custom English Name",
+	}, "initial .pbtxt writes")
 
 	// Second .pbtxt write for raceTwoStepDiskCID (still before Jetbox updates summary).
 	if err := os.WriteFile(twoStepPath, []byte("title:\"Fix Proxy Timeout\" last_user_view_time:{seconds:1797838901 nanos:0}\n"), 0o600); err != nil {
 		t.Fatalf("write two-step final pbtxt: %v", err)
 	}
-	time.Sleep(55 * time.Millisecond)
+	waitTentative(map[string]string{
+		raceShortPromptCID: "Proxy Routing Availability Check",
+		raceTwoStepDiskCID: "Fix Proxy Timeout",
+		manualRenameCID:    "My Custom English Name",
+	}, "second two-step .pbtxt write")
 
 	// Verify watcher recorded tentative disk edits rather than permanently poisoning ts.handled.
 	p.titleTranslator.mu.Lock()
@@ -4468,9 +4509,21 @@ func TestTitleTranslator_DiskAheadOfJetboxRaceSelfHealsAndProtectsManualRenames(
 	if err := os.WriteFile(inFlightPath, []byte("title:\"Renamed While Translating\" last_user_view_time:{seconds:1797838905 nanos:0}\n"), 0o600); err != nil {
 		t.Fatalf("write inflight rename pbtxt: %v", err)
 	}
-	time.Sleep(55 * time.Millisecond)
+	waitTentative(map[string]string{
+		inFlightRenameCID: "Renamed While Translating",
+	}, "in-flight manual rename")
 	releaseOnce.Do(func() { close(releaseInFlight) })
-	time.Sleep(220 * time.Millisecond)
+	inFlightDoneDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(inFlightDoneDeadline) {
+		p.titleTranslator.mu.Lock()
+		stillInFlight := p.titleTranslator.inFlightAuto[inFlightRenameCID]
+		p.titleTranslator.mu.Unlock()
+		if !stillInFlight {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
 
 	mu.Lock()
 	defer mu.Unlock()
