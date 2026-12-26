@@ -54,6 +54,7 @@ func (p *Proxy) invalidateProjectsListCacheOnly() {
 	p.cachedProjectsKey = ""
 	p.cachedProjectsList = nil
 	p.cachedProjectsAt = time.Time{}
+	p.cachedProjectsDiskFP = ""
 	p.projectsCacheMu.Unlock()
 }
 
@@ -144,25 +145,44 @@ func equalArchivedProjectSets(a, b map[string]bool) bool {
 	return true
 }
 
+func currentGeminiConfigDiskFP() string {
+	if snap := loadGeminiConfigSnapshot(); snap != nil {
+		return snap.baseFingerprint
+	}
+	return ""
+}
+
 // archivedProjectIDsAndSig returns the authoritative set of currently archived project IDs
 // together with a stable FNV-64a fingerprint (0 when no projects are archived).
 // It reconciles local ~/.gemini/config/projects/*.json, cached ReadProjects responses,
-// cached GetAllProjects snapshots, and immediate SetProjectArchived overrides by timestamp
-// without issuing any upstream RPCs or extra disk stat calls on hot paths.
+// cached GetAllProjects snapshots, and immediate SetProjectArchived overrides without issuing
+// upstream RPCs or re-parsing unchanged project JSON files (performing only a lightweight
+// directory stat check via loadGeminiConfigSnapshot so external Desktop writes take effect immediately).
 func (p *Proxy) archivedProjectIDsAndSig() (map[string]bool, uint64) {
+	return p.archivedProjectIDsAndSigWithSnap(loadGeminiConfigSnapshot())
+}
+
+func (p *Proxy) archivedProjectIDsAndSigWithSnap(snap *geminiConfigSnapshot) (map[string]bool, uint64) {
 	type archivedEntry struct {
 		archived bool
 		at       time.Time
 	}
 	stateByID := make(map[string]archivedEntry, 16)
+	var diskIDs map[string]bool
+	diskFP := ""
 
 	// 1. Local disk project configs (includes archived projects even if their folder was moved/deleted).
-	if snap := loadGeminiConfigSnapshot(); snap != nil {
+	if snap != nil {
+		diskFP = snap.baseFingerprint
+		if len(snap.projectCandidates) > 0 {
+			diskIDs = make(map[string]bool, len(snap.projectCandidates))
+		}
 		for _, cand := range snap.projectCandidates {
 			pid := strings.TrimSpace(cand.item.ID)
 			if pid == "" || pid == "outside-of-project" {
 				continue
 			}
+			diskIDs[pid] = true
 			var modAt time.Time
 			if cand.item.LastActive != nil {
 				modAt = *cand.item.LastActive
@@ -178,8 +198,10 @@ func (p *Proxy) archivedProjectIDsAndSig() (map[string]bool, uint64) {
 		readArchived := p.lastReadProjectsArchived
 		readRaw := p.lastReadProjectsResp
 		readAt := p.lastReadProjectsAt
+		readDiskFP := p.lastReadProjectsDiskFP
 		cachedList := p.cachedProjectsList
 		cachedAt := p.cachedProjectsAt
+		cachedDiskFP := p.cachedProjectsDiskFP
 		var overrides map[string]projectArchiveOverride
 		if len(p.projectArchiveOverrides) > 0 {
 			overrides = make(map[string]projectArchiveOverride, len(p.projectArchiveOverrides))
@@ -193,7 +215,11 @@ func (p *Proxy) archivedProjectIDsAndSig() (map[string]bool, uint64) {
 		if readArchived == nil && len(readRaw) > 0 {
 			readArchived = parseReadProjectsArchivedMap(readRaw)
 		}
+		diskChangedSinceRead := readDiskFP != "" && diskFP != "" && readDiskFP != diskFP
 		for pid, arch := range readArchived {
+			if diskIDs[pid] && diskChangedSinceRead {
+				continue
+			}
 			cur, exists := stateByID[pid]
 			if !exists || readAt.IsZero() || !readAt.Before(cur.at) {
 				at := readAt
@@ -204,9 +230,13 @@ func (p *Proxy) archivedProjectIDsAndSig() (map[string]bool, uint64) {
 			}
 		}
 
+		diskChangedSinceCache := cachedDiskFP != "" && diskFP != "" && cachedDiskFP != diskFP
 		for _, prj := range cachedList {
 			pid := strings.TrimSpace(prj.ID)
 			if pid == "" || pid == "outside-of-project" {
+				continue
+			}
+			if diskIDs[pid] && diskChangedSinceCache {
 				continue
 			}
 			cur, exists := stateByID[pid]
@@ -290,6 +320,7 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 
 	items, err := p.projectsFlights.do(cacheKey, func() ([]ProjectItem, error) {
 		buildStart := time.Now()
+		diskFPAtStart := currentGeminiConfigDiskFP()
 		res, buildErr := p.buildProjectsList(port, token)
 		if buildErr != nil {
 			return nil, buildErr
@@ -300,6 +331,7 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 		p.cachedProjectsKey = cacheKey
 		p.cachedProjectsList = cloneProjectItems(res)
 		p.cachedProjectsAt = time.Now()
+		p.cachedProjectsDiskFP = diskFPAtStart
 		for pid, ov := range p.projectArchiveOverrides {
 			if ov.at.Before(buildStart) {
 				delete(p.projectArchiveOverrides, pid)
@@ -888,6 +920,7 @@ func extractSidecarSourceInfo(sourceMeta map[string]interface{}) (sidecarID stri
 // (matching Antigravity desktop) with IsScheduledTask=true so mobile clients can filter them
 // independently and display a trailing alarm indicator.
 func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []string, sourceMetadata map[string]interface{}) resolvedWorkspaceInfo {
+	snap := loadGeminiConfigSnapshot()
 	cfgProjects := fetchProjectsFromGeminiConfig()
 	aliases := loadWorkspaceAliases()
 	sidecarByID, sidecarBySID := fetchSidecarProjectsInfo()
@@ -895,6 +928,7 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 	for pid := range sidecarByID {
 		sidecarIDs[pid] = true
 	}
+	archivedIDs, _ := p.archivedProjectIDsAndSigWithSnap(snap)
 
 	p.projectsCacheMu.RLock()
 	cachedReadResp := p.lastReadProjectsResp
@@ -965,6 +999,9 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 		if isPlaceholderID(id) {
 			return
 		}
+		// Reconcile against authoritative archived project state so immediate SetProjectArchived
+		// overrides or newer disk configs always govern active-vs-archived priority on shared folderUris.
+		effArchived := archivedIDs[id]
 		disp := strings.TrimSpace(name)
 		normURI := normalizeURI(uri)
 		cleanPath := ""
@@ -998,13 +1035,13 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 			}
 		}
 		if normURI != "" && disp != "" {
-			if cur, exists := byURI[normURI]; !exists || (cur.archived && !archived) {
-				byURI[normURI] = uriEntry{id: id, name: disp, archived: archived}
+			if cur, exists := byURI[normURI]; !exists || (cur.archived && !effArchived) {
+				byURI[normURI] = uriEntry{id: id, name: disp, archived: effArchived}
 			}
 		}
 		if cleanPath != "" && disp != "" {
-			if cur, exists := byPath[cleanPath]; !exists || (cur.archived && !archived) {
-				byPath[cleanPath] = uriEntry{id: id, name: disp, archived: archived}
+			if cur, exists := byPath[cleanPath]; !exists || (cur.archived && !effArchived) {
+				byPath[cleanPath] = uriEntry{id: id, name: disp, archived: effArchived}
 			}
 		}
 	}
@@ -1040,8 +1077,21 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 		}
 	}
 	for _, prj := range cachedProjects {
-		if (prj.IsCloud || prj.IsVirtual) && prj.ID != "" && prj.Name != "" {
-			register(prj.ID, prj.Name, "", "", prj.Archived)
+		if prj.ID != "" && prj.Name != "" && (prj.IsCloud || prj.IsVirtual || prj.URI != "" || prj.Path != "") {
+			register(prj.ID, prj.Name, prj.URI, prj.Path, prj.Archived)
+		}
+	}
+	// Register archived disk project configs even when their local directory was deleted/moved
+	// (fetchProjectsFromGeminiConfig skips missing directories), so legacy unassigned sessions
+	// referencing only workspaceUris still resolve to their archived project without displacing
+	// any active project on the same URI/path.
+	if snap != nil && len(archivedIDs) > 0 {
+		for _, cand := range snap.projectCandidates {
+			pid := strings.TrimSpace(cand.item.ID)
+			if pid == "" || !archivedIDs[pid] {
+				continue
+			}
+			register(pid, cand.item.Name, cand.item.URI, cand.item.Path, true)
 		}
 	}
 

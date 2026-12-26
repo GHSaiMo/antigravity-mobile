@@ -315,10 +315,12 @@ type Proxy struct {
 	projectsCacheMu          sync.RWMutex
 	lastReadProjectsResp     []byte
 	lastReadProjectsAt       time.Time
+	lastReadProjectsDiskFP   string
 	lastReadProjectsArchived map[string]bool
 	cachedProjectsKey        string
 	cachedProjectsList       []ProjectItem
 	cachedProjectsAt         time.Time
+	cachedProjectsDiskFP     string
 	projectArchiveOverrides  map[string]projectArchiveOverride
 	projectsFlights          flightGroup[[]ProjectItem]
 

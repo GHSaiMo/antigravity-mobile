@@ -193,7 +193,7 @@ func (c *enrichedListCache) sweepExpired(now time.Time) int {
 			continue
 		}
 		ttl := perIDEnrichedActiveTTL
-		if v.isArchived {
+		if v.isArchived || v.isProjectArchived {
 			ttl = perIDEnrichedArchivedTTL
 		}
 		if now.Sub(v.cachedAt) >= ttl {

@@ -409,6 +409,7 @@ final class DemoGateway: @unchecked Sendable {
         taskLogs = [:]
         mcpServers = []
         skills = []
+        archivedProjectIds = []
         nextSwarmSeq = 10
         lock.unlock()
         seed()

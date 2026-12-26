@@ -1063,6 +1063,7 @@ public extension Notification.Name {
     static let startGatewayUpgradeAgentSession = Notification.Name("startGatewayUpgradeAgentSession")
     static let gatewaySelfUpdateReconnected = Notification.Name("gatewaySelfUpdateReconnected")
     static let openAccountQuotaSheet = Notification.Name("openAccountQuotaSheet")
+    static let projectArchiveStateChanged = Notification.Name("multigravity.projectArchiveStateChanged")
 }
 
 public struct GlobalBackgroundTaskItem: Codable, Sendable, Identifiable, Equatable {

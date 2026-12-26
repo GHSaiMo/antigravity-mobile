@@ -897,6 +897,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					if hit.filteredOut {
 						continue
 					}
+					if hit.isProjectArchived {
+						archivedProjectCascadeIDs[id] = true
+					}
 					if hit.isArchived {
 						if excludeArchived {
 							archivedCount++
@@ -912,7 +915,6 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 							continue
 						}
 					} else if hit.isProjectArchived {
-						archivedProjectCascadeIDs[id] = true
 						if hideProjectArchived {
 							continue
 						}
@@ -1214,6 +1216,47 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				archivedCount++
 			}
 			if excludeArchived {
+				// Record archived-project membership before early exit so side-question children
+				// of an individually archived parent inside an archived project do not leak.
+				if len(archivedProjectIDs) > 0 {
+					effAnnPID := ""
+					if annMap, ok := s["annotations"].(map[string]interface{}); ok && annMap != nil {
+						if rawAnnPID, ok := annMap["projectId"].(string); ok {
+							effAnnPID = strings.TrimSpace(rawAnnPID)
+						}
+					}
+					if effAnnPID == "" && !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) && !isRemoteControlMirrorSummary(s) {
+						effAnnPID = annFields.projectID
+					}
+					if effAnnPID != "outside-of-project" {
+						effPID := effAnnPID
+						var srcMeta map[string]interface{}
+						if m, _ := s["trajectoryMetadata"].(map[string]interface{}); m != nil {
+							srcMeta, _ = m["sourceMetadata"].(map[string]interface{})
+							if effPID == "" {
+								if mp, _ := m["projectId"].(string); strings.TrimSpace(mp) != "outside-of-project" {
+									effPID = strings.TrimSpace(mp)
+								}
+							}
+						}
+						if effPID == "" || isSidecarProjectID(effPID) {
+							if wsURIs := extractSummaryWorkspaceURIsFast(s); len(wsURIs) > 0 {
+								wsRes := resolveWorkspace(effPID, wsURIs, srcMeta)
+								if !wsRes.IsScheduledTask {
+									if wsRes.ProjectID != "" {
+										effPID = wsRes.ProjectID
+									} else if effPID == "" {
+										effPID = lazyMatchProjectID(wsURIs)
+									}
+								}
+							}
+						}
+						if effPID != "" && effPID != "outside-of-project" && archivedProjectIDs[effPID] {
+							archivedProjectCascadeIDs[id] = true
+							dirtyProjectArchived[id] = true
+						}
+					}
+				}
 				delete(summaries, id)
 				continue
 			}
@@ -2155,8 +2198,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 						rawHash:   dirtyRawHashes[id],
 						enrichSig: enrichSig,
 					},
-					isArchived: true,
-					cachedAt:   canonicalNow,
+					isArchived:        true,
+					isProjectArchived: dirtyProjectArchived[id],
+					cachedAt:          canonicalNow,
 				})
 			}
 		}
@@ -2164,6 +2208,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	if hideProjectArchived {
 		for id := range dirtyProjectArchived {
 			if _, inOut := summaries[id]; inOut {
+				continue
+			}
+			if excludeArchived && dirtyArchived[id] {
 				continue
 			}
 			if enrichSig, hasSig := dirtyEnrichSigs[id]; hasSig {
