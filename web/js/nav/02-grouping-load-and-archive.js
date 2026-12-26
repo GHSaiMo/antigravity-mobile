@@ -19,6 +19,9 @@ window.setGroupByWorkspace = setGroupByWorkspace;
 function isWsFolderCollapsed(folderKey) {
   if (!folderKey) return false;
   if (showArchivedOnly || activeStatusFilter !== "all") return false;
+  if (isPinnedConvsSectionKey(folderKey)) {
+    return isPinnedConvsSectionCollapsed();
+  }
   const colSet = new Set(gatewayOrderState.collapsedFolderIds || []);
   const expSet = new Set(gatewayOrderState.expandedFolderIds || []);
   const pinSet = new Set(gatewayOrderState.pinnedFolderIds || []);
@@ -31,6 +34,11 @@ function isWsFolderCollapsed(folderKey) {
 
 function setWsFolderCollapsed(folderKey, collapsed) {
   if (!folderKey) return;
+  if (isPinnedConvsSectionKey(folderKey)) {
+    setPinnedConvsSectionCollapsed(collapsed);
+    if (collapsed) expandedOverflowWsFolders.delete(folderKey);
+    return;
+  }
   const expSet = new Set(gatewayOrderState.expandedFolderIds || []);
   const colSet = new Set(gatewayOrderState.collapsedFolderIds || []);
   if (collapsed) {
@@ -50,7 +58,7 @@ function setWsFolderCollapsed(folderKey, collapsed) {
 }
 
 function setAllWsFoldersCollapsed(allFolderKeys, collapsed) {
-  const keys = Array.from(new Set((allFolderKeys || []).filter(Boolean)));
+  const keys = Array.from(new Set((allFolderKeys || []).filter((k) => Boolean(k) && !isPinnedConvsSectionKey(k))));
   if (collapsed) {
     gatewayOrderState.expandedFolderIds = [];
     gatewayOrderState.collapsedFolderIds = Array.from(new Set([

@@ -1160,3 +1160,277 @@ func TestV139Regression_OrphanDesktopPromotedSideQuestionClearsIsSideQuestionMon
 		t.Fatalf("orphan promoted cascade regressed back to isSideQuestion=true after step advancement: %+v", itemAfter)
 	}
 }
+
+func TestDesktopNonCLISessionsInDefaultCLIProjectRemainVisible(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+
+	// Unit matrix for isDefaultCLISessionWithOverrides: non-CLI sessions must never be fabricated into hidden CLI entries.
+	if isDefaultCLISessionWithOverrides(false, false, "", "", defaultCLIProjectID) {
+		t.Fatalf("isDefaultCLISessionWithOverrides(false, false, ..., default-cli-project) must be false")
+	}
+	if !isDefaultCLISessionWithOverrides(false, true, "", "", defaultCLIProjectID) {
+		t.Fatalf("isDefaultCLISessionWithOverrides(false, true, ..., default-cli-project) must remain true")
+	}
+	if isDefaultCLISessionWithOverrides(false, true, "", "", "proj-real") {
+		t.Fatalf("isDefaultCLISessionWithOverrides(false, true, ..., proj-real) must clear stale SQLite CLI flag")
+	}
+	if isDefaultCLISessionWithOverrides(true, true, "outside-of-project", "", defaultCLIProjectID) {
+		t.Fatalf("isDefaultCLISessionWithOverrides with annotations.projectId=outside-of-project must be false")
+	}
+
+	home := testutil.TempHome(t)
+	desktopDir := filepath.Join(home, ".gemini", "antigravity")
+	convDir := filepath.Join(desktopDir, "conversations")
+	annDir := filepath.Join(desktopDir, "annotations")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatalf("mkdir conversations: %v", err)
+	}
+	if err := os.MkdirAll(annDir, 0o755); err != nil {
+		t.Fatalf("mkdir annotations: %v", err)
+	}
+
+	hierarchyMu.Lock()
+	clear(hierarchyCache)
+	hierarchyDBStamp = ""
+	clear(hierarchyDBStampByPath)
+	hierarchyMu.Unlock()
+
+	idDesktopPinned := "d2380001-1111-1111-1111-111111111111"
+	idDesktopArchived := "d2380002-2222-2222-2222-222222222222"
+	idCLIHidden := "d2380003-3333-3333-3333-333333333333"
+	idOutsidePinned := "d2380004-4444-4444-4444-444444444444"
+
+	blob := make([]byte, 64*1024)
+	for _, id := range []string{idDesktopPinned, idDesktopArchived, idCLIHidden, idOutsidePinned} {
+		if err := os.WriteFile(filepath.Join(convDir, id+".db"), blob, 0o600); err != nil {
+			t.Fatalf("write %s.db: %v", id, err)
+		}
+	}
+	// Single-line .pbtxt matching Windows Antigravity Desktop output (issue #238).
+	if err := os.WriteFile(filepath.Join(annDir, idDesktopPinned+".pbtxt"), []byte(`title:"Desktop Pinned In Default" pinned:true`), 0o600); err != nil {
+		t.Fatalf("write pbtxt: %v", err)
+	}
+
+	dbPath := filepath.Join(desktopDir, "conversation_summaries.db")
+	sql := fmt.Sprintf(`
+CREATE TABLE conversation_summaries (
+	conversation_id TEXT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	preview TEXT NOT NULL DEFAULT '',
+	step_count INTEGER NOT NULL DEFAULT 0,
+	last_modified_time DATETIME NOT NULL,
+	workspace_uris TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '',
+	project_id TEXT NOT NULL DEFAULT '',
+	agent_name TEXT NOT NULL DEFAULT '',
+	parent_conversation_id TEXT NOT NULL DEFAULT '',
+	nesting_depth INTEGER NOT NULL DEFAULT 0,
+	raw_summary BLOB
+);
+INSERT INTO conversation_summaries VALUES ('%s', 'Desktop Pinned In Default', 'needle238', 8, '2026-12-26T08:00:00Z', '', 'IDLE', '', 'default-cli-project', '', '', 0, NULL);
+INSERT INTO conversation_summaries VALUES ('%s', 'Desktop Archived In Default', 'needle238', 5, '2026-12-26T07:00:00Z', '', 'IDLE', '', 'default-cli-project', '', '', 0, NULL);
+INSERT INTO conversation_summaries VALUES ('%s', 'True CLI Task', 'needle238', 2, '2026-12-26T06:00:00Z', '', 'IDLE', 'CORTEX_TRAJECTORY_SOURCE_CLI', 'default-cli-project', '', '', 0, NULL);
+INSERT INTO conversation_summaries VALUES ('%s', 'Outside Pinned', 'needle238', 4, '2026-12-26T05:00:00Z', '', 'IDLE', '', 'outside-of-project', '', '', 0, NULL);
+`, idDesktopPinned, idDesktopArchived, idCLIHidden, idOutsidePinned)
+	if out, err := exec.Command(sqliteBin, dbPath, sql).CombinedOutput(); err != nil {
+		t.Fatalf("seed db: %v (%s)", err, string(out))
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	upstreamSummaries := map[string]interface{}{
+		idDesktopPinned: map[string]interface{}{
+			"summary":          "Desktop Pinned In Default",
+			"stepCount":        8,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"annotations":      map[string]interface{}{"pinned": true},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "default-cli-project",
+			},
+		},
+		idDesktopArchived: map[string]interface{}{
+			"summary":          "Desktop Archived In Default",
+			"stepCount":        5,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"annotations":      map[string]interface{}{"archived": true},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "default-cli-project",
+			},
+		},
+		idCLIHidden: map[string]interface{}{
+			"summary":          "True CLI Task",
+			"stepCount":        2,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"source":           "CORTEX_TRAJECTORY_SOURCE_CLI",
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "default-cli-project",
+			},
+		},
+		idOutsidePinned: map[string]interface{}{
+			"summary":          "Outside Pinned",
+			"stepCount":        4,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"annotations":      map[string]interface{}{"pinned": true},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "outside-of-project",
+			},
+		},
+	}
+
+	var mu sync.Mutex
+	var loadedIDs []string
+	p := newFakeTypedLSProxy(t, inspector.InstanceInfo{
+		IsCLI:      false,
+		AppDataDir: desktopDir,
+	}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/LoadTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			loadedIDs = append(loadedIDs, body.CascadeID)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": upstreamSummaries})
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"projectIds": []string{"default-cli-project"}})
+		case strings.HasSuffix(r.URL.Path, "/ReadProjects"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"projects": []map[string]interface{}{
+					{"id": "default-cli-project", "name": "CLI Project"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// 1. Historical preload must include Desktop non-CLI default-cli-project sessions and still skip CLI-sourced ones.
+	port, token := p.ActiveUpstream()
+	if err := p.syncHistoricalTrajectories(port, token, false); err != nil {
+		t.Fatalf("syncHistoricalTrajectories: %v", err)
+	}
+	mu.Lock()
+	loadedSet := make(map[string]bool, len(loadedIDs))
+	for _, cid := range loadedIDs {
+		loadedSet[cid] = true
+	}
+	mu.Unlock()
+	if !loadedSet[idDesktopPinned] || !loadedSet[idDesktopArchived] || !loadedSet[idOutsidePinned] {
+		t.Fatalf("syncHistoricalTrajectories missed Desktop default-cli-project sessions, loaded=%v", loadedIDs)
+	}
+	if loadedSet[idCLIHidden] {
+		t.Fatalf("syncHistoricalTrajectories unexpectedly loaded CLI-sourced default-cli-project task: %v", loadedIDs)
+	}
+
+	// 2. GetAllCascadeTrajectories must keep Desktop default-cli-project pinned session & hide CLI-sourced one.
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode listResp: %v", err)
+	}
+	if _, ok := listResp.TrajectorySummaries[idDesktopPinned]; !ok {
+		t.Fatalf("Desktop non-CLI pinned session in default-cli-project was hidden")
+	}
+	if _, ok := listResp.TrajectorySummaries[idOutsidePinned]; !ok {
+		t.Fatalf("Outside pinned session was hidden")
+	}
+	if _, ok := listResp.TrajectorySummaries[idCLIHidden]; ok {
+		t.Fatalf("CLI-sourced default-cli-project task leaked into Desktop list")
+	}
+
+	// 3. GatewaySummary & Watcher must count/preserve idDesktopPinned (2 active: idDesktopPinned + idOutsidePinned).
+	if gs := p.computeGatewaySummary(context.Background(), true); gs == nil || gs.TotalActive != 2 {
+		t.Fatalf("computeGatewaySummary TotalActive = %+v, want 2", gs)
+	}
+	watcherSnap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot: %v", err)
+	}
+	if _, ok := watcherSnap.Summaries[idDesktopPinned]; !ok {
+		t.Fatalf("watcher snapshot dropped Desktop non-CLI default-cli-project session")
+	}
+	if _, ok := watcherSnap.Summaries[idCLIHidden]; ok {
+		t.Fatalf("watcher snapshot leaked CLI-sourced default-cli-project session")
+	}
+
+	// 4. GetProjects must retain default-cli-project with count >= 2 (non-CLI visible sessions), not drop it.
+	projects, err := p.GetProjects()
+	if err != nil {
+		t.Fatalf("GetProjects: %v", err)
+	}
+	foundDefaultProj := false
+	for _, prj := range projects {
+		if prj.ID == defaultCLIProjectID {
+			foundDefaultProj = true
+			if prj.SessionCount < 2 {
+				t.Fatalf("default-cli-project SessionCount = %d, want >= 2", prj.SessionCount)
+			}
+		}
+	}
+	if !foundDefaultProj {
+		t.Fatalf("GetProjects dropped default-cli-project despite visible Desktop non-CLI sessions: %+v", projects)
+	}
+
+	// 5. Search filtering must preserve Desktop non-CLI default-cli-project hits and still hide CLI-sourced hits.
+	filteredSearch := p.filterHiddenSearchResults(context.Background(), []ConversationSearchResult{
+		{CascadeID: idDesktopPinned, Title: "Desktop Pinned In Default"},
+		{CascadeID: idCLIHidden, Title: "True CLI Task"},
+		{CascadeID: idOutsidePinned, Title: "Outside Pinned"},
+	})
+	searchSet := make(map[string]bool, len(filteredSearch))
+	for _, item := range filteredSearch {
+		searchSet[item.CascadeID] = true
+	}
+	if !searchSet[idDesktopPinned] || !searchSet[idOutsidePinned] {
+		t.Fatalf("filterHiddenSearchResults dropped Desktop non-CLI default-cli-project hit: %+v", filteredSearch)
+	}
+	if searchSet[idCLIHidden] {
+		t.Fatalf("filterHiddenSearchResults leaked CLI-sourced default-cli-project hit: %+v", filteredSearch)
+	}
+
+	// 6. Archived endpoint must preserve archived Desktop non-CLI default-cli-project session.
+	archReq := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0", nil)
+	archRec := httptest.NewRecorder()
+	p.HandleGetArchivedConversations(archRec, archReq)
+	if archRec.Code != http.StatusOK {
+		t.Fatalf("archived status=%d body=%s", archRec.Code, archRec.Body.String())
+	}
+	var archResp struct {
+		Total      int      `json:"total"`
+		OrderedIDs []string `json:"orderedIds"`
+	}
+	if err := json.Unmarshal(archRec.Body.Bytes(), &archResp); err != nil {
+		t.Fatalf("decode archResp: %v", err)
+	}
+	if archResp.Total != 1 || len(archResp.OrderedIDs) != 1 || archResp.OrderedIDs[0] != idDesktopArchived {
+		t.Fatalf("archived endpoint resp = %+v, want only [%s]", archResp, idDesktopArchived)
+	}
+
+	// 7. Single-line .pbtxt (pinned:true) must parse cleanly for disk annotation reads.
+	annFields := readAnnotationFieldsInDirs([]string{desktopDir}, idDesktopPinned)
+	if !annFields.hasPinned || !annFields.pinned {
+		t.Fatalf("readAnnotationFieldsInDirs failed on single-line pbtxt: %+v", annFields)
+	}
+}
