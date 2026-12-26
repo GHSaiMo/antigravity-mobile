@@ -1229,6 +1229,7 @@ func TestRelayServer_MaxRequestBodyLimit(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for tunnel connect")
 	}
+	waitForTenantTunnelReady(t, srv, "default", domain)
 
 	// 1. Known Content-Length > 4096 rejected immediately with 413 without hitting backend
 	big := bytes.Repeat([]byte("a"), 8192)
@@ -1377,6 +1378,7 @@ func TestRelayServer_PerSIDRateLimitSoftThrottleAndHardCap(t *testing.T) {
 			cancel()
 			t.Fatalf("timed out waiting for client connect")
 		}
+		waitForTenantTunnelReady(t, srv, "default", domain)
 		return cl, cancel
 	}
 
@@ -1455,6 +1457,10 @@ func TestRelayServer_PerSIDRateLimitSoftThrottleAndHardCap(t *testing.T) {
 	// 4. Reconnecting the same SID must NOT reset 24h hard quota!
 	cl1.Stop()
 	cancel1()
+	disconnectDeadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(disconnectDeadline) && srv.ActiveTunnels() > 0 {
+		time.Sleep(15 * time.Millisecond)
+	}
 	cl2, cancel2 := startClient()
 	defer func() {
 		cl2.Stop()
@@ -1882,6 +1888,7 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timeout waiting for relay tunnel connect")
 	}
+	waitForTenantTunnelReady(t, srv, "default", "r-a1b2c3d4.tw2.multigravity.app")
 
 	// Attacker IP opens 2 slow streams (reaches per-IP cap of 2).
 	var wg sync.WaitGroup
@@ -2289,6 +2296,7 @@ func TestRelayHealthzDistinguishesActiveVsHistoricalThrottled(t *testing.T) {
 		cancel()
 		t.Fatalf("timeout connecting tunnel")
 	}
+	waitForTenantTunnelReady(t, srv, "default", "r-cccc3333.la1.multigravity.app")
 
 	req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/blob", nil)
 	req.Host = "r-cccc3333.la1.multigravity.app"
