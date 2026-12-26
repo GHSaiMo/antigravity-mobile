@@ -668,8 +668,9 @@ func queryHKCURunValue(valueName string) (string, bool) {
 	}
 	defer syscall.RegCloseKey(hKey)
 
+	const maxHKCURunValueBytes = 64 * 1024
 	var valType, bufLen uint32
-	if err := syscall.RegQueryValueEx(hKey, namePtr, nil, &valType, nil, &bufLen); err != nil || bufLen == 0 {
+	if err := syscall.RegQueryValueEx(hKey, namePtr, nil, &valType, nil, &bufLen); err != nil || bufLen == 0 || bufLen > maxHKCURunValueBytes {
 		return "", false
 	}
 	if valType != syscall.REG_SZ && valType != syscall.REG_EXPAND_SZ {
@@ -680,7 +681,14 @@ func queryHKCURunValue(valueName string) (string, bool) {
 	if err := syscall.RegQueryValueEx(hKey, namePtr, nil, &valType, (*byte)(unsafe.Pointer(&buf[0])), &bufLen); err != nil {
 		return "", false
 	}
-	val := strings.TrimSpace(syscall.UTF16ToString(buf))
+	if valType != syscall.REG_SZ && valType != syscall.REG_EXPAND_SZ {
+		return "", false
+	}
+	n := int(bufLen / 2)
+	if n > len(buf) {
+		n = len(buf)
+	}
+	val := strings.TrimSpace(syscall.UTF16ToString(buf[:n]))
 	return val, val != ""
 }
 

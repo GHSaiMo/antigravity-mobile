@@ -734,8 +734,14 @@ func (c *APNsRelayClient) doRelayOnce(ctx context.Context, endpoint string, body
 	if parsed.Status == 0 {
 		parsed.Status = resp.StatusCode
 	}
+	if parsed.Error != "" {
+		parsed.Error = truncateString(SanitizePushText(strings.TrimSpace(parsed.Error)), 240)
+	}
+	if parsed.Reason != "" {
+		parsed.Reason = truncateString(SanitizePushText(strings.TrimSpace(parsed.Reason)), 240)
+	}
 	if parsed.Error == "" && resp.StatusCode >= 500 {
-		parsed.Error = strings.TrimSpace(string(respBody))
+		parsed.Error = truncateString(SanitizePushText(strings.TrimSpace(string(respBody))), 240)
 	}
 	return &parsed, resp, nil
 }

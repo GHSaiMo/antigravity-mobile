@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -203,8 +204,13 @@ func scanSlashUsageUnlocked(dirs []string, prevMeta map[string]slashUsageFileEnt
 
 	updated := make(map[string]slashUsageFileEntry)
 	seenPaths := make(map[string]bool)
-	scanned := 0
 
+	type dbCandidate struct {
+		path    string
+		size    int64
+		modNano int64
+	}
+	var candidates []dbCandidate
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -214,43 +220,58 @@ func scanSlashUsageUnlocked(dirs []string, prevMeta map[string]slashUsageFileEnt
 			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".db") {
 				continue
 			}
-			if scanned >= maxSlashUsageFiles {
-				break
-			}
-			scanned++
-			dbPath := filepath.Join(dir, ent.Name())
-			seenPaths[dbPath] = true
-
 			info, err := ent.Info()
 			if err != nil || info.Size() < 100 {
 				continue
 			}
-			var walSize, walMod int64
-			if walInfo, wErr := os.Stat(dbPath + "-wal"); wErr == nil {
-				walSize = walInfo.Size()
-				walMod = walInfo.ModTime().UnixNano()
-			}
-
-			modNano := info.ModTime().UnixNano()
-			if prev, ok := prevMeta[dbPath]; ok &&
-				prev.size == info.Size() &&
-				prev.modNano == modNano &&
-				prev.walSize == walSize &&
-				prev.walMod == walMod {
-				continue
-			}
-
-			counts, err := readUserStepSlashUsagePureGo(dbPath)
-			if err != nil {
-				continue
-			}
-			updated[dbPath] = slashUsageFileEntry{
+			candidates = append(candidates, dbCandidate{
+				path:    filepath.Join(dir, ent.Name()),
 				size:    info.Size(),
-				modNano: modNano,
-				walSize: walSize,
-				walMod:  walMod,
-				counts:  counts,
-			}
+				modNano: info.ModTime().UnixNano(),
+			})
+		}
+	}
+
+	// Sort newest-first so the 400-file cap always keeps the most recently active conversations
+	// rather than dropping newer UUIDs that sort later alphabetically.
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].modNano != candidates[j].modNano {
+			return candidates[i].modNano > candidates[j].modNano
+		}
+		return candidates[i].path < candidates[j].path
+	})
+	if len(candidates) > maxSlashUsageFiles {
+		candidates = candidates[:maxSlashUsageFiles]
+	}
+
+	for _, cand := range candidates {
+		dbPath := cand.path
+		seenPaths[dbPath] = true
+
+		var walSize, walMod int64
+		if walInfo, wErr := os.Stat(dbPath + "-wal"); wErr == nil {
+			walSize = walInfo.Size()
+			walMod = walInfo.ModTime().UnixNano()
+		}
+
+		if prev, ok := prevMeta[dbPath]; ok &&
+			prev.size == cand.size &&
+			prev.modNano == cand.modNano &&
+			prev.walSize == walSize &&
+			prev.walMod == walMod {
+			continue
+		}
+
+		counts, err := readUserStepSlashUsagePureGo(dbPath)
+		if err != nil {
+			continue
+		}
+		updated[dbPath] = slashUsageFileEntry{
+			size:    cand.size,
+			modNano: cand.modNano,
+			walSize: walSize,
+			walMod:  walMod,
+			counts:  counts,
 		}
 	}
 

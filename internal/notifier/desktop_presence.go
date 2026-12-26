@@ -32,6 +32,24 @@ const (
 	presenceCacheTTL                   = 3 * time.Second
 )
 
+// computeWindowsIdleMs calculates elapsed idle milliseconds from 32-bit Win32 tick counters,
+// clamping negative clock skew (where dwTime momentarily sits ahead of GetTickCount64) to 0
+// instead of underflowing to ~49.7 days.
+func computeWindowsIdleMs(nowTick32, lastInputTick32 uint32) uint32 {
+	diff := nowTick32 - lastInputTick32
+	if diff > 0x80000000 {
+		return 0
+	}
+	return diff
+}
+
+func validWindowsPathBufSize(size uint32, bufLen int) (int, bool) {
+	if size == 0 || bufLen <= 0 || uint64(size) > uint64(bufLen) {
+		return 0, false
+	}
+	return int(size), true
+}
+
 // DesktopPresenceSnapshot captures whether the host desktop currently has an active,
 // unlocked local user session, how long keyboard/mouse input has been idle, and
 // (on supported desktop OSes) whether Antigravity Desktop is currently the frontmost app.

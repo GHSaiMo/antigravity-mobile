@@ -28,6 +28,7 @@ const (
 	webhookMaxConcurrency  = 8
 	webhookRetryBackoff    = 350 * time.Millisecond
 	webhookMaxRespBodySize = 64 * 1024
+	maxWebhookCandidateIPs = 6
 )
 
 // WebhookDispatcherOptions configures port guards and optional test hooks for WebhookDispatcher.
@@ -690,17 +691,70 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 		CheckRedirect: d.client.CheckRedirect,
 	}
 
+	totalTimeout := d.client.Timeout
+	if totalTimeout <= 0 {
+		totalTimeout = webhookHTTPTimeout
+	}
+	sharedCtx, sharedCancel := context.WithTimeout(req.Context(), totalTimeout)
+	transferredCancel := false
+	defer func() {
+		if !transferredCancel {
+			sharedCancel()
+		}
+	}()
+
+	if len(candidateIPs) > maxWebhookCandidateIPs {
+		candidateIPs = candidateIPs[:maxWebhookCandidateIPs]
+	}
+
 	isHTTPForwardProxy := strings.EqualFold(proxyURL.Scheme, "http") || strings.EqualFold(proxyURL.Scheme, "https")
 	var lastErr error
 	for idx, pinnedIP := range candidateIPs {
-		cloned := req.Clone(req.Context())
+		if sharedCtx.Err() != nil {
+			if lastErr == nil {
+				lastErr = sharedCtx.Err()
+			}
+			break
+		}
+		attemptCtx := sharedCtx
+		var attemptCancel context.CancelFunc
+		if len(candidateIPs) > 1 {
+			remaining := len(candidateIPs) - idx
+			if deadline, ok := sharedCtx.Deadline(); ok {
+				remDur := time.Until(deadline)
+				if remDur <= 0 {
+					if lastErr == nil {
+						lastErr = context.DeadlineExceeded
+					}
+					break
+				}
+				perAttempt := remDur
+				if remaining > 1 {
+					perAttempt = remDur / time.Duration(remaining)
+					if perAttempt < 2*time.Second && remDur > 2*time.Second {
+						perAttempt = 2 * time.Second
+					}
+					if perAttempt > 4*time.Second {
+						perAttempt = 4 * time.Second
+					}
+				}
+				attemptCtx, attemptCancel = context.WithTimeout(sharedCtx, perAttempt)
+			}
+		}
+		cloned := req.Clone(attemptCtx)
 		if idx > 0 {
 			if req.Body != nil && req.Body != http.NoBody {
 				if req.GetBody == nil {
+					if attemptCancel != nil {
+						attemptCancel()
+					}
 					break
 				}
 				bodyCopy, bodyErr := req.GetBody()
 				if bodyErr != nil {
+					if attemptCancel != nil {
+						attemptCancel()
+					}
 					return nil, bodyErr
 				}
 				cloned.Body = bodyCopy
@@ -723,14 +777,40 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 		}
 		resp, doErr := proxiedClient.Do(cloned)
 		if doErr == nil {
+			transferredCancel = true
+			resp.Body = &cancelOnCloseReadCloser{
+				ReadCloser: resp.Body,
+				cancel: func() {
+					if attemptCancel != nil {
+						attemptCancel()
+					}
+					sharedCancel()
+				},
+			}
 			return resp, nil
 		}
+		if attemptCancel != nil {
+			attemptCancel()
+		}
 		lastErr = doErr
-		if req.Context().Err() != nil || strings.Contains(strings.ToLower(doErr.Error()), "redirect") {
+		if sharedCtx.Err() != nil || strings.Contains(strings.ToLower(doErr.Error()), "redirect") {
 			break
 		}
 	}
 	return nil, lastErr
+}
+
+type cancelOnCloseReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnCloseReadCloser) Close() error {
+	err := c.ReadCloser.Close()
+	if c.cancel != nil {
+		c.cancel()
+	}
+	return err
 }
 
 func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {

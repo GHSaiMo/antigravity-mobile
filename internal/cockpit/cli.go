@@ -295,8 +295,8 @@ func runCockpitStatusIO(out, errOut io.Writer) {
 		}
 		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.or_simply_run_mgy_cockpit_to_launch_th"))
 	} else {
-		// Try verifying endpoint
-		if err := QueryReport(reportPort, reportToken); err == nil {
+		// Try verifying endpoint (verify Cockpit Tools owns the port before sending report_token)
+		if err := verifyAndQueryReport(reportPort, reportToken); err == nil {
 			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.everything_looks_great_http_report_ser"))
 		} else {
 			i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli.http_report_service_returned_an_error", "p1", err))
@@ -375,7 +375,7 @@ func runCockpitTokenCmd(args []string) {
 			fmt.Println(i18n.SanitizeCLI(i18n.Cat("cli.cockpit.cli.waiting_for_service_port_to_become_rea")))
 			if waitForPortListening(port, 6*time.Second) {
 				fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.cockpit.cli.cockpit_tools_restarted_port_p1_is_now", "p1", port)))
-				if qErr := QueryReport(port, token); qErr == nil {
+				if qErr := verifyAndQueryReport(port, token); qErr == nil {
 					fmt.Println(i18n.SanitizeCLI(i18n.Cat("cli.cockpit.cli.http_report_connectivity_verified_http")))
 				}
 			} else {
@@ -438,7 +438,7 @@ func runCockpitRestartCmd() {
 	if waitForPortListening(port, 7*time.Second) {
 		fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.cockpit.cli.cockpit_tools_started_port_p1_is_liste", "p1", port)))
 		if cfg != nil && cfg.ReportToken != "" && cfg.ReportToken != "change-this-token" {
-			if qErr := QueryReport(port, cfg.ReportToken); qErr == nil {
+			if qErr := verifyAndQueryReport(port, cfg.ReportToken); qErr == nil {
 				fmt.Println(i18n.SanitizeCLI(i18n.Cat("cli.cockpit.cli.http_report_service_connectivity_verif")))
 			}
 		}
@@ -466,7 +466,7 @@ func runCockpitTestCmd() {
 
 	fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.cockpit.cli.testing_connection_http_127_0_0_1_p1_r", "p1", port, "p2", redactTokenDisplay(token))))
 	start := time.Now()
-	err = QueryReport(port, token)
+	err = verifyAndQueryReport(port, token)
 	if err != nil {
 		i18n.CLIPrint(os.Stderr, i18n.CatKV("cli.cockpit.cli.test_failed_p1", "p1", err))
 		if strings.Contains(err.Error(), "connection refused") || !IsCockpitListening(port, time.Second) {
@@ -745,7 +745,7 @@ func runCockpitInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 				i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli.port_127_0_0_1_p1_is_up_and_accepting", "p1", checkPort))
 				if targetEnabled {
 					i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.verifying_http_report_connectivity"))
-					if err := QueryReport(targetPort, targetToken); err == nil {
+					if err := verifyAndQueryReport(targetPort, targetToken); err == nil {
 						i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.http_report_endpoint_verified_http_200"))
 					} else {
 						i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli.connected_to_endpoint_query_response_p", "p1", err))
@@ -765,6 +765,13 @@ func runCockpitInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.check_cockpit_status_mgy_cockpit_statu"))
 	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli.show_mobile_pairing_qr_mgy_pair"))
 	fmt.Fprintln(out, "================================================================================")
+}
+
+func verifyAndQueryReport(port int, token string) error {
+	if !checkPortOwnerFn(port, FindCockpitPIDs()) {
+		return fmt.Errorf("port %d is not owned by an active Cockpit Tools process", port)
+	}
+	return QueryReport(port, token)
 }
 
 func waitForPortListening(port int, timeout time.Duration) bool {

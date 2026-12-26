@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -82,7 +84,7 @@ func SaveWindowsUserServiceSpec(dataDir string, spec WindowsUserServiceSpec) err
 		return fmt.Errorf("marshal windows user service spec: %w", err)
 	}
 	raw = append(raw, '\n')
-	if err := os.WriteFile(WindowsUserServiceSpecPath(dataDir), raw, 0600); err != nil {
+	if err := securefile.WriteFileAtomic(WindowsUserServiceSpecPath(dataDir), raw); err != nil {
 		return fmt.Errorf("write windows user service spec: %w", err)
 	}
 	return nil

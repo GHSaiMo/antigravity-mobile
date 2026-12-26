@@ -1,7 +1,6 @@
 package cockpit
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -462,9 +461,6 @@ func scanParentTranscriptFull(fullPath string, candidates []string) *parentTrans
 	}
 	defer f.Close()
 
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-
 	var ring [5]invokeWindowEntry
 	for i := range ring {
 		ring[i].lineIdx = -1
@@ -472,11 +468,10 @@ func scanParentTranscriptFull(fullPath string, candidates []string) *parentTrans
 	lastInvokeLine := -100
 	lineIdx := -1
 
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	forEachJSONLLineBounded(f, maxTranscriptLineBytes, func(line []byte) {
 		lineIdx++
 		if len(line) == 0 {
-			continue
+			return
 		}
 
 		// Track parent fallback model in the same streaming pass.
@@ -550,7 +545,7 @@ func scanParentTranscriptFull(fullPath string, candidates []string) *parentTrans
 		if hasInvoke {
 			lastInvokeLine = lineIdx
 		}
-	}
+	})
 	return summary
 }
 

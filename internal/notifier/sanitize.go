@@ -97,6 +97,9 @@ func validatePushEndpointURL(rawURL string) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("invalid push endpoint URL")
 	}
+	if u.User != nil {
+		return fmt.Errorf("push endpoint URL must not contain embedded credentials")
+	}
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 		return nil

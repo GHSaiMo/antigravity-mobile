@@ -24,6 +24,13 @@ type Backend interface {
 	Release() error
 }
 
+// aliveChecker is an optional interface implemented by process-backed sleep inhibitors
+// (macOS caffeinate, Linux systemd-inhibit) so Guard.SetActive(true) can detect and
+// re-acquire if the external inhibitor child process exited unexpectedly.
+type aliveChecker interface {
+	Alive() bool
+}
+
 // Guard dynamically prevents host idle sleep ONLY while Antigravity has active
 // sessions running, releasing the assertion after a short idle grace period.
 // Display sleep is never blocked; gateway exit always releases the assertion.
@@ -108,7 +115,10 @@ func (g *Guard) SetActive(active bool) {
 			g.releaseTimer = nil
 		}
 		if g.held {
-			return
+			if ac, ok := g.backend.(aliveChecker); !ok || ac.Alive() {
+				return
+			}
+			g.held = false
 		}
 		if err := g.backend.Acquire(); err != nil {
 			now := time.Now()

@@ -245,6 +245,7 @@ type LiveActivityDispatcher struct {
 	tracks                  map[string]*liveActivityTrack      // cascadeID -> tracking state
 	retainedEnds            map[string]*liveActivityRetainedEnd // cascadeID -> active completed/failed retention window
 	retainedSeq             uint64
+	retainedWG              sync.WaitGroup
 	endedAt                 map[string]time.Time             // cascadeID -> recent EndSession timestamp
 	endedMeta               map[string]liveActivityEndedMeta // cascadeID -> recent EndSession metadata for late-token reconciliation
 	endSeq                  map[string]uint64                // cascadeID -> monotonic EndSession/eviction counter
@@ -354,7 +355,14 @@ func (d *LiveActivityDispatcher) StopRetainedTimers() {
 			delete(d.members, cid)
 		}
 	}
+	client := d.client
 	d.mu.Unlock()
+	d.retainedWG.Wait()
+	if client != nil {
+		if st := client.Store(); st != nil {
+			st.WaitPendingWrites()
+		}
+	}
 }
 
 // cancelRetainedLocked stops and removes any active completed-retention entry for cascadeID.
@@ -1849,6 +1857,16 @@ func (d *LiveActivityDispatcher) finalizeRetainedEnd(cascadeID string, token uin
 	if d == nil || !d.enabled || d.client == nil {
 		return
 	}
+	d.mu.Lock()
+	initialCur, initialOK := d.retainedEnds[cascadeID]
+	if !initialOK || initialCur == nil || initialCur.token != token {
+		d.mu.Unlock()
+		return
+	}
+	d.retainedWG.Add(1)
+	d.mu.Unlock()
+	defer d.retainedWG.Done()
+
 	defer d.lockCascade(cascadeID)()
 
 	d.mu.Lock()

@@ -517,6 +517,8 @@ func (w *Watcher) run(ctx context.Context) {
 		}()
 	}
 
+	w.notifier.reopenDeferredApprovals()
+
 	cleanupTicker := time.NewTicker(15 * time.Minute)
 	defer cleanupTicker.Stop()
 	defer w.notifier.CloseDeferredApprovals()
@@ -545,7 +547,6 @@ func (w *Watcher) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			w.notifier.CloseDeferredApprovals()
 			slog.Info("[Watcher] Session watcher stopped")
 			return
 		case <-cleanupTicker.C:
@@ -935,16 +936,19 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		// holds a retained COMPLETED/FAILED Live Activity and upstream annotations report a read
 		// timestamp at/after completion (and not markedAsUnread), dismiss immediately.
 		summaryReadTime, summaryHasRead := extractSummaryReadTime(s)
+		dispatchedLocalRead := false
 		if localLA != nil && summaryHasRead {
 			if completedAt, retained := localLA.RetainedCompletedAt(id); retained &&
 				!summaryReadTime.Before(completedAt.Add(-liveActivityReadSyncClockSkewTolerance)) {
 				cid, rt := id, summaryReadTime
+				dispatchedLocalRead = true
 				_ = w.dispatchAlert(func() {
 					w.notifier.OnCascadeRead(cid, rt)
 				})
 			}
 		}
 
+		dispatchHubRead := false
 		w.mu.Lock()
 		prev, exists := w.knownSessions[id]
 		if exists && hasHubReadHook && summaryHasRead {
@@ -952,11 +956,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			prevReadNano := prev.lastSummaryReadNano
 			if readNano > prevReadNano {
 				prev.lastSummaryReadNano = readNano
-				if prevReadNano > 0 || (!prev.idleSince.IsZero() && !summaryReadTime.Before(prev.idleSince.Add(-liveActivityReadSyncClockSkewTolerance))) {
-					cid, rt := id, summaryReadTime
-					_ = w.dispatchAlert(func() {
-						w.notifier.OnCascadeRead(cid, rt)
-					})
+				if !dispatchedLocalRead && (prevReadNano > 0 || (!prev.idleSince.IsZero() && !summaryReadTime.Before(prev.idleSince.Add(-liveActivityReadSyncClockSkewTolerance)))) {
+					dispatchHubRead = true
 				}
 			}
 		}
@@ -1074,6 +1075,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			}
 			if status != "CASCADE_RUN_STATUS_RUNNING" && hasSubagent {
 				prev.waitingForBackground = true
+			} else {
+				prev.waitingForBackground = false
+				prev.waitingBgSince = time.Time{}
+				prev.wasWaitingSwarm = false
+				prev.swarmIdleSince = time.Time{}
 			}
 			if !exists || prevStatus != status || prevSteps != steps || (status == "CASCADE_RUN_STATUS_RUNNING" && !prevBaselineStaleRunning) || hasSubagent {
 				prev.lastUpdated = now
@@ -1094,9 +1100,21 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				prev.title = title
 			}
 			w.mu.Unlock()
+			if dispatchHubRead {
+				cid, rt := id, summaryReadTime
+				_ = w.dispatchAlert(func() {
+					w.notifier.OnCascadeRead(cid, rt)
+				})
+			}
 			continue
 		}
 		w.mu.Unlock()
+		if dispatchHubRead {
+			cid, rt := id, summaryReadTime
+			_ = w.dispatchAlert(func() {
+				w.notifier.OnCascadeRead(cid, rt)
+			})
+		}
 
 		jobs = append(jobs, watcherDetailJob{
 			id:                       id,

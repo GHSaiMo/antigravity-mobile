@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/logx"
 )
 
 const (
@@ -450,7 +451,7 @@ func UpdateQuotaWarmupConfig(patch QuotaWarmupConfigPatch) (QuotaWarmupResponse,
 // isGemini5hWindowIdle reports true strictly when the Gemini 5h bucket is at ~100%
 // and has NO active future reset countdown ticking.
 func isGemini5hWindowIdle(metric *QuotaMetric, now time.Time) bool {
-	if metric == nil {
+	if metric == nil || metric.IsPlaceholder || metric.IsCachedFallback {
 		return false
 	}
 	if metric.RemainingPercent < 99.5 {
@@ -587,8 +588,34 @@ func EvaluateQuotaWarmup(ctx context.Context, resp *CockpitQuotaResponse, liveEm
 	}
 
 	acc := resp.CurrentAccount
+	liveEmailTrim := strings.TrimSpace(liveEmail)
+	if liveEmailTrim == "" {
+		st, path, seq, changed := commitStatusLocked("watching", "waiting_live_quota", "")
+		defaultQuotaWarmup.mu.Unlock()
+		if changed {
+			defaultQuotaWarmup.persistState(path, st, seq)
+		}
+		return st
+	}
+	if acc.Email != "" && !strings.EqualFold(liveEmailTrim, strings.TrimSpace(acc.Email)) {
+		st, path, seq, changed := commitStatusLocked("watching", "active_email_mismatch", "")
+		defaultQuotaWarmup.mu.Unlock()
+		if changed {
+			defaultQuotaWarmup.persistState(path, st, seq)
+		}
+		return st
+	}
+
 	if strings.EqualFold(strings.TrimSpace(acc.SubscriptionTier), "FREE") || acc.Gemini5h == nil {
 		st, path, seq, changed := commitStatusLocked("free_tier", "no_5h_window", "")
+		defaultQuotaWarmup.mu.Unlock()
+		if changed {
+			defaultQuotaWarmup.persistState(path, st, seq)
+		}
+		return st
+	}
+	if acc.Gemini5h.IsPlaceholder || acc.Gemini5h.IsCachedFallback {
+		st, path, seq, changed := commitStatusLocked("watching", "waiting_live_quota", "")
 		defaultQuotaWarmup.mu.Unlock()
 		if changed {
 			defaultQuotaWarmup.persistState(path, st, seq)
@@ -607,13 +634,23 @@ func EvaluateQuotaWarmup(ctx context.Context, resp *CockpitQuotaResponse, liveEm
 	}
 
 	// Weekly quota safety floor guardrail
-	if cfg.MinWeeklyRemainingPct > 0 && acc.GeminiWeekly != nil && acc.GeminiWeekly.RemainingPercent <= cfg.MinWeeklyRemainingPct {
-		st, path, seq, changed := commitStatusLocked("weekly_low", fmt.Sprintf("weekly_%.1f_pct", acc.GeminiWeekly.RemainingPercent), "")
-		defaultQuotaWarmup.mu.Unlock()
-		if changed {
-			defaultQuotaWarmup.persistState(path, st, seq)
+	if cfg.MinWeeklyRemainingPct > 0 && acc.GeminiWeekly != nil {
+		if acc.GeminiWeekly.IsPlaceholder || acc.GeminiWeekly.IsCachedFallback {
+			st, path, seq, changed := commitStatusLocked("watching", "waiting_live_quota", "")
+			defaultQuotaWarmup.mu.Unlock()
+			if changed {
+				defaultQuotaWarmup.persistState(path, st, seq)
+			}
+			return st
 		}
-		return st
+		if acc.GeminiWeekly.RemainingPercent <= cfg.MinWeeklyRemainingPct {
+			st, path, seq, changed := commitStatusLocked("weekly_low", fmt.Sprintf("weekly_%.1f_pct", acc.GeminiWeekly.RemainingPercent), "")
+			defaultQuotaWarmup.mu.Unlock()
+			if changed {
+				defaultQuotaWarmup.persistState(path, st, seq)
+			}
+			return st
+		}
 	}
 
 	// Post-trigger settle cooldown (prevents double-fire before upstream 5h resetTime updates)
@@ -722,7 +759,7 @@ func EvaluateQuotaWarmup(ctx context.Context, resp *CockpitQuotaResponse, liveEm
 		} else {
 			defaultQuotaWarmup.status.State = "disabled"
 		}
-		slog.Warn("[QuotaWarmup] automatic warmup failed", "email", liveEmail, "model", modelID, "err", runErr)
+		slog.Warn("[QuotaWarmup] automatic warmup failed", "email", logx.MaskEmail(liveEmail), "model", modelID, "err", runErr)
 	} else {
 		defaultQuotaWarmup.lastFailureAt = time.Time{}
 		defaultQuotaWarmup.status.LastTriggerAt = finishNow.UnixMilli()
@@ -750,7 +787,7 @@ func EvaluateQuotaWarmup(ctx context.Context, resp *CockpitQuotaResponse, liveEm
 			defaultQuotaWarmup.status.State = "disabled"
 		}
 		slog.Info("[QuotaWarmup] 5h window warmed up",
-			"email", liveEmail,
+			"email", logx.MaskEmail(liveEmail),
 			"mode", cfg.Mode,
 			"model", res.ModelID,
 			"enum", res.ModelEnum,

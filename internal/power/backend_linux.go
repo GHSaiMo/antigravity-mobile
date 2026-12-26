@@ -36,6 +36,43 @@ func (b *linuxBackend) Available() bool {
 	return b.binPath != "" && !b.permanentlyFailed
 }
 
+func (b *linuxBackend) Alive() bool {
+	if b.cmd == nil || b.done == nil {
+		return false
+	}
+	select {
+	case <-b.done:
+		return false
+	default:
+		return true
+	}
+}
+
+type limitedStderrBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf bytes.Buffer
+}
+
+func (l *limitedStderrBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if rem := l.max - l.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			_, _ = l.buf.Write(p[:rem])
+		} else {
+			_, _ = l.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (l *limitedStderrBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
 func (b *linuxBackend) Acquire() error {
 	if b.binPath == "" {
 		return fmt.Errorf("systemd-inhibit not found")
@@ -63,8 +100,8 @@ func (b *linuxBackend) Acquire() error {
 	if err != nil {
 		return fmt.Errorf("systemd-inhibit stdin pipe: %w", err)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &limitedStderrBuffer{max: 4096}
+	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()

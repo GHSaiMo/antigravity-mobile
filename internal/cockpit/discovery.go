@@ -1,8 +1,9 @@
 package cockpit
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/csv"
 	"fmt"
 	"io"
 	"log/slog"
@@ -275,6 +276,38 @@ func isCockpitCommandLine(cmdline string) bool {
 	return strings.Contains(exeLower, "/cockpit tools.app/contents/macos/") && base != "" && base != "." && base != "/"
 }
 
+// parseWindowsTasklistCockpitPIDs parses `tasklist /fo csv /nh` output and extracts PIDs
+// whose exact executable image name is "cockpit-tools.exe" (case-insensitive).
+func parseWindowsTasklistCockpitPIDs(csvOut []byte) []int {
+	if len(csvOut) == 0 {
+		return nil
+	}
+	r := csv.NewReader(bytes.NewReader(csvOut))
+	r.FieldsPerRecord = -1
+	rows, err := r.ReadAll()
+	if err != nil {
+		return nil
+	}
+	var pids []int
+	seen := make(map[int]bool)
+	for _, rec := range rows {
+		if len(rec) < 2 {
+			continue
+		}
+		img := strings.TrimSpace(rec[0])
+		if !strings.EqualFold(img, "cockpit-tools.exe") {
+			continue
+		}
+		pid, convErr := strconv.Atoi(strings.TrimSpace(rec[1]))
+		if convErr != nil || pid <= 0 || seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		pids = append(pids, pid)
+	}
+	return pids
+}
+
 func isTrustedCockpitPID(pid int) bool {
 	if pid <= 0 {
 		return false
@@ -283,11 +316,16 @@ func isTrustedCockpitPID(pid int) bool {
 		return true
 	}
 	if runtime.GOOS == "windows" {
-		out, err := runCmdTimeout(3*time.Second, "tasklist", "/fi", fmt.Sprintf("PID eq %d", pid), "/nh")
+		out, err := runCmdTimeout(3*time.Second, "tasklist", "/fi", fmt.Sprintf("PID eq %d", pid), "/fo", "csv", "/nh")
 		if err != nil {
 			return false
 		}
-		return strings.Contains(strings.ToLower(string(out)), "cockpit-tools")
+		for _, matchedPID := range parseWindowsTasklistCockpitPIDs(out) {
+			if matchedPID == pid {
+				return true
+			}
+		}
+		return false
 	}
 	args := []string{"-ww", "-p", strconv.Itoa(pid), "-o", "uid=,command="}
 	out, err := runCmdTimeout(3*time.Second, "ps", args...)
@@ -325,8 +363,17 @@ func findCockpitPIDsImpl() []int {
 		}
 	}
 
-	// Source 2: UID-scoped process table scan on POSIX (never cross-user broad pgrep -f)
-	if runtime.GOOS != "windows" {
+	// Source 2: OS-scoped process table scan
+	if runtime.GOOS == "windows" {
+		if out, err := runCmdTimeout(3*time.Second, "tasklist", "/fi", "IMAGENAME eq cockpit-tools.exe", "/fo", "csv", "/nh"); err == nil {
+			for _, p := range parseWindowsTasklistCockpitPIDs(out) {
+				if p > 0 && !seen[p] {
+					seen[p] = true
+					pids = append(pids, p)
+				}
+			}
+		}
+	} else {
 		var out []byte
 		var err error
 		if uid := os.Getuid(); uid >= 0 {
@@ -561,18 +608,8 @@ func ResolveActiveWsPort() (int, string, error) {
 
 	// 4. Candidate port pool (all candidate ports require trusted PID ownership)
 	var configuredWsPort int
-	if cfg, err := getCockpitConfig(); err == nil && cfg != nil {
-		type cfgWithWs struct {
-			WsPort int `json:"ws_port"`
-		}
-		dataDir, dErr := GetCockpitDataDir()
-		if dErr == nil {
-			if rawBytes, err := os.ReadFile(filepath.Join(dataDir, "config.json")); err == nil {
-				var w cfgWithWs
-				_ = json.Unmarshal(rawBytes, &w)
-				configuredWsPort = w.WsPort
-			}
-		}
+	if cfg, err := getCockpitConfig(); err == nil && cfg != nil && cfg.WsPort > 0 {
+		configuredWsPort = cfg.WsPort
 	}
 
 	if configuredWsPort > 0 && len(pids) > 0 && checkPortOwnerFn(configuredWsPort, pids) && VerifyWsPort(configuredWsPort, 250*time.Millisecond) {

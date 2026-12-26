@@ -350,6 +350,7 @@ func switchAccountViaCockpit(accountID string) (err error) {
 		return fmt.Errorf("failed to marshal switch request: %w", err)
 	}
 
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err := conn.WriteMessage(websocket.TextMessage, reqBytes); err != nil {
 		return fmt.Errorf("failed to send switch request: %w", err)
 	}
@@ -466,6 +467,7 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		"auth_token": serverInfo.AuthToken,
 	})
 	msg, _ := json.Marshal(wsMessage{Type: "request.get_accounts_with_tokens", Payload: payload})
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
 		return nil, err
 	}
@@ -477,6 +479,17 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		}
 		var envelope wsMessage
 		if json.Unmarshal(raw, &envelope) != nil {
+			continue
+		}
+		if envelope.Type == "response.error" {
+			var errPayload responseErrorPayload
+			if json.Unmarshal(envelope.Payload, &errPayload) == nil && (errPayload.RequestID == "" || errPayload.RequestID == reqID) {
+				errMsg := strings.TrimSpace(errPayload.Error)
+				if errMsg == "" {
+					errMsg = "cockpit tools rejected get_accounts_with_tokens"
+				}
+				return nil, errors.New(errMsg)
+			}
 			continue
 		}
 		if envelope.Type != "response.accounts_with_tokens" {
@@ -652,6 +665,7 @@ func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 			lastErr = mErr
 			continue
 		}
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if wErr := conn.WriteMessage(websocket.TextMessage, rawReq); wErr != nil {
 			_ = conn.Close()
 			conn = nil
@@ -661,6 +675,7 @@ func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
 				break
 			}
 			conn = reconn
+			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if wErr2 := conn.WriteMessage(websocket.TextMessage, rawReq); wErr2 != nil {
 				_ = conn.Close()
 				conn = nil

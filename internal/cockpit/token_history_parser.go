@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -36,6 +38,53 @@ func parseTranscriptFileWithConvID(filePath, convID, source string) []parsedTran
 	return parseTranscriptFileCached(filePath, convID, source, cache)
 }
 
+const maxTranscriptLineBytes = 16 * 1024 * 1024
+
+// forEachJSONLLineBounded streams newline-delimited lines from r using a capped per-line buffer.
+// Unlike bufio.Scanner (which aborts the entire file on bufio.ErrTooLong), any single line
+// exceeding maxLineBytes is cleanly drained and skipped so all subsequent lines are still parsed.
+func forEachJSONLLineBounded(r io.Reader, maxLineBytes int, fn func(line []byte)) {
+	if r == nil || maxLineBytes <= 0 || fn == nil {
+		return
+	}
+	br := bufio.NewReaderSize(r, 64*1024)
+	var lineBuf []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			lineBuf = append(lineBuf[:0], frag...)
+			oversized := len(lineBuf) > maxLineBytes
+			for errors.Is(err, bufio.ErrBufferFull) {
+				frag, err = br.ReadSlice('\n')
+				if !oversized {
+					if len(lineBuf)+len(frag) > maxLineBytes {
+						oversized = true
+						lineBuf = lineBuf[:0]
+					} else {
+						lineBuf = append(lineBuf, frag...)
+					}
+				}
+			}
+			if !oversized && len(lineBuf) > 0 {
+				fn(bytes.TrimRight(lineBuf, "\r\n"))
+			}
+			lineBuf = lineBuf[:0]
+			if err != nil {
+				return
+			}
+			continue
+		}
+		if len(frag) > 0 {
+			if len(frag) <= maxLineBytes {
+				fn(bytes.TrimRight(frag, "\r\n"))
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
 func parseTranscriptFileCached(filePath, convID, source string, cache *tokenHistoryScanCache) []parsedTranscriptRecord {
 	if convID != "" && !isSafeConvID(convID) {
 		return nil
@@ -47,20 +96,15 @@ func parseTranscriptFileCached(filePath, convID, source string, cache *tokenHist
 	defer f.Close()
 
 	var records []parsedTranscriptRecord
-	scanner := bufio.NewScanner(f)
-	// Allow JSONL lines up to 16MB so large turns with embedded tool output or thoughts
-	// are never dropped during token history aggregation.
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 
 	currentModel := ""
 	parentConvID := ""
 	fallbackDateKey := ""
 	var stepDates map[int]string
 
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	forEachJSONLLineBounded(f, maxTranscriptLineBytes, func(line []byte) {
 		if len(line) == 0 {
-			continue
+			return
 		}
 
 		// Tight field-name pre-filter before any JSON decoding so prose mentioning "token" or "Model"
@@ -76,7 +120,7 @@ func parseTranscriptFileCached(filePath, convID, source string, cache *tokenHist
 		maybeSubagentHeader := parentConvID == "" && bytes.Contains(line, []byte(`"SYSTEM_MESSAGE"`)) && bytes.Contains(line, []byte("sender="))
 		maybePlannerStep := !hasUsageOrChatModel && bytes.Contains(line, []byte(`"PLANNER_RESPONSE"`))
 		if !hasUsageOrChatModel && !maybeUserSettings && !maybeSubagentHeader && !maybePlannerStep {
-			continue
+			return
 		}
 
 		if maybeSubagentHeader || maybeUserSettings {
@@ -94,13 +138,13 @@ func parseTranscriptFileCached(filePath, convID, source string, cache *tokenHist
 				}
 			}
 			if !hasUsageOrChatModel && !maybePlannerStep {
-				continue
+				return
 			}
 		}
 
 		var step transcriptStepLite
 		if err := json.Unmarshal(line, &step); err != nil {
-			continue
+			return
 		}
 
 		var inp, outp, capTokens, cacheCreate, thinking int64
@@ -184,7 +228,7 @@ func parseTranscriptFileCached(filePath, convID, source string, cache *tokenHist
 				callID:    callID,
 			})
 		}
-	}
+	})
 
 	if currentModel != "" {
 		for i := range records {

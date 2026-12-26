@@ -542,10 +542,7 @@ func (f *FCMClient) sendOneRelay(
 			if strings.EqualFold(action, ActionEndLiveActivity) {
 				collapseKey = sanitizeFCMCollapseKey("liveend-", cascadeID)
 			} else {
-				collapseKey = "dismiss-" + cascadeID
-				if len(collapseKey) > 64 {
-					collapseKey = collapseKey[:64]
-				}
+				collapseKey = sanitizeFCMCollapseKey("dismiss-", cascadeID)
 			}
 		}
 		relayReq = FCMRelayRequest{
@@ -619,15 +616,9 @@ func (f *FCMClient) sendOneRelay(
 
 		collapseKey := ""
 		if cascadeID != "" {
-			collapseKey = "cascade-" + cascadeID
-			if len(collapseKey) > 64 {
-				collapseKey = collapseKey[:64]
-			}
+			collapseKey = sanitizeFCMCollapseKey("cascade-", cascadeID)
 		} else if payload.Category == "quota_alert" && gwID != "" {
-			collapseKey = "quota-" + gwID
-			if len(collapseKey) > 64 {
-				collapseKey = collapseKey[:64]
-			}
+			collapseKey = sanitizeFCMCollapseKey("quota-", gwID)
 		}
 
 		relayReq = FCMRelayRequest{
@@ -810,11 +801,17 @@ func (f *FCMClient) doFCMRelayOnce(ctx context.Context, endpoint, authToken stri
 	if parsed.Status == 0 {
 		parsed.Status = resp.StatusCode
 	}
+	if parsed.Error != "" {
+		parsed.Error = truncateString(SanitizePushText(strings.TrimSpace(parsed.Error)), 240)
+	}
+	if parsed.Reason != "" {
+		parsed.Reason = truncateString(SanitizePushText(strings.TrimSpace(parsed.Reason)), 240)
+	}
 	if parsed.Reason == "" && parsed.Error != "" {
 		parsed.Reason = parsed.Error
 	}
 	if parsed.Error == "" && resp.StatusCode >= 500 {
-		parsed.Error = strings.TrimSpace(string(respBody))
+		parsed.Error = truncateString(SanitizePushText(strings.TrimSpace(string(respBody))), 240)
 	}
 	if (resp.StatusCode == http.StatusNotFound && strings.EqualFold(strings.TrimSpace(parsed.Source), "fcm")) ||
 		parsed.Reason == "UNREGISTERED" ||
@@ -995,7 +992,7 @@ func (f *FCMClient) sendOne(
 		if err != nil {
 			lastErr = err
 			nextWait = fcmDefaultRetryWait
-			slog.Error(fmt.Sprintf("[FCM] ❌ Failed to send notification (attempt %d)", attempt+1), "err", err)
+			slog.Error(fmt.Sprintf("[FCM] ❌ Failed to send notification (attempt %d)", attempt+1), "err", truncateString(SanitizePushText(err.Error()), 240))
 			continue
 		}
 

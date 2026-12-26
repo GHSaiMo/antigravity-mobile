@@ -30,6 +30,18 @@ func (b *darwinBackend) Available() bool {
 	return b.binPath != ""
 }
 
+func (b *darwinBackend) Alive() bool {
+	if b.cmd == nil || b.done == nil {
+		return false
+	}
+	select {
+	case <-b.done:
+		return false
+	default:
+		return true
+	}
+}
+
 func (b *darwinBackend) Acquire() error {
 	if b.binPath == "" {
 		return fmt.Errorf("caffeinate binary not found")

@@ -2294,19 +2294,22 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 	refreshMutex.Unlock()
 
 	go func(ids []string, epoch uint64) {
-		status, rErr := runCockpitBackupRefresh(ids)
-
-		refreshMutex.Lock()
-		lastRefreshStatus = status
-		if status == RefreshStatusRefreshed && CurrentAccountEpoch() == epoch {
-			lastBackupRefreshAt = cockpitNowFunc()
-		}
-		isRefreshing = false
-		if refreshDone == done {
-			refreshDone = nil
-		}
-		close(done)
-		refreshMutex.Unlock()
+		status := RefreshStatusCockpitOffline
+		defer func() {
+			refreshMutex.Lock()
+			lastRefreshStatus = status
+			if status == RefreshStatusRefreshed && CurrentAccountEpoch() == epoch {
+				lastBackupRefreshAt = cockpitNowFunc()
+			}
+			isRefreshing = false
+			if refreshDone == done {
+				refreshDone = nil
+			}
+			close(done)
+			refreshMutex.Unlock()
+		}()
+		var rErr error
+		status, rErr = runCockpitBackupRefresh(ids)
 		_ = rErr
 	}(append([]string(nil), backupIDs...), startEpoch)
 

@@ -725,25 +725,29 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	completed := false
 	defer func() {
 		if !completed {
+			panicNow := nowFn()
 			defaultAutoSwitch.mu.Lock()
 			defaultAutoSwitch.switching = false
 			defaultAutoSwitch.debounceKey = ""
 			defaultAutoSwitch.debounceSince = time.Time{}
-			defaultAutoSwitch.lastFailureAt = now
+			defaultAutoSwitch.lastFailureAt = panicNow
 			defaultAutoSwitch.mu.Unlock()
 		}
 	}()
 
 	err := switchFn(toID)
+	finishNow := nowFn()
+	finishMs := finishNow.UnixMilli()
 
 	defaultAutoSwitch.mu.Lock()
 	completed = true
 	defaultAutoSwitch.switching = false
 	defaultAutoSwitch.debounceKey = ""
 	defaultAutoSwitch.debounceSince = time.Time{}
+	defaultAutoSwitch.status.LastCheckAt = finishMs
 
 	if err != nil {
-		defaultAutoSwitch.lastFailureAt = now
+		defaultAutoSwitch.lastFailureAt = finishNow
 		slog.Warn("[AutoSwitch] account switch failed", "from", logx.MaskEmail(fromEmail), "to", logx.MaskEmail(toEmail), "err", err)
 		if !defaultAutoSwitch.cfg.Enabled {
 			defaultAutoSwitch.status.State = "disabled"
@@ -756,7 +760,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	}
 
 	defaultAutoSwitch.lastFailureAt = time.Time{}
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", fromEmail, toEmail, nowMs)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", fromEmail, toEmail, finishMs)))
 	noticeID := hex.EncodeToString(sum[:8])
 
 	nextState := "switched"
@@ -766,8 +770,8 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	defaultAutoSwitch.status = AutoSwitchStatus{
 		State:              nextState,
 		Reason:             "",
-		LastCheckAt:        nowMs,
-		LastSwitchAt:       nowMs,
+		LastCheckAt:        finishMs,
+		LastSwitchAt:       finishMs,
 		LastFromEmail:      fromEmail,
 		LastToEmail:        toEmail,
 		LastToRemainingPct: targetRem,

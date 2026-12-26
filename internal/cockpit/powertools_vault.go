@@ -578,17 +578,24 @@ func clearWindowsCredentialUserScope() {
 	clearAntigravityCredentialUserScope()
 }
 
-// clearStandaloneJetskiOAuthFile removes ~/.gemini/jetski-standalone-oauth-token if it is a
-// regular non-symlink file so stale standalone OAuth tokens cannot conflict with a switched
-// Power Tools credential whose envelope format omits direct OAuth JSON fields.
+// clearStandaloneJetskiOAuthFile removes ~/.gemini/jetski-standalone-oauth-token and any
+// antigravity-oauth-token helper files if they are regular non-symlink files so stale
+// standalone OAuth tokens cannot conflict with a switched Power Tools credential whose
+// envelope format omits direct OAuth JSON fields.
 func clearStandaloneJetskiOAuthFile() {
-	path := jetskiOAuthPath()
-	if path == "" {
-		return
+	paths := make([]string, 0, 4)
+	if p := jetskiOAuthPath(); p != "" {
+		paths = append(paths, p)
 	}
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() {
-		return
+	paths = append(paths, antigravityOAuthTargetPaths()...)
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		fi, err := os.Lstat(path)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		_ = os.Remove(path)
 	}
-	_ = os.Remove(path)
 }

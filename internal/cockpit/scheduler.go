@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 )
 
@@ -61,6 +62,9 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 
 	go func() {
 		checkAndRefresh := func() {
+			if config.StrictAntigravityDataDirEnabled() || IsAccountBackendDisabled() || ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
+				return
+			}
 			schedulerMutex.Lock()
 			if isSelfHealing {
 				schedulerMutex.Unlock()

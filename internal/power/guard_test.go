@@ -225,3 +225,48 @@ func TestPlatformBackendSmokeDarwin(t *testing.T) {
 		t.Fatalf("darwin caffeinate Release failed: %v", err)
 	}
 }
+
+type fakeAliveBackend struct {
+	fakeBackend
+	alive bool
+}
+
+func (f *fakeAliveBackend) Alive() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.alive
+}
+
+func (f *fakeAliveBackend) Acquire() error {
+	if err := f.fakeBackend.Acquire(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	f.alive = true
+	f.mu.Unlock()
+	return nil
+}
+
+func TestGuardReacquiresWhenProcessBackendDies(t *testing.T) {
+	fb := &fakeAliveBackend{fakeBackend: fakeBackend{available: true}}
+	g := NewGuard(fb, 50*time.Millisecond)
+	defer g.Close()
+
+	g.SetActive(true)
+	g.SetActive(true)
+	acq, _, _ := fb.stats()
+	if acq != 1 {
+		t.Fatalf("expected 1 acquire while alive, got %d", acq)
+	}
+
+	// Simulate external death of caffeinate / systemd-inhibit child process.
+	fb.mu.Lock()
+	fb.alive = false
+	fb.mu.Unlock()
+
+	g.SetActive(true)
+	acq, _, held := fb.stats()
+	if acq != 2 || !held || !g.IsHeld() {
+		t.Fatalf("expected Guard to re-acquire after dead process, got acq=%d held=%v", acq, held)
+	}
+}

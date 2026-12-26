@@ -1554,7 +1554,9 @@ func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), pay
 
 func (n *Notifier) dispatchSideChannelsOnly(ctx context.Context, payload PushPayload) {
 	prepared, _, relaySender, webSink, _ := n.preparePayloadForDispatch(payload)
-	emitWebAlertIfNeeded(webSink, prepared)
+	if quietSuppressed, _ := n.shouldSuppressForQuietHours(prepared); !quietSuppressed {
+		emitWebAlertIfNeeded(webSink, prepared)
+	}
 	if relaySender != nil {
 		if err := relaySender.Send(ctx, prepared); err != nil {
 			slog.Warn("[Notifier] Hub relay forward failed during deferred approval", "cascade_id", shortID(prepared.CascadeID), "err", err)

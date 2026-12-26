@@ -52,14 +52,17 @@ func probeWindowsForegroundApp() (supported bool, appName string, isAntigravity 
 	var pid uint32
 	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	if pid == 0 {
-		return false, "", false
+		// Foreground window belongs to a transient/system shell surface; foreground detection
+		// itself is supported and Antigravity is not focused.
+		return true, "", false
 	}
 
 	// PROCESS_QUERY_LIMITED_INFORMATION (0x1000) allows non-elevated mgy.exe to query
 	// executable paths even for UAC-elevated Antigravity windows with zero prompts.
 	hProc, _, _ := procOpenProcess.Call(winProcessQueryLimitedInformation, 0, uintptr(pid))
 	if hProc == 0 {
-		return false, "", false
+		// Protected/PPL/SYSTEM foreground window (ERROR_ACCESS_DENIED): Antigravity is not focused.
+		return true, "", false
 	}
 	defer procCloseHandle.Call(hProc)
 
@@ -71,10 +74,11 @@ func probeWindowsForegroundApp() (supported bool, appName string, isAntigravity 
 		uintptr(unsafe.Pointer(&pathBuf[0])),
 		uintptr(unsafe.Pointer(&size)),
 	)
-	if ok == 0 || size == 0 {
-		return false, "", false
+	n, validSize := validWindowsPathBufSize(size, len(pathBuf))
+	if ok == 0 || !validSize {
+		return true, "", false
 	}
-	imagePath := syscall.UTF16ToString(pathBuf[:size])
+	imagePath := syscall.UTF16ToString(pathBuf[:n])
 	return true, baseFromPathAnyOS(imagePath), isWindowsAntigravityForeground(imagePath, configuredCustomDesktopAppPath())
 }
 
@@ -130,7 +134,7 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 	}
 	tick64, _, _ := procGetTickCount64.Call()
 	nowTick32 := uint32(tick64)
-	idleMs := nowTick32 - info.dwTime
+	idleMs := computeWindowsIdleMs(nowTick32, info.dwTime)
 
 	// 3. Query foreground window executable via zero-prompt Win32 syscalls.
 	fgSupported, fgApp, fgIsAgy := probeWindowsForegroundApp()
