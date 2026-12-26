@@ -226,6 +226,13 @@ extension ChatView {
                 classicInputBar
             }
         }
+        .transaction(value: viewModel.isSending) { transaction in
+            // Don't leave the old multi-line editor over the controls as the draft clears.
+            if viewModel.isSending {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .fullScreenCover(item: $previewDraftGallery) { gallery in
             DraftImageGalleryCover(
                 gallery: gallery,
@@ -242,12 +249,13 @@ extension ChatView {
     private func handleSendSuggestedReply(_ chosen: String) {
         guard !viewModel.isSending else { return }
         guard viewModel.settings.serverURL != nil else { return }
-        dismissKeyboardOnSend()
-        scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-        viewModel.suggestedResponses = []
-        viewModel.suggestedResponseSource = ""
-        viewModel.dismissedPredictedSuggestion = nil
-        Task {
+        Task { @MainActor in
+            guard !viewModel.isSending else { return }
+            dismissKeyboardOnSend()
+            scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+            viewModel.suggestedResponses = []
+            viewModel.suggestedResponseSource = ""
+            viewModel.dismissedPredictedSuggestion = nil
             _ = await viewModel.sendMessage(text: chosen)
         }
     }

@@ -855,7 +855,9 @@ extension ChatView {
 
     private func applyScrollMessageAndFocusHandlers<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
         content
-            .onChange(of: viewModel.messages.last?.id) { _, lastId in
+            // Match ForEach identity. A server acknowledgement can replace the
+            // optimistic step ID without inserting a new row.
+            .onChange(of: viewModel.messages.last?.stableRenderId) { _, lastId in
                 guard lastId != nil else { return }
                 if !hasInitiallyAligned {
                     DispatchQueue.main.async {

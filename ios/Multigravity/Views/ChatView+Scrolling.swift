@@ -464,7 +464,7 @@ extension ChatView {
         }
     }
 
-    /// 合并同一 runloop 周期内的多次自动回底触发（例如发送瞬间同时触发 `messages.last?.id` 与 `scrollToBottomTrigger`），
+    /// 合并同一 runloop 周期内的多次自动回底触发（例如发送瞬间同时触发 `messages.last?.stableRenderId` 与 `scrollToBottomTrigger`），
     /// 保证每拍仅发出一次回底动作，避免与键盘收起/视口重排双向抢滚。
     func scheduleCoalescedScrollToBottom(
         proxy: ScrollViewProxy,

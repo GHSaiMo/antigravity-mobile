@@ -43,8 +43,20 @@ extension ChatView {
     }
 
     func dismissKeyboardOnSend() {
+        // A keyboard slide starts from the old bottom offset. Inserting the outgoing
+        // row mid-slide then shifts the entire history back by the row's height.
+        // Only submission closes the keyboard without a separate animation.
         isInputFocused = false
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if isDockedKeyboardVisible {
+            // The geometry reader can still include the keyboard for one layout pass.
+            // Restore the window inset now so the new row lands above the resting bar.
+            outerBottomSafeArea = scrollHUD.underlyingScrollView?.window?.safeAreaInsets.bottom
+                ?? ChatBottomBarLayout.initialWindowBottomSafeArea()
+            isDockedKeyboardVisible = false
+        }
+        UIView.performWithoutAnimation {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
     }
 
     func performSendNow(deliveryOverride: SendDeliveryOverride = .automatic, skipBackgroundConfirm: Bool = false) {
@@ -108,14 +120,14 @@ extension ChatView {
             return
         }
         UIImpactFeedbackGenerator(style: deliveryOverride == .automatic ? .light : .medium).impactOccurred()
-        dismissKeyboardOnSend()
-        if expandedComposerState.isMounted || expandedComposerState.isVisualPresented {
-            expandedComposerState.dismiss(animated: true)
-        }
-        scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-        viewModel.armPostSendStopGuard(duration: 0.65)
-        viewModel.clearCurrentDraftForSubmission()
-        Task {
+        // Keep composer dismissal and the local send in the same main-actor turn.
+        Task { @MainActor in
+            guard !viewModel.isSending else { return }
+            dismissKeyboardOnSend()
+            expandedComposerState.dismiss(animated: false)
+            scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+            viewModel.armPostSendStopGuard(duration: 0.65)
+            viewModel.clearCurrentDraftForSubmission()
             _ = await viewModel.sendMessage(
                 text: text,
                 images: images,
@@ -401,12 +413,13 @@ extension ChatView {
     func handleContinue() {
         guard !viewModel.isSending && !viewModel.isActivelyRunning else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        dismissKeyboardOnSend()
-        expandedComposerState.dismiss(animated: false)
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let textToSend = text.isEmpty ? "Continue" : "\(text)\nContinue"
-        viewModel.inputText = ""
-        Task {
+        Task { @MainActor in
+            guard !viewModel.isSending else { return }
+            dismissKeyboardOnSend()
+            expandedComposerState.dismiss(animated: false)
+            viewModel.inputText = ""
             await viewModel.sendMessage(text: textToSend)
         }
     }
