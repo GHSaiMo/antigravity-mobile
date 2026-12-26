@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Жесты на телефоне · Multigravity</title>
-<meta name="description" content="iOS &amp; Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив">
+<meta name="description" content="iOS &amp; Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив · Кнопка быстрого чата">
 <link rel="canonical" href="https://multigravity.app/ru-gestures.html">
 <link rel="alternate" hreflang="en" href="https://multigravity.app/gestures.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://multigravity.app/zh-gestures.html">
@@ -32,11 +32,20 @@
 <link rel="alternate" hreflang="ms" href="https://multigravity.app/ms-gestures.html">
 <link rel="alternate" hreflang="x-default" href="https://multigravity.app/gestures.html">
 <link rel="alternate" type="text/markdown" href="https://multigravity.app/ru-gestures.md">
+<link rel="describedby" type="text/markdown" title="LLMs.txt" href="https://multigravity.app/llms.txt">
+<link rel="api-catalog" type="application/linkset+json" href="https://multigravity.app/.well-known/api-catalog">
 <meta property="og:type" content="article">
+<meta property="og:site_name" content="Multigravity">
 <meta property="og:title" content="Жесты на телефоне · Multigravity">
-<meta property="og:description" content="iOS &amp; Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив">
+<meta property="og:description" content="iOS &amp; Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив · Кнопка быстрого чата">
 <meta property="og:url" content="https://multigravity.app/ru-gestures.html">
-<meta property="og:image" content="https://multigravity.app/og/ru.jpg">
+<meta property="og:image" content="https://multigravity.app/og/ru.jpg?v=139">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@MultigravityApp">
+<meta name="twitter:title" content="Жесты на телефоне · Multigravity">
+<meta name="twitter:description" content="iOS &amp; Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив · Кнопка быстрого чата">
+<meta name="twitter:image" content="https://multigravity.app/og/ru.jpg?v=139">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","@id":"https://multigravity.app/ru-gestures.html#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Multigravity","item":"https://multigravity.app/ru.html"},{"@type":"ListItem","position":2,"name":"Жесты на телефоне","item":"https://multigravity.app/ru-gestures.html"}]},{"@type":"WebPage","@id":"https://multigravity.app/ru-gestures.html#webpage","url":"https://multigravity.app/ru-gestures.html","name":"Жесты на телефоне · Multigravity","description":"iOS & Android · Поделиться чатом · Выбрать навык · Сменить компьютер · Агрегация по проекту · Отправить подсказку · Закрепить чат · В архив · Кнопка быстрого чата","inLanguage":"ru","isPartOf":{"@id":"https://multigravity.app/#website"},"about":{"@id":"https://multigravity.app/#software"}}]}</script>
 <link rel="icon" type="image/svg+xml" href="icons/logo.svg">
 <link rel="stylesheet" href="css/gestures.css">
 <script src="js/gestures.js" defer></script>
@@ -86,6 +95,7 @@
         <li><a href="#suggestion"><svg aria-hidden="true" class="i-suggestion" viewBox="0 0 24 24"><path d="M3 3 22 12 3 21l3-9Zm3 9h16"/></svg><span>Отправить подсказку</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#pin"><svg aria-hidden="true" class="i-pin" viewBox="0 0 24 24"><path d="m15 3 6 6-3 1-4 5v4l-9-9h4l5-4Zm-5 11-7 7"/></svg><span>Закрепить чат</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#archive"><svg aria-hidden="true" class="i-archive" viewBox="0 0 24 24"><path d="M2 4h20v4H2Zm2 4v12h16V8M10 12h4"/></svg><span>В архив</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
+        <li><a href="#quicknew"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg><span>Кнопка быстрого чата</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
       </ul>
     </nav>
     <div class="player">
@@ -97,7 +107,7 @@
       <div class="lessons" aria-live="polite">
 <article id="share" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>01 / 07</bdi>Удерживайте сообщение</div>
+    <div class="legend"><bdi>01 / 08</bdi>Удерживайте сообщение</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>Проверка релиза</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="me">Проверь сборку<i class="touch"></i></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>Все 24 теста пройдены.</div>
@@ -114,7 +124,7 @@
 </article>
 <article id="skills" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>02 / 07</bdi>Зажмите и ведите вверх</div>
+    <div class="legend"><bdi>02 / 08</bdi>Зажмите и ведите вверх</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>Проверка релиза</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>Все 24 теста пройдены.</div>
     <div class="chips quick"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><div class="chip model-chip">Gemini</div><div class="chip command grill"><svg class="forum" viewBox="0 0 960 960"><path d="M852.31 826.15 L710.77 684.61 L320 684.61 Q290.81 684.61 270.02 663.82 Q249.23 643.03 249.23 613.84 L249.23 589.23 L684.62 589.23 Q714.45 589.23 735.69 567.99 Q756.93 546.75 756.93 516.92 L756.93 240 L781.54 240 Q810.73 240 831.52 260.79 Q852.31 281.58 852.31 310.77 L852.31 826.15 Z M167.69 505.85 L224.31 449.23 L604.62 449.23 Q610.01 449.23 613.47 445.77 Q616.93 442.31 616.93 436.92 L616.93 172.31 Q616.93 166.92 613.47 163.46 Q610.01 160 604.62 160 L180 160 Q174.61 160 171.15 163.46 Q167.69 166.92 167.69 172.31 L167.69 505.85 Z M107.69 650.77 L107.69 172.31 Q107.69 142.48 128.93 121.24 Q150.17 100 180 100 L604.62 100 Q634.45 100 655.69 121.24 Q676.93 142.48 676.93 172.31 L676.93 436.92 Q676.93 466.75 655.69 487.99 Q634.45 509.23 604.62 509.23 L249.23 509.23 L107.69 650.77 Z"/></svg><bdi>grill-me</bdi><i>×</i></div><div class="chip command swarm"><svg class="bee" viewBox="0 0 22 18" shape-rendering="crispEdges">
@@ -168,7 +178,7 @@
 </article>
 <article id="hosts" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>03 / 07</bdi>Смахните в сторону</div>
+    <div class="legend"><bdi>03 / 08</bdi>Смахните в сторону</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div>
     <div class="hero"><span>Multigravity</span><i class="sweep"><i class="touch"></i></i></div>
     <div class="lists">
@@ -202,7 +212,7 @@
 </article>
 <article id="workspace" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>04 / 07</bdi>Нажмите папку, затем +</div>
+    <div class="legend"><bdi>04 / 08</bdi>Нажмите папку, затем +</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></span></div><div class="hero">Multigravity</div>
     <div class="quota healthy" dir="ltr">
     <svg aria-hidden="true" class="i-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z"/></svg>Gemini · 5h
@@ -234,12 +244,12 @@
   <div class="caption">
     <h2 tabindex="-1">Агрегация по проекту</h2>
     <p>Нажмите папку слева внизу карточки чата, чтобы увидеть только чаты этого проекта. Нажмите + справа вверху, чтобы начать новый чат в той же рабочей области.</p>
-    <p class="setup" data-platform="ios"><bdi>iOS</bdi> · Включите «Агрегация по проекту» в разделе «Настройки → Главный экран».</p>
+    <p class="setup">Включено по умолчанию; «Агрегация по проекту» переключается кнопкой внизу слева на главном экране или в «Настройки → Главный экран».</p>
   </div>
 </article>
 <article id="suggestion" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>05 / 07</bdi>Удерживайте 1,2 с</div>
+    <div class="legend"><bdi>05 / 08</bdi>Удерживайте 1,2 с</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>Проверка релиза</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>Все 24 теста пройдены.</div>
     <div class="me sent">Создать отчёт</div>
@@ -249,12 +259,12 @@
   <div class="caption">
     <h2 tabindex="-1">Отправить подсказку</h2>
     <p>По умолчанию касание вставляет подсказку в поле ввода. Удерживайте 1,2 секунды до заполнения полосы для отправки. Отпустите раньше для отмены.</p>
-    <p class="setup"><span data-native="ios">Включите «Подсказки для следующего шага» в разделе «Настройки → ИИ-помощник».</span><span data-native="android">Включите «Подсказки следующего шага» в разделе «Настройки → ИИ-ассистент».</span></p>
+    <p class="setup">Включите «Подсказки для следующего шага» в «Настройки → ИИ-помощник»; там же можно включить «Отправка подсказки нажатием».</p>
   </div>
 </article>
 <article id="pin" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>06 / 07</bdi>Смахните вправо</div>
+    <div class="legend"><bdi>06 / 08</bdi>Смахните вправо</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -278,7 +288,7 @@
 </article>
 <article id="archive" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>07 / 07</bdi>Смахните влево</div>
+    <div class="legend"><bdi>07 / 08</bdi>Смахните влево</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -297,7 +307,38 @@
   </div>
   <div class="caption">
     <h2 tabindex="-1">В архив</h2>
-    <p>Смахните карточку чата влево и нажмите на серо-синюю коробку. Чат можно найти в архиве.</p>
+    <p>Смахните карточку влево и нажмите серо-синий значок архива. Чтобы вернуть чат, откройте «В архиве» через кнопку в левом нижнем углу главного экрана.</p>
+  </div>
+</article>
+<article id="quicknew" class="lesson">
+  <div class="stage">
+    <div class="legend"><bdi>08 / 08</bdi>Включите и удерживайте +</div>
+    <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
+    <div class="lists"><div class="inbox"><div class="chat"><strong>Проверка релиза</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Web</bdi><bdi>09:41</bdi></small></div><div class="chat"><strong>API · v2</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Gateway</bdi><bdi>09:28</bdi></small></div></div></div>
+    <div class="home-bar">
+      <span class="view-btn"><svg aria-hidden="true" class="i-filter" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M9 18h6"/></svg><i class="touch"></i></span>
+      <span class="search-pill"><svg aria-hidden="true" class="i-search" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 .01 14 7 7 0 1 0-.01-14m5.2 12.2L20 20"/></svg><i></i></span>
+    </div>
+    <div class="pop view-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg>Группировка списка</div>
+      <div class="option"><svg aria-hidden="true" class="i-workspace" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h6l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM12 10v6m-3-3h6"/></svg>Агрегация по проекту</div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg>Кнопка быстрого чата<i class="touch"></i></div>
+    </div>
+    <div class="fab"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></div>
+    <div class="pop fab-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Multigravity</bdi></div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Web</bdi></div>
+      <div class="option"><svg aria-hidden="true" class="i-chat" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4Z"/></svg>Чистый чат</div>
+    </div></div>
+  </div>
+  <div class="caption">
+    <h2 tabindex="-1">Кнопка быстрого чата</h2>
+    <p>Нажмите кнопку в левом нижнем углу главного экрана и включите «Кнопка быстрого чата», чтобы появилась плавающая кнопка +. Нажмите +, чтобы создать чат в области по умолчанию, удерживайте и проведите вверх для выбора другой области или «Чистый чат», либо перетащите к краю.</p>
+    <p class="setup">Также можно включить кнопку или выбрать цель по умолчанию в «Настройки → Главный экран».</p>
   </div>
 </article>
       </div>
@@ -325,16 +366,49 @@
   </div>
       </div>
     </details>
-    <details><summary>Сворачиваемые папки рабочих областей и быстрый новый чат<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Нажмите на заголовок рабочей области, чтобы свернуть или развернуть её чаты, или нажмите + для создания нового чата в ней. Удерживайте заголовок, чтобы закрепить рабочую область или свернуть все.</p></details>
-    <details><summary>Сортировка удержанием и боковая панель рабочих областей<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Удерживайте карточку чата или заголовок рабочей области до тактильного отклика, чтобы перетащить и изменить порядок (даже после открытия контекстного меню). Смахните вправо от левого края экрана для открытия панели рабочих областей, а смахивание вправо по карточке закрепляет её.</p></details>
-    <details><summary>Удерживайте «Настройки» для экспорта диагностики<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Нажмите на значок шестерёнки в левом верхнем углу, чтобы открыть настройки. Удерживайте его, чтобы создать обезличенный диагностический отчёт .md (недавние сбои, зависания главного потока, журналы передачи файлов, логи клиента и шлюза) и сразу поделиться им.</p></details>
-    <details><summary>Панель инструментов и задач справа вверху<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Нажмите для панели инструментов и задач (MCP, навыки, плагины, расписания, фон). Удерживайте для смены режима прав чата (Запрашивать проверку / Умный авто / Полный авто), копирования ID сессии или побочного вопроса.</p></details>
-    <details><summary>Двухрежимное голосовое управление<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
-      <p data-platform="ios"><bdi>iOS</bdi> · После включения «Живой голосовой чат» в «Настройки → Голос» нажмите кнопку голоса справа внизу в режиме ожидания для полнодуплексного звонка, либо удерживайте её для потоковой диктовки текста.</p>
-      <p data-platform="android"><bdi>Android</bdi> · Включив «Живой голосовой чат» в «Настройки → Голос», нажмите кнопку микрофона справа внизу при пустом поле для полнодуплексного звонка или удерживайте для потоковой диктовки (нажмите «Стоп» для завершения).</p>
+    <details><summary>Группировка по рабочим областям<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Заголовки рабочих областей скрыты, пока не включена группировка. Нажмите кнопку в левом нижнем углу главного экрана и включите «Группировка списка» (или выберите режим в «Настройки → Главный экран → Группировка списка»). После этого нажимайте + рядом с заголовком для нового чата, касайтесь заголовка для сворачивания или удерживайте для закрепления.</p></details>
+    <details><summary>Панель областей и сортировка<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · После включения «Группировка списка» смахните вправо от левого края главного экрана, чтобы открыть панель областей. Удерживайте карточку чата или заголовок области до вибрации, затем перетащите вверх или вниз.</p>
+      <p data-platform="android"><bdi>Android</bdi> · После включения «Группировка списка» смахните вправо от левого края главного экрана, чтобы открыть панель областей. Удерживайте карточку чата или заголовок области и выберите перемещение вверх/вниз в меню.</p>
     </details>
-    <details data-platform="ios"><summary><span>Быстрый новый чат одной рукой <small>iOS</small></span><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Включите плавающую кнопку «+» в «Настройки → Главный экран»: касание открывает чат в рабочей области по умолчанию, удержание и сдвиг выбирают частые области, Чистый чат или Все рабочие области, а перетаскивание закрепляет кнопку у края.</p></details>
+    <details><summary>Голосовой звонок и диктовка<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · Включите «Голосовой режим» в «Настройки → Ввод и взаимодействие». Когда поле ввода пусто и агент свободен, нажмите кнопку голоса справа для живого разговора; удерживайте для диктовки и отпустите для завершения. Там же доступна «Отдельная кнопка голосового ввода».</p>
+      <p data-platform="android"><bdi>Android</bdi> · Включите «Режим живого голоса» в «Настройки → Ввод и взаимодействие». Когда поле ввода пусто и агент свободен, нажмите кнопку голоса справа для живого разговора; удерживайте для запуска диктовки и нажмите «Стоп» для завершения (или удерживайте пустое поле ввода и отпустите). Там же доступна «Отдельная кнопка голосового ввода».</p>
+    </details>
+    <details><summary>Инструменты и фоновые задачи<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Нажмите кнопку обзора/инструментов в правом верхнем углу чата, чтобы посмотреть активные задачи, изменения файлов, MCP, навыки и плагины. Удерживайте её для смены прав, нового чата в этой области, копирования ID или побочного вопроса.</p></details>
+    <details><summary>Экспорт отчёта диагностики<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>Удерживайте шестерёнку в левом верхнем углу главного экрана, чтобы создать обезличенный отчёт диагностики. Проверьте его перед отправкой.</p></details>
   </section>
+  <footer class="guide-foot">
+    <nav class="foot-links" aria-label="Multigravity">
+      <a href="ru.html">Multigravity</a>
+      <a href="ru-mobile-guide.html">Mobile Guide</a>
+      <a href="ru-quota-widget.html">5h/7d Quota Widgets</a>
+      <a href="https://apps.apple.com/app/id6835508934" target="_blank" rel="noopener">App Store</a>
+      <a href="https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity" target="_blank" rel="noopener">Google Play</a>
+    </nav>
+    <nav class="foot-langs" aria-label="Язык">
+      <a href="gestures.html" hreflang="en" lang="en">English</a>
+      <a href="zh-gestures.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+      <a href="zh-hant-gestures.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      <a href="ja-gestures.html" hreflang="ja" lang="ja">日本語</a>
+      <a href="tr-gestures.html" hreflang="tr" lang="tr">Türkçe</a>
+      <a href="vi-gestures.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+      <a href="ko-gestures.html" hreflang="ko" lang="ko">한국어</a>
+      <a href="pt-br-gestures.html" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+      <a href="ru-gestures.html" hreflang="ru" lang="ru" aria-current="page">Русский</a>
+      <a href="es-gestures.html" hreflang="es" lang="es">Español</a>
+      <a href="de-gestures.html" hreflang="de" lang="de">Deutsch</a>
+      <a href="fr-gestures.html" hreflang="fr" lang="fr">Français</a>
+      <a href="id-gestures.html" hreflang="id" lang="id">Bahasa Indonesia</a>
+      <a href="th-gestures.html" hreflang="th" lang="th">ไทย</a>
+      <a href="it-gestures.html" hreflang="it" lang="it">Italiano</a>
+      <a href="pl-gestures.html" hreflang="pl" lang="pl">Polski</a>
+      <a href="ar-gestures.html" hreflang="ar" lang="ar">العربية</a>
+      <a href="uk-gestures.html" hreflang="uk" lang="uk">Українська</a>
+      <a href="he-gestures.html" hreflang="he" lang="he">עברית</a>
+      <a href="ms-gestures.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
+    </nav>
+  </footer>
 </main>
 </body>
 </html>

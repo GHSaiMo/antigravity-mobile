@@ -9,7 +9,9 @@ Each directory receives:
   - gestures.css
   - gestures.js
   - gestures.html + 19 localized <slug>-gestures.html files
-  - gestures-manifest.json (contains deterministic SHA-256 baseline version for L1 cache invalidation)
+  - gestures-manifest.json (deterministic SHA-256 snapshot digest for verification)
+
+Clients serve these bundled assets purely offline so the guide always matches the installed app version.
 """
 
 from __future__ import annotations

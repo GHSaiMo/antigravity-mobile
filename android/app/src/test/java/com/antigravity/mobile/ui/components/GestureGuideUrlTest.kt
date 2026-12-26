@@ -1,7 +1,6 @@
 package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.L10n
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,130 +43,73 @@ class GestureGuideUrlTest {
     }
 
     @Test
-    fun cacheStoreServesBundledBaselineAndRefreshesWithEtag() = runBlocking {
-        val bundledHtml = """<!DOCTYPE html><html lang="zh-Hans" dir="ltr"><head><link href="css/gestures.css"><script src="js/gestures.js"></script></head><body><article class="lesson">v1</article></body></html>""".toByteArray()
+    fun storeServesBundledAssetsOnlyAndCleansLegacyDiskCacheLazily() {
+        val bundledHtml = """<!DOCTYPE html><html lang="zh-Hans" dir="ltr"><head><link href="css/gestures.css"><script src="js/gestures.js"></script></head><body><article class="lesson">bundled-v2</article></body></html>""".toByteArray()
         val bundledCss = ":root { --gesture-guide: 1; }".toByteArray()
         val bundledJs = "document.documentElement.dataset.gestures = 'ready';".toByteArray()
-        val manifest = """{"baselineVersion":"base-v1"}""".toByteArray()
 
+        val legacyCacheDir = File(tempFolder.root, "gesture_guide_cache").apply { mkdirs() }
+        File(legacyCacheDir, "zh-gestures.html").writeText("<html><body>stale-remote-cache</body></html>")
+
+        var assetReadCount = 0
         val bundled = mapOf(
             "zh-gestures.html" to bundledHtml,
             "gestures.css" to bundledCss,
-            "gestures.js" to bundledJs,
-            "gestures-manifest.json" to manifest
+            "gestures.js" to bundledJs
         )
 
-        var remoteHtml = bundledHtml
-        var remoteHtmlEtag = "\"etag-v1\""
-        var sentIfNoneMatch: String? = null
-        val cacheDir = File(tempFolder.root, "guide_cache")
-
         val store = GestureGuideCacheStore(
-            cacheDir = cacheDir,
-            assetReader = { bundled[it] },
-            httpFetcher = { url, ifNoneMatch ->
-                when {
-                    url.endsWith("/zh-gestures.html") -> {
-                        sentIfNoneMatch = ifNoneMatch
-                        if (ifNoneMatch == remoteHtmlEtag) GestureGuideFetchResult.NotModified
-                        else GestureGuideFetchResult.Ok(remoteHtml, remoteHtmlEtag)
-                    }
-                    url.endsWith("/css/gestures.css") -> {
-                        if (ifNoneMatch == "\"css-v1\"") GestureGuideFetchResult.NotModified
-                        else GestureGuideFetchResult.Ok(bundledCss, "\"css-v1\"")
-                    }
-                    url.endsWith("/js/gestures.js") -> {
-                        if (ifNoneMatch == "\"js-v1\"") GestureGuideFetchResult.NotModified
-                        else GestureGuideFetchResult.Ok(bundledJs, "\"js-v1\"")
-                    }
-                    else -> GestureGuideFetchResult.Failed
-                }
+            legacyCacheDir = legacyCacheDir,
+            assetReader = { name ->
+                assetReadCount++
+                bundled[name]
             }
         )
 
-        // 1. Offline / cold start serves L0 bundled baseline with zero-flash embedded attributes.
-        val initialHtml = store.loadHtml("zh-gestures.html", isDark = true)?.toString(Charsets.UTF_8)
-        assertNotNull(initialHtml)
-        assertTrue(initialHtml!!.contains("data-embedded=\"android\" data-theme=\"dark\""))
-        assertTrue(initialHtml.contains(">v1<"))
+        // Construction (invoked on Main during Compose remember) must perform zero disk/asset I/O.
+        assertEquals(0, assetReadCount)
+        assertTrue(legacyCacheDir.exists())
 
-        // 2. First online refresh with identical bytes writes L1 + ETags without requesting a visual reload.
-        assertFalse(store.refreshIfNeeded(L10n.AppLang.ZH))
-        assertEquals(null, sentIfNoneMatch)
+        // First read serves bundled HTML (never overridden by legacy disk cache) and removes leftover cache dir.
+        val html = store.loadHtml("zh-gestures.html", isDark = true)?.toString(Charsets.UTF_8)
+        assertNotNull(html)
+        assertTrue(html!!.contains("data-embedded=\"android\" data-theme=\"dark\""))
+        assertTrue(html.contains(">bundled-v2<"))
+        assertFalse(html.contains("stale-remote-cache"))
+        assertFalse(legacyCacheDir.exists())
+        assertEquals(1, assetReadCount)
 
-        // 3. Subsequent refresh sends stored If-None-Match and receives 304.
-        assertFalse(store.refreshIfNeeded(L10n.AppLang.ZH))
-        assertEquals("\"etag-v1\"", sentIfNoneMatch)
+        // Subsequent reads hit memory cache and re-apply current theme attribute without re-reading assets.
+        val lightHtml = store.loadHtml("zh-gestures.html", isDark = false)?.toString(Charsets.UTF_8)
+        assertNotNull(lightHtml)
+        assertTrue(lightHtml!!.contains("data-embedded=\"android\" data-theme=\"light\""))
+        assertEquals(1, assetReadCount)
 
-        // 4. Remote updates to v2 -> store commits atomically and signals visual change.
-        remoteHtml = """<!DOCTYPE html><html lang="zh-Hans" dir="ltr"><head><link href="css/gestures.css"><script src="js/gestures.js"></script></head><body><article class="lesson">v2</article></body></html>""".toByteArray()
-        remoteHtmlEtag = "\"etag-v2\""
-        assertTrue(store.refreshIfNeeded(L10n.AppLang.ZH))
-
-        val updatedHtml = store.loadHtml("zh-gestures.html", isDark = false)?.toString(Charsets.UTF_8)
-        assertTrue(updatedHtml!!.contains("data-embedded=\"android\" data-theme=\"light\""))
-        assertTrue(updatedHtml.contains(">v2<"))
-
-        // 5. Restarting store while offline still serves L1 v2 from disk.
-        val offlineRestarted = GestureGuideCacheStore(
-            cacheDir = cacheDir,
-            assetReader = { bundled[it] },
-            httpFetcher = { _, _ -> GestureGuideFetchResult.Failed }
-        )
-        assertTrue(offlineRestarted.loadHtml("zh-gestures.html", isDark = false)!!.toString(Charsets.UTF_8).contains(">v2<"))
-        assertFalse(offlineRestarted.refreshIfNeeded(L10n.AppLang.ZH))
-
-        // 6. Captive portal / invalid payload never poisons L1 cache.
-        val poisonedAttempt = GestureGuideCacheStore(
-            cacheDir = cacheDir,
-            assetReader = { bundled[it] },
-            httpFetcher = { _, _ -> GestureGuideFetchResult.Ok("<html>WiFi Login</html>".toByteArray(), "\"bad\"") }
-        )
-        assertFalse(poisonedAttempt.refreshIfNeeded(L10n.AppLang.ZH))
-        assertTrue(poisonedAttempt.loadHtml("zh-gestures.html", isDark = false)!!.toString(Charsets.UTF_8).contains(">v2<"))
-
-        // 7. App upgrade with newer baselineVersion invalidates older L1 and serves new L0.
-        val upgradedBundled = bundled.toMutableMap().apply {
-            this["gestures-manifest.json"] = """{"baselineVersion":"base-v2"}""".toByteArray()
-            this["zh-gestures.html"] = """<!DOCTYPE html><html lang="zh-Hans" dir="ltr"><head><link href="css/gestures.css"><script src="js/gestures.js"></script></head><body><article class="lesson">v3-bundled</article></body></html>""".toByteArray()
-        }
-        val upgradedStore = GestureGuideCacheStore(
-            cacheDir = cacheDir,
-            assetReader = { upgradedBundled[it] },
-            httpFetcher = { _, _ -> GestureGuideFetchResult.Failed }
-        )
-        assertTrue(upgradedStore.loadHtml("zh-gestures.html", isDark = true)!!.toString(Charsets.UTF_8).contains(">v3-bundled<"))
+        assertNotNull(store.loadCss())
+        assertNotNull(store.loadJs())
+        assertEquals(3, assetReadCount)
     }
 
     @Test
-    fun cacheStoreDefersBaselineReconciliationOutOfInitAndBoundsStreamReads() {
-        var manifestReads = 0
-        val cacheDir = File(tempFolder.root, "lazy_guide_cache")
-        val store = GestureGuideCacheStore(
-            cacheDir = cacheDir,
-            assetReader = { name ->
-                if (name == "gestures-manifest.json") manifestReads++
-                when (name) {
-                    "gestures-manifest.json" -> """{"baselineVersion":"base-lazy"}""".toByteArray()
-                    "gestures.css" -> ":root { --ok: 1; }".toByteArray()
-                    else -> null
-                }
-            },
-            httpFetcher = { _, _ -> GestureGuideFetchResult.Failed }
-        )
-        // Construction (invoked on Main during Compose remember) must perform zero disk/asset I/O.
-        assertEquals(0, manifestReads)
-        assertFalse(cacheDir.exists())
+    fun bundledAssetsContainEightLessonsAndUpdatedSettingsPaths() {
+        val assetsDir = listOf(
+            File("src/main/assets/gestures"),
+            File("app/src/main/assets/gestures")
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("Missing bundled assets/gestures directory", assetsDir)
 
-        // First asset read reconciles baseline lazily and serves CSS.
-        assertNotNull(store.loadCss())
-        assertEquals(1, manifestReads)
-        assertTrue(File(cacheDir, "baseline.txt").isFile)
+        val zhHtml = File(assetsDir!!, "zh-gestures.html").readText(Charsets.UTF_8)
+        assertTrue(zhHtml.contains("id=\"quicknew\""))
+        assertTrue(zhHtml.contains("<bdi>08 / 08</bdi>"))
+        assertTrue(zhHtml.contains("设置 → 输入与交互"))
+        assertTrue(zhHtml.contains("列表分组"))
+        assertFalse(zhHtml.contains("设置 → 语音"))
 
-        // Streaming reader rejects payloads exceeding MAX_ASSET_BYTES without reading unbounded data.
-        val exactOk = ByteArray(1024) { 0x41 }
-        assertEquals(1024, GestureGuideCacheStore.readBoundedBytes(exactOk.inputStream(), maxBytes = 1024)?.size)
-        val tooLarge = ByteArray(1025) { 0x41 }
-        assertEquals(null, GestureGuideCacheStore.readBoundedBytes(tooLarge.inputStream(), maxBytes = 1024))
+        val enHtml = File(assetsDir, "gestures.html").readText(Charsets.UTF_8)
+        assertTrue(enHtml.contains("id=\"quicknew\""))
+        assertTrue(enHtml.contains("<bdi>08 / 08</bdi>"))
+        assertTrue(enHtml.contains("Settings → Input &amp; Interaction"))
+        assertTrue(enHtml.contains("List Grouping"))
+        assertFalse(enHtml.contains("Settings → Voice"))
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +61,14 @@ private fun okResponse(mimeType: String, bytes: ByteArray): WebResourceResponse 
     ByteArrayInputStream(bytes)
 )
 
+/**
+ * Pure local-bundled renderer for the version-matched gesture guide.
+ * Every request is intercepted and served exclusively from `assets/gestures/`
+ * with zero network traffic so guide content always stays aligned with the installed app version.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
+fun TipsAndGesturesSubpageContent() {
     val context = LocalContext.current
     val colors = AntigravityTheme.colors
     val lang = L10n.currentLang
@@ -73,25 +77,8 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
     val darkRef = remember { AtomicBoolean(isDark) }
     darkRef.set(isDark)
 
-    var webViewRef by remember(lang) { mutableStateOf<WebView?>(null) }
     var lastAppliedDark by remember(lang) { mutableStateOf(isDark) }
     var renderCrashed by remember(lang) { mutableStateOf(false) }
-
-    // Background silent refresh using If-None-Match (ETag).
-    // Only hot-reloads if live bytes actually changed AND the user has not interacted or scrolled yet.
-    LaunchedEffect(lang, isDemo) {
-        if (isDemo) return@LaunchedEffect
-        val changed = store.refreshIfNeeded(lang)
-        if (!changed || renderCrashed) return@LaunchedEffect
-        val view = webViewRef ?: return@LaunchedEffect
-        view.evaluateJavascript(
-            "document.documentElement.dataset.userInteracted !== '1' && window.scrollY < 24"
-        ) { idle ->
-            if (idle == "true") {
-                view.reload()
-            }
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -176,20 +163,17 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
                             detail: RenderProcessGoneDetail
                         ): Boolean {
                             renderCrashed = true
-                            if (webViewRef === view) webViewRef = null
                             WebViewSafety.releaseSafeWebView(view)
                             return true
                         }
                     }
                     renderCrashed = false
-                    webViewRef = view
                     lastAppliedDark = darkRef.get()
                     view.loadUrl(initialUrl)
                     view
                 },
                 onRelease = { view ->
                     if (view is WebView) {
-                        if (webViewRef === view) webViewRef = null
                         WebViewSafety.releaseSafeWebView(view)
                     }
                 },

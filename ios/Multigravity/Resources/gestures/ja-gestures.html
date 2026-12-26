@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>スマホのジェスチャー · Multigravity</title>
-<meta name="description" content="iOS &amp; Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管">
+<meta name="description" content="iOS &amp; Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管 · クイック新規ボタン">
 <link rel="canonical" href="https://multigravity.app/ja-gestures.html">
 <link rel="alternate" hreflang="en" href="https://multigravity.app/gestures.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://multigravity.app/zh-gestures.html">
@@ -32,11 +32,20 @@
 <link rel="alternate" hreflang="ms" href="https://multigravity.app/ms-gestures.html">
 <link rel="alternate" hreflang="x-default" href="https://multigravity.app/gestures.html">
 <link rel="alternate" type="text/markdown" href="https://multigravity.app/ja-gestures.md">
+<link rel="describedby" type="text/markdown" title="LLMs.txt" href="https://multigravity.app/llms.txt">
+<link rel="api-catalog" type="application/linkset+json" href="https://multigravity.app/.well-known/api-catalog">
 <meta property="og:type" content="article">
+<meta property="og:site_name" content="Multigravity">
 <meta property="og:title" content="スマホのジェスチャー · Multigravity">
-<meta property="og:description" content="iOS &amp; Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管">
+<meta property="og:description" content="iOS &amp; Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管 · クイック新規ボタン">
 <meta property="og:url" content="https://multigravity.app/ja-gestures.html">
-<meta property="og:image" content="https://multigravity.app/og/ja.jpg">
+<meta property="og:image" content="https://multigravity.app/og/ja.jpg?v=139">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@MultigravityApp">
+<meta name="twitter:title" content="スマホのジェスチャー · Multigravity">
+<meta name="twitter:description" content="iOS &amp; Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管 · クイック新規ボタン">
+<meta name="twitter:image" content="https://multigravity.app/og/ja.jpg?v=139">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","@id":"https://multigravity.app/ja-gestures.html#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Multigravity","item":"https://multigravity.app/ja.html"},{"@type":"ListItem","position":2,"name":"スマホのジェスチャー","item":"https://multigravity.app/ja-gestures.html"}]},{"@type":"WebPage","@id":"https://multigravity.app/ja-gestures.html#webpage","url":"https://multigravity.app/ja-gestures.html","name":"スマホのジェスチャー · Multigravity","description":"iOS & Android · 会話を共有 · スキルを呼び出す · ホストを切り替える · プロジェクト集約 · 候補を送信 · 会話をピン留め · 会話を保管 · クイック新規ボタン","inLanguage":"ja","isPartOf":{"@id":"https://multigravity.app/#website"},"about":{"@id":"https://multigravity.app/#software"}}]}</script>
 <link rel="icon" type="image/svg+xml" href="icons/logo.svg">
 <link rel="stylesheet" href="css/gestures.css">
 <script src="js/gestures.js" defer></script>
@@ -86,6 +95,7 @@
         <li><a href="#suggestion"><svg aria-hidden="true" class="i-suggestion" viewBox="0 0 24 24"><path d="M3 3 22 12 3 21l3-9Zm3 9h16"/></svg><span>候補を送信</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#pin"><svg aria-hidden="true" class="i-pin" viewBox="0 0 24 24"><path d="m15 3 6 6-3 1-4 5v4l-9-9h4l5-4Zm-5 11-7 7"/></svg><span>会話をピン留め</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#archive"><svg aria-hidden="true" class="i-archive" viewBox="0 0 24 24"><path d="M2 4h20v4H2Zm2 4v12h16V8M10 12h4"/></svg><span>会話を保管</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
+        <li><a href="#quicknew"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg><span>クイック新規ボタン</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
       </ul>
     </nav>
     <div class="player">
@@ -97,7 +107,7 @@
       <div class="lessons" aria-live="polite">
 <article id="share" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>01 / 07</bdi>吹き出しを長押し</div>
+    <div class="legend"><bdi>01 / 08</bdi>吹き出しを長押し</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>リリース確認</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="me">ビルドを確認して<i class="touch"></i></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>テストは全24件合格です。</div>
@@ -114,7 +124,7 @@
 </article>
 <article id="skills" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>02 / 07</bdi>長押しして上へ</div>
+    <div class="legend"><bdi>02 / 08</bdi>長押しして上へ</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>リリース確認</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>テストは全24件合格です。</div>
     <div class="chips quick"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><div class="chip model-chip">Gemini</div><div class="chip command grill"><svg class="forum" viewBox="0 0 960 960"><path d="M852.31 826.15 L710.77 684.61 L320 684.61 Q290.81 684.61 270.02 663.82 Q249.23 643.03 249.23 613.84 L249.23 589.23 L684.62 589.23 Q714.45 589.23 735.69 567.99 Q756.93 546.75 756.93 516.92 L756.93 240 L781.54 240 Q810.73 240 831.52 260.79 Q852.31 281.58 852.31 310.77 L852.31 826.15 Z M167.69 505.85 L224.31 449.23 L604.62 449.23 Q610.01 449.23 613.47 445.77 Q616.93 442.31 616.93 436.92 L616.93 172.31 Q616.93 166.92 613.47 163.46 Q610.01 160 604.62 160 L180 160 Q174.61 160 171.15 163.46 Q167.69 166.92 167.69 172.31 L167.69 505.85 Z M107.69 650.77 L107.69 172.31 Q107.69 142.48 128.93 121.24 Q150.17 100 180 100 L604.62 100 Q634.45 100 655.69 121.24 Q676.93 142.48 676.93 172.31 L676.93 436.92 Q676.93 466.75 655.69 487.99 Q634.45 509.23 604.62 509.23 L249.23 509.23 L107.69 650.77 Z"/></svg><bdi>grill-me</bdi><i>×</i></div><div class="chip command swarm"><svg class="bee" viewBox="0 0 22 18" shape-rendering="crispEdges">
@@ -168,7 +178,7 @@
 </article>
 <article id="hosts" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>03 / 07</bdi>左右にスワイプ</div>
+    <div class="legend"><bdi>03 / 08</bdi>左右にスワイプ</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div>
     <div class="hero"><span>Multigravity</span><i class="sweep"><i class="touch"></i></i></div>
     <div class="lists">
@@ -202,7 +212,7 @@
 </article>
 <article id="workspace" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>04 / 07</bdi>フォルダ → ＋</div>
+    <div class="legend"><bdi>04 / 08</bdi>フォルダ → ＋</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></span></div><div class="hero">Multigravity</div>
     <div class="quota healthy" dir="ltr">
     <svg aria-hidden="true" class="i-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z"/></svg>Gemini · 5h
@@ -234,12 +244,12 @@
   <div class="caption">
     <h2 tabindex="-1">プロジェクト集約</h2>
     <p>会話カードの左下のフォルダをタップすると、そのプロジェクトの会話だけが表示されます。右上の「＋」で同じワークスペースに新しい会話を作成できます。</p>
-    <p class="setup" data-platform="ios"><bdi>iOS</bdi> · 「設定 → ホーム画面」で「プロジェクト集約」をオンにしてください。</p>
+    <p class="setup">初期設定で有効です。ホーム左下のボタンまたは「設定 → ホーム画面」で「プロジェクト集約」を切り替えられます。</p>
   </div>
 </article>
 <article id="suggestion" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>05 / 07</bdi>1.2秒長押し</div>
+    <div class="legend"><bdi>05 / 08</bdi>1.2秒長押し</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>リリース確認</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>テストは全24件合格です。</div>
     <div class="me sent">レポートを作成</div>
@@ -249,12 +259,12 @@
   <div class="caption">
     <h2 tabindex="-1">候補を送信</h2>
     <p>初期設定では、候補をタップすると入力欄に入ります。1.2秒長押しするとバーが満ちて送信され、途中で離すとキャンセルできます。</p>
-    <p class="setup">「設定 → AI アシスト」で「次のプロンプト提案」をオンにしてください。</p>
+    <p class="setup">「設定 → AI アシスト」で「次のプロンプト提案」をオンにしてください。「タップで提案をそのまま送信」も設定できます。</p>
   </div>
 </article>
 <article id="pin" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>06 / 07</bdi>右にスワイプ</div>
+    <div class="legend"><bdi>06 / 08</bdi>右にスワイプ</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -278,7 +288,7 @@
 </article>
 <article id="archive" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>07 / 07</bdi>左にスワイプ</div>
+    <div class="legend"><bdi>07 / 08</bdi>左にスワイプ</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -297,7 +307,38 @@
   </div>
   <div class="caption">
     <h2 tabindex="-1">会話を保管</h2>
-    <p>会話カードを左にスワイプして青灰色の箱をタップ。あとでアーカイブから見つけられます。</p>
+    <p>チャットカードを左へスワイプし、ブルーグレーのアーカイブ箱をタップ。あとでホーム左下のボタンから「アーカイブ済み」を開くと見つかります。</p>
+  </div>
+</article>
+<article id="quicknew" class="lesson">
+  <div class="stage">
+    <div class="legend"><bdi>08 / 08</bdi>左下から有効化、＋長押し</div>
+    <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
+    <div class="lists"><div class="inbox"><div class="chat"><strong>リリース確認</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Web</bdi><bdi>09:41</bdi></small></div><div class="chat"><strong>API · v2</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Gateway</bdi><bdi>09:28</bdi></small></div></div></div>
+    <div class="home-bar">
+      <span class="view-btn"><svg aria-hidden="true" class="i-filter" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M9 18h6"/></svg><i class="touch"></i></span>
+      <span class="search-pill"><svg aria-hidden="true" class="i-search" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 .01 14 7 7 0 1 0-.01-14m5.2 12.2L20 20"/></svg><i></i></span>
+    </div>
+    <div class="pop view-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg>リストをグループ化</div>
+      <div class="option"><svg aria-hidden="true" class="i-workspace" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h6l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM12 10v6m-3-3h6"/></svg>プロジェクト集約</div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg>クイック新規ボタン<i class="touch"></i></div>
+    </div>
+    <div class="fab"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></div>
+    <div class="pop fab-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Multigravity</bdi></div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Web</bdi></div>
+      <div class="option"><svg aria-hidden="true" class="i-chat" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4Z"/></svg>純粋チャット</div>
+    </div></div>
+  </div>
+  <div class="caption">
+    <h2 tabindex="-1">クイック新規ボタン</h2>
+    <p>ホーム左下のボタンをタップして「クイック新規ボタン」をオンにすると、右側にフローティング「＋」が表示されます。タップでデフォルトのワークスペースに新規作成、長押しして上へスライドすると別のワークスペースや「純粋チャット」を選択、ドラッグで位置調整できます。</p>
+    <p class="setup">「設定 → ホーム画面」でも切り替えやデフォルト先の変更ができます。</p>
   </div>
 </article>
       </div>
@@ -325,16 +366,49 @@
   </div>
       </div>
     </details>
-    <details><summary>ワークスペースの折りたたみと素早い新規会話<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>ワークスペース見出しをタップして会話を折りたたみ／展開し、右側の「+」で直接新しい会話を開始できます。長押しでピン留めや一括折りたたみも可能です。</p></details>
-    <details><summary>長押し並び替えと左端ワークスペースドロワー<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>会話カードやワークスペース見出しを長押しして触覚フィードバック後に上下へドラッグして並び替えられます（メニュー表示後でもそのまま移動可能）。画面左端から右スワイプでドロワーを開き、カード内側の右スワイプでピン留めします。</p></details>
-    <details><summary>設定を長押しして診断レポートを書き出し<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>左上の歯車をタップして設定を開きます。長押しすると、最近のクラッシュ・メインスレッド停止・ファイル転送・クライアントおよびゲートウェイログを含む匿名化済み .md 診断レポートを生成してそのまま共有できます。</p></details>
-    <details><summary>会話右上のツールとタスクダッシュボード<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>タップでツール＆タスクボードを開き、MCP ツール・スキル・プラグイン・定時＆バックグラウンドタスクを確認。長押しで権限モード切替、セッション ID コピー、サイド質問ができます。</p></details>
-    <details><summary>デュアルモード音声操作<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
-      <p data-platform="ios"><bdi>iOS</bdi> · 「設定 → 音声」でリアルタイム音声会話をオンにすると、入力欄が空の待機中に右下の音声ボタンをタップしてリアルタイム音声通話、長押ししている間はストリーミング音声入力（指を離すと終了）ができます。</p>
-      <p data-platform="android"><bdi>Android</bdi> · 「設定 → 音声」でリアルタイム音声会話をオンにすると、入力欄が空の待機中に右下の音声ボタンをタップしてリアルタイム音声通話、長押しでストリーミング音声入力を開始（停止ボタンをタップして終了）できます。</p>
+    <details><summary>ワークスペースグループ化と新規作成<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>ワークスペース見出しは初期状態では非表示です。まずホーム左下のボタンから「リストをグループ化」をオンにする（または「設定 → ホーム画面 → リストをグループ化」で方式を選択）と表示されます。有効化後は見出し横の「+」で直接新規作成、見出しタップで開閉、長押しで固定や管理ができます。</p></details>
+    <details><summary>ワークスペースドロワーと並べ替え<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · 「リストをグループ化」をオンにした後、ホーム左端から右へスワイプするとワークスペースドロワーが開きます。チャットカードやワークスペース見出しを振動するまで長押しし、上下にドラッグして並べ替えられます（長押しメニューの上下移動にも対応）。</p>
+      <p data-platform="android"><bdi>Android</bdi> · 「リストをグループ化」をオンにした後、ホーム左端から右へスワイプするとワークスペースドロワーが開きます。チャットカードやワークスペース見出しを長押しし、メニューから上下に移動して並べ替えられます。</p>
     </details>
-    <details data-platform="ios"><summary><span>片手フローティング新規作成 <small>iOS</small></span><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>「設定 → ホーム画面」でフローティング「+」を有効化できます。タップでデフォルトのワークスペースに新規作成、長押しスライドでよく使うワークスペース・純粋チャット・すべてを選択、ドラッグで高さと左右端の位置を記憶します。</p></details>
+    <details><summary>音声通話と音声入力<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · 「設定 → 入力と操作」で「リアルタイム音声通話」をオンにします。待機中で入力欄が空のとき、右側の音声ボタンをタップでリアルタイム通話、長押しでストリーミング音声入力（指を離して終了）ができます。同じ画面で「独立した音声入力ボタン」も有効にできます。</p>
+      <p data-platform="android"><bdi>Android</bdi> · 「設定 → 入力と操作」で「リアルタイム音声通話」をオンにします。待機中で入力欄が空のとき、右側の音声ボタンをタップでリアルタイム通話、長押しで音声入力を開始し停止ボタンで終了します（空の入力欄を長押しして離す操作にも対応）。同じ画面で「独立した音声入力ボタン」も有効にできます。</p>
+    </details>
+    <details><summary>ツールとバックグラウンドタスク<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>チャット右上の概要／ツールボタンをタップすると、実行中タスク・ファイル変更・MCP ツール・スキル・プラグインを確認できます。長押しで権限モード切替、同一ワークスペースで新規作成、セッション ID コピー、サイド質問ができます。</p></details>
+    <details><summary>診断レポートを書き出す<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>ホーム左上の歯車を長押しすると、機密情報をマスクした診断レポートを作成します。共有前に内容を確認できます。</p></details>
   </section>
+  <footer class="guide-foot">
+    <nav class="foot-links" aria-label="Multigravity">
+      <a href="ja.html">Multigravity</a>
+      <a href="ja-mobile-guide.html">Mobile Guide</a>
+      <a href="ja-quota-widget.html">5h/7d Quota Widgets</a>
+      <a href="https://apps.apple.com/app/id6835508934" target="_blank" rel="noopener">App Store</a>
+      <a href="https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity" target="_blank" rel="noopener">Google Play</a>
+    </nav>
+    <nav class="foot-langs" aria-label="言語">
+      <a href="gestures.html" hreflang="en" lang="en">English</a>
+      <a href="zh-gestures.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+      <a href="zh-hant-gestures.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      <a href="ja-gestures.html" hreflang="ja" lang="ja" aria-current="page">日本語</a>
+      <a href="tr-gestures.html" hreflang="tr" lang="tr">Türkçe</a>
+      <a href="vi-gestures.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+      <a href="ko-gestures.html" hreflang="ko" lang="ko">한국어</a>
+      <a href="pt-br-gestures.html" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+      <a href="ru-gestures.html" hreflang="ru" lang="ru">Русский</a>
+      <a href="es-gestures.html" hreflang="es" lang="es">Español</a>
+      <a href="de-gestures.html" hreflang="de" lang="de">Deutsch</a>
+      <a href="fr-gestures.html" hreflang="fr" lang="fr">Français</a>
+      <a href="id-gestures.html" hreflang="id" lang="id">Bahasa Indonesia</a>
+      <a href="th-gestures.html" hreflang="th" lang="th">ไทย</a>
+      <a href="it-gestures.html" hreflang="it" lang="it">Italiano</a>
+      <a href="pl-gestures.html" hreflang="pl" lang="pl">Polski</a>
+      <a href="ar-gestures.html" hreflang="ar" lang="ar">العربية</a>
+      <a href="uk-gestures.html" hreflang="uk" lang="uk">Українська</a>
+      <a href="he-gestures.html" hreflang="he" lang="he">עברית</a>
+      <a href="ms-gestures.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
+    </nav>
+  </footer>
 </main>
 </body>
 </html>

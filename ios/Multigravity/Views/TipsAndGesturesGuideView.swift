@@ -4,7 +4,6 @@ import WebKit
 
 public struct TipsAndGesturesGuideView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var settings = AppSettings.shared
 
     public init() {}
 
@@ -15,8 +14,7 @@ public struct TipsAndGesturesGuideView: View {
 
             GestureGuidePage(
                 language: AppUILanguage.current,
-                isDark: colorScheme == .dark,
-                isDemoMode: settings.isDemoMode
+                isDark: colorScheme == .dark
             )
             .ignoresSafeArea(edges: .bottom)
         }
@@ -25,18 +23,15 @@ public struct TipsAndGesturesGuideView: View {
     }
 }
 
-/// Seamless, cache-first embedded renderer for the official localized gesture guide.
-/// - Serves L1 disk cache or L0 bundled website snapshot synchronously via `WKURLSchemeHandler`
-///   so opening the page is instant with zero spinner, zero URL bar, and zero browser chrome.
-/// - Runs a silent background ETag check (`If-None-Match`) when online and hot-refreshes only if
-///   newer content arrived before the user began interacting or scrolling.
+/// Seamless, purely local-bundled embedded renderer for the version-matched gesture guide.
+/// Serves only the bundled static snapshot via `WKURLSchemeHandler` so opening the page is
+/// instant, completely offline, and always matches the installed app version.
 private struct GestureGuidePage: UIViewRepresentable {
     let language: AppUILanguage
     let isDark: Bool
-    let isDemoMode: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(language: language, isDark: isDark, isDemoMode: isDemoMode)
+        Coordinator(language: language, isDark: isDark)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -58,9 +53,7 @@ private struct GestureGuidePage: UIViewRepresentable {
         view.scrollView.bounces = true
         view.overrideUserInterfaceStyle = isDark ? .dark : .light
 
-        context.coordinator.attach(webView: view)
         context.coordinator.loadCurrentGuide(in: view)
-        context.coordinator.startBackgroundRefreshIfNeeded()
         return view
     }
 
@@ -68,11 +61,9 @@ private struct GestureGuidePage: UIViewRepresentable {
         let coordinator = context.coordinator
         let languageChanged = coordinator.language != language
         let themeChanged = coordinator.isDark != isDark
-        let demoChanged = coordinator.isDemoMode != isDemoMode
 
         coordinator.language = language
         coordinator.isDark = isDark
-        coordinator.isDemoMode = isDemoMode
 
         if themeChanged {
             view.overrideUserInterfaceStyle = isDark ? .dark : .light
@@ -82,14 +73,10 @@ private struct GestureGuidePage: UIViewRepresentable {
 
         if languageChanged {
             coordinator.loadCurrentGuide(in: view)
-            coordinator.startBackgroundRefreshIfNeeded()
-        } else if demoChanged && !isDemoMode {
-            coordinator.startBackgroundRefreshIfNeeded()
         }
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        coordinator.cancelRefresh()
         view.navigationDelegate = nil
         view.stopLoading()
     }
@@ -97,56 +84,17 @@ private struct GestureGuidePage: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
         var language: AppUILanguage
         var isDark: Bool
-        var isDemoMode: Bool
 
-        private weak var webView: WKWebView?
-        private var refreshTask: Task<Void, Never>?
         private let store = GestureGuideCacheStore.shared
 
-        init(language: AppUILanguage, isDark: Bool, isDemoMode: Bool) {
+        init(language: AppUILanguage, isDark: Bool) {
             self.language = language
             self.isDark = isDark
-            self.isDemoMode = isDemoMode
-        }
-
-        func attach(webView: WKWebView) {
-            self.webView = webView
         }
 
         func loadCurrentGuide(in webView: WKWebView) {
             let url = store.schemeURL(for: language, isDark: isDark)
             webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
-        }
-
-        func startBackgroundRefreshIfNeeded() {
-            refreshTask?.cancel()
-            refreshTask = nil
-            guard !isDemoMode else { return }
-
-            let targetLanguage = language
-            refreshTask = Task { [weak self] in
-                guard let self else { return }
-                let changed = await self.store.refreshIfNeeded(for: targetLanguage)
-                guard changed, !Task.isCancelled else { return }
-                await self.applySilentRefreshIfIdle(for: targetLanguage)
-            }
-        }
-
-        func cancelRefresh() {
-            refreshTask?.cancel()
-            refreshTask = nil
-        }
-
-        private func applySilentRefreshIfIdle(for targetLanguage: AppUILanguage) async {
-            guard let webView, language == targetLanguage else { return }
-            let js = "document.documentElement.dataset.userInteracted !== '1' && window.scrollY < 24"
-            let canHotSwap: Bool = await withCheckedContinuation { continuation in
-                webView.evaluateJavaScript(js) { result, _ in
-                    continuation.resume(returning: result as? Bool == true)
-                }
-            }
-            guard canHotSwap, !Task.isCancelled, self.language == targetLanguage else { return }
-            webView.reload()
         }
 
         // MARK: - WKURLSchemeHandler

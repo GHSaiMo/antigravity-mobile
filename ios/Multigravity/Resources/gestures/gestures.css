@@ -78,7 +78,7 @@ p { color: var(--muted); line-height: 1.65; font-size: 1.0625rem }
   color: #172139;
 }
 :where(#skills,#image,#archive) .stage { --sky: #d1f1ed; --base: #ecf9f9; --sea: #c2e3f5 }
-:where(#pin,#workspace) .stage { --sky: #e2e4ff; --base: #f4f6ff; --sea: #c1ddfe }
+:where(#pin,#workspace,#quicknew) .stage { --sky: #e2e4ff; --base: #f4f6ff; --sea: #c1ddfe }
 .stage::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(#4257a626 .8px,transparent 1px) 50% 50%/15px 15px; mask-image: linear-gradient(110deg,transparent 0%,#000 25% 78%,transparent) }
 .legend { color: #243e65; position: absolute; inset: 0 100px auto 22px; min-height: 58px; gap: 14px; font-size: .93rem; font-weight: 590; line-height: 1.28 }
 [dir=rtl] .legend { inset: 0 22px auto 100px }
@@ -118,6 +118,13 @@ summary small { color: var(--muted); font-weight: 460; margin-inline-start: .4em
 details[open] > summary > .i-plus { transform: rotate(45deg) }
 details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 #image { scroll-margin-top: 4.5rem }
+.guide-foot { margin-block: 0 48px; padding-top: 24px; border-top: 1px solid var(--rule); font-size: .875rem; color: var(--muted); display: grid; gap: 12px }
+.foot-links,.foot-langs { display: flex; flex-wrap: wrap; gap: 6px 14px; line-height: 1.7 }
+.foot-links a { color: var(--ink); font-weight: 520 }
+.foot-links a:hover,.foot-langs a:hover { color: var(--accent); text-decoration: underline }
+.foot-langs { font-size: .8125rem; opacity: .82 }
+.foot-langs a[aria-current="page"] { color: var(--accent); font-weight: 600 }
+[data-embedded] .guide-foot { display: none }
 #image .player { max-width: 660px; margin-bottom: 20px }
 :root:not([data-gestures]) :is(.stage,.language) { display: none }
 :root:not([data-gestures]) .caption h2 { padding: 0 }
@@ -441,6 +448,58 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 #pin { --shift: calc(54px * var(--mirror)) }
 #archive { --shift: calc(-100px * var(--mirror)) }
 :is(#archive,#pin) .row .chat { transform: translateX(var(--shift)) }
+
+/* Quick New Chat Button (#quicknew): tap bottom-left view menu -> enable -> hold & slide floating + */
+#quicknew { --duration: 9.5s }
+#quicknew .chat { padding-block: 5px; min-height: 44px }
+#quicknew .chat small { margin-top: 3px }
+.home-bar {
+  position: absolute; inset: auto 14px 12px; display: flex; align-items: center; gap: 8px; z-index: 2;
+}
+.view-btn,.search-pill,.fab { display: flex; align-items: center }
+.view-btn {
+  position: relative; width: 32px; height: 32px; justify-content: center; flex-shrink: 0;
+  border-radius: 50%; background: var(--card); border: 1px solid var(--thin); color: var(--sub);
+  box-shadow: 0 2px 8px #152b6318;
+}
+.view-btn svg { width: 15px; height: 15px; stroke-width: 2.1 }
+.search-pill {
+  flex: 1; height: 32px; border-radius: 16px; padding-inline: 10px; gap: 7px;
+  background: var(--pad); border: 1px solid var(--thin); color: var(--sub);
+}
+.search-pill svg { width: 14px; height: 14px }
+.search-pill i { display: block; width: 46%; height: 6px; border-radius: 3px; background: var(--thin) }
+.view-menu {
+  bottom: 50px; inset-inline-start: 14px; width: min(84%, 242px);
+  transform-origin: 18% bottom; z-index: 3; opacity: 0;
+}
+[dir=rtl] .view-menu { transform-origin: 82% bottom }
+.view-menu .option,.fab-menu .option { min-height: 30px; padding: 4px 9px; gap: 7px; font-size: 12px; white-space: nowrap; overflow: hidden }
+.view-menu .option.chosen { padding-inline-end: 30px }
+.view-menu .option svg,.fab-menu .option svg { width: 14px; height: 14px }
+.fab {
+  position: absolute; bottom: 52px; inset-inline-end: 14px; width: 38px; height: 38px;
+  justify-content: center; border-radius: 50%; background: var(--card);
+  border: 1.5px solid #5e5ce666; color: var(--blue);
+  box-shadow: 0 6px 18px #152b6333; z-index: 4;
+}
+.fab svg { width: 18px; height: 18px; stroke-width: 2.3 }
+.fab-menu {
+  bottom: 96px; inset-inline-end: 14px; width: min(72%, 206px);
+  transform-origin: 82% bottom; z-index: 3;
+}
+[dir=rtl] .fab-menu { transform-origin: 18% bottom }
+.fab-menu .option.chosen { color: var(--blue); font-weight: 640; background: var(--bubble) }
+:root[data-theme=dark] .fab { border-color: #95bdff66; box-shadow: 0 8px 20px #060b18aa }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .fab { border-color: #95bdff66; box-shadow: 0 8px 20px #060b18aa }
+}
+.view-btn .touch,.fab .touch { inset-inline-end: calc(50% - 9.5px) }
+@media (prefers-reduced-motion: reduce) {
+  #quicknew .lists { opacity: .28 }
+  #quicknew :is(.view-btn,.fab) .touch { opacity: 0 }
+  #quicknew .view-btn { color: var(--blue); border-color: #5e5ce666 }
+}
 .touch {
   position: absolute; width: 19px; height: 19px; border: 2px solid #fff; border-radius: 50%;
   top: calc(50% - 9.5px); inset-inline-end: 14px; z-index: 2;
@@ -462,6 +521,10 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 @media (max-width: 380px) {
   .screen { font-size: 12px; padding-inline: 10px }
   .option { font-size: 12px; gap: 6px; padding-inline-start: 7px }
+  .view-menu { width: calc(100% - 24px); inset-inline-start: 12px }
+  .fab-menu { width: min(76%, 194px); inset-inline-end: 12px }
+  .home-bar { inset-inline: 12px }
+  .fab { inset-inline-end: 12px }
   .chip { padding-inline: 8px; font-size: 12px }
   .prompt { padding-inline-end: 23px }
   .me,.answer { padding-block: 9px; max-width: 100% }
@@ -505,6 +568,15 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
   .filtered { animation-name: only-project }
   .add .touch { animation-name: tap-add }
   .draft { animation-name: open-draft }
+  #quicknew .lists { animation-name: qn-soften }
+  .view-btn { animation-name: qn-btn-active }
+  .view-btn .touch { animation-name: qn-tap-view }
+  .view-menu { animation-name: qn-view-menu }
+  .view-menu .option.chosen .touch { animation-name: qn-tap-enable }
+  .fab { animation-name: qn-fab-show }
+  .fab .touch { animation-name: qn-fab-slide }
+  .fab-menu { animation-name: qn-fab-menu }
+  .fab-menu .option.chosen { animation-name: qn-fab-pick }
   :is(#share,#image) :is(.answer,.composer) { animation-name: quiet }
   :is(#pin,#archive) .tools .touch { animation-name: button-tap }
 
@@ -642,4 +714,44 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
   10%,12% { opacity: 1; transform: none }
   30% { opacity: 1; transform: translateX(var(--shift)) }
   36%,98% { opacity: 0; transform: translateX(var(--shift)) }
+}
+
+@keyframes qn-soften {
+  0%,11%,37%,53%,90%,100% { opacity: 1 }
+  16%,33%,58%,86% { opacity: .2 }
+}
+@keyframes qn-btn-active {
+  0%,24%,97%,100% { color: var(--sub); border-color: var(--thin) }
+  28%,94% { color: var(--blue); border-color: #5e5ce666 }
+}
+@keyframes qn-tap-view {
+  0%,3%,15%,100% { opacity: 0; transform: scale(1.25) }
+  7%,11% { opacity: 1; transform: scale(.88) }
+}
+@keyframes qn-view-menu {
+  0%,10%,38%,100% { opacity: 0; transform: scale(.9) }
+  15%,33% { opacity: 1; transform: none }
+}
+@keyframes qn-tap-enable {
+  0%,19%,33%,100% { opacity: 0; transform: scale(1.3) }
+  23%,29% { opacity: 1; transform: scale(.92) }
+}
+@keyframes qn-fab-show {
+  0%,35%,97%,100% { opacity: 0; transform: scale(.75) }
+  41%,47%,57%,93% { opacity: 1; transform: none }
+  50%,54% { opacity: 1; transform: scale(.92) }
+}
+@keyframes qn-fab-menu {
+  0%,52%,89%,100% { opacity: 0; transform: scale(.9) }
+  57%,84% { opacity: 1; transform: none }
+}
+@keyframes qn-fab-slide {
+  0%,44%,86%,100% { opacity: 0; transform: none }
+  48%,56% { opacity: 1; transform: none }
+  65%,78% { opacity: 1; transform: translateY(-75px) }
+  82% { opacity: 0; transform: translateY(-75px) scale(1.28) }
+}
+@keyframes qn-fab-pick {
+  0%,62%,88%,100% { background: transparent; color: var(--ink); font-weight: 400 }
+  66%,84% { background: var(--bubble); color: var(--blue); font-weight: 640 }
 }

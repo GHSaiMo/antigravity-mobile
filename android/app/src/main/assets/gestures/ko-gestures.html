@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>모바일 제스처 가이드 · Multigravity</title>
-<meta name="description" content="iOS &amp; Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관">
+<meta name="description" content="iOS &amp; Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관 · 빠른 새 대화 버튼">
 <link rel="canonical" href="https://multigravity.app/ko-gestures.html">
 <link rel="alternate" hreflang="en" href="https://multigravity.app/gestures.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://multigravity.app/zh-gestures.html">
@@ -32,11 +32,20 @@
 <link rel="alternate" hreflang="ms" href="https://multigravity.app/ms-gestures.html">
 <link rel="alternate" hreflang="x-default" href="https://multigravity.app/gestures.html">
 <link rel="alternate" type="text/markdown" href="https://multigravity.app/ko-gestures.md">
+<link rel="describedby" type="text/markdown" title="LLMs.txt" href="https://multigravity.app/llms.txt">
+<link rel="api-catalog" type="application/linkset+json" href="https://multigravity.app/.well-known/api-catalog">
 <meta property="og:type" content="article">
+<meta property="og:site_name" content="Multigravity">
 <meta property="og:title" content="모바일 제스처 가이드 · Multigravity">
-<meta property="og:description" content="iOS &amp; Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관">
+<meta property="og:description" content="iOS &amp; Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관 · 빠른 새 대화 버튼">
 <meta property="og:url" content="https://multigravity.app/ko-gestures.html">
-<meta property="og:image" content="https://multigravity.app/og/ko.jpg">
+<meta property="og:image" content="https://multigravity.app/og/ko.jpg?v=139">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@MultigravityApp">
+<meta name="twitter:title" content="모바일 제스처 가이드 · Multigravity">
+<meta name="twitter:description" content="iOS &amp; Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관 · 빠른 새 대화 버튼">
+<meta name="twitter:image" content="https://multigravity.app/og/ko.jpg?v=139">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","@id":"https://multigravity.app/ko-gestures.html#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Multigravity","item":"https://multigravity.app/ko.html"},{"@type":"ListItem","position":2,"name":"모바일 제스처 가이드","item":"https://multigravity.app/ko-gestures.html"}]},{"@type":"WebPage","@id":"https://multigravity.app/ko-gestures.html#webpage","url":"https://multigravity.app/ko-gestures.html","name":"모바일 제스처 가이드 · Multigravity","description":"iOS & Android · 대화 공유 · 스킬 사용 · 호스트 전환 · 프로젝트 모아보기 · 제안 보내기 · 대화 고정 · 대화 보관 · 빠른 새 대화 버튼","inLanguage":"ko","isPartOf":{"@id":"https://multigravity.app/#website"},"about":{"@id":"https://multigravity.app/#software"}}]}</script>
 <link rel="icon" type="image/svg+xml" href="icons/logo.svg">
 <link rel="stylesheet" href="css/gestures.css">
 <script src="js/gestures.js" defer></script>
@@ -86,6 +95,7 @@
         <li><a href="#suggestion"><svg aria-hidden="true" class="i-suggestion" viewBox="0 0 24 24"><path d="M3 3 22 12 3 21l3-9Zm3 9h16"/></svg><span>제안 보내기</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#pin"><svg aria-hidden="true" class="i-pin" viewBox="0 0 24 24"><path d="m15 3 6 6-3 1-4 5v4l-9-9h4l5-4Zm-5 11-7 7"/></svg><span>대화 고정</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
         <li><a href="#archive"><svg aria-hidden="true" class="i-archive" viewBox="0 0 24 24"><path d="M2 4h20v4H2Zm2 4v12h16V8M10 12h4"/></svg><span>대화 보관</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
+        <li><a href="#quicknew"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg><span>빠른 새 대화 버튼</span><svg aria-hidden="true" class="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a></li>
       </ul>
     </nav>
     <div class="player">
@@ -97,7 +107,7 @@
       <div class="lessons" aria-live="polite">
 <article id="share" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>01 / 07</bdi>말풍선 길게 누르기</div>
+    <div class="legend"><bdi>01 / 08</bdi>말풍선 길게 누르기</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>출시 점검</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="me">빌드를 확인해 줘<i class="touch"></i></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>테스트 24개가 모두 통과했어요.</div>
@@ -114,7 +124,7 @@
 </article>
 <article id="skills" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>02 / 07</bdi>누른 채 위로 밀기</div>
+    <div class="legend"><bdi>02 / 08</bdi>누른 채 위로 밀기</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>출시 점검</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>테스트 24개가 모두 통과했어요.</div>
     <div class="chips quick"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><div class="chip model-chip">Gemini</div><div class="chip command grill"><svg class="forum" viewBox="0 0 960 960"><path d="M852.31 826.15 L710.77 684.61 L320 684.61 Q290.81 684.61 270.02 663.82 Q249.23 643.03 249.23 613.84 L249.23 589.23 L684.62 589.23 Q714.45 589.23 735.69 567.99 Q756.93 546.75 756.93 516.92 L756.93 240 L781.54 240 Q810.73 240 831.52 260.79 Q852.31 281.58 852.31 310.77 L852.31 826.15 Z M167.69 505.85 L224.31 449.23 L604.62 449.23 Q610.01 449.23 613.47 445.77 Q616.93 442.31 616.93 436.92 L616.93 172.31 Q616.93 166.92 613.47 163.46 Q610.01 160 604.62 160 L180 160 Q174.61 160 171.15 163.46 Q167.69 166.92 167.69 172.31 L167.69 505.85 Z M107.69 650.77 L107.69 172.31 Q107.69 142.48 128.93 121.24 Q150.17 100 180 100 L604.62 100 Q634.45 100 655.69 121.24 Q676.93 142.48 676.93 172.31 L676.93 436.92 Q676.93 466.75 655.69 487.99 Q634.45 509.23 604.62 509.23 L249.23 509.23 L107.69 650.77 Z"/></svg><bdi>grill-me</bdi><i>×</i></div><div class="chip command swarm"><svg class="bee" viewBox="0 0 22 18" shape-rendering="crispEdges">
@@ -168,7 +178,7 @@
 </article>
 <article id="hosts" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>03 / 07</bdi>좌우로 밀기</div>
+    <div class="legend"><bdi>03 / 08</bdi>좌우로 밀기</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div>
     <div class="hero"><span>Multigravity</span><i class="sweep"><i class="touch"></i></i></div>
     <div class="lists">
@@ -202,7 +212,7 @@
 </article>
 <article id="workspace" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>04 / 07</bdi>폴더를 누른 다음 +</div>
+    <div class="legend"><bdi>04 / 08</bdi>폴더를 누른 다음 +</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></span></div><div class="hero">Multigravity</div>
     <div class="quota healthy" dir="ltr">
     <svg aria-hidden="true" class="i-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7Z"/></svg>Gemini · 5h
@@ -234,12 +244,12 @@
   <div class="caption">
     <h2 tabindex="-1">프로젝트 모아보기</h2>
     <p>대화 카드 왼쪽 아래의 폴더를 누르면 해당 프로젝트의 대화만 보입니다. 오른쪽 위의 +를 눌러 같은 작업공간에서 새 대화를 시작하세요.</p>
-    <p class="setup" data-platform="ios"><bdi>iOS</bdi> · ‘설정 → 홈 화면’에서 ‘프로젝트 모아보기’을 켜세요.</p>
+    <p class="setup">기본으로 켜져 있습니다. 홈 왼쪽 아래 버튼이나 설정 → 홈 화면에서 “프로젝트 모아보기”를 켜고 끌 수 있습니다.</p>
   </div>
 </article>
 <article id="suggestion" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>05 / 07</bdi>1.2초간 누르기</div>
+    <div class="legend"><bdi>05 / 08</bdi>1.2초간 누르기</div>
     <div class="screen" aria-hidden="true"><div class="bar"><svg aria-hidden="true" class="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><b>출시 점검</b><svg aria-hidden="true" class="i-panel" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 0v16"/></svg></div>
     <div class="answer"><svg aria-hidden="true" class="i-skills" viewBox="0 0 24 24"><path d="M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v5m-2.5-2.5h5"/></svg>테스트 24개가 모두 통과했어요.</div>
     <div class="me sent">보고서 생성</div>
@@ -249,12 +259,12 @@
   <div class="caption">
     <h2 tabindex="-1">제안 보내기</h2>
     <p>기본 설정에서는 제안을 탭하면 입력란에 들어갑니다. 1.2초간 눌러 막대가 차면 전송됩니다. 일찍 놓으면 취소됩니다.</p>
-    <p class="setup"><span data-native="ios">‘설정 → AI 지원’에서 ‘다음 프롬프트 추천’을 켜세요.</span><span data-native="android">‘설정 → AI 어시스트’에서 ‘다음 프롬프트 제안’을 켜세요.</span></p>
+    <p class="setup">설정 → AI 지원에서 “다음 프롬프트 추천”을 켜세요. “추천 탭하여 바로 전송”도 설정할 수 있습니다.</p>
   </div>
 </article>
 <article id="pin" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>06 / 07</bdi>오른쪽으로 밀기</div>
+    <div class="legend"><bdi>06 / 08</bdi>오른쪽으로 밀기</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -278,7 +288,7 @@
 </article>
 <article id="archive" class="lesson">
   <div class="stage">
-    <div class="legend"><bdi>07 / 07</bdi>왼쪽으로 밀기</div>
+    <div class="legend"><bdi>07 / 08</bdi>왼쪽으로 밀기</div>
     <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
     <div class="lists"><div class="inbox laptop">
     <div class="quota healthy" dir="ltr">
@@ -297,7 +307,38 @@
   </div>
   <div class="caption">
     <h2 tabindex="-1">대화 보관</h2>
-    <p>대화 카드를 왼쪽으로 밀고 회청색 보관함을 탭하세요. 보관된 대화 목록에서 다시 찾을 수 있습니다.</p>
+    <p>대화 카드를 왼쪽으로 스와이프해 보관함 아이콘을 탭하세요. 홈 왼쪽 아래 버튼의 “보관됨”에서 다시 찾을 수 있습니다.</p>
+  </div>
+</article>
+<article id="quicknew" class="lesson">
+  <div class="stage">
+    <div class="legend"><bdi>08 / 08</bdi>좌하단 켜고 + 길게 누르기</div>
+    <div class="screen" aria-hidden="true"><div class="toolbar"><svg aria-hidden="true" class="i-settings" viewBox="0 0 24 24"><path d="m10 2-.6 2.5-2.2 1.3-2.5-.7-2.1 3.6 1.9 1.8v3l-1.9 1.8 2.1 3.6 2.5-.7 2.2 1.3L10 22h4l.6-2.5 2.2-1.3 2.5.7 2.1-3.6-1.9-1.8v-3l1.9-1.8-2.1-3.6-2.5.7-2.2-1.3L14 2Zm5.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="add"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span></div><div class="hero">Multigravity</div>
+    <div class="lists"><div class="inbox"><div class="chat"><strong>출시 점검</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Web</bdi><bdi>09:41</bdi></small></div><div class="chat"><strong>API · v2</strong><small>
+    <span class="project-icon"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg></span>
+    <bdi>Gateway</bdi><bdi>09:28</bdi></small></div></div></div>
+    <div class="home-bar">
+      <span class="view-btn"><svg aria-hidden="true" class="i-filter" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M9 18h6"/></svg><i class="touch"></i></span>
+      <span class="search-pill"><svg aria-hidden="true" class="i-search" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 .01 14 7 7 0 1 0-.01-14m5.2 12.2L20 20"/></svg><i></i></span>
+    </div>
+    <div class="pop view-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg>목록 그룹화</div>
+      <div class="option"><svg aria-hidden="true" class="i-workspace" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h6l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM12 10v6m-3-3h6"/></svg>프로젝트 모아보기</div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-quicknew" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 18 9 9 0 1 0-.01-18M12 8v8M8 12h8"/></svg>빠른 새 대화 버튼<i class="touch"></i></div>
+    </div>
+    <div class="fab"><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg><i class="touch"></i></div>
+    <div class="pop fab-menu">
+      <div class="option"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Multigravity</bdi></div>
+      <div class="option chosen"><svg aria-hidden="true" class="i-folder" viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2ZM2 10h20"/></svg><bdi>Web</bdi></div>
+      <div class="option"><svg aria-hidden="true" class="i-chat" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 4Z"/></svg>순수 대화</div>
+    </div></div>
+  </div>
+  <div class="caption">
+    <h2 tabindex="-1">빠른 새 대화 버튼</h2>
+    <p>홈 화면 왼쪽 아래 버튼을 탭해 “빠른 새 대화 버튼”을 켜면 플로팅 + 버튼이 나타납니다. 탭하면 기본 워크스페이스에서 바로 새 대화를 시작하고, 길게 눌러 위로 밀면 다른 워크스페이스나 “순수 대화”를 선택할 수 있으며, 드래그해 가장자리 위치를 옮길 수 있습니다.</p>
+    <p class="setup">설정 → 홈 화면에서도 켜고 끄거나 기본 대상을 바꿀 수 있습니다.</p>
   </div>
 </article>
       </div>
@@ -325,16 +366,49 @@
   </div>
       </div>
     </details>
-    <details><summary>워크스페이스 폴더 접기 및 빠른 새 대화<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>워크스페이스 헤더를 탭하여 대화를 접거나 펼치고, + 버튼을 눌러 해당 워크스페이스에서 바로 새 대화를 시작할 수 있어요. 헤더를 길게 누르면 워크스페이스를 고정하거나 모두 접을 수 있어요.</p></details>
-    <details><summary>길게 눌러 순서 변경 및 왼쪽 가장자리 워크스페이스 서랍<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>대화 카드나 워크스페이스 헤더를 햅틱 진동이 울릴 때까지 길게 누른 뒤 드래그해 순서를 바꿀 수 있어요(컨텍스트 메뉴가 열린 후에도 드래그 가능). 화면 왼쪽 가장자리에서 오른쪽으로 쓸어넘기면 워크스페이스 서랍이 열리고, 카드 안쪽에서 오른쪽으로 쓸어넘기면 고정돼요.</p></details>
-    <details><summary>설정을 길게 눌러 진단 리포트 내보내기<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>왼쪽 상단 톱니바퀴를 탭해 설정을 엽니다. 길게 누르면 최근 크래시, 메인 스레드 멈춤, 파일 전송, 클라이언트 및 게이트웨이 로그가 담긴 익명화 .md 진단 리포트를 생성해 바로 공유할 수 있습니다.</p></details>
-    <details><summary>우측 상단 도구 및 작업 보드<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>탭하여 MCP 도구, 스킬, 플러그인, 예약 및 백그라운드 작업 보드를 엽니다. 길게 눌러 권한 모드 전환, 세션 ID 복사 또는 사이드 질문을 시작하세요.</p></details>
-    <details><summary>듀얼 모드 음성 제어<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
-      <p data-platform="ios"><bdi>iOS</bdi> · 설정 → 음성에서 실시간 음성 대화를 켠 뒤, 입력창이 비어 있고 대기 중일 때 오른쪽 아래 음성 버튼을 누르면 실시간 양방향 음성 통화가 시작돼요. 길게 누르면 실시간 음성 받아쓰기가 작동하며 손을 떼면 자동으로 종료돼요.</p>
-      <p data-platform="android"><bdi>Android</bdi> · 설정 → 음성에서 실시간 음성 대화를 켠 뒤, 입력창이 비어 있는 대기 상태에서 오른쪽 하단 음성 버튼을 탭하면 실시간 전이중 음성 통화가 시작되고, 길게 누르면 실시간 음성 받아쓰기가 시작돼요 (종료하려면 중지 버튼을 탭하세요).</p>
+    <details><summary>워크스페이스 그룹화 및 새 대화<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>워크스페이스 헤더는 기본으로 숨겨져 있습니다. 먼저 홈 왼쪽 아래 버튼을 탭해 “목록 그룹화”를 켜거나(또는 설정 → 홈 화면 → 목록 그룹화에서 기준 선택) 워크스페이스 그룹을 표시하세요. 켜면 헤더 옆 +로 바로 새 대화를 시작하고, 헤더를 탭해 접기/펼치기, 길게 눌러 고정·관리할 수 있습니다.</p></details>
+    <details><summary>워크스페이스 서랍 및 순서 변경<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · “목록 그룹화”를 켠 뒤 홈 왼쪽 끝에서 오른쪽으로 스와이프하면 워크스페이스 서랍이 열립니다. 대화 카드나 워크스페이스 헤더를 진동이 올 때까지 누른 뒤 위아래로 드래그해 순서를 바꿀 수 있습니다.</p>
+      <p data-platform="android"><bdi>Android</bdi> · “목록 그룹화”를 켠 뒤 홈 왼쪽 끝에서 오른쪽으로 스와이프하면 워크스페이스 서랍이 열립니다. 대화 카드나 워크스페이스 헤더를 길게 눌러 메뉴에서 위/아래로 이동할 수 있습니다.</p>
     </details>
-    <details data-platform="ios"><summary><span>한 손 플로팅 빠른 새 대화 <small>iOS</small></span><svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>'설정 → 홈 화면'에서 플로팅 '+' 버튼을 켤 수 있습니다. 탭하면 기본 워크스페이스에서 바로 새 대화를 시작하고, 길게 눌러 슬라이드하면 자주 쓰는 워크스페이스·순수 대화·모든 워크스페이스를 선택하며, 드래그해 높이와 좌우 가장자리 위치를 기억합니다.</p></details>
+    <details><summary>음성 통화 및 받아쓰기<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary>
+      <p data-platform="ios"><bdi>iOS</bdi> · 설정 → 입력 및 상호작용에서 “실시간 음성 모드”를 켜세요. 대기 중이고 입력창이 비어 있을 때 오른쪽 음성 버튼을 탭하면 실시간 통화, 길게 누르면 받아쓰기(떼면 종료)가 됩니다. 같은 화면에서 “독립 음성 입력 버튼”도 켤 수 있습니다.</p>
+      <p data-platform="android"><bdi>Android</bdi> · 설정 → 입력 및 상호작용에서 “실시간 음성 모드”를 켜세요. 대기 중이고 입력창이 비어 있을 때 오른쪽 음성 버튼을 탭하면 실시간 통화, 길게 누르면 받아쓰기를 시작하고 중지 버튼으로 끝냅니다(빈 입력창을 길게 눌렀다 떼도 됩니다). 같은 화면에서 “독립 음성 입력 버튼”도 켤 수 있습니다.</p>
+    </details>
+    <details><summary>도구 및 백그라운드 작업 확인<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>대화 오른쪽 위 개요/도구 버튼을 탭해 실행 중인 작업, 파일 변경, MCP 도구, 스킬, 플러그인을 확인하세요. 길게 누르면 권한 모드 전환, 현재 워크스페이스에서 새 대화 시작, 세션 ID 복사, 보조 질문이 가능합니다.</p></details>
+    <details><summary>진단 보고서 내보내기<svg aria-hidden="true" class="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></summary><p>홈 왼쪽 위 톱니바퀴를 길게 눌러 민감 정보가 가려진 진단 보고서를 생성하세요. 공유 전에 내용을 확인할 수 있습니다.</p></details>
   </section>
+  <footer class="guide-foot">
+    <nav class="foot-links" aria-label="Multigravity">
+      <a href="ko.html">Multigravity</a>
+      <a href="ko-mobile-guide.html">Mobile Guide</a>
+      <a href="ko-quota-widget.html">5h/7d Quota Widgets</a>
+      <a href="https://apps.apple.com/app/id6835508934" target="_blank" rel="noopener">App Store</a>
+      <a href="https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity" target="_blank" rel="noopener">Google Play</a>
+    </nav>
+    <nav class="foot-langs" aria-label="언어">
+      <a href="gestures.html" hreflang="en" lang="en">English</a>
+      <a href="zh-gestures.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+      <a href="zh-hant-gestures.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      <a href="ja-gestures.html" hreflang="ja" lang="ja">日本語</a>
+      <a href="tr-gestures.html" hreflang="tr" lang="tr">Türkçe</a>
+      <a href="vi-gestures.html" hreflang="vi" lang="vi">Tiếng Việt</a>
+      <a href="ko-gestures.html" hreflang="ko" lang="ko" aria-current="page">한국어</a>
+      <a href="pt-br-gestures.html" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a>
+      <a href="ru-gestures.html" hreflang="ru" lang="ru">Русский</a>
+      <a href="es-gestures.html" hreflang="es" lang="es">Español</a>
+      <a href="de-gestures.html" hreflang="de" lang="de">Deutsch</a>
+      <a href="fr-gestures.html" hreflang="fr" lang="fr">Français</a>
+      <a href="id-gestures.html" hreflang="id" lang="id">Bahasa Indonesia</a>
+      <a href="th-gestures.html" hreflang="th" lang="th">ไทย</a>
+      <a href="it-gestures.html" hreflang="it" lang="it">Italiano</a>
+      <a href="pl-gestures.html" hreflang="pl" lang="pl">Polski</a>
+      <a href="ar-gestures.html" hreflang="ar" lang="ar">العربية</a>
+      <a href="uk-gestures.html" hreflang="uk" lang="uk">Українська</a>
+      <a href="he-gestures.html" hreflang="he" lang="he">עברית</a>
+      <a href="ms-gestures.html" hreflang="ms" lang="ms">Bahasa Melayu</a>
+    </nav>
+  </footer>
 </main>
 </body>
 </html>
