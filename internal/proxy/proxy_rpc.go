@@ -951,6 +951,7 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 	}
 	defer cleanup()
 
+	diskFPBefore := currentGeminiConfigDiskFP()
 	rec := newBufferedResponseWriter()
 	defer rec.release()
 
@@ -970,6 +971,7 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 		p.lastReadProjectsResp = make([]byte, len(respBytes))
 		copy(p.lastReadProjectsResp, respBytes)
 		p.lastReadProjectsAt = now
+		p.lastReadProjectsDiskFP = diskFPBefore
 		p.lastReadProjectsArchived = parsedArch
 		p.projectsCacheMu.Unlock()
 		syncDiscoveredWorkspaceRootsFromReadProjectsJSON(respBytes)
@@ -1037,6 +1039,7 @@ func (p *Proxy) handleSetProjectArchivedRPC(w http.ResponseWriter, r *http.Reque
 			p.recordProjectArchiveOverride(pid, req.Archived)
 		}
 		p.invalidateProjectsCache()
+		p.invalidateAllTrajectories()
 	}
 
 	if !rec.wroteHeader {

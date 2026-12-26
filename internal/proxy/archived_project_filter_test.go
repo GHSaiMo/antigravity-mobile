@@ -471,6 +471,323 @@ func TestArchivedProjectDesktopDiskMutationInvalidatesCaches(t *testing.T) {
 	}
 }
 
+func TestArchivedProjectSharedFolderStaleReadProjectsKeepsUnassignedActive(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
+	sharedDir := filepath.Join(tmpHome, "shared-repo")
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sharedURI := "file://" + filepath.ToSlash(sharedDir)
+
+	projArchived := false
+	rawSummaries := map[string]interface{}{
+		"conv-unassigned": map[string]interface{}{
+			"summary":          "Unassigned Shared Folder Chat",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        3,
+			"lastModifiedTime": "2026-12-26T10:00:00Z",
+			"workspaces":       []map[string]interface{}{{"workspaceFolderAbsoluteUri": sharedURI}},
+			"annotations":      map[string]interface{}{"title": "Unassigned Shared Folder Chat"},
+		},
+	}
+
+	p, _ := newV240TestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			b, _ := json.Marshal(map[string]interface{}{"trajectorySummaries": rawSummaries})
+			_, _ = w.Write(b)
+		case strings.HasSuffix(r.URL.Path, "/ReadProjects"):
+			b, _ := json.Marshal(map[string]interface{}{
+				"projects": []map[string]interface{}{
+					{
+						"id":       "proj-archived",
+						"name":     "Archived Shared Project",
+						"archived": projArchived,
+						"projectResources": map[string]interface{}{
+							"resources": []map[string]interface{}{{"folderUri": sharedURI}},
+						},
+					},
+					{
+						"id":       "proj-shared-active",
+						"name":     "Active Shared Project",
+						"archived": false,
+						"projectResources": map[string]interface{}{
+							"resources": []map[string]interface{}{{"folderUri": sharedURI}},
+						},
+					},
+				},
+			})
+			_, _ = w.Write(b)
+		case strings.HasSuffix(r.URL.Path, "/SetProjectArchived"):
+			projArchived = true
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// Populate p.lastReadProjectsResp while both projects are active.
+	rpRec := httptest.NewRecorder()
+	p.ServeHTTP(rpRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/ReadProjects", strings.NewReader(`{}`)))
+	if rpRec.Code != http.StatusOK {
+		t.Fatalf("ReadProjects status=%d", rpRec.Code)
+	}
+
+	// Archive proj-archived without refreshing ReadProjects; BuildWorkspaceResolver must consult
+	// authoritative archivedProjectIDs so proj-shared-active wins sharedURI immediately.
+	archRec := httptest.NewRecorder()
+	p.ServeHTTP(archRec, httptest.NewRequest(http.MethodPost, "/gateway/projects/archive", bytes.NewBufferString(`{"id":"proj-archived","archived":true}`)))
+	if archRec.Code != http.StatusOK {
+		t.Fatalf("archive status=%d", archRec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	req.Header.Set("X-Exclude-Archived", "1")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	var out struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := out.TrajectorySummaries["conv-unassigned"]; !ok {
+		t.Fatalf("conv-unassigned wrongly hidden when active proj-shared-active shares folderUri")
+	}
+}
+
+func TestArchivedProjectDeletedFolderUnassignedConversationHidden(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
+	projDir := filepath.Join(tmpHome, ".gemini", "config", "projects")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deletedURI := "file://" + filepath.ToSlash(filepath.Join(tmpHome, "deleted-repo"))
+	b, _ := json.Marshal(map[string]interface{}{
+		"id":       "proj-deleted",
+		"name":     "Deleted Archived Repo",
+		"archived": true,
+		"projectResources": map[string]interface{}{
+			"resources": []map[string]interface{}{{"folderUri": deletedURI}},
+		},
+	})
+	if err := os.WriteFile(filepath.Join(projDir, "proj-deleted.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	invalidateGeminiConfigCaches()
+
+	rawSummaries := map[string]interface{}{
+		"conv-legacy-unassigned": map[string]interface{}{
+			"summary":          "Legacy Chat In Deleted Archived Project",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        3,
+			"lastModifiedTime": "2026-12-26T10:00:00Z",
+			"workspaces":       []map[string]interface{}{{"workspaceFolderAbsoluteUri": deletedURI}},
+			"annotations":      map[string]interface{}{"title": "Legacy Chat In Deleted Archived Project"},
+		},
+	}
+
+	p, _ := newV240TestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			out, _ := json.Marshal(map[string]interface{}{"trajectorySummaries": rawSummaries})
+			_, _ = w.Write(out)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	req.Header.Set("X-Exclude-Archived", "1")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	var out struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, leaked := out.TrajectorySummaries["conv-legacy-unassigned"]; leaked {
+		t.Fatalf("conv-legacy-unassigned leaked from deleted-folder archived project")
+	}
+	if gwSum := p.computeGatewaySummary(context.Background(), true); gwSum == nil || gwSum.TotalActive != 0 {
+		t.Fatalf("computeGatewaySummary = %+v, want TotalActive=0", gwSum)
+	}
+}
+
+func TestArchivedProjectSideQuestionOfIndividuallyArchivedParentHidden(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
+	projDir := filepath.Join(tmpHome, ".gemini", "config", "projects")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]interface{}{"id": "proj-arch", "name": "Arch", "archived": true})
+	if err := os.WriteFile(filepath.Join(projDir, "proj-arch.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	invalidateGeminiConfigCaches()
+
+	rawSummaries := map[string]interface{}{
+		"conv-parent": map[string]interface{}{
+			"summary":            "Indiv Archived Parent In Arch Project",
+			"status":             "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":          4,
+			"lastModifiedTime":   "2026-12-26T10:00:00Z",
+			"trajectoryMetadata": map[string]interface{}{"projectId": "proj-arch"},
+			"annotations":        map[string]interface{}{"title": "Parent", "archived": true},
+		},
+		"conv-sideq": map[string]interface{}{
+			"summary":            "SideQ Of Indiv Archived Parent",
+			"trajectoryType":     "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"isSideQuestion":     true,
+			"status":             "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":          2,
+			"lastModifiedTime":   "2026-12-26T10:01:00Z",
+			"trajectoryMetadata": map[string]interface{}{"parentConversationId": "conv-parent"},
+			"annotations":        map[string]interface{}{"title": "SideQ"},
+		},
+	}
+
+	p, _ := newV240TestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			out, _ := json.Marshal(map[string]interface{}{"trajectorySummaries": rawSummaries})
+			_, _ = w.Write(out)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// Test both cold pass and warm perIDCache pass (busting only the outer response cache).
+	for attempt := 1; attempt <= 2; attempt++ {
+		if attempt == 2 {
+			p.invalidateEnrichedListCache()
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+		req.Header.Set("X-Exclude-Archived", "1")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		var out struct {
+			TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+			ArchivedCount       int                               `json:"archivedCount"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("attempt %d unmarshal: %v", attempt, err)
+		}
+		if out.ArchivedCount != 1 {
+			t.Fatalf("attempt %d archivedCount = %d, want 1", attempt, out.ArchivedCount)
+		}
+		if _, leaked := out.TrajectorySummaries["conv-sideq"]; leaked {
+			t.Fatalf("attempt %d conv-sideq leaked when parent was individually archived inside archived project", attempt)
+		}
+	}
+}
+
+func TestArchivedProjectSweepExpiredPreservesProjectArchivedTTL(t *testing.T) {
+	c := &enrichedListCache{}
+	t0 := time.Now()
+	c.putPerIDBatch([]*perIDEnrichedSummaryEntry{{
+		key:               perIDEnrichedSummaryKey{id: "c1", variant: "api", port: 1},
+		isProjectArchived: true,
+		cachedAt:          t0,
+	}})
+	if removed := c.sweepExpired(t0.Add(20 * time.Second)); removed != 0 {
+		t.Fatalf("sweepExpired prematurely evicted isProjectArchived entry at 20s (removed=%d)", removed)
+	}
+	if removed := c.sweepExpired(t0.Add(perIDEnrichedArchivedTTL + time.Second)); removed != 1 {
+		t.Fatalf("sweepExpired should evict expired isProjectArchived entry after archived TTL (removed=%d)", removed)
+	}
+}
+
+func TestArchivedProjectCoarseMtimeDiskMutationBeatsStaleCache(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
+	projDir := filepath.Join(tmpHome, ".gemini", "config", "projects")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoDir := filepath.Join(tmpHome, "coarse-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repoURI := "file://" + filepath.ToSlash(repoDir)
+	projFile := filepath.Join(projDir, "proj-coarse.json")
+
+	writeProj := func(arch bool, mt time.Time) {
+		b, _ := json.Marshal(map[string]interface{}{
+			"id": "proj-coarse", "name": "Coarse", "archived": arch,
+			"projectResources": map[string]interface{}{"resources": []map[string]interface{}{{"folderUri": repoURI}}},
+		})
+		if err := os.WriteFile(projFile, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(projFile, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeProj(false, time.Now().Add(-5*time.Second))
+	invalidateGeminiConfigCaches()
+
+	p, _ := newV240TestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/gateway/projects", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/projects = %d", rec.Code)
+	}
+	p.projectsCacheMu.RLock()
+	cachedAt := p.cachedProjectsAt
+	p.projectsCacheMu.RUnlock()
+
+	// Simulate coarse OS mtime lagging slightly behind cachedProjectsAt when Desktop writes archived=true.
+	writeProj(true, cachedAt.Add(-2*time.Millisecond))
+
+	archSet, _ := p.archivedProjectIDsAndSig()
+	if !archSet["proj-coarse"] {
+		t.Fatalf("stale cachedProjectsList overwrote newer disk archive despite changed disk fingerprint")
+	}
+}
+
+func TestArchivedProjectDirectRPCInvalidatesTrajectoriesAndWakesEvents(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
+	p, _ := newV240TestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SetProjectArchived") {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	p.allTrajectories.mu.Lock()
+	genBefore := p.allTrajectories.invalGen
+	p.allTrajectories.mu.Unlock()
+	listGenBefore := p.enrichedList.currentGen()
+
+	rpcReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SetProjectArchived", bytes.NewBufferString(`{"id":"proj-rpc","archived":true}`))
+	rpcRec := httptest.NewRecorder()
+	p.ServeHTTP(rpcRec, rpcReq)
+	if rpcRec.Code != http.StatusOK {
+		t.Fatalf("RPC SetProjectArchived status=%d body=%s", rpcRec.Code, rpcRec.Body.String())
+	}
+
+	p.allTrajectories.mu.Lock()
+	genAfter := p.allTrajectories.invalGen
+	p.allTrajectories.mu.Unlock()
+	if genAfter <= genBefore {
+		t.Fatalf("handleSetProjectArchivedRPC did not invalidate allTrajectories (invalGen before=%d after=%d)", genBefore, genAfter)
+	}
+	if p.enrichedList.currentGen() <= listGenBefore {
+		t.Fatalf("handleSetProjectArchivedRPC did not invalidate enrichedList cache")
+	}
+}
+
 func keysOf(m map[string]map[string]interface{}) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

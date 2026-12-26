@@ -435,6 +435,9 @@ public struct NewConversationSheet: View {
         Task {
             do {
                 try await APIClient.shared.setProjectArchived(projectId: projectId, archived: true, baseURL: url)
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .projectArchiveStateChanged, object: projectId)
+                }
             } catch {
                 errorMessage = String(localized: "归档项目失败: \(error.localizedDescription)")
                 await refreshProjectsInBackground()

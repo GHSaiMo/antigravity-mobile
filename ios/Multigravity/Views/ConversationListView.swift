@@ -274,6 +274,14 @@ public struct ConversationListView: View {
             let tab = (notif.userInfo?["tab"] as? Int) ?? 0
             openAccountQuotaSheet(initialTab: tab)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .projectArchiveStateChanged)) { _ in
+            guard AppSettings.shared.isPaired else { return }
+            Task {
+                await viewModel.loadArchivedProjects()
+                _ = await ProjectCacheManager.shared.fetchAndCacheProjects()
+                await viewModel.fetchConversations(isBackgroundPoll: false)
+            }
+        }
     }
 
     var rootLayoutContent: some View {

@@ -1381,11 +1381,35 @@ object DemoGateway {
     }
 
     private fun buildTrajectoriesJsonLocked(): JsonObject {
+        val archivedProjectIds = projects.asSequence()
+            .filter { it.archived }
+            .map { it.id.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val projectIdByUri = HashMap<String, String>()
+        if (archivedProjectIds.isNotEmpty()) {
+            for (p in projects) {
+                val uri = p.uri.trim()
+                if (uri.isEmpty()) continue
+                if (!projectIdByUri.containsKey(uri) || !p.archived) {
+                    projectIdByUri[uri] = p.id
+                }
+            }
+        }
         return buildJsonObject {
             put(
                 "trajectorySummaries",
                 buildJsonObject {
                     for ((id, c) in conversations) {
+                        if (archivedProjectIds.isNotEmpty()) {
+                            val rawPid = c.projectId?.trim().orEmpty()
+                            if (rawPid != "outside-of-project") {
+                                val effectivePid = if (rawPid.isNotEmpty()) rawPid else projectIdByUri[c.workspaceUri.trim()].orEmpty()
+                                if (effectivePid.isNotEmpty() && archivedProjectIds.contains(effectivePid)) {
+                                    continue
+                                }
+                            }
+                        }
                         val rawStatus = when (c.status) {
                             "ACTION" -> "CASCADE_RUN_STATUS_WAITING_FOR_USER"
                             "RUNNING" -> "CASCADE_RUN_STATUS_RUNNING"
