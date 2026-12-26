@@ -9,11 +9,14 @@
     try {
       const sp = new URLSearchParams(location.search);
       const qPid = (sp.get("project") || sp.get("projectId") || "").trim();
-      if (qPid) return qPid;
+      if (qPid && qPid !== "outside-of-project") return qPid;
     } catch (_) {}
     try {
       const pm = location.pathname.match(/^\/(?:p|project|projects)\/([^/?#]+)/);
-      if (pm && pm[1]) return decodeURIComponent(pm[1]).trim();
+      if (pm && pm[1]) {
+        const decoded = decodeURIComponent(pm[1]).trim();
+        if (decoded && decoded !== "outside-of-project") return decoded;
+      }
     } catch (_) {}
     return "";
   }
@@ -31,7 +34,8 @@
     if (!key) return "";
     if (key.startsWith("conv:") || key.startsWith("new:") || key.startsWith("session:")) return key;
     if (key === "__home__") {
-      const pid = projectIdOverride !== undefined ? String(projectIdOverride || "").trim() : getActiveProjectId();
+      const rawPid = projectIdOverride !== undefined ? String(projectIdOverride || "").trim() : getActiveProjectId();
+      const pid = rawPid === "outside-of-project" ? "" : rawPid;
       return pid ? ("new:project:" + pid) : "new:home";
     }
     if (key.startsWith("__")) return "";
@@ -41,7 +45,7 @@
   function mapScopeKeyToLocalKey(scopeKey) {
     const k = String(scopeKey || "").trim();
     if (k.startsWith("conv:") && k.length > 5) return k.slice(5);
-    if (k === "new:home") return getActiveProjectId() ? null : "__home__";
+    if (k === "new:home" || k === "new:project:outside-of-project") return getActiveProjectId() ? null : "__home__";
     if (k.startsWith("new:project:") && k.length > 12) {
       return getActiveProjectId() === k.slice(12) ? "__home__" : null;
     }
@@ -214,8 +218,9 @@
   const HOME_SUBMIT_TTL_MS = 10000;
   let pendingHomeSubmit = null; // { naturalScope, resumedScope, scopeKey, cascadeId, startedAt, fromStartCascade, nativeHomeCleared }
   const PROJECTS_CACHE_TTL_MS = 30000;
-  const cachedProjectsByKey = new Map(); // id|uri|path|name -> { workspaceUri, workspaceName }
+  const cachedProjectsByKey = new Map(); // id|uri|path|name|alias -> { workspaceUri, workspaceName }
   let projectsCacheFetchedAt = 0;
+  let projectsCacheLastAttemptAt = 0;
   let projectsCacheInFlight = false;
 
   function lookupProjectMetadata(pid) {
@@ -224,13 +229,19 @@
     return cachedProjectsByKey.get(clean) || null;
   }
 
-  async function refreshProjectsCacheIfNeeded(force) {
+  async function refreshProjectsCacheIfNeeded(force, opts) {
     if (projectsCacheInFlight) return;
-    if (!force && projectsCacheFetchedAt > 0 && (Date.now() - projectsCacheFetchedAt) < PROJECTS_CACHE_TTL_MS) {
+    const now = Date.now();
+    if (!force && projectsCacheFetchedAt > 0 && (now - projectsCacheFetchedAt) < PROJECTS_CACHE_TTL_MS) {
       return;
     }
-    if (!force && !getActiveProjectId()) return;
+    if (!force && projectsCacheLastAttemptAt > 0 && (now - projectsCacheLastAttemptAt) < PROJECTS_CACHE_TTL_MS) {
+      return;
+    }
+    const allowAny = Boolean(opts && opts.allowWithoutActiveProject);
+    if (!force && !allowAny && !getActiveProjectId()) return;
     projectsCacheInFlight = true;
+    projectsCacheLastAttemptAt = now;
     try {
       const res = await nativeFetch("/gateway/projects", { credentials: "same-origin" });
       if (!res || !res.ok) return;
@@ -241,10 +252,10 @@
       for (const item of arr) {
         if (!item || typeof item !== "object") continue;
         const uri = String(item.uri || "").trim();
-        const name = String(item.name || "").trim();
+        const name = String(item.alias || item.name || "").trim();
         if (!uri && !name) continue;
         const meta = { workspaceUri: uri, workspaceName: name };
-        for (const k of [item.id, item.uri, item.path, item.name]) {
+        for (const k of [item.id, item.uri, item.path, item.name, item.alias]) {
           const clean = String(k || "").trim();
           if (clean && clean !== "outside-of-project" && !cachedProjectsByKey.has(clean)) {
             cachedProjectsByKey.set(clean, meta);
@@ -252,6 +263,9 @@
         }
       }
       projectsCacheFetchedAt = Date.now();
+      if (inboxPopoverOpen) {
+        renderInboxBadgeAndPopover();
+      }
     } catch (_) {
     } finally {
       projectsCacheInFlight = false;

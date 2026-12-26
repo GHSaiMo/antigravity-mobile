@@ -20,6 +20,10 @@
         --mgy-dr-border: rgba(15, 23, 42, 0.12);
         --mgy-dr-fg: #18181b;
         --mgy-dr-muted: #52525b;
+        --mgy-dr-ws-bg: rgba(15, 23, 42, 0.055);
+        --mgy-dr-ws-border: rgba(15, 23, 42, 0.11);
+        --mgy-dr-ws-fg: #1e293b;
+        --mgy-dr-ws-ico: #005bb5;
         --mgy-dr-shadow: 0 18px 44px -10px rgba(15, 23, 42, 0.22), 0 2px 8px -2px rgba(15, 23, 42, 0.10);
       }
       :root:has(> body.dark),
@@ -48,6 +52,10 @@
         --mgy-dr-border: rgba(255, 255, 255, 0.12);
         --mgy-dr-fg: #f4f4f5;
         --mgy-dr-muted: #a8a8b2;
+        --mgy-dr-ws-bg: rgba(148, 163, 184, 0.11);
+        --mgy-dr-ws-border: rgba(148, 163, 184, 0.18);
+        --mgy-dr-ws-fg: #e4e4e7;
+        --mgy-dr-ws-ico: #60a5fa;
         --mgy-dr-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.58), 0 2px 8px -2px rgba(0, 0, 0, 0.36);
       }
 
@@ -177,6 +185,68 @@
         gap: 6px;
         font-size: 11px;
         color: var(--mgy-dr-muted);
+      }
+      .mgy-dr-card-time {
+        margin-inline-start: auto;
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .mgy-dr-card-ctx {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .mgy-dr-ws-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4.5px;
+        max-width: 100%;
+        min-width: 0;
+        min-height: 21px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        border: 1px solid var(--mgy-dr-ws-border);
+        background: var(--mgy-dr-ws-bg);
+        color: var(--mgy-dr-ws-fg);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1.35;
+        flex: 0 1 auto;
+      }
+      .mgy-dr-ws-pill:has(+ .mgy-dr-conv-title) {
+        max-width: 62%;
+      }
+      .mgy-dr-ws-pill.is-individual {
+        background: transparent;
+        border-style: dashed;
+        border-color: var(--mgy-dr-border);
+        color: var(--mgy-dr-muted);
+      }
+      .mgy-dr-ws-ico {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: var(--mgy-dr-ws-ico);
+      }
+      .mgy-dr-ws-pill.is-individual .mgy-dr-ws-ico {
+        color: var(--mgy-dr-muted);
+      }
+      .mgy-dr-ws-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .mgy-dr-conv-title {
+        font-size: 11px;
+        color: var(--mgy-dr-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        flex: 1 1 80px;
       }
       .mgy-dr-pill {
         display: inline-flex;
