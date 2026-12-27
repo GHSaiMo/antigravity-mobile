@@ -1373,20 +1373,21 @@ func GetLazyRefreshCooldown() time.Duration {
 }
 
 var (
-	refreshMutex          sync.Mutex
-	isRefreshing          bool
-	refreshDone           chan struct{}
-	refreshEpoch          uint64
-	refreshFollowUpNeeded bool
-	refreshFollowUpEpoch  uint64
-	refreshFollowUpEmail  string
-	refreshFollowUpDone   chan struct{}
-	lastRefreshStatus     string
-	lastRefreshAttempt    time.Time
-	lastBackupRefreshAt   time.Time
-	refreshWaitTimeout    = 10 * time.Second
-	manualRefreshDebounce = 5 * time.Second
-	cockpitNowFunc        = time.Now
+	refreshMutex                     sync.Mutex
+	isRefreshing                     bool
+	refreshDone                      chan struct{}
+	refreshEpoch                     uint64
+	refreshFollowUpNeeded            bool
+	refreshFollowUpEpoch             uint64
+	refreshFollowUpEmail             string
+	refreshFollowUpDone              chan struct{}
+	lastRefreshStatus                string
+	lastRefreshAttempt               time.Time
+	lastBackupRefreshAt              time.Time
+	refreshWaitTimeout               = 10 * time.Second
+	manualRefreshDebounce            = 5 * time.Second
+	cockpitNowFunc                   = time.Now
+	selectBackupAccountsForRefreshFn = selectBackupAccountsForRefresh
 )
 
 // ResetRefreshStateForTest clears in-memory refresh/cooldown tracking for isolated unit tests.
@@ -2248,19 +2249,35 @@ func joinInFlightRefreshLocked(curEpoch uint64, activeEmail string) (chan struct
 	if !isRefreshing {
 		return nil, false
 	}
-	if refreshEpoch == curEpoch && !refreshFollowUpNeeded {
+	if !refreshFollowUpNeeded {
+		if curEpoch <= refreshEpoch {
+			return refreshDone, true
+		}
+		// An account switch bumped the epoch while a pre-switch backup refresh (which excluded
+		// the outgoing account) was still in flight. Coalesce a follow-up pass for the new epoch
+		// so the newly inactive outgoing account is refreshed as soon as the in-flight pass exits.
+		refreshFollowUpNeeded = true
+		refreshFollowUpEpoch = curEpoch
+		refreshFollowUpEmail = activeEmail
+		if refreshFollowUpDone == nil {
+			refreshFollowUpDone = make(chan struct{})
+		}
+		return refreshFollowUpDone, true
+	}
+	// A follow-up pass is already queued: enforce monotonic epochs so a delayed pre-switch
+	// caller can never downgrade refreshFollowUpEpoch or clobber refreshFollowUpEmail.
+	if curEpoch <= refreshEpoch && refreshDone != nil {
 		return refreshDone, true
 	}
-	if refreshFollowUpNeeded && refreshFollowUpEpoch == curEpoch {
-		if activeEmail != "" {
+	if curEpoch < refreshFollowUpEpoch {
+		return refreshFollowUpDone, true
+	}
+	if curEpoch == refreshFollowUpEpoch {
+		if refreshFollowUpEmail == "" && activeEmail != "" {
 			refreshFollowUpEmail = activeEmail
 		}
 		return refreshFollowUpDone, true
 	}
-	// An account switch bumped the epoch while a pre-switch backup refresh (which excluded
-	// the outgoing account) was still in flight. Coalesce a follow-up pass for the new epoch
-	// so the newly inactive outgoing account is refreshed as soon as the in-flight pass exits.
-	refreshFollowUpNeeded = true
 	refreshFollowUpEpoch = curEpoch
 	refreshFollowUpEmail = activeEmail
 	if refreshFollowUpDone == nil {
@@ -2336,6 +2353,10 @@ func runBackupRefreshWorker(ids []string, epoch uint64, done chan struct{}) {
 			return
 		}
 
+		nextEpoch := refreshFollowUpEpoch
+		if nextEpoch == 0 {
+			nextEpoch = CurrentAccountEpoch()
+		}
 		nextEmail := refreshFollowUpEmail
 		nextDone := refreshFollowUpDone
 		refreshFollowUpNeeded = false
@@ -2343,13 +2364,12 @@ func runBackupRefreshWorker(ids []string, epoch uint64, done chan struct{}) {
 		refreshFollowUpEmail = ""
 		refreshFollowUpDone = nil
 		refreshDone = nextDone
-		nextEpoch := CurrentAccountEpoch()
 		refreshEpoch = nextEpoch
 		done = nextDone
 		doneClosed = false
 		refreshMutex.Unlock()
 
-		ids, _, selErr = selectBackupAccountsForRefresh(nextEmail)
+		ids, _, selErr = selectBackupAccountsForRefreshFn(nextEmail)
 		epoch = nextEpoch
 	}
 }
@@ -2358,15 +2378,17 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 	// Fast-path short-circuit when a refresh is already in flight to avoid redundant account index
 	// and encrypted detail reads on concurrent quota-sheet opens. If an account switch occurred
 	// mid-flight (epoch changed), queue a follow-up pass so the outgoing account is not skipped.
-	curEpoch := CurrentAccountEpoch()
+	// Capture startEpoch BEFORE selecting backup accounts so backupIDs and refreshEpoch always
+	// describe the same account generation even if a switch occurs during disk reads/decryption.
+	startEpoch := CurrentAccountEpoch()
 	refreshMutex.Lock()
-	if ch, ok := joinInFlightRefreshLocked(curEpoch, activeEmail); ok {
+	if ch, ok := joinInFlightRefreshLocked(startEpoch, activeEmail); ok {
 		refreshMutex.Unlock()
 		return ch, RefreshOutcome{Status: RefreshStatusInFlight}
 	}
 	refreshMutex.Unlock()
 
-	backupIDs, oldestCacheAt, err := selectBackupAccountsForRefresh(activeEmail)
+	backupIDs, oldestCacheAt, err := selectBackupAccountsForRefreshFn(activeEmail)
 	if err != nil {
 		return nil, RefreshOutcome{Status: RefreshStatusCockpitOffline, Err: err}
 	}
@@ -2374,7 +2396,6 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
 	}
 
-	startEpoch := CurrentAccountEpoch()
 	now := cockpitNowFunc()
 	refreshMutex.Lock()
 	if ch, ok := joinInFlightRefreshLocked(startEpoch, activeEmail); ok {

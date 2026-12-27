@@ -70,6 +70,20 @@ func hasRealLiveBucket(live *AccountQuota) bool {
 	return false
 }
 
+func cloneBankedResets(src []BankedQuotaReset) []BankedQuotaReset {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]BankedQuotaReset, len(src))
+	for i, br := range src {
+		if len(br.BucketIDs) > 0 {
+			br.BucketIDs = append([]string(nil), br.BucketIDs...)
+		}
+		out[i] = br
+	}
+	return out
+}
+
 func recentLiveQuotaScope(backend AccountBackend) string {
 	if backend == nil {
 		return ""
@@ -81,11 +95,8 @@ func recentLiveQuotaScope(backend AccountBackend) string {
 			return string(kind) + ":" + filepath.Clean(dir)
 		}
 	case BackendPowerTools:
-		if dir := strings.TrimSpace(os.Getenv("AGY_POWERTOOLS_DATA_DIR")); dir != "" {
+		if dir, err := GetPowerToolsDataDir(); err == nil && strings.TrimSpace(dir) != "" {
 			return string(kind) + ":" + filepath.Clean(dir)
-		}
-		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-			return string(kind) + ":" + filepath.Clean(home)
 		}
 	}
 	return string(kind)
@@ -125,7 +136,7 @@ func recordRecentLiveQuota(scope string, live *AccountQuota) {
 		Gemini5h:            cloneRealLiveMetric(live.Gemini5h),
 		GeminiWeekly:        cloneRealLiveMetric(live.GeminiWeekly),
 		Gemini4Argon:        cloneRealLiveMetric(live.Gemini4Argon),
-		BankedResets:        append([]BankedQuotaReset(nil), live.BankedResets...),
+		BankedResets:        cloneBankedResets(live.BankedResets),
 		hasLiveBankedResets: live.hasLiveBankedResets,
 		UpdatedAt:           live.UpdatedAt,
 	}
@@ -167,7 +178,7 @@ func lookupRecentLiveQuota(scope, email string) (AccountQuota, bool) {
 	snap.Gemini5h = cloneQuotaMetric(snap.Gemini5h)
 	snap.GeminiWeekly = cloneQuotaMetric(snap.GeminiWeekly)
 	snap.Gemini4Argon = cloneQuotaMetric(snap.Gemini4Argon)
-	snap.BankedResets = append([]BankedQuotaReset(nil), snap.BankedResets...)
+	snap.BankedResets = cloneBankedResets(snap.BankedResets)
 	return snap, true
 }
 
@@ -224,7 +235,7 @@ func overlayRecentLiveQuotaOnBackup(acc *AccountQuota, liveSnap AccountQuota, no
 		acc.Gemini4Argon = nil
 	}
 	if liveSnap.hasLiveBankedResets || len(liveSnap.BankedResets) > 0 {
-		acc.BankedResets = append([]BankedQuotaReset(nil), liveSnap.BankedResets...)
+		acc.BankedResets = cloneBankedResets(liveSnap.BankedResets)
 	}
 	acc.UpdatedAt = liveSnap.UpdatedAt
 	return true

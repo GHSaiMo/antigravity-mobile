@@ -461,6 +461,53 @@ func TestBuildQuotaResponse_RecentLiveQuotaIsolatedByScopeAndStrictProfile(t *te
 	if alpha2.Gemini5h == nil || alpha2.Gemini5h.RemainingPercent != 80 {
 		t.Fatalf("expected dir2 alpha to retain its own 80%% snapshot without cross-dir leak, got %+v", alpha2.Gemini5h)
 	}
+
+	// Under strict profile isolation (MGY_STRICT_DATA_DIR=1), BuildQuotaResponse must neither
+	// record into recentLiveQuotas nor surface backup accounts.
+	t.Setenv("MGY_STRICT_DATA_DIR", "1")
+	strictPct := 0.12
+	strictLive := &AccountQuota{
+		Email:            "alpha@example.com",
+		SubscriptionTier: "PRO",
+		IsCurrent:        true,
+		Gemini5h:         makeMetric(&strictPct, now.Add(2*time.Hour).Format(time.RFC3339)),
+		UpdatedAt:        now.Add(1 * time.Minute).UnixMilli(),
+	}
+	strictResp, err := BuildQuotaResponse(strictLive, "alpha@example.com")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse(strict): %v", err)
+	}
+	if !strictResp.ProfileIsolated || len(strictResp.Accounts) != 0 {
+		t.Fatalf("expected strict isolated live-only response, got %+v", strictResp)
+	}
+	t.Setenv("MGY_STRICT_DATA_DIR", "")
+	InvalidateQuotaCache()
+	respAfterStrict, err := BuildQuotaResponse(nil, "")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse(dir2 after strict): %v", err)
+	}
+	alphaAfterStrict := findAccountByEmail(t, respAfterStrict.Accounts, "alpha@example.com")
+	if alphaAfterStrict.Gemini5h == nil || alphaAfterStrict.Gemini5h.RemainingPercent != 80 {
+		t.Fatalf("expected strict-mode live reading not to leak into dir2 backups (want 80%%), got %+v", alphaAfterStrict.Gemini5h)
+	}
+}
+
+func waitForQueuedFollowUp(t *testing.T, wantEpoch uint64, wantEmail string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		refreshMutex.Lock()
+		ready := refreshFollowUpNeeded && refreshFollowUpEpoch == wantEpoch && refreshFollowUpEmail == wantEmail
+		refreshMutex.Unlock()
+		if ready {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	refreshMutex.Lock()
+	gotNeeded, gotEpoch, gotEmail := refreshFollowUpNeeded, refreshFollowUpEpoch, refreshFollowUpEmail
+	refreshMutex.Unlock()
+	t.Fatalf("timed out waiting for follow-up (want epoch=%d email=%q, got needed=%v epoch=%d email=%q)", wantEpoch, wantEmail, gotNeeded, gotEpoch, gotEmail)
 }
 
 func TestRefreshBackupQuotas_RapidDoubleSwitchCoalescesFollowUp(t *testing.T) {
@@ -514,21 +561,21 @@ func TestRefreshBackupQuotas_RapidDoubleSwitchCoalescesFollowUp(t *testing.T) {
 
 	// Rapid switch 1: alpha -> beta
 	writeIndex("acc-b")
-	BumpAccountEpoch()
+	e2 := BumpAccountEpoch()
 	go func() {
 		defer wg.Done()
 		_, _ = RefreshBackupQuotas(RefreshModeLazy, "beta@example.com")
 	}()
-	time.Sleep(20 * time.Millisecond)
+	waitForQueuedFollowUp(t, e2, "beta@example.com")
 
 	// Rapid switch 2 while pass 1 is still blocked: beta -> gamma
 	writeIndex("acc-c")
-	BumpAccountEpoch()
+	e3 := BumpAccountEpoch()
 	go func() {
 		defer wg.Done()
 		_, _ = RefreshBackupQuotas(RefreshModeLazy, "gamma@example.com")
 	}()
-	time.Sleep(20 * time.Millisecond)
+	waitForQueuedFollowUp(t, e3, "gamma@example.com")
 
 	close(releasePass1)
 	wg.Wait()
@@ -544,3 +591,247 @@ func TestRefreshBackupQuotas_RapidDoubleSwitchCoalescesFollowUp(t *testing.T) {
 	}
 }
 
+func TestJoinInFlightRefreshLocked_StaleEpochDoesNotClobberNewerFollowUp(t *testing.T) {
+	ResetRefreshStateForTest()
+	t.Cleanup(ResetRefreshStateForTest)
+
+	done1 := make(chan struct{})
+	refreshMutex.Lock()
+	isRefreshing = true
+	refreshEpoch = 10
+	refreshDone = done1
+
+	// Stale epoch (< refreshEpoch) must join in-flight pass without queuing a follow-up.
+	ch, ok := joinInFlightRefreshLocked(9, "old@example.com")
+	if !ok || ch != done1 || refreshFollowUpNeeded {
+		refreshMutex.Unlock()
+		t.Fatalf("stale epoch (< refreshEpoch) should join done1 without follow-up: ok=%v sameCh=%v followUp=%v", ok, ch == done1, refreshFollowUpNeeded)
+	}
+
+	// Newer epoch (11) queues follow-up with beta.
+	ch2, ok := joinInFlightRefreshLocked(11, "beta@example.com")
+	if !ok || ch2 == nil || ch2 == done1 || !refreshFollowUpNeeded || refreshFollowUpEpoch != 11 || refreshFollowUpEmail != "beta@example.com" {
+		refreshMutex.Unlock()
+		t.Fatalf("epoch 11 failed to queue follow-up: ok=%v epoch=%d email=%q", ok, refreshFollowUpEpoch, refreshFollowUpEmail)
+	}
+
+	// Delayed pre-switch caller (epoch 10) must NOT downgrade follow-up epoch or clobber email.
+	chStale10, ok := joinInFlightRefreshLocked(10, "alpha@example.com")
+	if !ok || chStale10 != done1 || refreshFollowUpEpoch != 11 || refreshFollowUpEmail != "beta@example.com" {
+		refreshMutex.Unlock()
+		t.Fatalf("epoch 10 clobbered queued follow-up: ok=%v sameDone1=%v epoch=%d email=%q", ok, chStale10 == done1, refreshFollowUpEpoch, refreshFollowUpEmail)
+	}
+
+	// Advance follow-up to epoch 12 with empty email first, then fill with gamma, then confirm
+	// a delayed epoch 11 caller cannot downgrade 12 -> 11 or overwrite gamma.
+	ch3, ok := joinInFlightRefreshLocked(12, "")
+	if !ok || ch3 != ch2 || refreshFollowUpEpoch != 12 || refreshFollowUpEmail != "" {
+		refreshMutex.Unlock()
+		t.Fatalf("epoch 12 (empty email) failed to advance follow-up: epoch=%d email=%q", refreshFollowUpEpoch, refreshFollowUpEmail)
+	}
+	ch3Fill, ok := joinInFlightRefreshLocked(12, "gamma@example.com")
+	if !ok || ch3Fill != ch2 || refreshFollowUpEmail != "gamma@example.com" {
+		refreshMutex.Unlock()
+		t.Fatalf("epoch 12 failed to fill empty follow-up email: email=%q", refreshFollowUpEmail)
+	}
+	ch3Other, ok := joinInFlightRefreshLocked(12, "stale-same-epoch@example.com")
+	if !ok || ch3Other != ch2 || refreshFollowUpEmail != "gamma@example.com" {
+		refreshMutex.Unlock()
+		t.Fatalf("same-epoch caller overwrote non-empty follow-up email: email=%q", refreshFollowUpEmail)
+	}
+	chStale11, ok := joinInFlightRefreshLocked(11, "beta@example.com")
+	if !ok || chStale11 != ch2 || refreshFollowUpEpoch != 12 || refreshFollowUpEmail != "gamma@example.com" {
+		refreshMutex.Unlock()
+		t.Fatalf("epoch 11 downgraded epoch 12 follow-up: epoch=%d email=%q", refreshFollowUpEpoch, refreshFollowUpEmail)
+	}
+	refreshMutex.Unlock()
+}
+
+func TestRefreshBackupQuotas_SwitchBeforePass1ExitPreservesFollowUpEpoch(t *testing.T) {
+	_, writeStored, writeIndex := setupPostSwitchCockpitEnv(t)
+
+	now := time.Date(2026, 12, 27, 9, 4, 8, 0, time.UTC)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return now }
+	t.Cleanup(func() { cockpitNowFunc = origNow })
+
+	staleTime := now.Add(-17 * time.Hour)
+	writeIndex("acc-a")
+	writeStored("acc-a", "alpha@example.com", staleTime.Unix(), 100, "", 100, "")
+	writeStored("acc-b", "beta@example.com", staleTime.Unix(), 100, "", 100, "")
+	writeStored("acc-c", "gamma@example.com", staleTime.Unix(), 100, "", 100, "")
+
+	origWS := refreshBackupAccountsViaWS
+	origTimeout := refreshWaitTimeout
+	refreshWaitTimeout = 5 * time.Second
+	t.Cleanup(func() {
+		refreshBackupAccountsViaWS = origWS
+		refreshWaitTimeout = origTimeout
+	})
+
+	pass1Started := make(chan struct{})
+	releasePass1 := make(chan struct{})
+	pass2Started := make(chan struct{})
+	releasePass2 := make(chan struct{})
+	var mu sync.Mutex
+	var passes [][]string
+
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		sorted := append([]string(nil), ids...)
+		sort.Strings(sorted)
+		mu.Lock()
+		passes = append(passes, sorted)
+		n := len(passes)
+		mu.Unlock()
+		switch n {
+		case 1:
+			close(pass1Started)
+			<-releasePass1
+		case 2:
+			close(pass2Started)
+			<-releasePass2
+		}
+		return len(ids), true, nil
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		_, _ = RefreshBackupQuotas(RefreshModeLazy, "alpha@example.com")
+	}()
+	<-pass1Started
+
+	// Switch 1 (alpha -> beta, E2): E2 caller queues follow-up with beta.
+	writeIndex("acc-b")
+	e2 := BumpAccountEpoch()
+	go func() {
+		defer wg.Done()
+		_, _ = RefreshBackupQuotas(RefreshModeLazy, "beta@example.com")
+	}()
+	waitForQueuedFollowUp(t, e2, "beta@example.com")
+
+	// Switch 2 (beta -> gamma, E3) happens BEFORE Pass 1 exits and BEFORE gamma's /refresh arrives.
+	writeIndex("acc-c")
+	e3 := BumpAccountEpoch()
+
+	// Pass 1 exits now: Pass 2 starts with beta's email, and MUST stay tagged as E2 (not E3).
+	close(releasePass1)
+	<-pass2Started
+
+	// Gamma's post-switch /refresh (E3) arrives while Pass 2 is in flight: it MUST queue Pass 3
+	// so outgoing beta is refreshed instead of joining Pass 2 (which excluded beta).
+	go func() {
+		defer wg.Done()
+		_, _ = RefreshBackupQuotas(RefreshModeLazy, "gamma@example.com")
+	}()
+	waitForQueuedFollowUp(t, e3, "gamma@example.com")
+	close(releasePass2)
+	wg.Wait()
+
+	mu.Lock()
+	gotPasses := append([][]string(nil), passes...)
+	mu.Unlock()
+	if len(gotPasses) != 3 {
+		t.Fatalf("expected 3 passes (E1 alpha, E2 beta, E3 gamma), got %d: %v", len(gotPasses), gotPasses)
+	}
+	if !reflect.DeepEqual(gotPasses[1], []string{"acc-a", "acc-c"}) {
+		t.Fatalf("pass 2 IDs = %v, want [acc-a acc-c] (E2 backups for beta)", gotPasses[1])
+	}
+	if !reflect.DeepEqual(gotPasses[2], []string{"acc-a", "acc-b"}) {
+		t.Fatalf("pass 3 IDs = %v, want [acc-a acc-b] (E3 backups for gamma including outgoing beta)", gotPasses[2])
+	}
+}
+
+func TestRefreshBackupQuotas_SwitchDuringBackupSelectionDoesNotMislabelEpoch(t *testing.T) {
+	_, writeStored, writeIndex := setupPostSwitchCockpitEnv(t)
+
+	now := time.Date(2026, 12, 27, 9, 4, 8, 0, time.UTC)
+	origNow := cockpitNowFunc
+	cockpitNowFunc = func() time.Time { return now }
+	t.Cleanup(func() { cockpitNowFunc = origNow })
+
+	staleTime := now.Add(-17 * time.Hour)
+	writeIndex("acc-a")
+	writeStored("acc-a", "alpha@example.com", staleTime.Unix(), 100, "", 100, "")
+	writeStored("acc-b", "beta@example.com", staleTime.Unix(), 100, "", 100, "")
+	writeStored("acc-c", "gamma@example.com", staleTime.Unix(), 100, "", 100, "")
+
+	origSelect := selectBackupAccountsForRefreshFn
+	origWS := refreshBackupAccountsViaWS
+	origTimeout := refreshWaitTimeout
+	refreshWaitTimeout = 5 * time.Second
+	t.Cleanup(func() {
+		selectBackupAccountsForRefreshFn = origSelect
+		refreshBackupAccountsViaWS = origWS
+		refreshWaitTimeout = origTimeout
+	})
+
+	selEntered := make(chan struct{})
+	releaseSel := make(chan struct{})
+	var selOnce sync.Once
+	selectBackupAccountsForRefreshFn = func(activeEmail string) ([]string, time.Time, error) {
+		ids, oldest, err := origSelect(activeEmail)
+		selOnce.Do(func() {
+			close(selEntered)
+			<-releaseSel
+		})
+		return ids, oldest, err
+	}
+
+	pass1Started := make(chan struct{})
+	releasePass1 := make(chan struct{})
+	var mu sync.Mutex
+	var passes [][]string
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		sorted := append([]string(nil), ids...)
+		sort.Strings(sorted)
+		mu.Lock()
+		passes = append(passes, sorted)
+		n := len(passes)
+		mu.Unlock()
+		if n == 1 {
+			close(pass1Started)
+			<-releasePass1
+		}
+		return len(ids), true, nil
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = RefreshBackupQuotas(RefreshModeLazy, "alpha@example.com")
+	}()
+	<-selEntered
+
+	// Account switch (alpha -> beta, E2) happens WHILE caller 1 is inside selectBackupAccountsForRefresh.
+	writeIndex("acc-b")
+	e2 := BumpAccountEpoch()
+	close(releaseSel)
+
+	// Pass 1 starts with E1's backupIDs [acc-b, acc-c] and MUST be tagged with E1, not E2.
+	<-pass1Started
+
+	// Post-switch E2 caller arrives while Pass 1 is running -> MUST chain Pass 2 for [acc-a, acc-c].
+	go func() {
+		defer wg.Done()
+		_, _ = RefreshBackupQuotas(RefreshModeLazy, "beta@example.com")
+	}()
+	waitForQueuedFollowUp(t, e2, "beta@example.com")
+	close(releasePass1)
+	wg.Wait()
+
+	mu.Lock()
+	gotPasses := append([][]string(nil), passes...)
+	mu.Unlock()
+	if len(gotPasses) != 2 {
+		t.Fatalf("expected 2 passes (pre-switch E1 + chained post-switch E2), got %d: %v", len(gotPasses), gotPasses)
+	}
+	if !reflect.DeepEqual(gotPasses[0], []string{"acc-b", "acc-c"}) {
+		t.Fatalf("pass 1 IDs = %v, want [acc-b acc-c]", gotPasses[0])
+	}
+	if !reflect.DeepEqual(gotPasses[1], []string{"acc-a", "acc-c"}) {
+		t.Fatalf("pass 2 IDs = %v, want [acc-a acc-c]", gotPasses[1])
+	}
+}
