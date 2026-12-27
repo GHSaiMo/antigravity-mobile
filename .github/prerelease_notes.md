@@ -1,75 +1,69 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.4.0-beta.6`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.4.0-beta.7`**
 >
 > - **滚动测试通道** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 与正式版分开发布，实际下载项以当次 Assets 为准。
 > - **独立版网关** · `mgy update --beta` 选择测试版。等更新的正式版发布后再用 `mgy update`，不会自动降级。Homebrew 用户用 `brew upgrade mgy` 获取正式版。
-> - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.6`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
-> - **Android Direct** · `Multigravity-v1.4.0-beta.6.apk`（`versionCode=116`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
-> - **iOS / watchOS（`1.4.0 Build 150`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
+> - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.7`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
+> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk`（`versionCode=117`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
+> - **iOS / watchOS（`1.4.0 Build 151`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
 
 ---
 
-## 🇨🇳 简体中文测试说明（`v1.4.0-beta.6`）
+## 🇨🇳 简体中文测试说明（`v1.4.0-beta.7`）
 
-### 🔥 本次 `v1.4.0-beta.6` 核心新增与修复（较 `v1.4.0-beta.5`）
+### 🔥 本次 `v1.4.0-beta.7` 核心新增与修复（较 `v1.4.0-beta.6`）
 
-- **桌面端 Web 中继注入定时发送指令界面（Go 网关 / Desktop，Ref `#257`）**：
-  - 在桌面端 Antigravity 输入栏底部挂载独立时钟按钮与向上展开的定时任务卡片（自动避开首页新建页与 `/btw` 旁路面板），支持直接在桌面端创建、编辑、立即发送与取消定时消息；
-  - 联动跨设备草稿与云端附件（含未同步本地附件 / `@` 上下文提示）、支持按模型 5h 额度重置后 +1 分钟快捷预设与目标模型选择，并完整适配 20 语种、RTL、深浅色主题与多主机 Hub 路由。
-- **iOS 对话大纲章节跳转精准定位与滚动状态保护（iOS，`#266`）**：
-  - 抽离并加固对话大纲滚动策略（`<=200` 轮急切渲染 / `>200` 轮平铺 `LazyVStack`、折叠态展开延迟、搜索清空锚定、锁定行高与 iOS 17 初始触底兜底）；
-  - 将无保护的延迟双滚动替换为可取消的结构化 `.task(id:)` 管线并同步顶部横向章节胶囊，消除点击章节错位与滚动状态被覆盖问题。
-- **切号保留实时额度与并发备用刷新衔接（Go 网关 / Cockpit，`#265`）**：
-  - 切换账号时完整保留切出账号的实时额度并在刷新进行中自动串联后续备用账号刷新；
-  - 修复 `AccountEpoch` 并发回退、陈旧轮次覆盖及 Power Tools 作用域隔离边界，消除切号瞬间额度读数丢帧或串号。
-- **上游 `RemotingService` 移除检测与远程 SSH 优雅降级（Go 网关 / iOS / Android / Web，`#267`）**：
-  - 网关能力探测主动识别上游新版 Antigravity 移除的 `RemotingService`，四端同步优雅降级展示远程 SSH 状态，避免出现报错或死链入口。
-- **Windows 服务管理彻底移除 `powershell.exe` 依赖与超时错误保留（Go 网关 / Windows）**：
-  - 抽离纯 Go Win32 COM 公共层（`internal/wincom`）接管任务计划查询、启停与卸载，彻底消除对 `powershell.exe -EncodedCommand` 的依赖；
-  - 不再将超时或执行错误误报为「未安装」，并为重启操作的 Stop / Start 分配独立超时预算，避免慢停阶段拖垮启动。
+- **iOS 通知中心搜索/多维筛选与第 5 个控制中心/锁屏快捷按钮（iOS，`#256`）**：
+  - 通知中心新增多关键词实时搜索（`.searchable`）、**压缩/额度**分类筛选与 **项目 / 主机**多维筛选胶囊（支持一键移除活动筛选条件，主屏零新增噪音）；
+  - 新增第 5 个 iOS 18+ **控制中心 / 锁屏「通知中心」快捷按钮**（支持绑定指定主机、`multigravity://notification-center` 直达与 App Group 未读计数同步），普通 iPhone / iPad 通过控制中心打开同样可接收实时提醒与跨端已读同步，全 20 语种本地化补齐。
+- **修复退出重进会话模型回退与 Carbon 默认回退对齐（Go 网关 / Android）**：
+  - 修复 Android 与网关在退出并重新进入会话时，已选模型（如 Carbon）被陈旧会话态覆盖回退为 Neon 的问题，并统一 Carbon 家族默认回退逻辑与单测守卫。
+- **语音输入默认交互优化与全 20 语种文案去品牌化（iOS / Android）**：
+  - 保持「实时语音模式」默认关闭，开启语音输入后默认启用独立「按住说话」按钮（保留已有手动关闭设置），并移除全部 20 语种副标题中的第三方品牌称呼、明确提示自动记住上次语音/键盘输入状态；同步修复 iOS 草稿页与 Android 初始键盘锁存的边界问题。
+- **Android Google Play 应用内好评时机与静默保护加固（Android，`#269`）**：
+  - 接通锁屏/通知栏快捷审批与继续执行的正向愉悦触发信号及失败摩擦避让，新增弹窗/键盘/通话/录音期间静默守卫与延后配额持久化，零界面侵入。
+- **中英文 README 首屏定位与全平台说明校准（Docs，`#268`）**：
+  - 在中英文 README 开头明确锚定 iOS / iPadOS / Apple Watch / Android / Web 全平台能力及官方 Remote Control 替代定位。
 
-> 同步完整包含 `v1.4.0-beta.1`–`beta.5` 全量更新（会话内一次性定时发送指令与 5h 额度重置 +1m 预设 `#257`、跨设备草稿自动切回原项目/独立对话上下文 `#258–#262`、iPhone Duo 轻量通知中心 `#256`、9 档字号精细滑块 `#249`、提醒页自动压缩入口 `#245`、`/btw` 历史保留与父会话联动删除 `#263/#264`、已归档项目收敛 `#250/#252/#255`、可选 5h 额度自动预热 `#247`、灵动岛终态留驻 60 秒与跨端已读消散 `#241`、首页顶部「已固定」专区 `#238`、14k+ 步超长会话防 OOM `#239`、Android 无障碍链接激活 `#244` 与 13 项 iOS 体验对齐、iOS 18+ 锁屏/控制中心控件 `#232`、多租户 `mgy-relay` v1.3.0 `#234` 等）。
+> 同步完整包含 `v1.4.0-beta.1`–`beta.6` 全量更新（会话内一次性定时发送与桌面端 Web 中继定时发送 UI `#257`、iOS 对话大纲章节精准跳转 `#266`、切号保留实时额度与并发备用刷新 `#265`、上游 `RemotingService` 移除与 SSH 优雅降级 `#267`、Windows 无 PowerShell 纯 Win32 COM 服务管理与非管理员自重启 `#248`、跨设备草稿上下文切回 `#258–#262`、iPhone Duo 轻量通知中心 `#256`、9 档字号精细滑块 `#249`、`/btw` 历史保留与父会话联动删除 `#263/#264`、可选 5h 额度自动预热 `#247`、灵动岛终态留驻 60 秒 `#241`、首页顶部「已固定」专区 `#238`、14k+ 步超长会话防 OOM `#239`、Android 无障碍链接激活 `#244` 与 13 项 iOS 体验对齐、多租户 `mgy-relay` v1.3.0 `#234` 等）。
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.4.0-beta.6`
-- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.6`（`linux/amd64` + `linux/arm64`）
-- **Android**：`1.4.0-beta.6`（`versionCode 116`）
-- **iOS / watchOS**：`1.4.0`（Build `150`，`MGYReleaseVersion = 1.4.0-beta.6`，最低支持 iOS 17.0 / watchOS 11.0）
+- **桌面/服务端网关 `mgy`**：`1.4.0-beta.7`
+- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.7`（`linux/amd64` + `linux/arm64`）
+- **Android**：`1.4.0-beta.7`（`versionCode 117`）
+- **iOS / watchOS**：`1.4.0`（Build `151`，`MGYReleaseVersion = 1.4.0-beta.7`，最低支持 iOS 17.0 / watchOS 11.0）
 - **Web / PWA**：Service Worker `v256`
 
 ---
 
-## 🇺🇸 English Release Notes (`v1.4.0-beta.6`)
+## 🇺🇸 English Release Notes (`v1.4.0-beta.7`)
 
 > - **Rolling channel** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) is published separately from Stable. Check Assets for the files included in each build.
 > - **Standalone gateway** · `mgy update --beta` selects Beta. Run `mgy update` once a newer stable build ships. It will not downgrade. Homebrew users get Stable with `brew upgrade mgy`.
-> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.6`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
-> - **Android Direct** · `Multigravity-v1.4.0-beta.6.apk` (`versionCode=116`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
-> - **iOS / watchOS (`1.4.0 Build 150`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
+> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.7`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
+> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk` (`versionCode=117`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
+> - **iOS / watchOS (`1.4.0 Build 151`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
 
-### 🔥 What's New & Fixed in `v1.4.0-beta.6` (since `v1.4.0-beta.5`)
+### 🔥 What's New & Fixed in `v1.4.0-beta.7` (since `v1.4.0-beta.6`)
 
-- **Scheduled Prompts UI Injected into Desktop Web Relay (Gateway / Desktop, Ref `#257`)**:
-  - Mounted a self-contained clock trigger and upward-expanding scheduled prompts card directly in the Antigravity Desktop Web composer footer (hidden on home/new-chat and `/btw` side panels) for creating, editing, sending now, and canceling one-shot prompts;
-  - Hydrates live composer text and synced cloud attachments with explicit warnings for unsynced local files or `@` mentions, supports live per-model 5h quota reset (+1m) presets and target model selection, and covers all 20 locales, RTL, light/dark themes, and Hub routing.
-- **Accurate iOS Outline Chapter Pill Jumps & Scroll State Preservation (iOS, `#266`)**:
-  - Extracted and hardened `ConversationNavigatorScrollPolicy` (200-turn layout threshold, collapsed expand settle delay, search-clear anchoring, locked row sizing, and iOS 17 initial bottom fallback);
-  - Replaced unguarded delayed double-scrolls with cancellable `.task(id:)` passes and synchronized the horizontal chapter jump bar so taps land accurately without clobbering user scroll state.
-- **Outgoing Live Quota Preservation Across Switches & Chained Backup Refresh (Gateway / Cockpit, `#265`)**:
-  - Preserves the outgoing account's live quota on account switches and chains mid-flight backup refreshes cleanly;
-  - Hardened monotonic `AccountEpoch` concurrency guards and Power Tools scope isolation so delayed pre-switch callers cannot downgrade epochs or overwrite newer refresh passes.
-- **Removed `RemotingService` Detection & Graceful SSH Remote Degradation (Gateway / iOS / Android / Web, `#267`)**:
-  - Gateway capability detection now recognizes when upstream Antigravity has removed `RemotingService`, allowing all four clients to degrade SSH remote surfaces gracefully instead of showing broken actions or errors.
-- **PowerShell-Free Windows Service Management & Timeout Error Preservation (Gateway / Windows)**:
-  - Extracted shared pure-Go Win32 COM primitives (`internal/wincom`) for Task Scheduler state/XML queries, start/stop, and uninstall, removing the `powershell.exe -EncodedCommand` dependency;
-  - Preserves timeout and execution errors instead of collapsing them into `ErrNotInstalled`, and budgets independent Stop/Start timeouts during service restarts.
+- **iOS Notification Center Search/Filters & 5th Control Center / Lock Screen Control (iOS, `#256`)**:
+  - Added multi-token `.searchable` search, **Compaction / Quota** category filters, and **Project / Host** facet filters with removable active filter chips inside Notification Center (zero main-screen UI clutter);
+  - Added a 5th iOS 18+ **Notification Center** Control Center / Lock Screen control with per-host pinning (`?gw=`), `multigravity://notification-center` deep-link routing, and live App Group badge syncing, enabling standard iPhone/iPad users launching via Control Center to receive live alerts and cross-device read sync across all 20 locales.
+- **Reconcile Stale Session Model on Reopen & Carbon Fallback Alignment (Gateway / Android)**:
+  - Fixed an issue where exiting and reopening a conversation on Android could revert the selected model (e.g. Carbon) back to Neon due to stale session state, and aligned Carbon fallback defaults across gateway and Android.
+- **Default Standalone Hold-to-Talk & 20-Locale Copy Cleanup (iOS / Android)**:
+  - Kept Real-Time Voice Mode off by default while defaulting the Standalone Voice Input Button to enabled when voice input is used (preserving explicit opt-outs), removed third-party app branding across all 20 locales, clarified last-mode memory, and hardened voice/keyboard restore edge cases.
+- **Android Play In-App Review Hardening (Android, `#269`)**:
+  - Wired lock-screen/shade quick-approval delight signals and failure friction backoff, added quiet-state guards (overlays, IME, active voice calls/recordings), and deferred 90-day / per-version quota persistence with zero UI intrusion.
+- **ZH/EN README Full-Platform & Remote Control Positioning Update (Docs, `#268`)**:
+  - Clarified full-platform iOS / iPadOS / Apple Watch / Android / Web coverage and Remote Control alternative positioning in the ZH/EN README intros.
 
-> Includes all cumulative changes from `v1.4.0-beta.1`–`beta.5` (one-shot scheduled prompts with 5h quota reset +1m preset `#257`, cross-device draft project/individual-chat context routing `#258–#262`, lightweight iPhone Duo Notification Center `#256`, 9-tier font slider `#249`, Alert Types Auto-Compact shortcut `#245`, `/btw` history preservation & cascade parent delete `#263/#264`, archived-project filtering `#250/#252/#255`, opt-in 5h quota warmup `#247`, 60s terminal Live Activity retention & cross-device read dismissal `#241`, top Pinned section `#238`, 14k+ step OOM hardening `#239`, Android TalkBack link picker `#244` & 13 iOS-parity features, iOS 18+ Lock Screen/Control Center controls `#232`, and multi-tenant `mgy-relay` v1.3.0 `#234`).
+> Includes all cumulative changes from `v1.4.0-beta.1`–`beta.6` (one-shot scheduled prompts across mobile/Web + Desktop Web Relay `#257`, accurate iOS outline chapter pill jumps `#266`, outgoing live quota preservation across switches `#265`, removed `RemotingService` detection & SSH degradation `#267`, PowerShell-free pure-Go Win32 COM Windows service management & non-elevated self-restart `#248`, cross-device draft context routing `#258–#262`, lightweight iPhone Duo Notification Center `#256`, 9-tier font slider `#249`, `/btw` history preservation & cascade delete `#263/#264`, opt-in 5h quota auto-warmup `#247`, 60s terminal Live Activity retention `#241`, top Pinned section `#238`, 14k+ step OOM hardening `#239`, Android TalkBack link picker `#244` & 13 iOS-parity features, and multi-tenant `mgy-relay` v1.3.0 `#234`).
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.4.0-beta.6`
-- **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.6` (`linux/amd64` + `linux/arm64`)
-- **Android**: `1.4.0-beta.6` (`versionCode 116`)
-- **iOS / watchOS**: `1.4.0` (Build `150`, `MGYReleaseVersion = 1.4.0-beta.6`, iOS 17.0+ / watchOS 11.0+)
+- **Gateway `mgy`**: `1.4.0-beta.7`
+- **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.7` (`linux/amd64` + `linux/arm64`)
+- **Android**: `1.4.0-beta.7` (`versionCode 117`)
+- **iOS / watchOS**: `1.4.0` (Build `151`, `MGYReleaseVersion = 1.4.0-beta.7`, iOS 17.0+ / watchOS 11.0+)
 - **Web / PWA**: Service Worker `v256`
