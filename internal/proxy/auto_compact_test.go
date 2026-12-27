@@ -222,6 +222,21 @@ func TestEvaluateAutoCompactCandidateRulesAndGuardrails(t *testing.T) {
 		t.Fatalf("expected too_few_steps block, got %+v", dec)
 	}
 
+	// 8b. Already-compacted session (Compacted=true or latest turn is /compact/CHECKPOINT) -> blocked.
+	inCompacted := baseInput()
+	inCompacted.ContextMeter.Compacted = true
+	dec = EvaluateAutoCompactCandidate(baseCfg, inCompacted)
+	if dec.ShouldTrigger || dec.SkipReason != "already_compacted" {
+		t.Fatalf("expected already_compacted block when Compacted=true, got %+v", dec)
+	}
+	inLatestCompact := baseInput()
+	inLatestCompact.ContextMeter.LastCheckpointStep = nil
+	inLatestCompact.IsLatestTurnCompact = true
+	dec = EvaluateAutoCompactCandidate(baseCfg, inLatestCompact)
+	if dec.ShouldTrigger || dec.SkipReason != "already_compacted" {
+		t.Fatalf("expected already_compacted block when IsLatestTurnCompact=true, got %+v", dec)
+	}
+
 	// 9. Safety state gates: pending action, canProceed, queued messages, bg work, child subagent, guest, voice, scope.
 	cases := []struct {
 		name   string
@@ -429,13 +444,114 @@ func TestTriggerAutoCompactAndHTTPHandlerAndCircuitBreaker(t *testing.T) {
 		t.Fatalf("running session trigger status = %d, want 409 (body=%s)", busyRec.Code, busyRec.Body.String())
 	}
 
-	// 5. HTTP POST /gateway/auto-compact/trigger succeeds (200) when session is IDLE.
+	// 5. HTTP POST /gateway/auto-compact/trigger succeeds (200) when session is IDLE and populates PreUsedTokens.
 	upstreamStatus = "CASCADE_RUN_STATUS_IDLE"
 	okReq := httptest.NewRequest(http.MethodPost, "/gateway/auto-compact/trigger", bytes.NewBufferString(`{"cascadeId":"cid-ac-1","source":"ios_notif_compact"}`))
 	okRec := httptest.NewRecorder()
 	p.HandleAutoCompactTrigger(okRec, okReq)
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("idle session trigger status = %d, want 200 (body=%s)", okRec.Code, okRec.Body.String())
+	}
+	var triggerResp AutoCompactTriggerResult
+	if err := json.Unmarshal(okRec.Body.Bytes(), &triggerResp); err != nil {
+		t.Fatalf("decode HandleAutoCompactTrigger response: %v", err)
+	}
+	if triggerResp.PreUsedTokens != 181000 {
+		t.Fatalf("HandleAutoCompactTrigger PreUsedTokens = %d, want 181000", triggerResp.PreUsedTokens)
+	}
+}
+
+func TestEnrichContextMeterWithTrajectoryAndCompleteInFlightNoFalseCircuitTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetSlashCommands"):
+			_, _ = w.Write([]byte(`{"commands":[{"title":"Compact","info":{"name":"compact","type":"SLASH_COMMAND_TYPE_SYSTEM","modelFacingText":"COMPACT_SYS"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	p := NewProxy(inspector.NewInspector(10 * time.Second))
+	p.SetTestUpstream(srv.Listener.Addr().(*net.TCPAddr).Port, "test-token")
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+
+	rawBase := &ContextMeterItem{
+		UsedTokens:      220000,
+		MaxTokens:       1000000,
+		Percentage:      22.0,
+		TokensPerSecond: 483,
+		ModelName:       "Orch Neon · High",
+	}
+	compactedDetails := &TrajectoryDetails{
+		TotalSteps: 4,
+		Steps: []TrajectoryStep{
+			mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-12-28T09:50:00Z"},"userInput":{"items":[{"text":"Implement Issue 202"}]}}`),
+			mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","metadata":{"completedAt":"2026-12-28T09:55:00Z"},"plannerResponse":{"response":"Done."}}`),
+			mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-12-28T09:58:00Z"},"userInput":{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}}`),
+			mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_CHECKPOINT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"completedAt":"2026-12-28T09:58:05Z"},"checkpoint":{"sessionSummary":"Implemented Issue 202 and verified clean git status."}}`),
+		},
+	}
+
+	enriched := EnrichContextMeterWithTrajectory(rawBase, compactedDetails)
+	if enriched == nil {
+		t.Fatal("expected non-nil enriched ContextMeterItem")
+	}
+	if !enriched.Compacted {
+		t.Fatalf("expected enriched.Compacted=true, got %+v", enriched)
+	}
+	if enriched.CheckpointCount != 1 || enriched.LastCheckpointStep == nil || *enriched.LastCheckpointStep != 3 {
+		t.Fatalf("unexpected checkpoint metadata: count=%d last=%v", enriched.CheckpointCount, enriched.LastCheckpointStep)
+	}
+	if enriched.UsedTokens >= 50000 || enriched.Percentage >= 5.0 {
+		t.Fatalf("expected post-compact watermark drop, got used=%d pct=%.1f", enriched.UsedTokens, enriched.Percentage)
+	}
+	if enriched.LastModelCallAt != "2026-12-28T09:55:00Z" || enriched.LastActivityAt != "2026-12-28T09:58:05Z" {
+		t.Fatalf("unexpected timestamps: lastModelCall=%q lastActivity=%q", enriched.LastModelCallAt, enriched.LastActivityAt)
+	}
+	// Original cached base must never be mutated.
+	if rawBase.UsedTokens != 220000 || rawBase.Compacted || rawBase.LastCheckpointStep != nil {
+		t.Fatalf("rawBase was mutated: %+v", rawBase)
+	}
+
+	// CompleteAutoCompactInFlight with raw pre-compact meter (220K) + compacted trajectory
+	// must recognize the post-compact reduction and NOT falsely trip the circuit breaker.
+	if _, err := p.TriggerAutoCompact(context.Background(), "cid-enrich-ok", AutoCompactTriggerOpts{
+		Manual:        false,
+		Reason:        AutoCompactReasonThreshold,
+		PreUsedTokens: 220000,
+		PreSteps:      2,
+		Now:           now,
+	}); err != nil {
+		t.Fatalf("TriggerAutoCompact failed: %v", err)
+	}
+	wasInFlight, tripped := p.CompleteAutoCompactInFlight("cid-enrich-ok", compactedDetails, rawBase, false, now.Add(5*time.Second))
+	if !wasInFlight || tripped {
+		t.Fatalf("expected clean completion without false circuit trip, got wasInFlight=%v tripped=%v", wasInFlight, tripped)
+	}
+	if p.AutoCompactSessionState("cid-enrich-ok").CircuitTripped {
+		t.Fatalf("expected CircuitTripped=false after successful post-compact enrichment")
+	}
+
+	// Conversely, if no checkpoint succeeded (tokens still 220K), circuit breaker must still trip.
+	noCPDetails := &TrajectoryDetails{
+		TotalSteps: 3,
+		Steps:      compactedDetails.Steps[:3],
+	}
+	if _, err := p.TriggerAutoCompact(context.Background(), "cid-enrich-nocp", AutoCompactTriggerOpts{
+		Manual:        false,
+		Reason:        AutoCompactReasonThreshold,
+		PreUsedTokens: 220000,
+		PreSteps:      2,
+		Now:           now.Add(10 * time.Second),
+	}); err != nil {
+		t.Fatalf("TriggerAutoCompact cid-enrich-nocp failed: %v", err)
+	}
+	wasInFlight, tripped = p.CompleteAutoCompactInFlight("cid-enrich-nocp", noCPDetails, rawBase, false, now.Add(15*time.Second))
+	if !wasInFlight || !tripped {
+		t.Fatalf("expected circuit trip when no checkpoint reduced tokens, got wasInFlight=%v tripped=%v", wasInFlight, tripped)
 	}
 }
 

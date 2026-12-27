@@ -16,10 +16,11 @@ const (
 )
 
 type autoCompactMeterCacheEntry struct {
-	steps       int
-	lastModNano int64
-	meter       *proxy.ContextMeterItem
-	fetchedAt   time.Time
+	steps             int
+	lastModNano       int64
+	meter             *proxy.ContextMeterItem
+	latestTurnCompact bool
+	fetchedAt         time.Time
 }
 
 func (w *Watcher) effectiveAutoCompactEvalInterval() time.Duration {
@@ -161,6 +162,7 @@ func (w *Watcher) evaluateAutoCompact(
 			lastModNano = lastModAt.UnixNano()
 		}
 		var meter *proxy.ContextMeterItem
+		var cachedLatestTurnCompact bool
 		cacheHit := false
 		w.mu.RLock()
 		if cached, ok := w.autoCompactMeterCache[id]; ok &&
@@ -168,6 +170,7 @@ func (w *Watcher) evaluateAutoCompact(
 			cached.lastModNano == lastModNano &&
 			now.Sub(cached.fetchedAt) < autoCompactMeterCacheTTL {
 			meter = cached.meter
+			cachedLatestTurnCompact = cached.latestTurnCompact
 			cacheHit = true
 		}
 		w.mu.RUnlock()
@@ -197,28 +200,51 @@ func (w *Watcher) evaluateAutoCompact(
 			continue
 		}
 		preDecision := proxy.EvaluateAutoCompactCandidate(cfg, proxy.AutoCompactEvalInput{
-			Now:            now,
-			Status:         status,
-			TotalSteps:     steps,
-			LastModifiedAt: lastModAt,
-			IdleSince:      idleSince,
-			ContextMeter:   meter,
-			ScopeMatched:   true,
-			SessionState:   sessState,
+			Now:                 now,
+			Status:              status,
+			TotalSteps:          steps,
+			LastModifiedAt:      lastModAt,
+			IdleSince:           idleSince,
+			ContextMeter:        meter,
+			IsLatestTurnCompact: cachedLatestTurnCompact,
+			ScopeMatched:        true,
+			SessionState:        sessState,
 		})
 		if !preDecision.ShouldTrigger {
 			continue
 		}
 
 		// Full live detail check right before acting (guards pending approvals, Proceed, queued messages,
-		// active non-daemon commands, child subagents, and checkpoint step distance).
+		// active non-daemon commands, child subagents, checkpoint step distance, and post-compact drop).
 		details, err := w.proxy.FetchTrajectoryDetails(id, 250*time.Millisecond)
 		if err != nil || details == nil {
 			continue
 		}
-		effectiveMeter := meter
-		if details.ContextMeter != nil && details.ContextMeter.UsedTokens > 0 {
-			effectiveMeter = details.ContextMeter
+		effectiveMeter := details.ContextMeter
+		if effectiveMeter == nil || effectiveMeter.UsedTokens <= 0 {
+			effectiveMeter = proxy.EnrichContextMeterWithTrajectory(meter, details)
+		}
+		if effectiveMeter == nil || effectiveMeter.UsedTokens <= 0 {
+			effectiveMeter = meter
+		}
+		latestTurnCompact, _ := proxy.IsCompactOnlyTurn(details, 0)
+		// Write back trajectory-enriched metrics (Compacted / LastCheckpointStep / post-compact UsedTokens
+		// and latestTurnCompact) so already-compacted idle sessions short-circuit in preDecision without
+		// re-fetching full trajectory details every 15s.
+		if effectiveMeter != nil && effectiveMeter.UsedTokens > 0 {
+			meterCopy := *effectiveMeter
+			w.mu.Lock()
+			if w.autoCompactMeterCache == nil {
+				w.autoCompactMeterCache = make(map[string]autoCompactMeterCacheEntry)
+			}
+			w.autoCompactMeterCache[id] = autoCompactMeterCacheEntry{
+				steps:             steps,
+				lastModNano:       lastModNano,
+				meter:             &meterCopy,
+				latestTurnCompact: latestTurnCompact,
+				fetchedAt:         now,
+			}
+			w.mu.Unlock()
 		}
 		totalSteps := details.TotalSteps
 		if totalSteps <= 0 {
@@ -242,6 +268,7 @@ func (w *Watcher) evaluateAutoCompact(
 			HasQueuedMessages:   len(details.QueuedMessages) > 0,
 			HasActiveBgWork:     inProg || proxy.HasActiveNonDaemonTasks(details.RunningTasks) || details.HasRunningSubagents,
 			HasActiveError:      hasActiveError(details),
+			IsLatestTurnCompact: latestTurnCompact,
 			IsArchived:          false,
 			IsChildSubagent:     isChildSubagentDetails(details),
 			IsSideQuestion:      false,

@@ -624,6 +624,9 @@ func (w *Watcher) resolveCompactTerminalOutcome(
 	if inFlight {
 		_, _ = w.proxy.CompleteAutoCompactInFlight(id, details, w.proxy.FetchContextMeter(id), effectiveFailed, now)
 	}
+	w.mu.Lock()
+	delete(w.autoCompactMeterCache, id)
+	w.mu.Unlock()
 
 	if !effectiveFailed {
 		return compactTerminalOutcome{
