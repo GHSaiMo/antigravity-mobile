@@ -347,6 +347,9 @@ class VoiceCallManager(private val context: Context) {
             }
         }
 
+        /** Non-allocating check used by `AppReviewManager` so quiet-state checks never lazily construct a call manager. */
+        fun isAnyActiveCall(): Boolean = sharedInstance?.isInCall?.value == true
+
         internal fun readVarint(bytes: ByteArray, idx: IntArray): Long? {
             var result = 0L
             var shift = 0

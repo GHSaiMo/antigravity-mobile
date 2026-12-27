@@ -175,6 +175,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 )
                             }
                             if (submitRes.isSuccess) {
+                                AppReviewManager.recordBackgroundDelight(
+                                    moment = ReviewBackgroundDelightMoment.REMOTE_QUICK_APPROVAL,
+                                    cascadeId = cascadeId,
+                                    context = appContext,
+                                    prefs = prefs
+                                )
                                 AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
@@ -187,6 +193,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     baselineStepCount = snap.totalSteps
                                 )
                             } else {
+                                AppReviewManager.recordFriction()
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
                                     cascadeId = cascadeId,
@@ -219,6 +226,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 apiClient.proceedArtifact(cascadeId, uri, snap.activeModel)
                             }
                             if (procRes.isSuccess) {
+                                AppReviewManager.recordBackgroundDelight(
+                                    moment = ReviewBackgroundDelightMoment.REMOTE_QUICK_PROCEED,
+                                    cascadeId = cascadeId,
+                                    context = appContext,
+                                    prefs = prefs
+                                )
                                 AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
@@ -231,6 +244,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     baselineStepCount = snap.totalSteps
                                 )
                             } else {
+                                AppReviewManager.recordFriction()
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
                                     cascadeId = cascadeId,
@@ -346,6 +360,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     baselineStepCount = snap.totalSteps
                                 )
                             } else {
+                                AppReviewManager.recordFriction()
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
                                     cascadeId = cascadeId,
@@ -388,6 +403,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 liveMgr.refreshActiveActivitiesForDisplayPreference()
                                 return@withTimeout
                             }
+                            AppReviewManager.recordFriction()
                             if (targetCtx != null) {
                                 apiClient.cancelInvocation(cascadeId, killBackgroundTasks = true, context = targetCtx)
                             } else {
@@ -403,6 +419,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 apiClient.triggerAutoCompact(cascadeId, source = "android_notif_compact")
                             }
                             if (res.isFailure) {
+                                AppReviewManager.recordFriction()
                                 val fallbackLink = AntigravityMessagingService.appendGatewayQueryParam(
                                     "antigravity://cascade/$cascadeId",
                                     gatewayId
@@ -519,6 +536,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 )
                             }
                             if (submitRes.isSuccess) {
+                                AppReviewManager.recordBackgroundDelight(
+                                    moment = ReviewBackgroundDelightMoment.REMOTE_QUICK_APPROVAL,
+                                    cascadeId = cascadeId,
+                                    context = appContext,
+                                    prefs = prefs
+                                )
                                 AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                                 liveMgr.startOrUpdateActivity(
                                     title = snap.title.orEmpty(),
@@ -531,6 +554,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     baselineStepCount = snap.totalSteps
                                 )
                             } else {
+                                AppReviewManager.recordFriction()
                                 val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
                                     "antigravity://cascade/$cascadeId?action=review&step=${interaction.stepIndex}",
                                     gatewayId
@@ -551,10 +575,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
                 }
             } catch (te: TimeoutCancellationException) {
+                AppReviewManager.recordFriction()
                 Log.w("NotifAction", "Notification action $action timed out before BroadcastReceiver ANR window")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                AppReviewManager.recordFriction()
                 Log.w("NotifAction", "Notification action $action failed: ${e.message}")
             } finally {
                 pendingResult.finish()

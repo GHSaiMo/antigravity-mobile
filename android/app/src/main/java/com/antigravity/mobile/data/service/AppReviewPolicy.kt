@@ -30,7 +30,22 @@ data class ReviewEligibilitySnapshot(
     val firstPairedUseAtMs: Long,
     val activeDaysCount: Int,
     val completedDelightLoops: Int,
-    val delightScore: Int
+    val delightScore: Int,
+    val isRequestInFlight: Boolean = false
+)
+
+/**
+ * Snapshot of foreground UI tranquility evaluated immediately before starting
+ * and launching Google Play In-App Review, mirroring iOS `AppReviewManager.swift`.
+ */
+data class ReviewQuietState(
+    val isActivityResumed: Boolean,
+    val isActivityAlive: Boolean,
+    val hasWindowFocus: Boolean,
+    val isImeVisible: Boolean,
+    val isInVoiceCall: Boolean,
+    val isRecordingAudio: Boolean,
+    val extraQuietCheckPassed: Boolean = true
 )
 
 /**
@@ -59,6 +74,7 @@ object AppReviewPolicy {
     fun eligibilityBlocker(snapshot: ReviewEligibilitySnapshot, nowMs: Long): String? {
         if (!snapshot.isRealPairedSession) return "not_paired_or_demo"
         if (snapshot.hasRequestedInCurrentLaunch) return "already_requested_this_launch"
+        if (snapshot.isRequestInFlight) return "review_request_in_flight"
 
         if (snapshot.lastFrictionAtMs > 0L) {
             val sinceFriction = nowMs - snapshot.lastFrictionAtMs
@@ -97,6 +113,17 @@ object AppReviewPolicy {
         if (snapshot.delightScore < MIN_DELIGHT_SCORE) {
             return "delight_score(${snapshot.delightScore}<$MIN_DELIGHT_SCORE)"
         }
+        return null
+    }
+
+    fun quietStateBlocker(state: ReviewQuietState): String? {
+        if (!state.isActivityResumed) return "activity_not_resumed"
+        if (!state.isActivityAlive) return "no_live_activity"
+        if (!state.hasWindowFocus) return "window_not_focused"
+        if (state.isImeVisible) return "keyboard_visible"
+        if (state.isInVoiceCall) return "in_voice_call"
+        if (state.isRecordingAudio) return "recording_audio"
+        if (!state.extraQuietCheckPassed) return "extra_quiet_check_false"
         return null
     }
 
