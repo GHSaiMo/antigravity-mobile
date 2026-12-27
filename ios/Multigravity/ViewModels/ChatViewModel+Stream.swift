@@ -391,6 +391,21 @@ extension ChatViewModel {
                       lastMsg.isAgent else {
                     return false
                 }
+                if let serverTotal = payload.totalMessages, serverTotal > 0 {
+                    let errorCount = self.messages.reduce(0) { $0 + ($1.isError ? 1 : 0) }
+                    if ChatMessageMergePolicy.shouldResetCorruptedCache(
+                        confirmedCount: self.messages.count,
+                        hasMore: self.hasMore,
+                        nextOffset: self.nextOffset,
+                        serverTotalMessages: serverTotal,
+                        errorMessageCount: errorCount,
+                        hasActiveRevertFloor: false,
+                        hasPendingOptimistic: false,
+                        isLoadingOlder: self.isLoadingOlder
+                    ) {
+                        return false
+                    }
+                }
                 let lastSender = ChatMessage.MessageSender.resolve(
                     type: lastRaw.type,
                     text: lastRaw.text,
@@ -637,8 +652,34 @@ extension ChatViewModel {
                 )
             } else {
                 if self.isNewConversation { self.isNewConversation = false }
-                self.mergeIncomingMessages(mergedParsedMessages)
-                if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
+                let didDisjointReset = self.mergeIncomingMessages(mergedParsedMessages)
+                let confirmedAfterMerge = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+                let errorCountAfterMerge = confirmedAfterMerge.filter(\.isError).count
+                let serverTotal = payload.totalMessages ?? 0
+                let isCorruptedCache = didDisjointReset || ChatMessageMergePolicy.shouldResetCorruptedCache(
+                    confirmedCount: confirmedAfterMerge.count,
+                    hasMore: didDisjointReset ? (payload.hasMore ?? (serverTotal > mergedParsedMessages.count)) : self.hasMore,
+                    nextOffset: didDisjointReset ? (payload.nextOffset ?? max(0, serverTotal - mergedParsedMessages.count)) : self.nextOffset,
+                    serverTotalMessages: serverTotal,
+                    errorMessageCount: errorCountAfterMerge,
+                    hasActiveRevertFloor: self.revertedStepFloor != nil,
+                    hasPendingOptimistic: self.pendingOptimisticMessageId != nil,
+                    isLoadingOlder: self.isLoadingOlder
+                )
+                if isCorruptedCache {
+                    let resolvedHasMore = payload.hasMore ?? (serverTotal > mergedParsedMessages.count)
+                    let resolvedNextOffset = payload.nextOffset ?? max(0, serverTotal - mergedParsedMessages.count)
+                    self.applySnapshotMessages(
+                        mergedParsedMessages,
+                        hasMore: resolvedHasMore,
+                        nextOffset: resolvedNextOffset
+                    )
+                } else if ChatMessageMergePolicy.shouldClearHasMoreForEarliestStep(
+                    containsStepZero: confirmedAfterMerge.contains(where: { self.extractStepIndex(from: $0) == 0 }),
+                    confirmedCount: confirmedAfterMerge.count,
+                    serverTotalMessages: payload.totalMessages,
+                    errorMessageCount: errorCountAfterMerge
+                ) {
                     if self.hasMore { self.hasMore = false }
                     if self.nextOffset != 0 { self.nextOffset = 0 }
                 } else if let hm = payload.hasMore, !self.isLoadingOlder && !hasExpandedHistory {

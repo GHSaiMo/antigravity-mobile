@@ -2,6 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -46,6 +49,14 @@ func doDraftPut(t *testing.T, p *Proxy, body map[string]any) *httptest.ResponseR
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPut, "/gateway/drafts", bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	p.HandleDrafts(rec, req)
+	return rec
+}
+
+func doDraftGet(t *testing.T, p *Proxy, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/gateway/drafts"+query, nil)
 	rec := httptest.NewRecorder()
 	p.HandleDrafts(rec, req)
 	return rec
@@ -1628,5 +1639,133 @@ func TestDraftsPutAndGet_AliasConvEnrichmentAndMetadataPreservation(t *testing.T
 	}
 	if m2Resp.Draft == nil || m2Resp.Draft.WorkspaceName != "NewName" || m2Resp.Draft.Rev != 2 {
 		t.Fatalf("expected workspaceName-only update to persist and bump rev, got %+v", m2Resp.Draft)
+	}
+}
+
+func TestMarkDraftSent_InlineMediaScreenshotMatchesSHA256AndClearsDraft(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+
+	// 1. Pure-screenshot draft stored on conv:<cid>, then sent as inline media[].inlineData
+	//    (e.g. when eager upload timed out or client fell back to inline media).
+	const cid1 = "inline-shot-clear-1"
+	const scope1 = "conv:" + cid1
+	imgBytes := []byte("fake-jpeg-screenshot-bytes-for-sha256-matching-001")
+	sum := sha256.Sum256(imgBytes)
+	shaHex := hex.EncodeToString(sum[:])
+	attID := shaHex[:attachmentIDLen]
+	imgB64 := base64.StdEncoding.EncodeToString(imgBytes)
+
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope1,
+		"baseRev":  0,
+		"deviceId": "ios-alex",
+		"text":     "",
+		"attachments": []map[string]any{
+			{
+				"attachmentId": attID,
+				"kind":         "image",
+				"filename":     "draft_" + attID[:8] + ".jpg",
+				"mimeType":     "image/jpeg",
+				"sizeBytes":    len(imgBytes),
+				"sha256":       shaHex,
+			},
+		},
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT screenshot draft status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+
+	inlinePayload := []byte(`{"cascadeId":"` + cid1 + `","items":[],"media":[{"inlineData":"` + imgB64 + `","mimeType":"image/jpeg"}]}`)
+	p.MarkDraftSentFromPayloadWithMediaIDs(cid1, inlinePayload, nil, scope1)
+
+	getRec := doDraftGet(t, p, "?scopeKey="+scope1)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET scope1 status=%d", getRec.Code)
+	}
+	var got1 struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &got1); err != nil {
+		t.Fatal(err)
+	}
+	if got1.Draft == nil || !got1.Draft.Deleted || got1.Draft.DeletedReason != "sent" {
+		t.Fatalf("expected inline screenshot draft to be tombstoned as sent, got %+v", got1.Draft)
+	}
+	if len(got1.Draft.SentAttachmentIDs) != 1 || got1.Draft.SentAttachmentIDs[0] != attID {
+		t.Fatalf("expected SentAttachmentIDs=[%s], got %+v", attID, got1.Draft.SentAttachmentIDs)
+	}
+
+	// 2. Pure inline screenshot sent BEFORE any PUT landed on conv:<cid> must STILL create a sent
+	//    tombstone (not skipped as a non-draft command) so a late-arriving PUT with baseRev=0 is rejected.
+	const cid2 = "inline-shot-race-2"
+	const scope2 = "conv:" + cid2
+	p.MarkDraftSentFromPayloadWithMediaIDs(cid2, []byte(`{"cascadeId":"`+cid2+`","items":[],"media":[{"inlineData":"`+imgB64+`","mimeType":"image/jpeg"}]}`), nil)
+
+	latePut := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope2,
+		"baseRev":  0,
+		"deviceId": "ios-alex",
+		"text":     "",
+		"attachments": []map[string]any{
+			{
+				"attachmentId": attID,
+				"kind":         "image",
+				"filename":     "draft_" + attID[:8] + ".jpg",
+				"mimeType":     "image/jpeg",
+				"sha256":       shaHex,
+			},
+		},
+	})
+	if latePut.Code != http.StatusOK {
+		t.Fatalf("latePut status=%d body=%s", latePut.Code, latePut.Body.String())
+	}
+	var lateResp struct {
+		Status string        `json:"status"`
+		Draft  *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(latePut.Body.Bytes(), &lateResp); err != nil {
+		t.Fatal(err)
+	}
+	if lateResp.Status != "superseded_by_sent" {
+		t.Fatalf("expected late PUT of already-sent inline screenshot to be superseded_by_sent, got %q (%s)", lateResp.Status, latePut.Body.String())
+	}
+
+	// 3. Diverged newer draft (different text and different screenshot) MUST still be preserved.
+	const cid3 = "inline-shot-preserve-3"
+	const scope3 = "conv:" + cid3
+	otherBytes := []byte("completely-different-newer-screenshot-bytes")
+	otherSum := sha256.Sum256(otherBytes)
+	otherSHA := hex.EncodeToString(otherSum[:])
+	otherAttID := otherSHA[:attachmentIDLen]
+	putRec3 := doDraftPut(t, p, map[string]any{
+		"scopeKey": scope3,
+		"baseRev":  0,
+		"deviceId": "ios-alex",
+		"text":     "next follow-up message",
+		"attachments": []map[string]any{
+			{
+				"attachmentId": otherAttID,
+				"kind":         "image",
+				"filename":     "next.jpg",
+				"mimeType":     "image/jpeg",
+				"sha256":       otherSHA,
+			},
+		},
+	})
+	if putRec3.Code != http.StatusOK {
+		t.Fatalf("PUT scope3 status=%d", putRec3.Code)
+	}
+
+	p.MarkDraftSentFromPayloadWithMediaIDs(cid3, []byte(`{"cascadeId":"`+cid3+`","items":[],"media":[{"inlineData":"`+imgB64+`","mimeType":"image/jpeg"}]}`), nil)
+
+	getRec3 := doDraftGet(t, p, "?scopeKey="+scope3)
+	var got3 struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(getRec3.Body.Bytes(), &got3); err != nil {
+		t.Fatal(err)
+	}
+	if got3.Draft == nil || got3.Draft.Deleted || got3.Draft.Text != "next follow-up message" {
+		t.Fatalf("expected diverged newer draft to be preserved, got %+v", got3.Draft)
 	}
 }

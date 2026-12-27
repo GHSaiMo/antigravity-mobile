@@ -155,3 +155,92 @@ func TestCascadeMessagesFieldsMetaAnd304(t *testing.T) {
 		t.Fatalf("expected 304 empty body on fields=meta If-None-Match, got %d (%d bytes)", rec304.Code, rec304.Body.Len())
 	}
 }
+
+func TestCascadeMessagesIncrementalLastMessageIDAnchorReset(t *testing.T) {
+	testutil.TempHome(t)
+	const cid = "cascade-incremental-anchor-test"
+
+	var sb strings.Builder
+	sb.WriteString(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","summary":"anchor","steps":[`)
+	for i := 0; i < 20; i++ {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		if i%2 == 0 {
+			sb.WriteString(`{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"msg-`)
+			sb.WriteString(strings.Repeat("x", i+1))
+			sb.WriteString(`"}]}}`)
+		} else {
+			sb.WriteString(`{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"reply-`)
+			sb.WriteString(strings.Repeat("y", i+1))
+			sb.WriteString(`"}}`)
+		}
+	}
+	sb.WriteString(`]}}`)
+	trajBody := sb.String()
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(trajBody))
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer upstream.Close()
+	defer ClearTrajectoryCache(cid)
+
+	port := upstream.Listener.Addr().(*net.TCPAddr).Port
+	p := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          1003,
+		Port:         port,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+
+	// Seed full history epoch from initial fetch.
+	initReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+cid+"&limit=50", nil)
+	initRec := httptest.NewRecorder()
+	p.ServeHTTP(initRec, initReq)
+	if initRec.Code != http.StatusOK {
+		t.Fatalf("init status=%d body=%s", initRec.Code, initRec.Body.String())
+	}
+	var initResp CascadeMessagesResponse
+	if err := json.Unmarshal(initRec.Body.Bytes(), &initResp); err != nil {
+		t.Fatalf("decode init: %v", err)
+	}
+	if initResp.TotalMessages != 20 || initResp.HistoryEpoch == "" {
+		t.Fatalf("expected 20 messages and non-empty epoch, got total=%d epoch=%q", initResp.TotalMessages, initResp.HistoryEpoch)
+	}
+
+	// 1. Valid tail anchor (client holds [0..10), ending at AllMessages[9].ID == "step-9") -> incremental=true, truncated=false.
+	okReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+cid+"&limit=5&afterOffset=10&knownEpoch="+initResp.HistoryEpoch+"&lastMessageId=step-9", nil)
+	okRec := httptest.NewRecorder()
+	p.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("okReq status=%d", okRec.Code)
+	}
+	var okResp CascadeMessagesResponse
+	if err := json.Unmarshal(okRec.Body.Bytes(), &okResp); err != nil {
+		t.Fatalf("decode okResp: %v", err)
+	}
+	if !okResp.Incremental || okResp.Truncated || okResp.DeltaFromOffset != 8 || len(okResp.Messages) != 12 {
+		t.Fatalf("expected incremental delta from offset 8 (12 msgs), got inc=%v trunc=%v deltaFrom=%d len=%d", okResp.Incremental, okResp.Truncated, okResp.DeltaFromOffset, len(okResp.Messages))
+	}
+
+	// 2. Drifted/gapped client cache (claims 10 msgs ending at "step-19", while AllMessages[9] is "step-9") -> truncated=true clean tail reset!
+	badReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+cid+"&limit=5&afterOffset=10&knownEpoch="+initResp.HistoryEpoch+"&lastMessageId=step-19", nil)
+	badRec := httptest.NewRecorder()
+	p.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusOK {
+		t.Fatalf("badReq status=%d", badRec.Code)
+	}
+	var badResp CascadeMessagesResponse
+	if err := json.Unmarshal(badRec.Body.Bytes(), &badResp); err != nil {
+		t.Fatalf("decode badResp: %v", err)
+	}
+	if !badResp.Truncated || badResp.Incremental || !badResp.HasMore || badResp.NextOffset != 15 || len(badResp.Messages) != 5 {
+		t.Fatalf("expected truncated clean tail reset (5 msgs, nextOffset=15), got inc=%v trunc=%v hasMore=%v nextOffset=%d len=%d", badResp.Incremental, badResp.Truncated, badResp.HasMore, badResp.NextOffset, len(badResp.Messages))
+	}
+}

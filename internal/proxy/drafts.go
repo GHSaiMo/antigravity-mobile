@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1209,9 +1210,141 @@ func stripMentionTokensForMatch(text string) (labels []string, normRest string) 
 	return labels, strings.Join(rest, " ")
 }
 
+func hashInlineBase64MediaSHA256(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false
+	}
+	if strings.HasPrefix(strings.ToLower(s), "data:") {
+		if comma := strings.IndexByte(s, ','); comma >= 0 {
+			s = strings.TrimSpace(s[comma+1:])
+		}
+	}
+	if s == "" {
+		return "", false
+	}
+	// Strip ASCII whitespace only when present so clean single-line base64 stays zero-copy.
+	if strings.ContainsAny(s, "\r\n \t") {
+		var b strings.Builder
+		b.Grow(len(s))
+		for i := 0; i < len(s); i++ {
+			switch s[i] {
+			case '\r', '\n', ' ', '\t':
+				continue
+			default:
+				b.WriteByte(s[i])
+			}
+		}
+		s = b.String()
+	}
+	if s == "" {
+		return "", false
+	}
+	enc := base64.StdEncoding
+	if len(s)%4 != 0 && !strings.HasSuffix(s, "=") {
+		enc = base64.RawStdEncoding
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, base64.NewDecoder(enc, strings.NewReader(s)))
+	if err != nil || n == 0 {
+		return "", false
+	}
+	return hex.EncodeToString(h.Sum(nil)), true
+}
+
+// extractInlineMediaFingerprintsFromJSONPayload hashes inline image payloads in
+// SendUserCascadeMessage (media[].inlineData / images[].base64Data) without materializing
+// decoded byte buffers, returning full SHA-256 hex digests and their canonical 16-hex attachment IDs.
+func extractInlineMediaFingerprintsFromJSONPayload(payload []byte) (shaSet map[string]struct{}, derivedAttIDs []string) {
+	if len(payload) == 0 {
+		return nil, nil
+	}
+	if !bytes.Contains(payload, []byte("inlineData")) && !bytes.Contains(payload, []byte("base64Data")) {
+		return nil, nil
+	}
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, nil
+	}
+	var raw map[string]interface{}
+	if err := json.Unmarshal(trimmed, &raw); err != nil || raw == nil {
+		return nil, nil
+	}
+	target := raw
+	if nested, ok := raw["payload"].(map[string]interface{}); ok && len(nested) > 0 {
+		target = nested
+	} else if inner, ok := raw["request"].(map[string]interface{}); ok && len(inner) > 0 {
+		target = inner
+	}
+
+	seenIDs := make(map[string]struct{})
+	scanField := func(listKey, dataKey string) {
+		items, ok := target[listKey].([]interface{})
+		if !ok || len(items) == 0 {
+			return
+		}
+		for _, item := range items {
+			m, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			b64, _ := m[dataKey].(string)
+			if b64 == "" {
+				continue
+			}
+			shaHex, ok := hashInlineBase64MediaSHA256(b64)
+			if !ok {
+				continue
+			}
+			if shaSet == nil {
+				shaSet = make(map[string]struct{})
+			}
+			shaSet[shaHex] = struct{}{}
+			if len(shaHex) >= attachmentIDLen {
+				attID := shaHex[:attachmentIDLen]
+				if _, dup := seenIDs[attID]; !dup {
+					seenIDs[attID] = struct{}{}
+					derivedAttIDs = append(derivedAttIDs, attID)
+				}
+			}
+		}
+	}
+	scanField("media", "inlineData")
+	scanField("images", "base64Data")
+	return shaSet, derivedAttIDs
+}
+
+func draftMatchesInlineMediaSHAs(d *RoamingDraft, shaSet map[string]struct{}) bool {
+	if d == nil || d.Deleted || len(shaSet) == 0 || len(d.Attachments) == 0 {
+		return false
+	}
+	for _, a := range d.Attachments {
+		if sha := strings.ToLower(strings.TrimSpace(a.SHA256)); sha != "" {
+			if _, ok := shaSet[sha]; ok {
+				return true
+			}
+		}
+		if id := strings.ToLower(strings.TrimSpace(a.AttachmentID)); len(id) == attachmentIDLen {
+			for sha := range shaSet {
+				if strings.HasPrefix(sha, id) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func draftMatchesBinaryPayload(d *RoamingDraft, payload []byte) bool {
+	return draftMatchesBinaryPayloadWithMediaSHAs(d, payload, nil)
+}
+
+func draftMatchesBinaryPayloadWithMediaSHAs(d *RoamingDraft, payload []byte, inlineMediaSHAs map[string]struct{}) bool {
 	if d == nil || d.Deleted || len(payload) == 0 {
 		return false
+	}
+	if draftMatchesInlineMediaSHAs(d, inlineMediaSHAs) {
+		return true
 	}
 	frag := extractSendPayloadFragments(payload)
 	trimmed := strings.TrimSpace(d.Text)
@@ -1521,6 +1654,7 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 	}
 	_, hasStructuredPayload := extractTextAndIDsFromJSONPayload(payload)
 	payloadSentText, payloadSentAttIDs, _ := extractSentFingerprintFromJSONPayload(payload)
+	inlineMediaSHAs, inlineDerivedAttIDs := extractInlineMediaFingerprintsFromJSONPayload(payload)
 
 	draftsMu.Lock()
 	ensureDraftsLoadedLocked()
@@ -1538,7 +1672,7 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 			continue
 		}
 		matched := false
-		if len(payload) > 0 && draftMatchesBinaryPayload(d, payload) {
+		if len(payload) > 0 && draftMatchesBinaryPayloadWithMediaSHAs(d, payload, inlineMediaSHAs) {
 			matched = true
 		} else if cid != "" && (strings.TrimSpace(d.Title) == cid || strings.Contains(d.WorkspaceURI, cid)) {
 			matched = true
@@ -1562,7 +1696,7 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 		// when a non-draft command (e.g. /compact or Proceed with empty text & attachments) completes;
 		// otherwise a user typing a fresh message right after /compact gets wiped by superseded_by_sent.
 		if strings.HasPrefix(key, "conv:") && !isExplicitScope && (existing == nil || existing.Deleted) {
-			if hasStructuredPayload && isNonDraftSystemCommandPayload(payloadSentText, payloadSentAttIDs, hydratedMediaIDs) {
+			if hasStructuredPayload && len(inlineMediaSHAs) == 0 && isNonDraftSystemCommandPayload(payloadSentText, payloadSentAttIDs, hydratedMediaIDs) {
 				continue
 			}
 		}
@@ -1574,7 +1708,7 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 			strings.HasPrefix(key, "conv:") && existing != nil && !existing.Deleted {
 			hasExistingContent := strings.TrimSpace(existing.Text) != "" || len(existing.Attachments) > 0
 			matchedHydratedMedia := draftMatchesAttachmentIDList(existing, hydratedMediaIDs)
-			if hasExistingContent && !matchedHydratedMedia && !draftMatchesBinaryPayload(existing, payload) {
+			if hasExistingContent && !matchedHydratedMedia && !draftMatchesBinaryPayloadWithMediaSHAs(existing, payload, inlineMediaSHAs) {
 				slog.Info("[Drafts] preserving newer diverged draft on slow send completion", "scope", key, "rev", existing.Rev)
 				continue
 			}
@@ -1594,6 +1728,9 @@ func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, hydratedM
 		}
 		if len(hydratedMediaIDs) > 0 {
 			tombSentAttIDs = append(tombSentAttIDs, hydratedMediaIDs...)
+		}
+		if len(tombSentAttIDs) == 0 && len(inlineDerivedAttIDs) > 0 {
+			tombSentAttIDs = append(tombSentAttIDs, inlineDerivedAttIDs...)
 		}
 		tombSentAttIDs = normalizeSortedAttachmentIDs(tombSentAttIDs)
 		var tombSentHash string

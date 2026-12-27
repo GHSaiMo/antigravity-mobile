@@ -11,12 +11,46 @@ extension ChatViewModel {
         message.effectiveStepIndex ?? extractStepIndex(from: message.id)
     }
     
-    /// Extracts a numeric step index from a message ID (e.g. "step-12" -> 12).
+    /// Extracts a numeric step index from a message ID (e.g. "step-12" -> 12, "step-plan-8" -> 8).
     func extractStepIndex(from id: String) -> Int? {
         if id.hasPrefix("step-"), let val = Int(id.dropFirst(5)) {
             return val
         }
+        if id.hasPrefix("step-plan-"), let val = Int(id.dropFirst(10)) {
+            return val
+        }
+        if id.hasPrefix("workflow-step-"), let val = Int(id.dropFirst(14)) {
+            return val
+        }
+        if id.hasPrefix("ask-question-"), let val = Int(id.dropFirst(13)) {
+            return val
+        }
+        if id.hasPrefix("mcp-app-step-"), let val = Int(id.dropFirst(13)) {
+            return val
+        }
         return nil
+    }
+
+    private func mergeDescriptor(for msg: ChatMessage) -> ChatMessageMergePolicy.MessageDescriptor {
+        let kind: ChatMessageMergePolicy.MessageKind = {
+            switch msg.sender {
+            case .user: return .user
+            case .agent: return .agent
+            case .toolBatch: return .toolBatch
+            case .stepPlan: return .stepPlan
+            case .error: return .error
+            case .subagent, .workflow, .answeredQuestion: return .other
+            }
+        }()
+        let step = extractStepIndex(from: msg) ?? msg.stepPlan?.anchorStepIndex
+        let floorStep = step ?? msg.toolDetails?.compactMap(\.stepIndex).min()
+        return ChatMessageMergePolicy.MessageDescriptor(
+            id: msg.id,
+            stepIndex: step,
+            floorStepIndex: floorStep,
+            kind: kind,
+            userContent: msg.isUser ? msg.content : ""
+        )
     }
     
     /// Detects and self-heals inversion anomalies (e.g. latest turn appearing before earliest turn).
@@ -231,13 +265,17 @@ extension ChatViewModel {
         }
     }
     
-    func mergeIncomingMessages(_ rawIncoming: [ChatMessage]) {
+    /// Merges an incoming server message window into `self.messages`.
+    /// Returns `true` when `base` and `incoming` had zero overlap on a newer tail snapshot and `base`
+    /// was replaced cleanly with `incoming` (so callers must adopt the incoming `hasMore`/`nextOffset`).
+    @discardableResult
+    func mergeIncomingMessages(_ rawIncoming: [ChatMessage]) -> Bool {
         let incoming = filterActiveRevertFloor(rawIncoming)
         guard !incoming.isEmpty else {
             // If incoming was non-empty before revert-floor filtering (e.g. a stale WS delta arriving
             // during the 4s undo protection window), never wipe existing messages on screen.
             if !rawIncoming.isEmpty {
-                return
+                return false
             }
             if self.pendingOptimisticMessageId == nil {
                 self.messages = []
@@ -246,7 +284,7 @@ extension ChatViewModel {
                 self.hasMore = false
                 self.nextOffset = 0
             }
-            return
+            return false
         }
         
         // 1. Check if server has incorporated the pending optimistic user message (including cross-remount store)
@@ -293,87 +331,22 @@ extension ChatViewModel {
             return true
         }
         
+        var didReplaceForDisjointGap = false
         if base.isEmpty {
             base = incoming
         } else {
-            // Find overlap between incoming and base in O(N+M) using prebuilt index tables:
-            // 1. Exact ID match
-            // 2. Non-nil effectiveStepIndex match with identical sender
-            // 3. User message identical content match ONLY when neither message has a step index
-            struct StepSenderKey: Hashable {
-                let step: Int
-                let sender: ChatMessage.MessageSender
-            }
-            var incomingIndexById: [String: Int] = [:]
-            incomingIndexById.reserveCapacity(incoming.count)
-            var incomingIndexByStepSender: [StepSenderKey: Int] = [:]
-            incomingIndexByStepSender.reserveCapacity(incoming.count)
-            var incomingIndexByUnsteppedUserContent: [String: Int] = [:]
-            for (incIdx, inc) in incoming.enumerated() {
-                if incomingIndexById[inc.id] == nil {
-                    incomingIndexById[inc.id] = incIdx
-                }
-                if let step = self.extractStepIndex(from: inc) {
-                    let key = StepSenderKey(step: step, sender: inc.sender)
-                    if incomingIndexByStepSender[key] == nil {
-                        incomingIndexByStepSender[key] = incIdx
-                    }
-                } else if inc.isUser && !inc.content.isEmpty {
-                    if incomingIndexByUnsteppedUserContent[inc.content] == nil {
-                        incomingIndexByUnsteppedUserContent[inc.content] = incIdx
-                    }
-                }
-            }
-
-            var firstBaseMatchIdx: Int? = nil
-            var incomingMatchIdxForFirstBaseMatch: Int? = nil
-            
-            for (baseIdx, baseMsg) in base.enumerated() {
-                var bestIncIdx: Int? = incomingIndexById[baseMsg.id]
-                let bs = self.extractStepIndex(from: baseMsg)
-                if let bs, let stepMatch = incomingIndexByStepSender[StepSenderKey(step: bs, sender: baseMsg.sender)] {
-                    bestIncIdx = bestIncIdx.map { min($0, stepMatch) } ?? stepMatch
-                } else if bs == nil && baseMsg.isUser && !baseMsg.content.isEmpty,
-                          let contentMatch = incomingIndexByUnsteppedUserContent[baseMsg.content] {
-                    bestIncIdx = bestIncIdx.map { min($0, contentMatch) } ?? contentMatch
-                }
-                if let incIdx = bestIncIdx {
-                    firstBaseMatchIdx = baseIdx
-                    incomingMatchIdxForFirstBaseMatch = incIdx
-                    break
-                }
-            }
-            
-            if let bIdx = firstBaseMatchIdx, let iIdx = incomingMatchIdxForFirstBaseMatch {
-                let prefix = Array(base[0..<bIdx])
-                let incomingPrefix = Array(incoming[0..<iIdx])
-                let incomingTail = Array(incoming[iIdx...])
-                base = prefix + incomingPrefix + incomingTail
-            } else {
-                let baseHasStart = base.contains(where: { self.extractStepIndex(from: $0) == 0 })
-                let incomingHasStart = incoming.contains(where: { self.extractStepIndex(from: $0) == 0 })
-                
-                if baseHasStart && incomingHasStart {
-                    // Both base and incoming represent the conversation from the beginning (step 0).
-                    // Never concatenate them end-to-end, which would duplicate the entire conversation.
-                    // Prefer incoming as the authoritative server snapshot.
-                    base = incoming
-                } else {
-                    // Determine ordering based on step indexes
-                    let baseStep = base.compactMap { self.extractStepIndex(from: $0) }.first
-                    let incomingStep = incoming.compactMap { self.extractStepIndex(from: $0) }.first
-                    
-                    if let bStep = baseStep, let iStep = incomingStep, iStep < bStep {
-                        // incoming contains earlier steps than base
-                        base = incoming + base
-                    } else if baseStep != nil || incomingStep != nil {
-                        // incoming contains later steps than base
-                        base = base + incoming
-                    } else {
-                        // Neither base nor incoming have step indices; default to incoming snapshot
-                        base = incoming
-                    }
-                }
+            let resolution = ChatMessageMergePolicy.resolveMerge(
+                base: base.map(mergeDescriptor(for:)),
+                incoming: incoming.map(mergeDescriptor(for:))
+            )
+            switch resolution {
+            case .splice(let keptPrefixCount):
+                base = Array(base[0..<keptPrefixCount]) + incoming
+            case .prependIncoming:
+                base = incoming + base
+            case .replaceWithIncoming(let disjointGapDetected):
+                base = incoming
+                didReplaceForDisjointGap = disjointGapDetected
             }
         }
         
@@ -406,6 +379,7 @@ extension ChatViewModel {
         if self.pendingOptimisticMessageId == nil {
             self.knownServerMessageIds = Set(base.map(\.id))
         }
+        return didReplaceForDisjointGap
     }
     
 }

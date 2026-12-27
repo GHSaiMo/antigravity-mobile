@@ -165,7 +165,6 @@ extension ChatView {
             expandedComposerState.dismiss(animated: false)
             scrollHUD.enterFollowingBottom(clearEntrySettle: true)
             viewModel.armPostSendStopGuard(duration: 0.65)
-            viewModel.clearCurrentDraftForSubmission()
             _ = await viewModel.sendMessage(
                 text: text,
                 images: images,

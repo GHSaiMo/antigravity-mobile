@@ -669,12 +669,22 @@ extension ChatViewModel {
         let displayText = SlashCommandFilter.displayText(commands: cleanSlashes, bodyText: bodyText)
         let originDraftKey = self.draftKey
         let originScopeKey = RoamingDraftSyncManager.scopeKey(forLocalKey: originDraftKey)
+        // Snapshot cloud-draft eligibility synchronously BEFORE clearing the local composer so
+        // the input bar clears on the exact same MainActor turn while preserving `useCloudDraft`
+        // and recording `lastSubmittedSnapshotByScope` exactly once.
+        let preSubmitCloudState = isDraftSend
+            ? RoamingDraftSyncManager.shared.snapshotPreSubmitCloudState(localKey: originDraftKey)
+            : nil
+        if isDraftSend {
+            clearCurrentDraftForSubmission()
+        }
         let resolvedSend = await RoamingDraftSyncManager.shared.resolveSendAttachments(
             localKey: originDraftKey,
             text: text,
             images: sendImages,
             files: sendFiles,
-            baseURL: url
+            baseURL: url,
+            preSubmitCloudState: preSubmitCloudState
         )
         let rpcImages = resolvedSend.inlineImages
         let hasRPCImages = !rpcImages.isEmpty
@@ -726,10 +736,7 @@ extension ChatViewModel {
         if shouldEnqueueThisSend {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             let targetCascadeId = self.cascadeId
-            let targetDraftKey = self.draftKey
-            if isDraftSend {
-                clearCurrentDraftForSubmission()
-            }
+            let targetDraftKey = originDraftKey
             let queueDisplayText: String = {
                 if !displayText.isEmpty { return displayText }
                 if let firstQuote = currentContextItems.first(where: \.isQuote) {
@@ -845,7 +852,12 @@ extension ChatViewModel {
                 if isSupersededOrCancelled() { return }
                 guard let err = finalError else {
                     if isDraftSend {
-                        RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: false)
+                        let sendDelete = ChatMessageMergePolicy.shouldSendExplicitDraftDeleteOnSuccess(
+                            isDraftSend: isDraftSend,
+                            hasInlineFallbackImages: hasRPCImages,
+                            isNewConversationSend: false
+                        )
+                        RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: sendDelete)
                     }
                     self.markQueueItemDelivered(clientMessageId: queueClientMsgId)
                     syncUpstreamModelSelection()
@@ -916,7 +928,7 @@ extension ChatViewModel {
         }
         
         // Optimistic update with unique client message id
-        let targetDraftKey = self.draftKey
+        let targetDraftKey = originDraftKey
         let clientMessageId = UUID().uuidString
         let optId = "optimistic-\(clientMessageId)"
         let optSlashMentions: [SlashCommandMention]? = {
@@ -954,9 +966,6 @@ extension ChatViewModel {
         self.canProceed = false
         self.hasError = false
         self.trajectoryErrorMessage = nil
-        if isDraftSend {
-            clearCurrentDraftForSubmission()
-        }
         errorMessage = nil
         
         if !cascadeId.isEmpty {
@@ -1124,7 +1133,12 @@ extension ChatViewModel {
                     baseURL: url
                 )
                 if isDraftSend {
-                    RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: false)
+                    let sendDelete = ChatMessageMergePolicy.shouldSendExplicitDraftDeleteOnSuccess(
+                        isDraftSend: isDraftSend,
+                        hasInlineFallbackImages: hasRPCImages,
+                        isNewConversationSend: false
+                    )
+                    RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: sendDelete)
                 }
                 PendingOptimisticSendStore.shared.markDispatched(cascadeId: cascadeId, messageId: optId)
                 if self.pendingOptimisticMessageId == optId {

@@ -566,9 +566,10 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	knownEpoch := strings.TrimSpace(r.URL.Query().Get("knownEpoch"))
+	lastMessageID := strings.TrimSpace(r.URL.Query().Get("lastMessageId"))
 
 	if verboseRPC {
-		slog.Info("[Proxy] CascadeMessages", "cascadeId", cascadeID, "limit", limit, "offset", offset, "fromOffset", fromOffset, "afterOffset", afterOffset)
+		slog.Info("[Proxy] CascadeMessages", "cascadeId", cascadeID, "limit", limit, "offset", offset, "fromOffset", fromOffset, "afterOffset", afterOffset, "lastMessageId", lastMessageID)
 	}
 
 	port, token, _ := p.ensureActiveUpstream(r.Context())
@@ -742,8 +743,13 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	const maxRangeMessages = 500
 	if afterOffset >= 0 {
 		// Incremental tail catch-up: client already holds [0 .. afterOffset) cached on disk.
-		// Verify epoch & message count so reverts cleanly trigger a fresh tail reset.
-		if (knownEpoch != "" && knownEpoch != historyEpoch) || afterOffset > totalMsgs {
+		// Verify epoch, message count, and optional tail anchor ID so reverts, shifted stage IDs,
+		// or gapped client caches cleanly trigger a fresh tail reset.
+		anchorMismatch := false
+		if lastMessageID != "" && afterOffset > 0 && afterOffset <= totalMsgs {
+			anchorMismatch = details.AllMessages[afterOffset-1].ID != lastMessageID
+		}
+		if (knownEpoch != "" && knownEpoch != historyEpoch) || afterOffset > totalMsgs || anchorMismatch {
 			isTruncated = true
 			start := totalMsgs - limit
 			if start < 0 {

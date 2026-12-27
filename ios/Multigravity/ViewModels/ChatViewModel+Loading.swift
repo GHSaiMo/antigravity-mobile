@@ -388,16 +388,19 @@ extension ChatViewModel {
         let targetCascadeId = self.cascadeId
         do {
             // Incremental tail catch-up: when full history prefix is already cached locally with a valid
-            // historyEpoch, request only the delta after our known message count to save bandwidth.
-            let nonOptimisticCount = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }.count
+            // historyEpoch, request only the delta after our known message count + tail anchor ID.
+            let nonOptimisticMessages = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+            let nonOptimisticCount = nonOptimisticMessages.count
+            let lastConfirmedId = nonOptimisticMessages.last?.id
             let useIncremental = !self.hasMore && nonOptimisticCount > 0 && self.historyEpoch != nil && self.pendingOptimisticMessageId == nil
             let startedDuringEntry = !hasDeliveredFirstLiveSyncTick
-            let result = try await apiClient.fetchMessages(
+            var result = try await apiClient.fetchMessages(
                 cascadeId: targetCascadeId,
                 limit: 15,
                 offset: nil,
                 afterOffset: useIncremental ? nonOptimisticCount : nil,
                 knownEpoch: useIncremental ? self.historyEpoch : nil,
+                lastMessageId: useIncremental ? lastConfirmedId : nil,
                 baseURL: url
             )
             guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
@@ -547,22 +550,71 @@ extension ChatViewModel {
                 
                 let isTruncatedOrReverted = result.truncated || (serverMaxStep < clientMaxStep && !result.incremental)
                 
-                if result.incremental && !result.truncated && !self.messages.isEmpty {
-                    self.mergeIncomingMessages(result.messages)
-                    if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
-                        self.hasMore = false
-                        self.nextOffset = 0
-                    }
-                } else if (isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted {
-                    self.mergeIncomingMessages(result.messages)
-                    if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
-                        self.hasMore = false
-                        self.nextOffset = 0
-                    }
-                } else if !self.messages.isEmpty && self.messages.count > result.messages.count && !isTruncatedOrReverted {
-                    // Preserves cached/expanded history rather than truncating all older messages
-                    self.mergeIncomingMessages(result.messages)
-                    if self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 }) {
+                let shouldMergePath =
+                    (result.incremental && !result.truncated && !self.messages.isEmpty)
+                    || ((isBackgroundPoll || self.pendingOptimisticMessageId != nil) && !self.messages.isEmpty && !isTruncatedOrReverted)
+                    || (!self.messages.isEmpty && self.messages.count > result.messages.count && !isTruncatedOrReverted)
+                
+                if shouldMergePath {
+                    let didDisjointReset = self.mergeIncomingMessages(result.messages)
+                    let confirmedAfterMerge = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+                    let errorCountAfterMerge = confirmedAfterMerge.filter(\.isError).count
+                    let hasStepZero = confirmedAfterMerge.contains(where: { self.extractStepIndex(from: $0) == 0 })
+                    let isCorruptedCache = didDisjointReset || ChatMessageMergePolicy.shouldResetCorruptedCache(
+                        confirmedCount: confirmedAfterMerge.count,
+                        hasMore: didDisjointReset ? result.hasMore : self.hasMore,
+                        nextOffset: didDisjointReset ? result.nextOffset : self.nextOffset,
+                        serverTotalMessages: result.totalMessages,
+                        errorMessageCount: errorCountAfterMerge,
+                        hasActiveRevertFloor: self.revertedStepFloor != nil,
+                        hasPendingOptimistic: self.pendingOptimisticMessageId != nil,
+                        isLoadingOlder: self.isLoadingOlder
+                    )
+                    if isCorruptedCache {
+                        if result.incremental && result.messages.count < min(15, result.totalMessages) {
+                            // Older gateway without `lastMessageId` returned a tiny incremental slice on a drifted cache:
+                            // perform one clean non-incremental tail fetch to self-heal without clearing cache manually.
+                            if let fresh = try? await apiClient.fetchMessages(
+                                cascadeId: targetCascadeId,
+                                limit: 15,
+                                offset: nil,
+                                afterOffset: nil,
+                                knownEpoch: nil,
+                                lastMessageId: nil,
+                                baseURL: url
+                            ), GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId, !fresh.messages.isEmpty {
+                                result = fresh
+                                if let ep = fresh.historyEpoch, !ep.isEmpty {
+                                    self.historyEpoch = ep
+                                }
+                                if let outline = fresh.turnOutline, self.turnOutline != outline {
+                                    self.turnOutline = outline
+                                }
+                                self.applySnapshotMessages(
+                                    fresh.messages,
+                                    hasMore: fresh.hasMore,
+                                    nextOffset: fresh.nextOffset
+                                )
+                            } else {
+                                self.applySnapshotMessages(
+                                    result.messages,
+                                    hasMore: result.hasMore,
+                                    nextOffset: result.nextOffset
+                                )
+                            }
+                        } else {
+                            self.applySnapshotMessages(
+                                result.messages,
+                                hasMore: result.hasMore,
+                                nextOffset: result.nextOffset
+                            )
+                        }
+                    } else if ChatMessageMergePolicy.shouldClearHasMoreForEarliestStep(
+                        containsStepZero: hasStepZero,
+                        confirmedCount: confirmedAfterMerge.count,
+                        serverTotalMessages: result.totalMessages,
+                        errorMessageCount: errorCountAfterMerge
+                    ) {
                         self.hasMore = false
                         self.nextOffset = 0
                     }

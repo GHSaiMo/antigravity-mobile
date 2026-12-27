@@ -357,6 +357,36 @@ extension RoamingDraftSyncManager {
         }
     }
 
+    public nonisolated struct PreSubmitCloudDraftState: Sendable {
+        public let scopeKey: String
+        public let rev: UInt64
+        public let syncedTextHash: String
+        public let syncedAttIds: Set<String>
+    }
+
+    /// Captures clean server-synced draft eligibility immediately before `clearCurrentDraftForSubmission()`
+    /// wipes local composer state, so `resolveSendAttachments` can still use `useCloudDraft: true`
+    /// without delaying input-bar dismissal on tap.
+    public func snapshotPreSubmitCloudState(localKey: String) -> PreSubmitCloudDraftState? {
+        guard supportsCloudDraftSend,
+              let sk = Self.scopeKey(forLocalKey: localKey),
+              !dirtyScopes.contains(sk),
+              !inFlightPushScopes.contains(sk),
+              debounceTasksByScope[sk] == nil,
+              pendingConflictByScope[sk] == nil,
+              let rev = revByScope[sk], rev > 0,
+              let syncedTextHash = serverSyncedTextHashByScope[sk],
+              let syncedAttIds = serverSyncedAttIdsByScope[sk] else {
+            return nil
+        }
+        return PreSubmitCloudDraftState(
+            scopeKey: sk,
+            rev: rev,
+            syncedTextHash: syncedTextHash,
+            syncedAttIds: syncedAttIds
+        )
+    }
+
     /// Cancels any pending debounce for `localKey` right before submitting a message (without deleting remote draft yet).
     public func noteDraftSubmitting(localKey: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
@@ -367,19 +397,24 @@ extension RoamingDraftSyncManager {
                 .map { $0.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 .filter { !$0.isEmpty }
         )
+        let now = Date()
         if !trimmed.isEmpty || !attIds.isEmpty {
             lastSubmittedSnapshotByScope[scopeKey] = SubmittedDraftSnapshot(
                 textHash: trimmed.isEmpty ? "" : Self.textHash(trimmed),
                 attachmentIds: attIds,
-                submittedAt: Date()
+                submittedAt: now
             )
-        } else {
+        } else if !ChatMessageMergePolicy.shouldPreserveSubmittedSnapshotOnEmptyResubmit(
+            existingSubmittedAt: lastSubmittedSnapshotByScope[scopeKey]?.submittedAt,
+            now: now
+        ) {
             lastSubmittedSnapshotByScope.removeValue(forKey: scopeKey)
         }
         serverSyncedTextHashByScope.removeValue(forKey: scopeKey)
         serverSyncedAttIdsByScope.removeValue(forKey: scopeKey)
         undoRestoreGraceUntilByScope.removeValue(forKey: scopeKey)
         scheduledForcePushScopes.remove(scopeKey)
+        pendingRepushScopes.remove(scopeKey)
         pendingForceRepushScopes.remove(scopeKey)
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
@@ -387,7 +422,7 @@ extension RoamingDraftSyncManager {
         localComposerTouchedAtMsByScope.removeValue(forKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
         sendStartedEditGenByScope[scopeKey] = localEditGenByScope[scopeKey] ?? 0
-        postSendGuardUntilByScope[scopeKey] = Date().addingTimeInterval(30.0)
+        postSendGuardUntilByScope[scopeKey] = now.addingTimeInterval(30.0)
     }
 
     func hasNewLocalEditsSinceSend(scopeKey: String, localKey: String? = nil) -> Bool {
@@ -430,6 +465,8 @@ extension RoamingDraftSyncManager {
         }
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
+        pendingRepushScopes.remove(scopeKey)
+        pendingForceRepushScopes.remove(scopeKey)
         clearLocalDirtyTracking(scopeKey: scopeKey)
         localComposerTouchedAtMsByScope.removeValue(forKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
@@ -538,7 +575,8 @@ extension RoamingDraftSyncManager {
         images: [Data],
         files: [DraftFile],
         baseURL: URL,
-        forBtw: Bool = false
+        forBtw: Bool = false,
+        preSubmitCloudState: PreSubmitCloudDraftState? = nil
     ) async -> ResolvedSendAttachments {
         var attachmentIds: [String] = []
         var seenAttIds = Set<String>()
@@ -638,17 +676,26 @@ extension RoamingDraftSyncManager {
         if supportsCloudDraftSend,
            inlineImages.isEmpty,
            allFilesUploaded,
-           let sk = scopeKey,
-           !dirtyScopes.contains(sk),
-           !inFlightPushScopes.contains(sk),
-           debounceTasksByScope[sk] == nil,
-           pendingConflictByScope[sk] == nil,
-           let rev = revByScope[sk], rev > 0,
-           let syncedTextHash = serverSyncedTextHashByScope[sk],
-           syncedTextHash == Self.sha256Hex(Data(text.utf8)),
-           let syncedAttIds = serverSyncedAttIdsByScope[sk],
-           syncedAttIds == Set(mediaAttachmentIds).union(attachmentIds) {
-            cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: rev)
+           let sk = scopeKey {
+            let trimmedTextHash = Self.sha256Hex(Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+            let allAttIds = Set(mediaAttachmentIds).union(attachmentIds)
+            if let pre = preSubmitCloudState,
+               pre.scopeKey == sk,
+               pre.rev > 0,
+               pre.syncedTextHash == trimmedTextHash,
+               pre.syncedAttIds == allAttIds {
+                cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: pre.rev)
+            } else if !dirtyScopes.contains(sk),
+                      !inFlightPushScopes.contains(sk),
+                      debounceTasksByScope[sk] == nil,
+                      pendingConflictByScope[sk] == nil,
+                      let rev = revByScope[sk], rev > 0,
+                      let syncedTextHash = serverSyncedTextHashByScope[sk],
+                      syncedTextHash == trimmedTextHash,
+                      let syncedAttIds = serverSyncedAttIdsByScope[sk],
+                      syncedAttIds == allAttIds {
+                cloudDraft = CloudDraftSendDescriptor(scopeKey: sk, rev: rev)
+            }
         }
 
         return ResolvedSendAttachments(

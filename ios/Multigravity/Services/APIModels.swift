@@ -603,6 +603,7 @@ public nonisolated struct FetchMessagesResult: Sendable {
     public let messages: [ChatMessage]
     public let totalSteps: Int
     public let totalTools: Int
+    public let totalMessages: Int
     public let duration: String
     public let hasMore: Bool
     public let nextOffset: Int
