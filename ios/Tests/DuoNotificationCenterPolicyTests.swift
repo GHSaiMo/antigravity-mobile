@@ -13,6 +13,8 @@ enum DuoNotificationCenterPolicyTests {
         testMarkAllReadPreservesActiveApprovals()
         testToggleReadAndLocalMarkCascadeRead()
         testPruneTTLAndBoundedCapacity()
+        testSearchAndMultiFacetFiltering()
+        testHostDeepLinkFilterAndWidgetHostBuckets()
         testNoSynchronousSafeAreaOrObservableReentrancyInListLifecycle()
         print("DuoNotificationCenterPolicyTests passed")
     }
@@ -423,6 +425,183 @@ enum DuoNotificationCenterPolicyTests {
         }
         precondition(state.entries.count == DuoNotificationFeedEngine.maxEntries)
         precondition(state.entries.first?.cascadeId == "cas-119", "entries must stay sorted newest-first")
+    }
+
+    private static func testSearchAndMultiFacetFiltering() {
+        let now = Date(timeIntervalSince1970: 1_760_100_000)
+        let entries: [DuoNotificationEntry] = [
+            DuoNotificationEntry(
+                id: "e1",
+                cascadeId: "c1",
+                gatewayId: "gw-win",
+                hostLabel: "XVM-WIN11",
+                workspaceName: "Sommerer-CRM",
+                category: .compact,
+                title: "Issue 88 Umsetzen",
+                contextSummary: "Kontext hat 40% (203K) erreicht. Jetzt komprimieren.",
+                timestamp: now.addingTimeInterval(-180),
+                isRead: false,
+                isActionStillActive: false,
+                source: .wsAlert
+            ),
+            DuoNotificationEntry(
+                id: "e2",
+                cascadeId: "c2",
+                gatewayId: "gw-win",
+                hostLabel: "XVM-WIN11",
+                workspaceName: "Sommerer-CRM",
+                category: .completed,
+                title: "Issue 88 Umsetzen",
+                contextSummary: "Abgeschlossen (99 Schritte).",
+                timestamp: now.addingTimeInterval(-600),
+                isRead: true,
+                isActionStillActive: false,
+                source: .conversationState
+            ),
+            DuoNotificationEntry(
+                id: "e3",
+                cascadeId: "c3",
+                gatewayId: nil,
+                hostLabel: "XVM-WIN11",
+                workspaceName: "VCBot",
+                category: .compact,
+                title: "Sync Repository With Templates",
+                contextSummary: "Kontext bei 153K und 15 Min. inaktiv.",
+                timestamp: now.addingTimeInterval(-7200),
+                isRead: false,
+                isActionStillActive: false,
+                source: .osPush
+            ),
+            DuoNotificationEntry(
+                id: "e4",
+                cascadeId: "c4",
+                gatewayId: "gw-mac",
+                hostLabel: "Mac Studio",
+                workspaceName: "LinePulse",
+                category: .approval,
+                title: "Deploy Canary",
+                contextSummary: "Run helm upgrade",
+                timestamp: now.addingTimeInterval(-120),
+                isRead: false,
+                isActionStillActive: true,
+                source: .conversationState
+            ),
+            DuoNotificationEntry(
+                id: "e5",
+                cascadeId: nil,
+                gatewayId: "gw-mac",
+                hostLabel: "Mac Studio",
+                workspaceName: "",
+                category: .quota,
+                title: "Quota Warning",
+                contextSummary: "5h window at 18%",
+                timestamp: now.addingTimeInterval(-300),
+                isRead: false,
+                isActionStillActive: false,
+                source: .osPush
+            )
+        ]
+
+        // Category pills include compact and quota
+        precondition(DuoNotificationFeedEngine.filtered(entries, by: .compact).map(\.id) == ["e1", "e3"])
+        precondition(DuoNotificationFeedEngine.filtered(entries, by: .quota).map(\.id) == ["e5"])
+
+        // Available hosts merges label-only e3 into gw-win bucket (count == 3), Mac Studio count == 2
+        let hosts = DuoNotificationFeedEngine.availableHosts(from: entries)
+        precondition(hosts.count == 2, "label-only entry with matching hostLabel must merge into gateway bucket")
+        precondition(hosts[0].gatewayId == "gw-win" && hosts[0].label == "XVM-WIN11" && hosts[0].count == 3)
+        precondition(hosts[1].gatewayId == "gw-mac" && hosts[1].label == "Mac Studio" && hosts[1].count == 2)
+
+        // Workspaces scoped to gw-win exclude LinePulse and empty workspace
+        let winWorkspaces = DuoNotificationFeedEngine.availableWorkspaces(from: entries, hostFilter: hosts[0].hostFilter)
+        precondition(winWorkspaces.map(\.label) == ["Sommerer-CRM", "VCBot"])
+        precondition(winWorkspaces[0].count == 2 && winWorkspaces[1].count == 1)
+
+        // Multi-token search across project + title + category keyword (DE/EN/ZH)
+        let q1 = DuoNotificationQuery(filter: .all, searchText: "sommerer 88 compaction")
+        precondition(DuoNotificationFeedEngine.filtered(entries, query: q1).map(\.id) == ["e1"])
+
+        let q2 = DuoNotificationQuery(filter: .all, searchText: "komprimierung vcbot")
+        precondition(DuoNotificationFeedEngine.filtered(entries, query: q2).map(\.id) == ["e3"])
+
+        // Composite host + workspace + pill query
+        let q3 = DuoNotificationQuery(
+            filter: .unread,
+            searchText: "",
+            workspaceName: "sommerer-crm",
+            hostFilter: hosts[0].hostFilter
+        )
+        let scopedForPills = DuoNotificationFeedEngine.entriesScopedForPillCounts(entries, query: q3)
+        precondition(scopedForPills.map(\.id) == ["e1", "e2"])
+        precondition(DuoNotificationFeedEngine.filtered(entries, query: q3).map(\.id) == ["e1"])
+    }
+
+    private static func testHostDeepLinkFilterAndWidgetHostBuckets() {
+        let now = Date(timeIntervalSince1970: 1_760_200_000)
+        let entries: [DuoNotificationEntry] = [
+            DuoNotificationEntry(
+                id: "h1",
+                cascadeId: "c1",
+                gatewayId: "gw-1",
+                hostLabel: "Mac Studio",
+                workspaceName: "Core",
+                category: .approval,
+                title: "Approve migration",
+                contextSummary: "",
+                timestamp: now,
+                isRead: false,
+                isActionStillActive: true,
+                source: .conversationState
+            ),
+            DuoNotificationEntry(
+                id: "h2",
+                cascadeId: "c2",
+                gatewayId: "gw-1",
+                hostLabel: "Mac Studio",
+                workspaceName: "Core",
+                category: .completed,
+                title: "Done build",
+                contextSummary: "",
+                timestamp: now.addingTimeInterval(-60),
+                isRead: true,
+                isActionStillActive: false,
+                source: .conversationState
+            ),
+            DuoNotificationEntry(
+                id: "h3",
+                cascadeId: "c3",
+                gatewayId: "gw-2",
+                hostLabel: "Win-RTX",
+                workspaceName: "Render",
+                category: .compact,
+                title: "Compact context",
+                contextSummary: "",
+                timestamp: now.addingTimeInterval(-120),
+                isRead: false,
+                isActionStillActive: false,
+                source: .wsAlert
+            )
+        ]
+
+        let resolvedExisting = DuoNotificationFeedEngine.hostFilter(
+            matchingGatewayId: "gw-2",
+            fallbackLabel: "Fallback",
+            in: entries
+        )
+        precondition(resolvedExisting?.gatewayId == "gw-2" && resolvedExisting?.label == "Win-RTX")
+
+        let resolvedEmptyHost = DuoNotificationFeedEngine.hostFilter(
+            matchingGatewayId: "gw-new",
+            fallbackLabel: "Linux Box",
+            in: entries
+        )
+        precondition(resolvedEmptyHost?.gatewayId == "gw-new" && resolvedEmptyHost?.label == "Linux Box")
+        precondition(DuoNotificationFeedEngine.hostFilter(matchingGatewayId: "   ", fallbackLabel: "X", in: entries) == nil)
+
+        let buckets = DuoNotificationFeedEngine.widgetHostCountBuckets(from: entries)
+        precondition(buckets.count == 2)
+        precondition(buckets[0].gatewayId == "gw-1" && buckets[0].unreadCount == 1 && buckets[0].activeApprovalCount == 1)
+        precondition(buckets[1].gatewayId == "gw-2" && buckets[1].unreadCount == 1 && buckets[1].activeApprovalCount == 0)
     }
 
     /// Regression guard for the Build 147 / iOS 27.1+ AttributeGraph cycle (`Cycle detected through attribute`):

@@ -260,3 +260,33 @@ nonisolated public struct OpenQuotaOverviewControlIntent: AppIntent {
         return .result()
     }
 }
+
+nonisolated public struct OpenNotificationCenterControlIntent: AppIntent {
+    public static let title: LocalizedStringResource = "打开通知中心"
+    public static let description = IntentDescription("打开 Multigravity 并直达通知中心查看最新未读提醒。")
+    public static let openAppWhenRun: Bool = true
+    public static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+
+    @Parameter(title: "Gateway ID", default: "")
+    public var gatewayId: String
+
+    public init() {
+        self.gatewayId = ""
+    }
+
+    public init(gatewayId: String = "") {
+        self.gatewayId = gatewayId
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult {
+        #if !ACTIVITY_EXTENSION
+        let url = ControlDeepLinkPolicy.deepLinkURL(
+            for: .notificationCenter,
+            gatewayId: gatewayId
+        )
+        PushNotificationManager.shared.route(.deepLink(url))
+        #endif
+        return .result()
+    }
+}

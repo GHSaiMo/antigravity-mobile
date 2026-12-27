@@ -154,10 +154,7 @@ public final class ConversationListViewModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.pendingDuoReconcileWorkItem = nil
-                guard NavigationPopWorkaround.isPhoneDuoHardware
-                    || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() else {
-                    return
-                }
+                guard self.settings.isPaired else { return }
                 DuoNotificationStore.shared.reconcileConversations(self.conversations)
             }
         }

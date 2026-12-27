@@ -52,7 +52,7 @@ extension ConversationListViewModel {
             }
         }
         eventsClient.onAlert = { alert in
-            guard NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() else {
+            guard AppSettings.shared.isPaired else {
                 return
             }
             DuoNotificationStore.shared.ingestGatewayAlert(alert)

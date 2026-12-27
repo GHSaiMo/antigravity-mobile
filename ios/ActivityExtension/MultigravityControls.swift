@@ -377,3 +377,102 @@ public struct QuotaOverviewControlWidget: ControlWidget {
         return "5h / 7d"
     }
 }
+
+// MARK: - 5. Notification Center Control (Control Center & Lock Screen)
+
+@available(iOS 18.0, *)
+private struct NotificationCenterControlValue: Sendable {
+    let gatewayId: String
+    let pinnedHostLabel: String?
+    let unreadCount: Int
+    let activeApprovalCount: Int
+    let isPaired: Bool
+}
+
+@available(iOS 18.0, *)
+private struct NotificationCenterControlProvider: AppIntentControlValueProvider {
+    func previewValue(configuration: ControlHostConfigurationIntent) -> NotificationCenterControlValue {
+        NotificationCenterControlValue(
+            gatewayId: "",
+            pinnedHostLabel: nil,
+            unreadCount: 3,
+            activeApprovalCount: 1,
+            isPaired: true
+        )
+    }
+
+    func currentValue(configuration: ControlHostConfigurationIntent) async throws -> NotificationCenterControlValue {
+        let ctx = ResolvedControlHostContext.resolve(for: configuration)
+        let unreadCount: Int
+        let activeApprovalCount: Int
+        if let summary = QuotaWidgetStore.shared.loadNotificationCenterSummary() {
+            let scoped = summary.counts(forGatewayId: ctx.gatewayId, hostLabel: ctx.pinnedHostLabel)
+            unreadCount = scoped.unreadCount
+            activeApprovalCount = scoped.activeApprovalCount
+        } else if ctx.matchesActiveSnapshot, let snap = QuotaWidgetStore.shared.loadConversationsSnapshot() {
+            unreadCount = snap.pendingActionCount
+            activeApprovalCount = snap.pendingActionCount
+        } else {
+            unreadCount = 0
+            activeApprovalCount = 0
+        }
+        return NotificationCenterControlValue(
+            gatewayId: ctx.gatewayId,
+            pinnedHostLabel: ctx.pinnedHostLabel,
+            unreadCount: unreadCount,
+            activeApprovalCount: activeApprovalCount,
+            isPaired: ctx.isPaired
+        )
+    }
+}
+
+@available(iOS 18.0, *)
+public struct NotificationCenterControlWidget: ControlWidget {
+    public init() {}
+
+    public var body: some ControlWidgetConfiguration {
+        AppIntentControlConfiguration(
+            kind: QuotaWidgetConstants.controlNotificationCenterKind,
+            provider: NotificationCenterControlProvider()
+        ) { value in
+            ControlWidgetButton(action: OpenNotificationCenterControlIntent(gatewayId: value.gatewayId)) {
+                Text(String(localized: "通知中心"))
+            } actionLabel: { _ in
+                Label(subtitle(for: value), systemImage: iconName(for: value))
+            }
+            .tint(tintColor(for: value))
+        }
+        .displayName("通知中心")
+        .description("查看未读提醒并快速打开 Multigravity 通知中心。")
+    }
+
+    private func iconName(for value: NotificationCenterControlValue) -> String {
+        if value.unreadCount > 0 || value.activeApprovalCount > 0 {
+            return "bell.badge.fill"
+        }
+        return "bell.fill"
+    }
+
+    private func tintColor(for value: NotificationCenterControlValue) -> Color {
+        if value.activeApprovalCount > 0 {
+            return .orange
+        }
+        return .indigo
+    }
+
+    private func subtitle(for value: NotificationCenterControlValue) -> String {
+        if !value.isPaired {
+            return String(localized: "未配对")
+        }
+        if value.unreadCount > 0 {
+            return String(localized: "\(value.unreadCount) 条未读", locale: widgetWesternDigitLocale())
+        }
+        if value.activeApprovalCount > 0 {
+            return String(localized: "\(value.activeApprovalCount) 项待确认", locale: widgetWesternDigitLocale())
+        }
+        if let host = value.pinnedHostLabel, !host.isEmpty {
+            return host
+        }
+        return String(localized: "暂无未读")
+    }
+}

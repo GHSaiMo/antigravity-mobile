@@ -31,12 +31,14 @@ nonisolated public enum QuotaWidgetConstants {
     public static let controlNewChatKind = "MultigravityNewChatControl"
     public static let controlActiveSessionKind = "MultigravityActiveSessionControl"
     public static let controlQuotaOverviewKind = "MultigravityQuotaOverviewControl"
+    public static let controlNotificationCenterKind = "MultigravityNotificationCenterControl"
     public static let deepLinkURL = URL(string: "antigravity://quota")!
     public static let conversationsDeepLinkURL = URL(string: "antigravity://conversations")!
     public static let snapshotFileName = "quota_widget_snapshot.json"
     public static let conversationsSnapshotFileName = "agent_conversations_widget_snapshot.json"
     public static let configFileName = "quota_widget_config.json"
     public static let gatewayHostsFileName = "widget_gateway_hosts.json"
+    public static let notificationCenterSummaryFileName = "notification_center_widget_summary.json"
     public static let liveActivitySummaryVisibilityKey = "antigravity.live_activity_summary_visibility"
     public static let liveActivitySummaryVisibilityFileName = "live_activity_summary_visibility.txt"
     public static let liveActivityShowStopButtonKey = "antigravity.live_activity_show_stop_button"
@@ -146,6 +148,76 @@ nonisolated public struct WidgetGatewayHostSummary: Codable, Hashable, Identifia
         default:
             return "laptopcomputer"
         }
+    }
+}
+
+/// Non-secret per-host count breakdown mirrored to the App Group container so the iOS 18+
+/// Notification Center `ControlWidget` can display live unread/approval counts even when pinned
+/// to a specific host without exposing message content or credentials.
+nonisolated public struct NotificationCenterWidgetHostSummary: Codable, Equatable, Hashable, Sendable {
+    public let gatewayId: String
+    public let hostLabel: String
+    public let unreadCount: Int
+    public let activeApprovalCount: Int
+
+    public init(
+        gatewayId: String,
+        hostLabel: String,
+        unreadCount: Int,
+        activeApprovalCount: Int
+    ) {
+        self.gatewayId = gatewayId
+        self.hostLabel = hostLabel
+        self.unreadCount = unreadCount
+        self.activeApprovalCount = activeApprovalCount
+    }
+}
+
+/// Lightweight, non-secret Notification Center counters shared with the WidgetKit / Control Center extension.
+nonisolated public struct NotificationCenterWidgetSummary: Codable, Equatable, Sendable {
+    public let totalCount: Int
+    public let unreadCount: Int
+    public let activeApprovalCount: Int
+    public let byHost: [NotificationCenterWidgetHostSummary]
+    public let updatedAt: Date
+
+    public init(
+        totalCount: Int,
+        unreadCount: Int,
+        activeApprovalCount: Int,
+        byHost: [NotificationCenterWidgetHostSummary] = [],
+        updatedAt: Date = Date()
+    ) {
+        self.totalCount = totalCount
+        self.unreadCount = unreadCount
+        self.activeApprovalCount = activeApprovalCount
+        self.byHost = byHost
+        self.updatedAt = updatedAt
+    }
+
+    public func hasSameCounts(as other: NotificationCenterWidgetSummary) -> Bool {
+        totalCount == other.totalCount
+            && unreadCount == other.unreadCount
+            && activeApprovalCount == other.activeApprovalCount
+            && byHost == other.byHost
+    }
+
+    public func counts(forGatewayId gatewayId: String?, hostLabel: String?) -> (unreadCount: Int, activeApprovalCount: Int) {
+        let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if cleanGw.isEmpty {
+            return (unreadCount, activeApprovalCount)
+        }
+        if let matchedByGw = byHost.first(where: { $0.gatewayId == cleanGw }) {
+            return (matchedByGw.unreadCount, matchedByGw.activeApprovalCount)
+        }
+        let cleanLabel = hostLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanLabel.isEmpty,
+           let matchedByLabel = byHost.first(where: {
+               $0.hostLabel.compare(cleanLabel, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+           }) {
+            return (matchedByLabel.unreadCount, matchedByLabel.activeApprovalCount)
+        }
+        return (0, 0)
     }
 }
 
@@ -1612,6 +1684,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.gatewayHostsFileName)
     }
 
+    private var notificationCenterSummaryURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.notificationCenterSummaryFileName)
+    }
+
     private var liveActivitySummaryVisibilityURL: URL? {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivitySummaryVisibilityFileName)
     }
@@ -1725,6 +1801,33 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         try? FileManager.default.removeItem(at: url)
     }
 
+    // MARK: Non-Secret Notification Center Counters Persistence (for iOS 18+ ControlWidget)
+
+    public func loadNotificationCenterSummary() -> NotificationCenterWidgetSummary? {
+        guard let url = notificationCenterSummaryURL,
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(NotificationCenterWidgetSummary.self, from: data)
+    }
+
+    public func saveNotificationCenterSummary(_ summary: NotificationCenterWidgetSummary) {
+        guard let url = notificationCenterSummaryURL else { return }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(summary) else { return }
+        ensureParentDirectoryExcludedFromBackup(for: url)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        Self.markExcludedFromBackup(url)
+    }
+
+    public func clearNotificationCenterSummary() {
+        guard let url = notificationCenterSummaryURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
     // MARK: Endpoint Config Persistence
 
     private func loadRawDiskConfigLocked() -> QuotaWidgetEndpointConfig? {
@@ -1832,6 +1935,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         clearSnapshot()
         clearConversationsSnapshot()
         clearGatewayHosts()
+        clearNotificationCenterSummary()
         if let url = configURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -1966,6 +2070,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         #if os(iOS)
         if #available(iOS 18.0, *) {
             ControlCenter.shared.reloadAllControls()
+        }
+        #endif
+    }
+
+    public func reloadControlCenterControl(ofKind kind: String) {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadControls(ofKind: kind)
         }
         #endif
     }

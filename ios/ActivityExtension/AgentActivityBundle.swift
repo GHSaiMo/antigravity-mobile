@@ -23,6 +23,7 @@ private struct AgentActivityBundle18: WidgetBundle {
         NewChatControlWidget()
         ActiveSessionControlWidget()
         QuotaOverviewControlWidget()
+        NotificationCenterControlWidget()
     }
 }
 

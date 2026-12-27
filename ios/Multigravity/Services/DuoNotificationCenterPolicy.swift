@@ -60,15 +60,98 @@ public nonisolated enum DuoNotificationCategory: String, CaseIterable, Codable, 
     }
 }
 
-/// Quick filter tabs inside the iPhone Duo Notification Center sheet.
+/// Quick filter tabs inside the Notification Center sheet.
 public nonisolated enum DuoNotificationFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case unread
     case approvals
+    case compact
     case completed
     case failed
+    case quota
 
     public var id: String { rawValue }
+}
+
+/// Host filter identity that matches entries by gatewayId when available and falls back cleanly
+/// to case-insensitive host label matching for legacy or label-only entries.
+public nonisolated struct DuoNotificationHostFilter: Equatable, Hashable, Sendable {
+    public let id: String
+    public let gatewayId: String?
+    public let label: String
+
+    public init(id: String, gatewayId: String?, label: String) {
+        self.id = id
+        self.gatewayId = gatewayId
+        self.label = label
+    }
+}
+
+/// Aggregated facet option (workspace/project or host) surfaced in Notification Center filters.
+public nonisolated struct DuoNotificationFacetOption: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let label: String
+    public let gatewayId: String?
+    public let count: Int
+
+    public init(id: String, label: String, gatewayId: String? = nil, count: Int) {
+        self.id = id
+        self.label = label
+        self.gatewayId = gatewayId
+        self.count = count
+    }
+
+    public var hostFilter: DuoNotificationHostFilter {
+        DuoNotificationHostFilter(id: id, gatewayId: gatewayId, label: label)
+    }
+}
+
+/// Composite query combining quick-filter pill, free-text search, workspace facet, and host facet.
+public nonisolated struct DuoNotificationQuery: Equatable, Sendable {
+    public var filter: DuoNotificationFilter
+    public var searchText: String
+    public var workspaceName: String?
+    public var hostFilter: DuoNotificationHostFilter?
+
+    public init(
+        filter: DuoNotificationFilter = .all,
+        searchText: String = "",
+        workspaceName: String? = nil,
+        hostFilter: DuoNotificationHostFilter? = nil
+    ) {
+        self.filter = filter
+        self.searchText = searchText
+        self.workspaceName = workspaceName
+        self.hostFilter = hostFilter
+    }
+
+    public var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var hasScopedFacet: Bool {
+        let hasWs = !(workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return hasWs || hostFilter != nil
+    }
+
+    public var hasActiveRefinements: Bool {
+        !trimmedSearchText.isEmpty || hasScopedFacet
+    }
+}
+
+/// Per-host unread/approval counter bucket used to mirror non-secret counts to the ControlWidget.
+public nonisolated struct DuoNotificationHostCountBucket: Equatable, Sendable {
+    public let gatewayId: String
+    public let hostLabel: String
+    public let unreadCount: Int
+    public let activeApprovalCount: Int
+
+    public init(gatewayId: String, hostLabel: String, unreadCount: Int, activeApprovalCount: Int) {
+        self.gatewayId = gatewayId
+        self.hostLabel = hostLabel
+        self.unreadCount = unreadCount
+        self.activeApprovalCount = activeApprovalCount
+    }
 }
 
 /// Origin of a lightweight notification entry.
@@ -242,10 +325,264 @@ public enum DuoNotificationFeedEngine {
             return entries.filter { !$0.isRead }
         case .approvals:
             return entries.filter { $0.category == .approval }
+        case .compact:
+            return entries.filter { $0.category == .compact }
         case .completed:
             return entries.filter { $0.category == .completed }
         case .failed:
             return entries.filter { $0.category == .failed }
+        case .quota:
+            return entries.filter { $0.category == .quota }
+        }
+    }
+
+    /// Evaluates whether an entry matches the selected host facet.
+    public static func matchesHost(_ entry: DuoNotificationEntry, filter: DuoNotificationHostFilter) -> Bool {
+        let entryGw = normalizeOptional(entry.gatewayId)
+        let filterGw = normalizeOptional(filter.gatewayId)
+        if let entryGw, let filterGw {
+            return entryGw == filterGw
+        }
+        let entryLabel = normalizeOptional(entry.hostLabel)
+        let filterLabel = normalizeOptional(filter.label)
+        if let entryLabel, let filterLabel,
+           entryLabel.compare(filterLabel, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
+            // Only fall back to label matching when at least one side lacks a gatewayId,
+            // avoiding cross-host collisions if two distinct gateways happen to share a label.
+            if entryGw == nil || filterGw == nil {
+                return true
+            }
+        }
+        if let filterGw, entryGw == nil, let entryLabel, entryLabel == filterGw {
+            return true
+        }
+        return false
+    }
+
+    /// Evaluates whether an entry matches the selected workspace/project facet.
+    public static func matchesWorkspace(_ entry: DuoNotificationEntry, workspaceName: String?) -> Bool {
+        guard let target = normalizeOptional(workspaceName) else { return true }
+        guard let actual = normalizeOptional(entry.workspaceName) else { return false }
+        return actual.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+
+    /// Evaluates whether an entry matches a multi-token case/diacritic-insensitive search query across
+    /// title, summary, workspace, host label, and semantic category aliases (EN / DE / ZH).
+    public static func matchesSearch(_ entry: DuoNotificationEntry, searchText: String) -> Bool {
+        let tokens = searchText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map { String($0) }
+        guard !tokens.isEmpty else { return true }
+
+        let haystack = [
+            entry.title,
+            entry.contextSummary,
+            entry.workspaceName,
+            entry.hostLabel,
+            categorySearchKeywords(for: entry.category)
+        ].joined(separator: " ")
+
+        return tokens.allSatisfy { token in
+            haystack.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
+    /// Applies host, workspace, search, and quick-filter criteria in one deterministic pass.
+    public static func filtered(_ entries: [DuoNotificationEntry], query: DuoNotificationQuery) -> [DuoNotificationEntry] {
+        let scoped = entriesScopedForPillCounts(entries, query: query)
+        return filtered(scoped, by: query.filter)
+    }
+
+    /// Applies host, workspace, and search criteria (excluding the quick-filter pill) so pill counts
+    /// reflect the user's active search / project / host slice.
+    public static func entriesScopedForPillCounts(_ entries: [DuoNotificationEntry], query: DuoNotificationQuery) -> [DuoNotificationEntry] {
+        entries.filter { entry in
+            if let hostFilter = query.hostFilter, !matchesHost(entry, filter: hostFilter) {
+                return false
+            }
+            if !matchesWorkspace(entry, workspaceName: query.workspaceName) {
+                return false
+            }
+            if !matchesSearch(entry, searchText: query.searchText) {
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Builds deduplicated host filter options sorted by frequency descending, then label ascending.
+    /// Merges label-only entries (no gatewayId) into an existing gateway bucket that has the same display label.
+    public static func availableHosts(from entries: [DuoNotificationEntry]) -> [DuoNotificationFacetOption] {
+        var gwByLowerLabel: [String: String] = [:]
+        for entry in entries {
+            if let gw = normalizeOptional(entry.gatewayId),
+               let label = normalizeOptional(entry.hostLabel) {
+                let lower = label.lowercased()
+                if gwByLowerLabel[lower] == nil {
+                    gwByLowerLabel[lower] = gw
+                }
+            }
+        }
+
+        struct Bucket {
+            let id: String
+            let gatewayId: String?
+            var label: String
+            var count: Int
+        }
+
+        var buckets: [String: Bucket] = [:]
+        for entry in entries {
+            let rawGw = normalizeOptional(entry.gatewayId)
+            let rawLabel = normalizeOptional(entry.hostLabel)
+            let resolvedGw = rawGw ?? (rawLabel.flatMap { gwByLowerLabel[$0.lowercased()] })
+            let bucketKey: String
+            if let resolvedGw {
+                bucketKey = "gw:\(resolvedGw)"
+            } else if let rawLabel {
+                bucketKey = "label:\(rawLabel.lowercased())"
+            } else {
+                continue
+            }
+
+            if var existing = buckets[bucketKey] {
+                existing.count += 1
+                if existing.label == existing.gatewayId, let rawLabel, !rawLabel.isEmpty {
+                    existing.label = rawLabel
+                }
+                buckets[bucketKey] = existing
+            } else {
+                let displayLabel = rawLabel ?? resolvedGw ?? ""
+                guard !displayLabel.isEmpty else { continue }
+                buckets[bucketKey] = Bucket(
+                    id: bucketKey,
+                    gatewayId: resolvedGw,
+                    label: displayLabel,
+                    count: 1
+                )
+            }
+        }
+
+        return buckets.values
+            .map { DuoNotificationFacetOption(id: $0.id, label: $0.label, gatewayId: $0.gatewayId, count: $0.count) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                let cmp = lhs.label.localizedCaseInsensitiveCompare(rhs.label)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.id < rhs.id
+            }
+    }
+
+    /// Builds deduplicated workspace/project filter options (optionally scoped to the selected host).
+    public static func availableWorkspaces(
+        from entries: [DuoNotificationEntry],
+        hostFilter: DuoNotificationHostFilter? = nil
+    ) -> [DuoNotificationFacetOption] {
+        struct Bucket {
+            let key: String
+            let label: String
+            var count: Int
+        }
+
+        var buckets: [String: Bucket] = [:]
+        for entry in entries {
+            if let hostFilter, !matchesHost(entry, filter: hostFilter) {
+                continue
+            }
+            guard let label = normalizeOptional(entry.workspaceName) else { continue }
+            let key = label.lowercased()
+            if var existing = buckets[key] {
+                existing.count += 1
+                buckets[key] = existing
+            } else {
+                buckets[key] = Bucket(key: key, label: label, count: 1)
+            }
+        }
+
+        return buckets.values
+            .map { DuoNotificationFacetOption(id: "ws:\($0.key)", label: $0.label, gatewayId: nil, count: $0.count) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                let cmp = lhs.label.localizedCaseInsensitiveCompare(rhs.label)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.id < rhs.id
+            }
+    }
+
+    /// Resolves a `DuoNotificationHostFilter` for an incoming `?gw=<gatewayId>` deep link.
+    public static func hostFilter(
+        matchingGatewayId gatewayId: String?,
+        fallbackLabel: String? = nil,
+        in entries: [DuoNotificationEntry]
+    ) -> DuoNotificationHostFilter? {
+        guard let cleanGw = normalizeOptional(gatewayId) else { return nil }
+        if let matched = availableHosts(from: entries).first(where: { $0.gatewayId == cleanGw }) {
+            return matched.hostFilter
+        }
+        let label = normalizeOptional(fallbackLabel) ?? cleanGw
+        return DuoNotificationHostFilter(id: "gw:\(cleanGw)", gatewayId: cleanGw, label: label)
+    }
+
+    /// Aggregates per-host unread and active approval counts for non-secret App Group widget summaries.
+    public static func widgetHostCountBuckets(from entries: [DuoNotificationEntry]) -> [DuoNotificationHostCountBucket] {
+        struct Acc {
+            let gatewayId: String
+            var hostLabel: String
+            var unreadCount: Int
+            var activeApprovalCount: Int
+        }
+        var byKey: [String: Acc] = [:]
+        for entry in entries {
+            let gw = normalizeOptional(entry.gatewayId) ?? ""
+            let label = normalizeOptional(entry.hostLabel) ?? ""
+            guard !gw.isEmpty || !label.isEmpty else { continue }
+            let key = !gw.isEmpty ? "gw:\(gw)" : "label:\(label.lowercased())"
+            let unreadDelta = entry.isRead ? 0 : 1
+            let approvalDelta = (entry.category == .approval && entry.isActionStillActive) ? 1 : 0
+            if var existing = byKey[key] {
+                existing.unreadCount += unreadDelta
+                existing.activeApprovalCount += approvalDelta
+                if existing.hostLabel.isEmpty && !label.isEmpty {
+                    existing.hostLabel = label
+                }
+                byKey[key] = existing
+            } else {
+                byKey[key] = Acc(
+                    gatewayId: gw,
+                    hostLabel: label,
+                    unreadCount: unreadDelta,
+                    activeApprovalCount: approvalDelta
+                )
+            }
+        }
+        return byKey.values
+            .map {
+                DuoNotificationHostCountBucket(
+                    gatewayId: $0.gatewayId,
+                    hostLabel: $0.hostLabel,
+                    unreadCount: $0.unreadCount,
+                    activeApprovalCount: $0.activeApprovalCount
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.gatewayId != rhs.gatewayId { return lhs.gatewayId < rhs.gatewayId }
+                return lhs.hostLabel < rhs.hostLabel
+            }
+    }
+
+    private static func categorySearchKeywords(for category: DuoNotificationCategory) -> String {
+        switch category {
+        case .approval:
+            return "approval approvals question freigabe freigaben 审批 提问 待审批"
+        case .completed:
+            return "completed complete done finished fertig erledigt 完成 已完成"
+        case .failed:
+            return "error failed failure stall fehler 异常 失败 错误"
+        case .compact:
+            return "compact compaction compress komprimierung 压缩 上下文压缩"
+        case .quota:
+            return "quota usage limit kontingent 额度 预警"
         }
     }
 
@@ -317,7 +654,7 @@ public enum DuoNotificationFeedEngine {
             if !cleanWs.isEmpty { cur.workspaceName = cleanWs }
             if !cleanTitle.isEmpty { cur.title = cleanTitle }
             if !cleanSummary.isEmpty { cur.contextSummary = cleanSummary }
-            if timestamp > cur.timestamp { cur.timestamp = timestamp }
+            if timestamp.timeIntervalSinceReferenceDate > cur.timestamp.timeIntervalSinceReferenceDate { cur.timestamp = timestamp }
             if isNewer {
                 cur.isRead = effectiveRead
             } else if effectiveRead {
@@ -610,8 +947,10 @@ public enum DuoNotificationFeedEngine {
             !entry.isActionStillActive && entry.timestamp.timeIntervalSince1970 < cutoffTs
         }
         state.entries.sort { lhs, rhs in
-            if lhs.timestamp != rhs.timestamp {
-                return lhs.timestamp > rhs.timestamp
+            let lTs = lhs.timestamp.timeIntervalSinceReferenceDate
+            let rTs = rhs.timestamp.timeIntervalSinceReferenceDate
+            if lTs != rTs {
+                return lTs > rTs
             }
             if lhs.isRead != rhs.isRead {
                 return !lhs.isRead

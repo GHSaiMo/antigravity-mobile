@@ -7,6 +7,7 @@ public nonisolated enum ControlRouteAction: String, Equatable, Hashable, Sendabl
     case newChat = "new-chat"
     case activeSession = "active-session"
     case quotaOverview = "quota"
+    case notificationCenter = "notification-center"
 }
 
 public nonisolated enum ControlNewChatTarget: String, Equatable, Hashable, Sendable {
@@ -35,6 +36,7 @@ public nonisolated enum ControlNewChatTarget: String, Equatable, Hashable, Senda
 public nonisolated enum ParsedControlRoute: Equatable, Hashable, Sendable {
     case pendingApproval(gatewayId: String?)
     case activeSession(gatewayId: String?)
+    case notificationCenter(gatewayId: String?)
 }
 
 public nonisolated struct ControlSessionCandidate: Equatable, Hashable, Sendable {
@@ -125,6 +127,8 @@ public nonisolated enum ControlDeepLinkPolicy {
             return .pendingApproval(gatewayId: gw)
         case "active-session", "active", "latest-session", "current-session":
             return .activeSession(gatewayId: gw)
+        case "notification-center", "notifications", "notification", "alerts", "inbox":
+            return .notificationCenter(gatewayId: gw)
         default:
             return nil
         }

@@ -227,11 +227,20 @@ extension ConversationListView {
         }
     }
 
-    func openDuoNotificationCenter(filter: DuoNotificationFilter = .all) {
+    func openDuoNotificationCenter(
+        filter: DuoNotificationFilter = .all,
+        hostGatewayId: String? = nil
+    ) {
         guard settings.isPaired else { return }
         dismissHomeDiscoveryTooltips()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let cleanGw = ControlDeepLinkPolicy.normalizeGatewayId(hostGatewayId)
         duoNotificationInitialFilter = filter
+        duoNotificationInitialHostGatewayId = cleanGw
+        duoNotificationInitialHostLabel = cleanGw.flatMap {
+            GatewayProfileStore.shared.profile(matchingGatewayId: $0)?.resolvedDisplayName
+        }
+        duoNotificationPresentationToken = UUID()
         DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
         DuoNotificationStore.shared.syncDeliveredSystemNotifications()
         if showDuoNotificationCenter {
@@ -315,7 +324,7 @@ extension ConversationListView {
     func openConversation(_ item: ConversationItem, includeSideQuestionParent: Bool = false) {
         let openedConversationId = item.id
         DispatchQueue.main.async {
-            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
+            if AppSettings.shared.isPaired {
                 DuoNotificationStore.shared.markCascadeRead(openedConversationId)
             }
         }
@@ -968,10 +977,8 @@ extension ConversationListView {
                 viewModel.startAutoRefresh()
             }
             handleShareExtensionHandoff()
-            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-                DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
-                DuoNotificationStore.shared.syncDeliveredSystemNotifications()
-            }
+            DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
+            DuoNotificationStore.shared.syncDeliveredSystemNotifications()
             Task {
                 await viewModel.resumeActive()
                 PushNotificationManager.shared.syncAllTokensIfPaired()
@@ -990,10 +997,8 @@ extension ConversationListView {
         ActivityManager.shared.reconcileActiveActivities()
         handleShareExtensionHandoff()
         if AppSettings.shared.isPaired {
-            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-                DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
-                DuoNotificationStore.shared.syncDeliveredSystemNotifications()
-            }
+            DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
+            DuoNotificationStore.shared.syncDeliveredSystemNotifications()
             ConnectionManager.shared.ensureStarted()
             if shouldKeepListAutoRefreshActive {
                 viewModel.startAutoRefresh()
@@ -1219,13 +1224,15 @@ extension ConversationListView {
             return
         }
 
-        // Handle semantic iOS Control Center / Lock Screen deep links (pending-approval / active-session)
+        // Handle semantic iOS Control Center / Lock Screen deep links (pending-approval / active-session / notification-center)
         if let controlRoute = ControlDeepLinkPolicy.parseControlRoute(from: url) {
             switch controlRoute {
             case .pendingApproval(let routeGw):
                 handlePendingApprovalDeepLink(gatewayId: routeGw)
             case .activeSession(let routeGw):
                 handleActiveSessionDeepLink(gatewayId: routeGw)
+            case .notificationCenter(let routeGw):
+                handleNotificationCenterDeepLink(gatewayId: routeGw)
             }
             return
         }
@@ -1353,6 +1360,19 @@ extension ConversationListView {
                 lastModified: item.lastModified
             )
         }
+    }
+
+    func handleNotificationCenterDeepLink(gatewayId: String?) {
+        guard !isPairingInProgress else { return }
+        guard settings.isPaired else {
+            presentQuickActionUnpairedAlertIfNeeded()
+            return
+        }
+        let cleanGw = ControlDeepLinkPolicy.normalizeGatewayId(gatewayId)
+        if let cleanGw {
+            switchGatewayIfNeeded(gatewayId: cleanGw)
+        }
+        openDuoNotificationCenter(filter: .all, hostGatewayId: cleanGw)
     }
 
     func handlePendingApprovalDeepLink(gatewayId: String?) {

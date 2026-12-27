@@ -43,8 +43,10 @@ extension DuoNotificationFilter {
         case .all: return String(localized: "全部")
         case .unread: return String(localized: "未读")
         case .approvals: return String(localized: "待审批")
+        case .compact: return String(localized: "压缩")
         case .completed: return String(localized: "已完成")
         case .failed: return String(localized: "异常")
+        case .quota: return String(localized: "额度")
         }
     }
 }
@@ -266,13 +268,20 @@ private struct VerticalBarNotificationIconView: View {
 }
 #endif
 
-// MARK: - iPhone Duo Notification Center Modal Sheet
+// MARK: - Notification Center Modal Sheet
 
 struct DuoNotificationCenterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: DuoNotificationStore
     let viewModel: ConversationListViewModel
+    let initialFilter: DuoNotificationFilter
+    let initialHostGatewayId: String?
+    let initialHostLabel: String?
+    let presentationToken: UUID
     @State var selectedFilter: DuoNotificationFilter
+    @State private var searchText: String = ""
+    @State private var selectedWorkspace: String? = nil
+    @State private var selectedHost: DuoNotificationHostFilter? = nil
     let onOpenItem: (DuoNotificationEntry) -> Void
     let onOpenNotificationSettings: () -> Void
 
@@ -280,31 +289,78 @@ struct DuoNotificationCenterSheet: View {
         store: DuoNotificationStore,
         viewModel: ConversationListViewModel,
         initialFilter: DuoNotificationFilter = .all,
+        initialHostGatewayId: String? = nil,
+        initialHostLabel: String? = nil,
+        presentationToken: UUID = UUID(),
         onOpenItem: @escaping (DuoNotificationEntry) -> Void,
         onOpenNotificationSettings: @escaping () -> Void
     ) {
         self.store = store
         self.viewModel = viewModel
+        self.initialFilter = initialFilter
+        self.initialHostGatewayId = initialHostGatewayId
+        self.initialHostLabel = initialHostLabel
+        self.presentationToken = presentationToken
         _selectedFilter = State(initialValue: initialFilter)
+        let resolvedInitialHost = DuoNotificationFeedEngine.hostFilter(
+            matchingGatewayId: initialHostGatewayId,
+            fallbackLabel: initialHostLabel,
+            in: store.items
+        )
+        _selectedHost = State(initialValue: resolvedInitialHost)
         self.onOpenItem = onOpenItem
         self.onOpenNotificationSettings = onOpenNotificationSettings
     }
 
+    private var activeQuery: DuoNotificationQuery {
+        DuoNotificationQuery(
+            filter: selectedFilter,
+            searchText: searchText,
+            workspaceName: selectedWorkspace,
+            hostFilter: selectedHost
+        )
+    }
+
+    private var scopedItemsForPillCounts: [DuoNotificationEntry] {
+        DuoNotificationFeedEngine.entriesScopedForPillCounts(store.items, query: activeQuery)
+    }
+
     private var filteredItems: [DuoNotificationEntry] {
-        store.filteredItems(for: selectedFilter)
+        DuoNotificationFeedEngine.filtered(scopedItemsForPillCounts, by: selectedFilter)
+    }
+
+    private var availableHosts: [DuoNotificationFacetOption] {
+        store.availableHosts()
+    }
+
+    private var availableWorkspaces: [DuoNotificationFacetOption] {
+        store.availableWorkspaces(for: selectedHost)
+    }
+
+    private var visibleFilterPills: [DuoNotificationFilter] {
+        DuoNotificationFilter.allCases.filter { filter in
+            if filter == .quota {
+                return selectedFilter == .quota || store.filterCount(for: .quota) > 0
+            }
+            return true
+        }
+    }
+
+    private var showFacetMenuButton: Bool {
+        !availableWorkspaces.isEmpty || !availableHosts.isEmpty || activeQuery.hasScopedFacet
+    }
+
+    private var activeFacetCount: Int {
+        (selectedWorkspace != nil ? 1 : 0) + (selectedHost != nil ? 1 : 0)
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(DuoNotificationFilter.allCases) { filter in
-                            filterPillButton(for: filter)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                filterBarSection
+
+                if activeQuery.hasScopedFacet {
+                    activeFacetChipsBar
                 }
 
                 Divider()
@@ -318,6 +374,11 @@ struct DuoNotificationCenterSheet: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(String(localized: "通知中心"))
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text(String(localized: "搜索通知、项目或主机"))
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -359,11 +420,239 @@ struct DuoNotificationCenterSheet: View {
         .onAppear {
             store.reconcileConversations(viewModel.conversations)
             store.syncDeliveredSystemNotifications()
+            applyExternalSelection()
+        }
+        .onChange(of: presentationToken) { _, _ in
+            applyExternalSelection()
+        }
+    }
+
+    private func applyExternalSelection() {
+        selectedFilter = initialFilter
+        selectedHost = DuoNotificationFeedEngine.hostFilter(
+            matchingGatewayId: initialHostGatewayId,
+            fallbackLabel: initialHostLabel,
+            in: store.items
+        )
+        if let ws = selectedWorkspace,
+           !store.availableWorkspaces(for: selectedHost).contains(where: {
+               $0.label.compare(ws, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+           }) {
+            selectedWorkspace = nil
+        }
+    }
+
+    private var filterBarSection: some View {
+        HStack(spacing: 8) {
+            if showFacetMenuButton {
+                facetFilterMenuButton
+                    .padding(.leading, 16)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(visibleFilterPills) { filter in
+                        filterPillButton(for: filter)
+                    }
+                }
+                .padding(.leading, showFacetMenuButton ? 2 : 16)
+                .padding(.trailing, 16)
+                .padding(.vertical, 10)
+            }
+            .clipped()
+        }
+    }
+
+    private var facetFilterMenuButton: some View {
+        Menu {
+            if !availableWorkspaces.isEmpty || selectedWorkspace != nil {
+                Section(String(localized: "项目")) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedWorkspace = nil
+                        }
+                    } label: {
+                        if selectedWorkspace == nil {
+                            Label(String(localized: "全部项目"), systemImage: "checkmark")
+                        } else {
+                            Text(String(localized: "全部项目"))
+                        }
+                    }
+
+                    ForEach(availableWorkspaces) { ws in
+                        let isSelected = selectedWorkspace.map {
+                            $0.compare(ws.label, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                        } ?? false
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.snappy(duration: 0.2)) {
+                                selectedWorkspace = isSelected ? nil : ws.label
+                            }
+                        } label: {
+                            let title = "\(ws.label) (\(ws.count))"
+                            if isSelected {
+                                Label(title, systemImage: "checkmark")
+                            } else {
+                                Text(title)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !availableHosts.isEmpty || selectedHost != nil {
+                Section(String(localized: "主机")) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedHost = nil
+                        }
+                    } label: {
+                        if selectedHost == nil {
+                            Label(String(localized: "全部主机"), systemImage: "checkmark")
+                        } else {
+                            Text(String(localized: "全部主机"))
+                        }
+                    }
+
+                    ForEach(availableHosts) { host in
+                        let isSelected = selectedHost?.id == host.id
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.snappy(duration: 0.2)) {
+                                if isSelected {
+                                    selectedHost = nil
+                                } else {
+                                    selectedHost = host.hostFilter
+                                    if let ws = selectedWorkspace,
+                                       !store.availableWorkspaces(for: selectedHost).contains(where: {
+                                           $0.label.compare(ws, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                                       }) {
+                                        selectedWorkspace = nil
+                                    }
+                                }
+                            }
+                        } label: {
+                            let title = "\(host.label) (\(host.count))"
+                            if isSelected {
+                                Label(title, systemImage: "checkmark")
+                            } else {
+                                Text(title)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if activeQuery.hasActiveRefinements || selectedFilter != .all {
+                Divider()
+                Button(role: .destructive) {
+                    clearAllRefinements()
+                } label: {
+                    Label(String(localized: "清除筛选"), systemImage: "xmark.circle")
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: activeFacetCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    .font(.system(size: 13.5, weight: .semibold))
+                if activeFacetCount > 0 {
+                    Text("\(activeFacetCount)")
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                }
+            }
+            .foregroundStyle(activeFacetCount > 0 ? Color.white : Color.primary)
+            .padding(.horizontal, activeFacetCount > 0 ? 10 : 9)
+            .padding(.vertical, 6.5)
+            .background(
+                Capsule()
+                    .fill(activeFacetCount > 0 ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(activeFacetCount > 0 ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.75)
+            )
+        }
+        .accessibilityLabel(String(localized: "筛选条件"))
+        .accessibilityIdentifier("mgy.notificationFacetFilterButton")
+    }
+
+    private var activeFacetChipsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if let host = selectedHost {
+                    removableFacetChip(
+                        icon: "desktopcomputer",
+                        text: host.label
+                    ) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedHost = nil
+                        }
+                    }
+                }
+
+                if let ws = selectedWorkspace {
+                    removableFacetChip(
+                        icon: "folder",
+                        text: ws
+                    ) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedWorkspace = nil
+                        }
+                    }
+                }
+
+                Button {
+                    clearAllRefinements()
+                } label: {
+                    Text(String(localized: "清除筛选"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.indigo)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+        .clipped()
+    }
+
+    private func removableFacetChip(icon: String, text: String, onRemove: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onRemove()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(text)
+                    .lineLimit(1)
+                    .font(.system(size: 12, weight: .medium))
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.indigo.opacity(0.75))
+            }
+            .foregroundStyle(Color.indigo)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4.5)
+            .background(Color.indigo.opacity(0.11), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func clearAllRefinements() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.snappy(duration: 0.2)) {
+            searchText = ""
+            selectedWorkspace = nil
+            selectedHost = nil
+            selectedFilter = .all
         }
     }
 
     private func filterPillButton(for filter: DuoNotificationFilter) -> some View {
-        let count = store.filterCount(for: filter)
+        let count = store.filterCount(for: filter, in: scopedItemsForPillCounts)
         let isSelected = selectedFilter == filter
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -375,7 +664,7 @@ struct DuoNotificationCenterSheet: View {
                 Text(filter.localizedTitle)
                     .lineLimit(1)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                if count > 0 && (filter == .unread || filter == .approvals || filter == .all) {
+                if count > 0 {
                     Text("\(count)")
                         .lineLimit(1)
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -398,15 +687,31 @@ struct DuoNotificationCenterSheet: View {
     }
 
     private var emptyStateView: some View {
-        let title = selectedFilter == .unread
-            ? String(localized: "已全部读完")
-            : String(localized: "暂无通知记录")
-        let desc = selectedFilter == .unread
-            ? String(localized: "所有近期任务与审批提醒均已阅读并同步。")
-            : String(localized: "新的审批请求、任务完成或异常提醒会按时间倒序汇总在这里。")
-        let icon = selectedFilter == .unread ? "checkmark.circle" : "bell.slash"
-        return ContentUnavailableView(title, systemImage: icon, description: Text(desc))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            if activeQuery.hasActiveRefinements || (selectedFilter != .all && selectedFilter != .unread && !store.items.isEmpty) {
+                ContentUnavailableView {
+                    Label(String(localized: "无匹配通知"), systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text(String(localized: "尝试调整搜索关键词或清除当前筛选条件。"))
+                } actions: {
+                    Button(String(localized: "清除筛选")) {
+                        clearAllRefinements()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                }
+            } else {
+                let title = selectedFilter == .unread
+                    ? String(localized: "已全部读完")
+                    : String(localized: "暂无通知记录")
+                let desc = selectedFilter == .unread
+                    ? String(localized: "所有近期任务与审批提醒均已阅读并同步。")
+                    : String(localized: "新的审批请求、任务完成或异常提醒会按时间倒序汇总在这里。")
+                let icon = selectedFilter == .unread ? "checkmark.circle" : "bell.slash"
+                ContentUnavailableView(title, systemImage: icon, description: Text(desc))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var notificationListView: some View {

@@ -26,6 +26,8 @@ public final class DuoNotificationStore {
     @ObservationIgnored private var demoState = DuoNotificationFeedState()
     @ObservationIgnored private var isUsingDemoItems = false
     @ObservationIgnored private var persistTask: Task<Void, Never>?
+    @ObservationIgnored private var widgetSummarySyncTask: Task<Void, Never>?
+    @ObservationIgnored private var lastSyncedWidgetSummary: NotificationCenterWidgetSummary?
     @ObservationIgnored private static let storageFilename = "duo_notification_center_v1.json"
 
     private init() {
@@ -37,14 +39,32 @@ public final class DuoNotificationStore {
         DuoNotificationFeedEngine.filtered(items, by: filter)
     }
 
+    public func filteredItems(for query: DuoNotificationQuery) -> [DuoNotificationEntry] {
+        DuoNotificationFeedEngine.filtered(items, query: query)
+    }
+
     public func filterCount(for filter: DuoNotificationFilter) -> Int {
+        filterCount(for: filter, in: items)
+    }
+
+    public func filterCount(for filter: DuoNotificationFilter, in entries: [DuoNotificationEntry]) -> Int {
         switch filter {
-        case .all: return items.count
-        case .unread: return unreadCount
-        case .approvals: return items.reduce(0) { $0 + ($1.category == .approval ? 1 : 0) }
-        case .completed: return items.reduce(0) { $0 + ($1.category == .completed ? 1 : 0) }
-        case .failed: return items.reduce(0) { $0 + ($1.category == .failed ? 1 : 0) }
+        case .all: return entries.count
+        case .unread: return entries.reduce(0) { $0 + ($1.isRead ? 0 : 1) }
+        case .approvals: return entries.reduce(0) { $0 + ($1.category == .approval ? 1 : 0) }
+        case .compact: return entries.reduce(0) { $0 + ($1.category == .compact ? 1 : 0) }
+        case .completed: return entries.reduce(0) { $0 + ($1.category == .completed ? 1 : 0) }
+        case .failed: return entries.reduce(0) { $0 + ($1.category == .failed ? 1 : 0) }
+        case .quota: return entries.reduce(0) { $0 + ($1.category == .quota ? 1 : 0) }
         }
+    }
+
+    public func availableHosts() -> [DuoNotificationFacetOption] {
+        DuoNotificationFeedEngine.availableHosts(from: items)
+    }
+
+    public func availableWorkspaces(for hostFilter: DuoNotificationHostFilter? = nil) -> [DuoNotificationFacetOption] {
+        DuoNotificationFeedEngine.availableWorkspaces(from: items, hostFilter: hostFilter)
     }
 
     // MARK: - Data Ingestion & Cross-Device Read Reconciliation
@@ -321,6 +341,9 @@ public final class DuoNotificationStore {
     public func clearAllForUnpair() {
         persistTask?.cancel()
         persistTask = nil
+        widgetSummarySyncTask?.cancel()
+        widgetSummarySyncTask = nil
+        lastSyncedWidgetSummary = nil
         feedState = DuoNotificationFeedState()
         demoState = DuoNotificationFeedState()
         isUsingDemoItems = false
@@ -328,12 +351,46 @@ public final class DuoNotificationStore {
         if let url = storageURL() {
             try? FileManager.default.removeItem(at: url)
         }
+        QuotaWidgetStore.shared.clearNotificationCenterSummary()
+        QuotaWidgetStore.shared.reloadControlCenterControl(ofKind: QuotaWidgetConstants.controlNotificationCenterKind)
     }
 
     // MARK: - Helpers & Demo Seed
 
     private func refreshVisibleItems() {
         items = isUsingDemoItems ? demoState.entries : feedState.entries
+        scheduleWidgetSummarySyncIfNeeded()
+    }
+
+    private func scheduleWidgetSummarySyncIfNeeded() {
+        guard !isUsingDemoItems else { return }
+        let entries = feedState.entries
+        let hostBuckets = DuoNotificationFeedEngine.widgetHostCountBuckets(from: entries).map {
+            NotificationCenterWidgetHostSummary(
+                gatewayId: $0.gatewayId,
+                hostLabel: $0.hostLabel,
+                unreadCount: $0.unreadCount,
+                activeApprovalCount: $0.activeApprovalCount
+            )
+        }
+        let summary = NotificationCenterWidgetSummary(
+            totalCount: entries.count,
+            unreadCount: entries.reduce(0) { $0 + ($1.isRead ? 0 : 1) },
+            activeApprovalCount: entries.reduce(0) { $0 + ($1.category == .approval && $1.isActionStillActive ? 1 : 0) },
+            byHost: hostBuckets,
+            updatedAt: Date()
+        )
+        if let previous = lastSyncedWidgetSummary, previous.hasSameCounts(as: summary) {
+            return
+        }
+        lastSyncedWidgetSummary = summary
+        widgetSummarySyncTask?.cancel()
+        widgetSummarySyncTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            QuotaWidgetStore.shared.saveNotificationCenterSummary(summary)
+            QuotaWidgetStore.shared.reloadControlCenterControl(ofKind: QuotaWidgetConstants.controlNotificationCenterKind)
+        }
     }
 
     private func isActivelyViewing(cascadeId: String?, gatewayId: String?) -> Bool {

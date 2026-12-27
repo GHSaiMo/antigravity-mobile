@@ -2087,7 +2087,7 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
                 activeViewingCascadeId: PushNotificationManager.shared.activeViewingCascadeId,
                 hasBlockingModalPresented: PushNotificationManager.shared.hasBlockingModalPresented
             )
-            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
+            if AppSettings.shared.isPaired {
                 DuoNotificationStore.shared.ingestRemotePush(
                     title: notifTitle,
                     subtitle: notifSubtitle,
@@ -2157,14 +2157,13 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         let tappedDate = response.notification.date
 
         DispatchQueue.main.async {
-            let isDuo = NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset()
             let shouldOpenNotifCenter = DuoNotificationFeedEngine.shouldRoutePushTapToNotificationCenter(
                 isPhoneDuoHardware: NavigationPopWorkaround.isPhoneDuoHardware,
                 hasVerticalEdge: NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset(),
                 tapBehavior: AppSettings.shared.duoNotificationTapBehavior,
                 isQuickAction: false
             )
-            if isDuo {
+            if AppSettings.shared.isPaired {
                 DuoNotificationStore.shared.ingestRemotePush(
                     title: tappedTitle,
                     subtitle: tappedSubtitle,

@@ -47,6 +47,9 @@ public struct ConversationListView: View {
     @State var showArchivedModalSheet = false
     @State var showDuoNotificationCenter = false
     @State var duoNotificationInitialFilter: DuoNotificationFilter = .all
+    @State var duoNotificationInitialHostGatewayId: String? = nil
+    @State var duoNotificationInitialHostLabel: String? = nil
+    @State var duoNotificationPresentationToken: UUID = UUID()
     @State var showSyncWarningTroubleshootSheet = false
     @State var syncWarningTroubleshootError: String? = nil
     @State var pendingOpenSettingsAfterSyncTroubleshoot = false

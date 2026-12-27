@@ -167,6 +167,9 @@ extension ConversationListView {
                 store: DuoNotificationStore.shared,
                 viewModel: viewModel,
                 initialFilter: duoNotificationInitialFilter,
+                initialHostGatewayId: duoNotificationInitialHostGatewayId,
+                initialHostLabel: duoNotificationInitialHostLabel,
+                presentationToken: duoNotificationPresentationToken,
                 onOpenItem: { notifItem in
                     showDuoNotificationCenter = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {

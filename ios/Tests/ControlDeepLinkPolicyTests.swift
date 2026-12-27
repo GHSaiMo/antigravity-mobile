@@ -34,6 +34,7 @@ enum ControlDeepLinkPolicyTests {
         testActiveSessionSelection()
         testWidgetDeepLinkGatewayForwarding()
         testWidgetGatewayHostPersistenceWithoutSecrets()
+        testNotificationCenterSummaryPersistenceAndHostScoping()
         print("ControlDeepLinkPolicyTests passed")
     }
 
@@ -63,6 +64,16 @@ enum ControlDeepLinkPolicyTests {
             "multigravity://new-chat?target=default&gw=gw_mac",
             "newChat should encode target and gw cleanly"
         )
+        assertEqual(
+            ControlDeepLinkPolicy.deepLinkURL(for: .notificationCenter).absoluteString,
+            "multigravity://notification-center",
+            "notificationCenter without gw should produce bare canonical URL"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.deepLinkURL(for: .notificationCenter, gatewayId: "gw_win").absoluteString,
+            "multigravity://notification-center?gw=gw_win",
+            "notificationCenter should attach gw query param when pinned to a host"
+        )
     }
 
     private static func testControlRouteParsing() {
@@ -85,6 +96,21 @@ enum ControlDeepLinkPolicyTests {
             ControlDeepLinkPolicy.parseControlRoute(from: URL(string: "multigravity://latest-session?gw=gw_9")!),
             .activeSession(gatewayId: "gw_9"),
             "latest-session alias should parse as activeSession"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.parseControlRoute(from: URL(string: "multigravity://notification-center")!),
+            .notificationCenter(gatewayId: nil),
+            "multigravity://notification-center should parse with nil gw"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.parseControlRoute(from: URL(string: "antigravity://notifications?gw=gw_7")!),
+            .notificationCenter(gatewayId: "gw_7"),
+            "notifications alias should parse as notificationCenter with gw"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.parseControlRoute(from: URL(string: "agy://inbox?gatewayId=gw_8")!),
+            .notificationCenter(gatewayId: "gw_8"),
+            "inbox alias should parse as notificationCenter with gatewayId"
         )
         assertNil(
             ControlDeepLinkPolicy.parseControlRoute(from: URL(string: "https://multigravity.app/pending-approval")!),
@@ -230,6 +256,61 @@ enum ControlDeepLinkPolicyTests {
 
         store.clearAll()
         assertEqual(store.loadGatewayHosts(), [], "clearAll must remove mirrored host list")
+    }
+
+    private static func testNotificationCenterSummaryPersistenceAndHostScoping() {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mgy-control-notif-summary-test-\(UUID().uuidString)", isDirectory: true)
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = QuotaWidgetStore(
+            containerURLProvider: { dir },
+            secretStore: NoOpSecretStore()
+        )
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        let summary = NotificationCenterWidgetSummary(
+            totalCount: 5,
+            unreadCount: 3,
+            activeApprovalCount: 1,
+            byHost: [
+                NotificationCenterWidgetHostSummary(gatewayId: "gw_mac", hostLabel: "Mac Studio", unreadCount: 2, activeApprovalCount: 1),
+                NotificationCenterWidgetHostSummary(gatewayId: "gw_win", hostLabel: "XVM-WIN11", unreadCount: 1, activeApprovalCount: 0),
+            ],
+            updatedAt: now
+        )
+        store.saveNotificationCenterSummary(summary)
+        let loaded = store.loadNotificationCenterSummary()
+        assertEqual(loaded, summary, "notification center widget summary should round-trip cleanly")
+
+        let globalCounts = loaded!.counts(forGatewayId: "", hostLabel: nil)
+        assertEqual(globalCounts.unreadCount, 3, "empty gatewayId should return global unreadCount")
+        assertEqual(globalCounts.activeApprovalCount, 1, "empty gatewayId should return global activeApprovalCount")
+
+        let winCounts = loaded!.counts(forGatewayId: "gw_win", hostLabel: "XVM-WIN11")
+        assertEqual(winCounts.unreadCount, 1, "pinned gatewayId should return host-scoped unreadCount")
+        assertEqual(winCounts.activeApprovalCount, 0, "pinned gatewayId should return host-scoped approvalCount")
+
+        let labelFallback = loaded!.counts(forGatewayId: "gw_other", hostLabel: "xvm-win11")
+        assertEqual(labelFallback.unreadCount, 1, "case-insensitive hostLabel fallback should match when gatewayId differs")
+
+        let missingHost = loaded!.counts(forGatewayId: "gw_none", hostLabel: "Offline")
+        assertEqual(missingHost.unreadCount, 0, "unknown host should report 0 unread")
+
+        let sameCountsLater = NotificationCenterWidgetSummary(
+            totalCount: 5,
+            unreadCount: 3,
+            activeApprovalCount: 1,
+            byHost: summary.byHost,
+            updatedAt: now.addingTimeInterval(60)
+        )
+        assertTrue(summary.hasSameCounts(as: sameCountsLater), "hasSameCounts should ignore updatedAt changes")
+
+        let rawFile = try! String(contentsOf: dir.appendingPathComponent(QuotaWidgetConstants.notificationCenterSummaryFileName), encoding: .utf8)
+        assertTrue(!rawFile.contains("deviceToken") && !rawFile.contains("e2eeKey"), "notification summary JSON must never contain secrets")
+
+        store.clearAll()
+        assertNil(store.loadNotificationCenterSummary(), "clearAll must remove mirrored notification center summary")
     }
 }
 
