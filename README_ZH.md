@@ -7,9 +7,9 @@
 
 **离开电脑，也能用手机接着处理 Antigravity 的任务。**
 
-Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity 开源伴侣。用手机查看代码改动，在锁屏或 Apple Watch 上审批命令，也能通过小组件查看 5 小时和每周额度。
+Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity（反重力 IDE）开源免费全端伴侣，可替代官方网页 Remote Control，原生支持 iOS（App Store）/ iPadOS / Apple Watch / Android（Google Play & 签名 APK）/ Web。用手机查看代码改动，在锁屏或 Apple Watch 上审批命令，也能通过小组件查看 5 小时和每周额度。
 
-**iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
+**iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
 [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / 正式版 v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/zh.html)
 

@@ -7,9 +7,9 @@
 
 **Keep working with Antigravity when you step away from your desk.**
 
-Multigravity is an independent, MIT-licensed companion for Google Antigravity. Review changes on your phone, approve commands from the Lock Screen or Apple Watch, and check your five-hour and weekly quotas in a widget.
+Multigravity is an independent, MIT-licensed native companion for Google Antigravity across iOS (App Store), iPadOS, Apple Watch, Android (Google Play & APK), and Web — a local-first alternative to the official web Remote Control. Review changes on your phone, approve commands from the Lock Screen or Apple Watch, and check your five-hour and weekly quotas in a widget.
 
-**iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
+**iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
 [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Stable v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/)
 
