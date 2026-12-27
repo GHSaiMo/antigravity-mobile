@@ -11,6 +11,7 @@ public enum GatewayFeature {
     public static let subagents = "subagents"
     public static let mcp = "mcp"
     public static let voiceCall = "voice_call"
+    public static let remotes = "remotes"
 }
 
 /// 升级自检结果（/gateway/status 的 compat 字段）。

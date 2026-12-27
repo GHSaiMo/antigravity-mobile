@@ -1086,3 +1086,105 @@ func TestPhase4RemotesLegacyObjectFallback(t *testing.T) {
 	}
 	t.Fatalf("legacy connect job did not complete")
 }
+
+func TestPhase4RemotesGracefulFallbackWhenRemotingRemoved(t *testing.T) {
+	testutil.TempHome(t)
+
+	var listCalls int
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.remoting.RemotingService/ListRemotes":
+			listCalls++
+			http.NotFound(w, r) // simulates Antigravity 2.43+ ServeMux plain 404
+		case "/exa.remoting.RemotingService/ListConnectedRemotes":
+			http.NotFound(w, r)
+		case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"local: ListEnvironments: unimplemented"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer p.cancelAllRemoteJobs()
+
+	// 1. First GET /gateway/remotes detects 404 and returns 200 with unsupported:true + marks compat unavailable.
+	rec := httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 graceful degradation on 404 RemotingService, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK          bool                     `json:"ok"`
+		Supported   bool                     `json:"supported"`
+		Unsupported bool                     `json:"unsupported"`
+		Remotes     []map[string]interface{} `json:"remotes"`
+		Connected   []map[string]interface{} `json:"connected"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode resp: %v", err)
+	}
+	if !resp.OK || resp.Supported || !resp.Unsupported || len(resp.Remotes) != 0 || len(resp.Connected) != 0 {
+		t.Fatalf("unexpected graceful response: %+v", resp)
+	}
+	if !p.isRemotesUnavailable() {
+		t.Fatalf("expected proxy compat to mark remotes unavailable")
+	}
+	if listCalls != 1 {
+		t.Fatalf("expected 1 upstream ListRemotes call, got %d", listCalls)
+	}
+
+	// 2. Subsequent GET /gateway/remotes short-circuits without hitting upstream again.
+	rec2 := httptest.NewRecorder()
+	p.HandleRemotes(rec2, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	if rec2.Code != http.StatusOK || listCalls != 1 {
+		t.Fatalf("expected cached unsupported short-circuit without upstream call, code=%d listCalls=%d body=%s", rec2.Code, listCalls, rec2.Body.String())
+	}
+
+	// 3. Mutation endpoints return localized HTTP 501 instead of raw 404 page not found.
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/gateway/remotes/save", `{"name":"box","host":"10.0.0.5"}`},
+		{"/gateway/remotes/connect", `{"name":"box","host":"10.0.0.5"}`},
+		{"/gateway/remotes/disconnect", `{"remoteId":"rid-1"}`},
+		{"/gateway/remotes/delete", `{"remoteId":"rid-1"}`},
+		{"/gateway/remotes/prompt", `{"remoteId":"rid-1","response":"yes"}`},
+	} {
+		reqEn := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		reqEn.Header.Set("Accept-Language", "en-US")
+		rEn := httptest.NewRecorder()
+		p.HandleRemotes(rEn, reqEn)
+		if rEn.Code != http.StatusNotImplemented || !strings.Contains(rEn.Body.String(), "mgy hub") || strings.Contains(rEn.Body.String(), "404 page not found") {
+			t.Fatalf("%s (en) expected localized 501, got %d %s", tc.path, rEn.Code, rEn.Body.String())
+		}
+
+		reqZh := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		reqZh.Header.Set("Accept-Language", "zh-CN")
+		rZh := httptest.NewRecorder()
+		p.HandleRemotes(rZh, reqZh)
+		if rZh.Code != http.StatusNotImplemented || !strings.Contains(rZh.Body.String(), "mgy hub") || !strings.Contains(rZh.Body.String(), "Antigravity") {
+			t.Fatalf("%s (zh) expected localized 501, got %d %s", tc.path, rZh.Code, rZh.Body.String())
+		}
+	}
+
+	// 4. Validation errors (400) still take precedence over 501 when payload is missing required fields.
+	recBad := httptest.NewRecorder()
+	p.HandleRemotes(recBad, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{}`)))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty connect payload even when remotes unavailable, got %d %s", recBad.Code, recBad.Body.String())
+	}
+
+	// 5. Domain ConnectRPC code="not_found" on an older server must NOT be misclassified as service removed.
+	pDomain, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":"not_found","message":"remote rid-missing not found"}`))
+	})
+	recDom := httptest.NewRecorder()
+	pDomain.HandleRemotes(recDom, httptest.NewRequest(http.MethodPost, "/gateway/remotes/disconnect", strings.NewReader(`{"remoteId":"rid-missing"}`)))
+	if recDom.Code != http.StatusNotFound || pDomain.isRemotesUnavailable() {
+		t.Fatalf("expected domain not_found to stay 404 without marking remotes unavailable, code=%d unavail=%v body=%s", recDom.Code, pDomain.isRemotesUnavailable(), recDom.Body.String())
+	}
+}

@@ -1236,6 +1236,14 @@
     // --- 5. RemotingService SSH Hosts (Embedded inside #sheet-new) ---
     async renderRemoteSshSection(container) {
       if (!container) return;
+      const remotesFeatureId = (typeof GATEWAY_FEATURE !== "undefined" && GATEWAY_FEATURE.REMOTES) || "remotes";
+      const remotesAvail = typeof isFeatureAvailable !== "function" || isFeatureAvailable(remotesFeatureId);
+      if (!remotesAvail) {
+        this._sshRenderSeq = (this._sshRenderSeq || 0) + 1;
+        container.innerHTML = "";
+        this.renderCloudRemoteExtras(container);
+        return;
+      }
       container.innerHTML = `
         <div class="p4-ssh-section">
           <div class="p3-section-header">
@@ -1322,9 +1330,23 @@
         const res = await fetch("/gateway/remotes");
         const data = await res.json().catch(() => ({}));
         if (sshSeq !== this._sshRenderSeq || !listEl || listEl.isConnected === false) return;
+        if (res.ok && (data.unsupported === true || data.supported === false)) {
+          if (typeof markFeatureUnavailable === "function") {
+            markFeatureUnavailable(remotesFeatureId);
+          }
+          const secEl = container.querySelector?.(".p4-ssh-section");
+          if (secEl && typeof secEl.remove === "function") {
+            secEl.remove();
+          } else {
+            container.innerHTML = "";
+          }
+          this.renderCloudRemoteExtras(container);
+          return;
+        }
         if (!res.ok || data.ok === false) {
           const msg = data.error || `HTTP ${res.status}`;
           listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
+          this.renderCloudRemoteExtras(container);
           return;
         }
         if (data.connectedError) {
@@ -1340,6 +1362,7 @@
         });
         if (!remotes.length) {
           listEl.innerHTML = `<div class="p3-empty">${_esc(_t("暂未配置 SSH 远端主机"))}</div>`;
+          this.renderCloudRemoteExtras(container);
           return;
         }
         listEl.innerHTML = remotes.map((rm, idx) => {
@@ -1567,7 +1590,9 @@
             promptOpen = true;
             let ans = null;
             try {
-              ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", { inputType: "password" });
+              ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", {
+                inputType: job.prompt?.isSecret === false ? "text" : "password",
+              });
             } finally {
               promptOpen = false;
             }

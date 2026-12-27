@@ -80,4 +80,19 @@ class GatewayCompatTest {
         assertFalse(GatewayCompatStore.state.value.isIncompatible)
         assertEquals(listOf(GatewayFeature.VOICE_CALL), GatewayCompatStore.state.value.unavailable)
     }
+
+    @Test
+    fun parsesAndMarksRemotesUnavailableWithoutAffectingOtherFeatures() {
+        val body = """{"status":"connected","compat":{"version":"2.43.1","checked":true,"coreOk":true,"unavailable":["remotes"]}}"""
+        val c = GatewayCompat.fromStatusJson(body)
+        assertFalse(c.isAvailable(GatewayFeature.REMOTES))
+        assertTrue(c.isAvailable(GatewayFeature.SEARCH))
+        assertFalse(c.isIncompatible)
+
+        GatewayCompatStore.resetForTest()
+        assertTrue(GatewayCompatStore.isAvailable(GatewayFeature.REMOTES))
+        GatewayCompatStore.markUnavailable(GatewayFeature.REMOTES)
+        assertFalse(GatewayCompatStore.isAvailable(GatewayFeature.REMOTES))
+        assertTrue(GatewayCompatStore.isAvailable(GatewayFeature.SEARCH))
+    }
 }

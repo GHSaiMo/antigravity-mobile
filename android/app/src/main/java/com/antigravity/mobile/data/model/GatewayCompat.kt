@@ -22,6 +22,7 @@ object GatewayFeature {
     const val SUBAGENTS = "subagents"
     const val MCP = "mcp"
     const val VOICE_CALL = "voice_call"
+    const val REMOTES = "remotes"
 }
 
 /**

@@ -349,6 +349,8 @@ data class EnvironmentItem(
 @Serializable
 data class RemotesListResponse(
     val ok: Boolean = false,
+    val supported: Boolean? = null,
+    val unsupported: Boolean? = null,
     val remotes: List<RemoteHostDescriptor> = emptyList(),
     val connected: List<RemoteHostDescriptor> = emptyList(),
     val environments: List<EnvironmentItem> = emptyList(),

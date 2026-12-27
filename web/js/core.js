@@ -2066,6 +2066,7 @@ const GATEWAY_FEATURE = {
   SLASH: "slash",
   SUBAGENTS: "subagents",
   VOICE_CALL: "voice_call",
+  REMOTES: "remotes",
 };
 
 let gatewayCompat = { version: "", checked: false, coreOk: true, unavailable: [], cloudConversations: false, cloudBackend: "" };

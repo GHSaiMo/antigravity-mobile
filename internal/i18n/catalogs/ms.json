@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "Konfigurasi hos jauh tiada",
   "proxy.phase4_browser_remote.missing_remoteid": "remoteId tiada",
   "proxy.phase4_browser_remote.missing_sessionid": "sessionId tiada",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Versi Antigravity ini tidak lagi menyediakan API SSH Remoting terbina dalam; untuk mengakses hos Linux jauh, jalankan mgy pada mesin jauh dan sambungkan melalui mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "Sambungan SSH gagal",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "Pautan pengesahan tidak tersedia. Sila cuba lagi.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "Pautan pengesahan tidak tersedia. Sila cuba lagi.",

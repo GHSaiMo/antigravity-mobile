@@ -288,6 +288,8 @@ public struct EnvironmentItem: Codable, Hashable, Sendable, Identifiable {
 
 public struct RemotesListResponse: Codable, Sendable {
     public let ok: Bool?
+    public let supported: Bool?
+    public let unsupported: Bool?
     public let remotes: [RemoteHostDescriptor]?
     public let connected: [RemoteHostDescriptor]?
     public let environments: [EnvironmentItem]?

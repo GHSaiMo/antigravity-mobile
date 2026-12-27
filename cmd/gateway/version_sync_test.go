@@ -34,6 +34,23 @@ func extractAndroidVersionName(src string) (string, bool) {
 	return strings.TrimSpace(m[1]), true
 }
 
+// gatewayAndAndroidVersionsSynced reports whether cmd/gateway/main.go's fallback Version and
+// android/app/build.gradle.kts's versionName are in sync. Exact equality is required except
+// during the store-review submission window where Android/iOS strip the prerelease suffix to
+// stable "X.Y.Z" while the gateway stays on "X.Y.Z-<prerelease>" until the formal vX.Y.Z tag.
+func gatewayAndAndroidVersionsSynced(gwVer, androidVer string) bool {
+	if gwVer == "" || androidVer == "" {
+		return false
+	}
+	if gwVer == androidVer {
+		return true
+	}
+	if strings.Contains(androidVer, "-") {
+		return false
+	}
+	return strings.HasPrefix(gwVer, androidVer+"-")
+}
+
 func TestDefaultVersionIsValidSemVer(t *testing.T) {
 	if !semverFallbackPattern.MatchString(Version) {
 		t.Fatalf("cmd/gateway/main.go Version = %q, want valid SemVer without leading 'v' (e.g. 1.3.6 or 1.3.6-beta.2)", Version)
@@ -81,7 +98,7 @@ func TestGatewayDefaultVersionMatchesAndroidVersionName(t *testing.T) {
 	if !ok {
 		t.Fatalf("could not parse versionName from %s", gradlePath)
 	}
-	if gwVer != androidVer {
+	if !gatewayAndAndroidVersionsSynced(gwVer, androidVer) {
 		t.Fatalf("cmd/gateway/main.go default Version (%q) is out of sync with android/app/build.gradle.kts versionName (%q); update both together on release bumps", gwVer, androidVer)
 	}
 }
@@ -165,6 +182,31 @@ func TestVersionSyncParsers(t *testing.T) {
 				got, ok := extractAndroidVersionName(tc.src)
 				if ok != tc.ok || got != tc.want {
 					t.Fatalf("extractAndroidVersionName() = (%q, %v), want (%q, %v)", got, ok, tc.want, tc.ok)
+				}
+			})
+		}
+	})
+
+	t.Run("gatewayAndAndroidVersionsSynced", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			gwVer      string
+			androidVer string
+			want       bool
+		}{
+			{"exact stable match", "1.4.0", "1.4.0", true},
+			{"exact prerelease match", "1.4.0-beta.5", "1.4.0-beta.5", true},
+			{"store submission window same base", "1.4.0-beta.5", "1.4.0", true},
+			{"different minor", "1.3.9", "1.4.0", false},
+			{"stale prerelease of older minor", "1.3.9-beta.5", "1.4.0", false},
+			{"mismatched prerelease number", "1.4.0-beta.4", "1.4.0-beta.5", false},
+			{"android lagging behind stable gateway", "1.4.0", "1.4.0-beta.5", false},
+			{"empty", "", "1.4.0", false},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := gatewayAndAndroidVersionsSynced(tc.gwVer, tc.androidVer); got != tc.want {
+					t.Fatalf("gatewayAndAndroidVersionsSynced(%q, %q) = %v, want %v", tc.gwVer, tc.androidVer, got, tc.want)
 				}
 			})
 		}

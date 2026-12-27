@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "Thiếu cấu hình máy chủ từ xa",
   "proxy.phase4_browser_remote.missing_remoteid": "Thiếu remoteId",
   "proxy.phase4_browser_remote.missing_sessionid": "Thiếu sessionId",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Phiên bản Antigravity này không còn cung cấp API SSH Remoting tích hợp; để truy cập máy chủ Linux từ xa, hãy chạy mgy trên máy đó và kết nối qua mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "Kết nối SSH thất bại",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "Liên kết ủy quyền không khả dụng. Vui lòng thử lại.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "Liên kết ủy quyền không khả dụng. Vui lòng thử lại.",
