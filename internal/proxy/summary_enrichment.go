@@ -139,7 +139,7 @@ func (s *SummaryEnrichmentStore) resolvePathLocked() string {
 	return filepath.Join(config.GetDataDir(), "summary_enrichment.json")
 }
 
-const summaryEnrichmentDiskVersion = 2
+const summaryEnrichmentDiskVersion = 3
 
 func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
 	entries := make(map[string]SummaryEnrichment)
@@ -157,7 +157,15 @@ func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
 		}
 		// Schema v2 invalidated legacy non-side-question BranchOrigin entries that may have pointed
 		// at deleted ephemeral SIDE_QUESTION parents or stored a positive forkStepIndex.
-		if snap.Version < summaryEnrichmentDiskVersion && entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion {
+		if snap.Version < 2 && entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion {
+			continue
+		}
+		// Schema v3 invalidated v2 standalone classifications not backed by fork_lineage.json so
+		// historical-step forkFrom /btw side questions (whose upstream fork_notice points directly
+		// to a CASCADE parent) are re-parsed instead of staying stuck as standalonePromoted=true.
+		if snap.Version < summaryEnrichmentDiskVersion &&
+			(entry.StandalonePromoted || (entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion)) &&
+			!isTrackedStandaloneFork(cid) {
 			continue
 		}
 		// Never retain a stale side-question BranchOrigin for a cascade already persisted in fork_lineage.json.
@@ -630,6 +638,7 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	nextStandalone := next.StandalonePromoted || (next.BranchOrigin != nil && !next.BranchOrigin.IsSideQuestion)
 	prevStandalone := existed && (prev.StandalonePromoted || (prev.BranchOrigin != nil && !prev.BranchOrigin.IsSideQuestion))
 	becameStandalone := nextStandalone && !prevStandalone
+	standaloneChanged := becameStandalone || (existed && nextStandalone != prevStandalone)
 
 	var listChanged bool
 	if existed {
@@ -637,7 +646,7 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	} else {
 		listChanged = next.hasListVisibleSignal(wasUntitled)
 	}
-	if becameStandalone {
+	if standaloneChanged {
 		listChanged = true
 	}
 	// Cloud summaries omit stepCount from upstream JetboxSubscribeToSummaries; once we backfill
@@ -646,7 +655,7 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 		listChanged = true
 	}
 
-	if existed && !listChanged && !becameStandalone &&
+	if existed && !listChanged && !standaloneChanged &&
 		prev.StepCount == next.StepCount &&
 		prev.LastModifiedTime == next.LastModifiedTime &&
 		prev.RawStatus == next.RawStatus {
@@ -665,21 +674,21 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	}
 	s.entries[cid] = next
 	statusChanged := existed && !areEquivalentIdleStatuses(prev.RawStatus, next.RawStatus)
-	if !existed || listChanged || becameStandalone || statusChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
+	if !existed || listChanged || standaloneChanged || statusChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
 		s.version++
 		// Steady-state RUNNING step/timestamp churn with no list-visible signal change expires
 		// after summaryEnrichmentRunningTTL anyway and is never valid across restarts; keep it
 		// in RAM without thrashing full-snapshot disk writes of summary_enrichment.json.
-		transientRunningOnly := existed && !listChanged && !becameStandalone &&
+		transientRunningOnly := existed && !listChanged && !standaloneChanged &&
 			prev.RawStatus == "CASCADE_RUN_STATUS_RUNNING" &&
 			next.RawStatus == "CASCADE_RUN_STATUS_RUNNING"
 		if !transientRunningOnly {
 			s.diskVersion++
-			s.scheduleFlushWithUrgencyLocked(listChanged || becameStandalone || !existed)
+			s.scheduleFlushWithUrgencyLocked(listChanged || standaloneChanged || !existed)
 		}
 	}
 	s.mu.Unlock()
-	if becameStandalone {
+	if standaloneChanged {
 		invalidateRawSummaryParsedCache(cid)
 	}
 	return listChanged
