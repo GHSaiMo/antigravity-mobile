@@ -46,10 +46,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "▶ [1/9] ShareExtension regression tests"
+echo "▶ [1/10] ShareExtension regression tests"
 bash scripts/test-ios-share-extension.sh
 
-echo "▶ [2/9] Chat message window and entry scroll regression tests"
+echo "▶ [2/10] Chat message window and entry scroll regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Views/ChatMessageWindow.swift \
   ios/Tests/ChatMessageWindowTests.swift \
@@ -61,21 +61,21 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/chat-scroll-tests"
 "$TMP_DIR/chat-scroll-tests"
 
-echo "▶ [3/9] BalancedTextConcat regression tests"
+echo "▶ [3/10] BalancedTextConcat regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Views/BalancedTextConcat.swift \
   ios/Tests/BalancedTextConcatTests.swift \
   -o "$TMP_DIR/balanced-text-concat-tests"
 "$TMP_DIR/balanced-text-concat-tests"
 
-echo "▶ [4/9] PushPermissionSyncPolicy regression tests"
+echo "▶ [4/10] PushPermissionSyncPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/PushPermissionSyncPolicy.swift \
   ios/Tests/PushPermissionSyncPolicyTests.swift \
   -o "$TMP_DIR/push-permission-sync-policy-tests"
 "$TMP_DIR/push-permission-sync-policy-tests"
 
-echo "▶ [5/9] LiveActivityZombieGuard regression tests"
+echo "▶ [5/10] LiveActivityZombieGuard regression tests"
 swiftc -parse-as-library \
   ios/ActivityExtension/LiveActivityStalePolicy.swift \
   ios/Multigravity/Services/LiveActivityUploadPolicy.swift \
@@ -84,35 +84,42 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/live-activity-zombie-tests"
 "$TMP_DIR/live-activity-zombie-tests"
 
-echo "▶ [6/9] AudioInputSessionPolicy regression tests"
+echo "▶ [6/10] AudioInputSessionPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/AudioInputSessionPolicy.swift \
   ios/Tests/AudioInputSessionPolicyTests.swift \
   -o "$TMP_DIR/audio-input-session-policy-tests"
 "$TMP_DIR/audio-input-session-policy-tests"
 
-echo "▶ [7/9] DuoNotificationCenterPolicy regression tests"
+echo "▶ [7/10] DuoNotificationCenterPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/DuoNotificationCenterPolicy.swift \
   ios/Tests/DuoNotificationCenterPolicyTests.swift \
   -o "$TMP_DIR/duo-notification-center-policy-tests"
 "$TMP_DIR/duo-notification-center-policy-tests"
 
-echo "▶ [8/9] ConversationDeleteCascadePolicy regression tests"
+echo "▶ [8/10] ConversationDeleteCascadePolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/ConversationDeleteCascadePolicy.swift \
   ios/Tests/ConversationDeleteCascadePolicyTests.swift \
   -o "$TMP_DIR/conversation-delete-cascade-policy-tests"
 "$TMP_DIR/conversation-delete-cascade-policy-tests"
 
+echo "▶ [9/10] ConversationNavigatorScrollPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/ConversationNavigatorScrollPolicy.swift \
+  ios/Tests/ConversationNavigatorScrollPolicyTests.swift \
+  -o "$TMP_DIR/conversation-navigator-scroll-policy-tests"
+"$TMP_DIR/conversation-navigator-scroll-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 8 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 9 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [9/9] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [10/10] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -121,7 +128,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [9/9] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [10/10] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -131,4 +138,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (8 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (9 regression suites + unsigned xcodebuild, zero DerivedData retained)."
