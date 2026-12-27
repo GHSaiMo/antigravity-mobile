@@ -959,9 +959,80 @@ function attachConversationCardInteractions() {
 
 let pendingDeleteCascadeId = null;
 
+function computeDeleteCascadeImpact(targetId, trajectories) {
+  const rootId = typeof targetId === "string" ? targetId.trim() : "";
+  if (!rootId || !trajectories || typeof trajectories !== "object") {
+    return { descendantIds: [], totalCount: 0, runningCount: 0, hasSideBranches: false };
+  }
+  const childrenByParent = new Map();
+  for (const [cid, item] of Object.entries(trajectories)) {
+    if (!item || item.isSideQuestion !== true) continue;
+    const nodeId = typeof cid === "string" ? cid.trim() : "";
+    if (!nodeId || nodeId === rootId) continue;
+    const parentId = typeof item.branchParentId === "string" ? item.branchParentId.trim() : "";
+    if (!parentId) continue;
+    let bucket = childrenByParent.get(parentId);
+    if (!bucket) {
+      bucket = [];
+      childrenByParent.set(parentId, bucket);
+    }
+    bucket.push({ id: nodeId, item });
+  }
+  if (!childrenByParent.has(rootId)) {
+    return { descendantIds: [], totalCount: 0, runningCount: 0, hasSideBranches: false };
+  }
+  const visited = new Set([rootId]);
+  const queue = [rootId];
+  const descendantIds = [];
+  let runningCount = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const children = childrenByParent.get(queue[i]);
+    if (!children) continue;
+    for (const child of children) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      descendantIds.push(child.id);
+      const st = child.item.status || "";
+      const rs = child.item.resolvedStatus || "";
+      if (child.item.isWorking === true || st === "CASCADE_RUN_STATUS_RUNNING" || rs === "RUNNING") {
+        runningCount += 1;
+      }
+      queue.push(child.id);
+    }
+  }
+  return {
+    descendantIds,
+    totalCount: descendantIds.length,
+    runningCount,
+    hasSideBranches: descendantIds.length > 0,
+  };
+}
+
+function formatDeleteCascadeSubtitle(impact) {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  if (!impact || !impact.hasSideBranches) {
+    return tr("此操作将永久删除会话记录且无法撤销。");
+  }
+  if (impact.runningCount > 0) {
+    if (impact.totalCount === 1) {
+      return tr("该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。");
+    }
+    return tr(`该会话下有 ${impact.totalCount} 个 /btw 旁路分支（含 ${impact.runningCount} 个运行中）将被一并永久删除，且无法撤销。`);
+  }
+  if (impact.totalCount === 1) {
+    return tr("该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。");
+  }
+  return tr(`该会话下有 ${impact.totalCount} 个 /btw 旁路分支将被一并永久删除，且无法撤销。`);
+}
+
 function openDeleteActionSheet(id) {
   pendingDeleteCascadeId = id;
   const sheet = document.getElementById("actionsheet-delete");
+  const subtitleEl = document.getElementById("actionsheet-delete-subtitle");
+  if (subtitleEl) {
+    const impact = computeDeleteCascadeImpact(id, typeof currentTrajectories !== "undefined" ? currentTrajectories : null);
+    subtitleEl.textContent = formatDeleteCascadeSubtitle(impact);
+  }
   if (sheet) sheet.classList.remove("hidden");
 }
 
@@ -1091,6 +1162,10 @@ async function toggleArchiveConversation(id, archived) {
 function closeDeleteActionSheet() {
   pendingDeleteCascadeId = null;
   const sheet = document.getElementById("actionsheet-delete");
+  const subtitleEl = document.getElementById("actionsheet-delete-subtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = formatDeleteCascadeSubtitle(null);
+  }
   if (sheet) sheet.classList.add("hidden");
 }
 
@@ -1098,24 +1173,28 @@ async function confirmDeleteConversation() {
   const id = pendingDeleteCascadeId;
   closeDeleteActionSheet();
   if (!id) return;
-  if (lastReturnedCascadeId === id) {
+  const impact = computeDeleteCascadeImpact(id, currentTrajectories || {});
+  const removedIds = [id, ...impact.descendantIds];
+  if (removedIds.includes(lastReturnedCascadeId)) {
     lastReturnedCascadeId = "";
     syncReturnedConversationCard();
   }
 
-  const safeIdSel = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : escapeHtml(id);
-  const wrapper = document.querySelector(`.conv-card-wrapper[data-id="${safeIdSel}"]`);
-  if (wrapper) {
-    wrapper.classList.add("deleting");
-    setTimeout(() => wrapper.remove(), 280);
-  }
+  for (const rid of removedIds) {
+    const safeIdSel = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(rid) : escapeHtml(rid);
+    const wrapper = document.querySelector(`.conv-card-wrapper[data-id="${safeIdSel}"]`);
+    if (wrapper) {
+      wrapper.classList.add("deleting");
+      setTimeout(() => wrapper.remove(), 280);
+    }
 
-  delete currentTrajectories[id];
-  delete sessionStepsCache[id];
-  PersistentStepsCache.delete(id);
-  const lruIdx = sessionStepsLRU.indexOf(id);
-  if (lruIdx !== -1) sessionStepsLRU.splice(lruIdx, 1);
-  DraftManager.clear(id);
+    delete currentTrajectories[rid];
+    delete sessionStepsCache[rid];
+    PersistentStepsCache.delete(rid);
+    const lruIdx = sessionStepsLRU.indexOf(rid);
+    if (lruIdx !== -1) sessionStepsLRU.splice(lruIdx, 1);
+    DraftManager.clear(rid);
+  }
 
   try {
     await rpc("DeleteCascadeTrajectory", { cascadeId: id });

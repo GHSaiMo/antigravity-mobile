@@ -832,7 +832,11 @@ extension ConversationListView {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button {
                                 UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                                presentRowConfirmation(.delete(item), delay: 0.12)
+                                let impact = viewModel.deleteCascadeImpact(for: item)
+                                presentRowConfirmation(
+                                    .delete(item, sideBranchCount: impact.totalCount, runningSideBranchCount: impact.runningCount),
+                                    delay: 0.12
+                                )
                             } label: {
                                 Image(uiImage: Self.trashActionImage)
                             }
@@ -1307,8 +1311,11 @@ extension ConversationListView {
                 viewModel.toggleArchive(item: target)
             },
             onDelete: { target in
-                if lastReturnedConversationID == target.id { lastReturnedConversationID = nil }
-                if navigationPath.last?.id == target.id {
+                let removedIds = Set([target.id] + viewModel.deleteCascadeImpact(for: target).descendantIds)
+                if let returnedId = lastReturnedConversationID, removedIds.contains(returnedId) {
+                    lastReturnedConversationID = nil
+                }
+                if let activeId = navigationPath.last?.id, removedIds.contains(activeId) {
                     suppressNextReturnedHighlight = true
                     clearNavigationPathSafely()
                 }

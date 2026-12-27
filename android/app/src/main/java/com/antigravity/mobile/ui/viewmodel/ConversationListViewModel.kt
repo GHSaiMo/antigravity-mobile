@@ -769,6 +769,9 @@ class ConversationListViewModel(
     fun setConversationUnread(cascadeId: String, unread: Boolean) = setConversationUnreadImpl(cascadeId, unread)
 
 
+    fun deleteCascadeImpact(cascadeId: String): ConversationDeleteCascadeImpact = deleteCascadeImpactImpl(cascadeId)
+
+
     fun deleteConversation(cascadeId: String) = deleteConversationImpl(cascadeId)
 
 

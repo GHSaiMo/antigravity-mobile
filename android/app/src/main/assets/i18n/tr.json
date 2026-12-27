@@ -3814,5 +3814,9 @@
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Satır başına karakter sayısı ile okuma konforunu dengeler; metin ve kod bloklarını orantılı ölçekler.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Hassas adımlar**: `100%` ile `115%` arasında yumuşak geçiş yaparak aşırı satır kırılımını önler.",
   "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Senkron kod**: Eş aralıklı yazı tipi orantılı ölçeklenir; günlükler ve Diff görünümleri net kalır.",
-  "冷却中": "Beklemede"
+  "冷却中": "Beklemede",
+  "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "Bu sohbete bağlı 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır.",
+  "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "Bu sohbete bağlı çalışan 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır.",
+  "该会话下有 %d 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "Bu sohbete bağlı %d /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır.",
+  "该会话下有 %1$d 个 /btw 旁路分支（含 %2$d 个运行中）将被一并永久删除，且无法撤销。": "Bu sohbete bağlı %1$d /btw yan soru dalı (%2$d tanesi çalışıyor) da kalıcı olarak silinecek ve geri alınamayacaktır."
 }

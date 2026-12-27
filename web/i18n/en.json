@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Failed to close terminal",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 /btw side branch under this conversation will also be permanently deleted and cannot be undone.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 running /btw side branch under this conversation will also be permanently deleted and cannot be undone."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1h $2m"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "$1 /btw side branches under this conversation will also be permanently deleted and cannot be undone."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "$1 /btw side branches ($2 running) under this conversation will also be permanently deleted and cannot be undone."
     ]
   ]
 }

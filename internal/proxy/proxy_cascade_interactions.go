@@ -348,7 +348,9 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 	// S3 fix: only set the in-memory tombstone pre-emptively (so stream/list filters
 	// hide the cascade immediately). File deletion is deferred to the success branch
 	// below — doing it here would permanently destroy local files if upstream rejects.
+	var cascadeSideIDs []string
 	if isSafeCascadeID {
+		cascadeSideIDs = p.collectDescendantSideQuestionIDs(reqData.CascadeID)
 		RecordDeletedCascade(reqData.CascadeID)
 	}
 
@@ -391,33 +393,49 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			if rawSummary, ok := p.lookupCachedSummaryRaw(reqData.CascadeID); ok {
 				defaultProjectActivity.RecordRawSummary(reqData.CascadeID, rawSummary)
 			}
-			RecordDeletedCascade(reqData.CascadeID)
-			p.liveTextTranslator.PurgeCascade(reqData.CascadeID)
-			ClearTrajectoryCache(reqData.CascadeID)
-			ClearCascadeMuted(reqData.CascadeID)
-			ClearCascadeRevertEpoch(reqData.CascadeID)
-			ClearAttentionDismissed(reqData.CascadeID, "all")
-			ClearManagedQueueStateForCascade(reqData.CascadeID)
-			p.OnCascadeDeletedForGuestShare(reqData.CascadeID)
-			p.summariesHub.DeleteEntry(reqData.CascadeID)
+			agDirs := p.antigravityHomeCandidatesFresh()
+			cleanupLocalCascade := func(cid string) {
+				RecordDeletedCascade(cid)
+				p.ClearActiveSideQuestion(cid)
+				defaultSummaryEnrichment.Invalidate(cid)
+				p.liveTextTranslator.PurgeCascade(cid)
+				ClearTrajectoryCache(cid)
+				ClearCascadeMuted(cid)
+				ClearCascadeRevertEpoch(cid)
+				ClearAttentionDismissed(cid, "all")
+				ClearManagedQueueStateForCascade(cid)
+				p.OnCascadeDeletedForGuestShare(cid)
+				p.summariesHub.DeleteEntry(cid)
+				p.MarkDraftDeletedForCascade(cid)
+				cockpit.ArchiveConversationTokens(cid)
+				for _, agDir := range agDirs {
+					annPath := filepath.Join(agDir, "annotations", cid+".pbtxt")
+					_ = os.Remove(annPath)
+
+					convDir := filepath.Join(agDir, "conversations")
+					_ = os.Remove(filepath.Join(convDir, cid+".db"))
+					_ = os.Remove(filepath.Join(convDir, cid+".db-wal"))
+					_ = os.Remove(filepath.Join(convDir, cid+".db-shm"))
+
+					brainDir := filepath.Join(agDir, "brain", cid)
+					_ = os.RemoveAll(brainDir)
+				}
+			}
+			cleanupLocalCascade(reqData.CascadeID)
 			p.invalidateProjectsListCache()
 			p.notifySideQuestionDeleted(reqData.CascadeID)
-			p.MarkDraftDeletedForCascade(reqData.CascadeID)
-			// Clean up local files only after upstream confirms deletion.
-			cockpit.ArchiveConversationTokens(reqData.CascadeID)
-			for _, agDir := range p.antigravityHomeCandidatesFresh() {
-				annPath := filepath.Join(agDir, "annotations", reqData.CascadeID+".pbtxt")
-				_ = os.Remove(annPath)
-
-				convDir := filepath.Join(agDir, "conversations")
-				_ = os.Remove(filepath.Join(convDir, reqData.CascadeID+".db"))
-				_ = os.Remove(filepath.Join(convDir, reqData.CascadeID+".db-wal"))
-				_ = os.Remove(filepath.Join(convDir, reqData.CascadeID+".db-shm"))
-
-				brainDir := filepath.Join(agDir, "brain", reqData.CascadeID)
-				_ = os.RemoveAll(brainDir)
+			for _, sid := range cascadeSideIDs {
+				if isKnownStandaloneCascade(sid) {
+					continue
+				}
+				defaultBtwTracker.remove(sid)
+				cleanupLocalCascade(sid)
 			}
-			slog.Info(fmt.Sprintf("[Proxy] 🗑️ 删除会话: %s", shortCascadeID(reqData.CascadeID)))
+			if len(cascadeSideIDs) > 0 {
+				slog.Info(fmt.Sprintf("[Proxy] 🗑️ 删除会话: %s (连带清理 %d 个旁路)", shortCascadeID(reqData.CascadeID), len(cascadeSideIDs)))
+			} else {
+				slog.Info(fmt.Sprintf("[Proxy] 🗑️ 删除会话: %s", shortCascadeID(reqData.CascadeID)))
+			}
 		}
 	} else if !rec.wroteHeader || rec.statusCode >= 400 {
 		// Upstream rejected deletion or aborted before writing headers; release tombstone so cascade reappears.

@@ -3814,5 +3814,9 @@
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Equilibra caracteres por linha e conforto visual, ajustando texto e blocos de código proporcionalmente.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Passos finos**: Ajuste suave entre `100%` e `115%`, evitando quebras de linha excessivas.",
   "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Código sincronizado**: Fonte monoespaçada escala em proporção, mantendo logs e diffs nítidos.",
-  "冷却中": "Em pausa"
+  "冷却中": "Em pausa",
+  "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 ramificação paralela /btw desta conversa também será excluída permanentemente e não poderá ser desfeita.",
+  "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 ramificação paralela /btw em execução desta conversa também será excluída permanentemente e não poderá ser desfeita.",
+  "该会话下有 %d 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "%d ramificações paralelas /btw desta conversa também serão excluídas permanentemente e não poderão ser desfeitas.",
+  "该会话下有 %1$d 个 /btw 旁路分支（含 %2$d 个运行中）将被一并永久删除，且无法撤销。": "%1$d ramificações paralelas /btw (%2$d em execução) desta conversa também serão excluídas permanentemente e não poderão ser desfeitas."
 }

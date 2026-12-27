@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Nie udało się zamknąć terminala",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 wątek poboczny /btw tej rozmowy również zostanie trwale usunięty bez możliwości cofnięcia.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 aktywny wątek poboczny /btw tej rozmowy również zostanie trwale usunięty bez możliwości cofnięcia."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1g $2min"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "Wątki poboczne /btw ($1) tej rozmowy również zostaną trwale usunięte bez możliwości cofnięcia."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "Wątki poboczne /btw ($1, w toku: $2) tej rozmowy również zostaną trwale usunięte bez możliwości cofnięcia."
     ]
   ]
 }

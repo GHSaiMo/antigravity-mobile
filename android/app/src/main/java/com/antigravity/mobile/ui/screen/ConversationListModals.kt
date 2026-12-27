@@ -120,6 +120,7 @@ import com.antigravity.mobile.ui.viewmodel.StatusQuickFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilterOption
 import com.antigravity.mobile.ui.viewmodel.WorkspaceSection
+import com.antigravity.mobile.ui.viewmodel.formatConversationDeleteConfirmBody
 
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
@@ -1141,10 +1142,17 @@ internal fun ConversationListModalHost.ConversationListModals() {
 
     // Delete Confirmation Dialog
     deletingItem?.let { item ->
+        val deleteImpact = viewModel.deleteCascadeImpact(item.id)
+        val deleteMessage = formatConversationDeleteConfirmBody(deleteImpact)
         AlertDialog(
             onDismissRequest = { deletingItem = null },
             title = { Text("确认删除此会话吗？".loc, color = colors.textPrimary, fontWeight = FontWeight.Bold) },
-            text = { Text("此操作将永久删除会话记录且无法撤销。".loc, color = colors.textSecondary) },
+            text = {
+                Text(
+                    deleteMessage,
+                    color = if (deleteImpact.hasSideBranches) colors.textPrimary else colors.textSecondary
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {

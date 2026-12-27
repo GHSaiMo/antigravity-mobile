@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Impossibile chiudere il terminale",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "Anche 1 ramo laterale /btw di questa conversazione verrà eliminato definitivamente senza possibilità di annullamento.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "Anche 1 ramo laterale /btw in esecuzione di questa conversazione verrà eliminato definitivamente senza possibilità di annullamento."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1h $2m"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "Anche $1 rami laterali /btw di questa conversazione verranno eliminati definitivamente senza possibilità di annullamento."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "Anche $1 rami laterali /btw ($2 in esecuzione) di questa conversazione verranno eliminati definitivamente senza possibilità di annullamento."
     ]
   ]
 }

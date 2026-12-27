@@ -3814,5 +3814,9 @@
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Mengimbangi bilangan aksara setiap baris dan keselesaan bacaan, melaraskan teks dan blok kod secara berkadar.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Langkah halus**: Laras dengan lancar antara `100%` dan `115%` tanpa pembalutan baris terlalu padat.",
   "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas.",
-  "冷却中": "Tempoh rehat"
+  "冷却中": "Tempoh rehat",
+  "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 cabang sisi /btw di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal.",
+  "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 cabang sisi /btw yang sedang berjalan di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal.",
+  "该会话下有 %d 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "%d cabang sisi /btw di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal.",
+  "该会话下有 %1$d 个 /btw 旁路分支（含 %2$d 个运行中）将被一并永久删除，且无法撤销。": "%1$d cabang sisi /btw (%2$d sedang berjalan) di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal."
 }
