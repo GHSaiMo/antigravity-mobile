@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=40"></script>
+  <script src="/js/boot.js?v=41"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=144" />
+  <link rel="stylesheet" href="/style.css?v=145" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -350,6 +350,34 @@
         <!-- 运行中的子代理（js/subagents.js）：结束或关停后自动收起 -->
         <div id="subagents-card" class="subagents-card hidden"></div>
 
+        <!-- Floating Scheduled Prompts Card (Stationary Bottom Header — expands upward so toggle stays fixed) -->
+        <div id="scheduled-messages-card" class="scheduled-messages-card hidden" data-testid="scheduled-messages-card">
+          <div id="scheduled-content-wrapper" class="scheduled-content-wrapper">
+            <div id="scheduled-top-status" class="scheduled-top-status hidden"></div>
+            <div id="scheduled-items-list" class="scheduled-items-list"></div>
+          </div>
+          <div class="scheduled-header" id="scheduled-header-bar">
+            <div class="scheduled-header-left">
+              <svg class="scheduled-header-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
+              </svg>
+              <span class="scheduled-title" data-i18n="定时发送">定时发送</span>
+              <span id="scheduled-badge-count" class="scheduled-badge">0</span>
+              <span id="scheduled-error-pill" class="scheduled-error-pill hidden"></span>
+              <span id="scheduled-next-pill" class="scheduled-next-pill hidden"></span>
+            </div>
+            <div class="scheduled-header-right">
+              <button id="btn-scheduled-expand" class="queued-expand-pill scheduled-expand-pill" type="button" aria-label="折叠定时发送" title="折叠/展开定时发送" data-testid="scheduled-messages-expand-button">
+                <span id="scheduled-expand-label" data-i18n="收起">收起</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">
+                  <path d="M480-345 240-585l43-43 197 197 197-197 43 43-240 240Z"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Floating Queued Messages Card (Stationary Bottom Header — expands upward so toggle stays fixed) -->
         <div id="queued-messages-card" class="queued-messages-card hidden" data-testid="queued-messages-card">
           <div id="queued-content-wrapper" class="queued-content-wrapper">
@@ -455,7 +483,7 @@
 
           <!-- Quick Action Chips (Add Image, Suggested Reply, Model Switch, Slash Command, Commit & Push, Proceed) -->
           <div class="quick-actions-chips" id="quick-actions-bar">
-            <button id="btn-add-image" class="chip-pill chip-add-image" type="button" title="添加图片或附件 (音视频最高 200 MB)" aria-label="添加图片或附件">
+            <button id="btn-add-image" class="chip-pill chip-add-image" type="button" title="添加图片或附件 (音视频最高 200 MB)" aria-label="添加图片或附件" aria-haspopup="menu" aria-expanded="false">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -2776,7 +2804,80 @@ const codeSize = 13.0 * codeScale;</code></pre>
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=83"></script>
+  <dialog id="schedule-prompt-modal" class="sched-modal" aria-labelledby="sched-modal-title" closedby="closerequest">
+    <div class="sched-modal-head">
+      <button type="button" id="btn-sched-cancel" class="sched-nav-btn" data-i18n="取消">取消</button>
+      <h1 id="sched-modal-title" class="sched-modal-title" data-i18n="定时发送">定时发送</h1>
+      <button type="button" id="btn-sched-submit" class="sched-submit-btn" data-i18n="预约">预约</button>
+    </div>
+    <div class="sched-modal-body">
+      <div id="sched-modal-error" class="sched-modal-error hidden" role="alert"></div>
+
+      <div class="sched-prompt-box">
+        <textarea id="sched-prompt-textarea" class="sched-prompt-textarea" rows="4" placeholder="输入要定时发送给 Agent 的指令..." data-i18n-placeholder="输入要定时发送给 Agent 的指令..."></textarea>
+        <div class="sched-prompt-foot">
+          <span id="sched-char-count" class="sched-char-count">0</span>
+        </div>
+      </div>
+
+      <div class="sched-meta-pills">
+        <span class="sched-meta-pill is-static" data-i18n="当前对话单次定时">当前对话单次定时</span>
+        <label class="sched-meta-pill sched-model-pill" for="sched-model-select">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+          <select id="sched-model-select" class="sched-model-select" aria-label="模型"></select>
+        </label>
+        <span id="sched-att-pill" class="sched-meta-pill hidden"></span>
+      </div>
+
+      <div class="sched-section">
+        <div class="sched-section-label" data-i18n="快速选择">快速选择</div>
+        <div id="sched-preset-grid" class="sched-preset-grid"></div>
+      </div>
+
+      <div class="sched-section">
+        <div class="sched-section-label" data-i18n="自定义时间">自定义时间</div>
+        <div class="sched-datetime-row">
+          <label class="sched-field-card" for="sched-date-input">
+            <span class="sched-field-label" data-i18n="日期">日期</span>
+            <input id="sched-date-input" class="sched-native-input" type="date" />
+          </label>
+          <label class="sched-field-card" for="sched-time-input">
+            <span class="sched-field-label" data-i18n="时间">时间</span>
+            <input id="sched-time-input" class="sched-native-input" type="time" />
+          </label>
+        </div>
+        <div class="sched-countdown-row">
+          <span id="sched-countdown-pill" class="sched-countdown-pill"></span>
+        </div>
+      </div>
+
+      <div id="sched-existing-hint" class="sched-existing-hint hidden"></div>
+
+      <div class="sched-grace-card" id="sched-grace-info">
+        <svg class="sched-grace-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="16" x2="12" y2="12"></line>
+          <line x1="12" y1="8" x2="12.01" y2="8"></line>
+        </svg>
+        <span id="sched-grace-text"></span>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sched-detail-modal" class="sched-detail-modal" aria-labelledby="sched-detail-title" closedby="any">
+    <div class="sched-detail-head">
+      <h1 id="sched-detail-title" class="sched-detail-title" data-i18n="定时发送详情">定时发送详情</h1>
+      <button type="button" class="sched-detail-close" data-sched-detail-close="1" aria-label="关闭">✕</button>
+    </div>
+    <div id="sched-detail-body" class="sched-detail-body"></div>
+    <div id="sched-detail-foot" class="sched-detail-foot"></div>
+  </dialog>
+
+  <script defer src="/js/i18n.js?v=84"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=8"></script>
@@ -2790,10 +2891,10 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=16"></script>
   <script defer src="/js/core.js?v=87"></script>
-  <script defer src="/js/nav.js?v=104"></script>
+  <script defer src="/js/nav.js?v=105"></script>
   <script defer src="/js/wechat_archive.js?v=5"></script>
-  <script defer src="/js/chat.js?v=94"></script>
-  <script defer src="/js/actions.js?v=74"></script>
+  <script defer src="/js/chat.js?v=95"></script>
+  <script defer src="/js/actions.js?v=75"></script>
   <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
   <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
   <script defer src="/js/media.js?v=66"></script>
@@ -2802,11 +2903,11 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/models.js?v=12"></script>
   <script defer src="/js/subagents.js?v=9"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=49"></script>
+  <script defer src="/js/phase3.js?v=50"></script>
   <script defer src="/js/v233.js?v=37"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=115"></script>
+  <script defer src="/js/init.js?v=116"></script>
 </body>
 </html>

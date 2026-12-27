@@ -1,0 +1,1109 @@
+/* ============================================================================
+ * Scheduled Prompts (定时发送) — Floating Card, Schedule Modal, Detail Modal,
+ * `+` Attachment Menu, Idle Send Long-Press Charge & List Error Reason
+ * Palette: Indigo (#5e5ce6/#6366f1), Teal (#14b8a6), Amber (#f59e0b), Red (var(--ios-red))
+ * Strictly ZERO magenta / purple / pink.
+ * ============================================================================ */
+
+/* --- 1. Floating Scheduled Prompts Card (mirrors #queued-messages-card) --- */
+.scheduled-messages-card {
+  display: flex;
+  flex-direction: column;
+  padding: 11px 14px 11px 15px;
+  border-radius: 24px;
+  border: 0.5px solid var(--glass-border, var(--ios-separator));
+  background: var(--glass-bg-strong, var(--ios-secondary-bg));
+  backdrop-filter: var(--glass-filter, blur(22px) saturate(180%));
+  -webkit-backdrop-filter: var(--glass-filter, blur(22px) saturate(180%));
+  box-shadow: var(--glass-shadow, 0 6px 20px rgba(0, 0, 0, 0.24)), inset 0 1px 0 var(--glass-highlight, rgba(255, 255, 255, 0.08));
+  max-height: 330px;
+  overflow-y: auto;
+  margin: 0 12px 8px 12px;
+  z-index: 46;
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.scheduled-messages-card.has-errors {
+  border-color: color-mix(in srgb, var(--ios-red) 42%, var(--glass-border, var(--ios-separator)));
+}
+
+#view-chat.subagent-readonly .scheduled-messages-card {
+  display: none !important;
+}
+
+.scheduled-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scheduled-header-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ios-label);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.scheduled-header-icon {
+  color: var(--ios-indigo, #5e5ce6);
+  flex-shrink: 0;
+}
+
+.scheduled-messages-card.has-errors .scheduled-header-icon {
+  color: var(--ios-red);
+}
+
+.scheduled-title {
+  flex-shrink: 0;
+}
+
+.scheduled-badge {
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 16%, transparent);
+  color: var(--ios-indigo, #5e5ce6);
+  border-radius: 9999px;
+  padding: 2.5px 7px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.scheduled-error-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ios-red) 15%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.scheduled-next-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: var(--ios-tertiary-bg);
+  color: var(--ios-secondary-label);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scheduled-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scheduled-content-wrapper {
+  overflow: hidden;
+  transition: max-height 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease, margin-bottom 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: min(52vh, 360px);
+  opacity: 1;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scheduled-content-wrapper.collapsed {
+  max-height: 0;
+  opacity: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+
+.scheduled-top-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ios-red) 12%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.scheduled-alert-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ios-red);
+  flex-shrink: 0;
+}
+
+.scheduled-items-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(34vh, 224px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scheduled-item-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  min-height: 44px;
+  border-bottom: 0.5px solid var(--ios-separator-subtle);
+}
+
+.scheduled-item-row:last-child {
+  border-bottom: none;
+}
+
+.scheduled-item-row.is-dispatching {
+  opacity: 0.72;
+}
+
+.sched-ordinal-badge {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 16%, transparent);
+  color: var(--ios-indigo, #5e5ce6);
+  flex-shrink: 0;
+}
+
+.sched-ordinal-badge.is-error {
+  background: color-mix(in srgb, var(--ios-red) 18%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+  font-size: 12px;
+}
+
+.sched-ordinal-badge.is-dispatching {
+  background: transparent;
+  border: 2px solid color-mix(in srgb, var(--ios-indigo, #5e5ce6) 28%, transparent);
+  border-top-color: var(--ios-indigo, #5e5ce6);
+  animation: schedSpin 0.85s linear infinite;
+}
+
+@keyframes schedSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.scheduled-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.scheduled-item-text {
+  font-size: 13.5px;
+  line-height: 1.38;
+  color: var(--ios-label);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.scheduled-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sched-time-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1.5px 7px;
+  border-radius: 9999px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sched-time-badge.is-scheduled {
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 14%, transparent);
+  color: var(--ios-indigo, #5e5ce6);
+}
+
+.sched-time-badge.is-dispatching {
+  background: rgba(20, 184, 166, 0.14);
+  color: #14b8a6;
+}
+
+.sched-time-badge.is-missed {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sched-time-badge.is-missed {
+    color: #fbbf24;
+  }
+}
+
+:root[data-theme="dark"] .sched-time-badge.is-missed {
+  color: #fbbf24;
+}
+
+.sched-time-badge.is-failed {
+  background: color-mix(in srgb, var(--ios-red) 15%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+}
+
+.sched-trigger-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1.5px 6px;
+  border-radius: 9999px;
+  background: rgba(20, 184, 166, 0.14);
+  color: #0d9488;
+  line-height: 1.3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sched-trigger-tag {
+    color: #2dd4bf;
+  }
+}
+
+:root[data-theme="dark"] .sched-trigger-tag {
+  color: #2dd4bf;
+}
+
+.sched-att-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1.5px 6px;
+  border-radius: 9999px;
+  background: var(--ios-tertiary-bg);
+  color: var(--ios-secondary-label);
+  line-height: 1.3;
+}
+
+.sched-item-err-hint {
+  font-size: 11.5px;
+  color: var(--ios-red-text, var(--ios-red));
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scheduled-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.scheduled-messages-card.is-keyboard-compact {
+  padding: 7px 11px;
+  border-radius: 16px;
+  margin-bottom: 5px;
+}
+
+.scheduled-messages-card.is-keyboard-compact .scheduled-content-wrapper {
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+.scheduled-messages-card.is-keyboard-compact .scheduled-items-list {
+  max-height: min(26vh, 132px);
+}
+
+.scheduled-messages-card.is-keyboard-compact .scheduled-item-row {
+  padding: 5px 0;
+  min-height: 34px;
+}
+
+/* --- 2. `+` Attachment Menu Popover --- */
+.mgy-attach-menu {
+  position: fixed;
+  z-index: 9400;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--glass-bg-strong, var(--ios-secondary-bg));
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 0.5px solid var(--glass-border, var(--ios-separator));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32), inset 0 1px 0 var(--glass-highlight, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: bottom left;
+  animation: schedMenuPop 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes schedMenuPop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mgy-attach-menu.hidden {
+  display: none !important;
+}
+
+.mgy-attach-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--ios-label);
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.14s ease;
+}
+
+.mgy-attach-menu-item:hover:not(:disabled),
+.mgy-attach-menu-item:active:not(:disabled) {
+  background: var(--ios-fill);
+}
+
+.mgy-attach-menu-item.is-disabled,
+.mgy-attach-menu-item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.mgy-attach-menu-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mgy-attach-menu-icon.is-neutral {
+  background: var(--ios-tertiary-bg);
+  color: var(--ios-label);
+}
+
+.mgy-attach-menu-icon.is-teal {
+  background: rgba(20, 184, 166, 0.15);
+  color: #14b8a6;
+}
+
+.mgy-attach-menu-icon.is-indigo {
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 16%, transparent);
+  color: var(--ios-indigo, #5e5ce6);
+}
+
+.mgy-attach-menu-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mgy-attach-menu-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mgy-attach-menu-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  line-height: 1.25;
+}
+
+.mgy-attach-menu-sub {
+  font-size: 11px;
+  color: var(--ios-secondary-label);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mgy-attach-sched-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 9999px;
+  background: var(--ios-indigo, #5e5ce6);
+  color: #ffffff;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.mgy-attach-menu-divider {
+  height: 0.5px;
+  margin: 4px 8px;
+  background: var(--ios-separator-subtle);
+}
+
+/* --- 4. Native Modal Dialogs (#schedule-prompt-modal & #sched-detail-modal) --- */
+/* Modern Web Guidance: scope display on [open], enforce overscroll-behavior on :modal & ::backdrop */
+dialog.sched-modal,
+dialog.sched-detail-modal {
+  padding: 0;
+  margin: auto;
+  border: 0.5px solid var(--ios-separator);
+  background: var(--ios-bg);
+  color: var(--ios-label);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+  overflow: hidden;
+  color-scheme: inherit;
+}
+
+dialog.sched-modal:modal,
+dialog.sched-detail-modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.sched-modal::backdrop,
+dialog.sched-detail-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.54);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+dialog.sched-modal {
+  width: min(94vw, 560px);
+  max-width: 560px;
+  max-height: min(88dvh, 780px);
+  border-radius: 22px;
+}
+
+dialog.sched-modal[open],
+dialog.sched-detail-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  dialog.sched-modal {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    border: none;
+  }
+}
+
+.sched-modal-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: calc(12px + var(--safe-top, 0px)) 16px 12px 16px;
+  background: var(--ios-secondary-bg);
+  border-bottom: 0.5px solid var(--ios-separator-subtle);
+  flex-shrink: 0;
+}
+
+@media (min-width: 769px) {
+  .sched-modal-head {
+    padding-top: 13px;
+  }
+}
+
+.sched-nav-btn {
+  justify-self: start;
+  border: none;
+  background: transparent;
+  color: var(--ios-secondary-label);
+  font-size: 15px;
+  font-weight: 500;
+  padding: 5px 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sched-nav-btn:hover {
+  color: var(--ios-label);
+}
+
+.sched-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ios-label);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sched-submit-btn {
+  justify-self: end;
+  border: none;
+  border-radius: 9999px;
+  background: var(--ios-indigo, #5e5ce6);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 16px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.sched-submit-btn:hover:not(:disabled) {
+  background: var(--ios-indigo-active, #4745c4);
+}
+
+.sched-submit-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sched-submit-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sched-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 16px calc(20px + var(--safe-bottom, 0px)) 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sched-modal-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ios-red) 12%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--ios-red) 34%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.sched-prompt-box {
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator);
+  border-radius: 16px;
+  padding: 12px 14px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-prompt-box:focus-within {
+  border-color: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 65%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ios-indigo, #5e5ce6) 18%, transparent);
+}
+
+.sched-prompt-textarea {
+  width: 100%;
+  min-height: 92px;
+  max-height: 220px;
+  border: none;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.sched-prompt-textarea::placeholder {
+  color: var(--ios-tertiary-label);
+}
+
+.sched-prompt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.sched-char-count {
+  font-size: 11.5px;
+  color: var(--ios-secondary-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.sched-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator);
+  color: var(--ios-secondary-label);
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 100%;
+}
+
+.sched-meta-pill.is-static {
+  color: var(--ios-indigo, #5e5ce6);
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 11%, transparent);
+  border-color: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 28%, transparent);
+}
+
+.sched-meta-pill.sched-model-pill {
+  padding-inline-end: 6px;
+  color: var(--ios-label);
+}
+
+.sched-model-select {
+  border: none;
+  background: transparent;
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  max-width: 210px;
+  cursor: pointer;
+  color-scheme: inherit;
+}
+
+.sched-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-section-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+  padding-inline: 2px;
+}
+
+.sched-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sched-preset-card {
+  border: 1px solid var(--ios-separator);
+  background: var(--ios-secondary-bg);
+  color: var(--ios-label);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: start;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.sched-preset-card:active {
+  transform: scale(0.98);
+}
+
+.sched-preset-card.is-quota-accent {
+  border-color: rgba(20, 184, 166, 0.36);
+}
+
+.sched-preset-card.is-active {
+  border-color: var(--ios-indigo, #5e5ce6);
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 13%, var(--ios-secondary-bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ios-indigo, #5e5ce6) 38%, transparent);
+}
+
+.sched-preset-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  line-height: 1.25;
+}
+
+.sched-preset-card.is-active .sched-preset-label {
+  color: var(--ios-indigo, #5e5ce6);
+}
+
+.sched-preset-sub {
+  font-size: 12px;
+  color: var(--ios-secondary-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.sched-datetime-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sched-field-card {
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator);
+  border-radius: 14px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sched-field-card:focus-within {
+  border-color: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 65%, transparent);
+}
+
+.sched-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+
+.sched-native-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color-scheme: inherit;
+}
+
+.sched-countdown-row {
+  display: flex;
+  align-items: center;
+}
+
+.sched-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  background: rgba(20, 184, 166, 0.14);
+  color: #0d9488;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sched-countdown-pill {
+    color: #2dd4bf;
+  }
+}
+
+:root[data-theme="dark"] .sched-countdown-pill {
+  color: #2dd4bf;
+}
+
+.sched-countdown-pill.is-invalid {
+  background: color-mix(in srgb, var(--ios-red) 14%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+}
+
+.sched-existing-hint {
+  font-size: 12px;
+  color: var(--ios-secondary-label);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator-subtle);
+}
+
+.sched-grace-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 7%, var(--ios-secondary-bg));
+  border: 0.5px solid color-mix(in srgb, var(--ios-indigo, #5e5ce6) 22%, var(--ios-separator-subtle));
+  color: var(--ios-secondary-label);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sched-grace-icon {
+  color: var(--ios-indigo, #5e5ce6);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* --- 5. Detail Preview Modal (#sched-detail-modal) --- */
+dialog.sched-detail-modal {
+  width: min(92vw, 500px);
+  max-height: min(82dvh, 660px);
+  border-radius: 20px;
+}
+
+.sched-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  background: var(--ios-secondary-bg);
+  border-bottom: 0.5px solid var(--ios-separator-subtle);
+  flex-shrink: 0;
+}
+
+.sched-detail-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.sched-detail-close {
+  border: none;
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sched-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sched-detail-meta-grid {
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator-subtle);
+  border-radius: 14px;
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.sched-detail-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--ios-separator-subtle);
+  font-size: 12.5px;
+}
+
+.sched-detail-meta-row:last-child {
+  border-bottom: none;
+}
+
+.sched-detail-meta-k {
+  color: var(--ios-secondary-label);
+  flex-shrink: 0;
+}
+
+.sched-detail-meta-v {
+  color: var(--ios-label);
+  font-weight: 600;
+  text-align: end;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sched-detail-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ios-red) 12%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--ios-red) 32%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sched-detail-error-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ios-red-text, var(--ios-red));
+}
+
+.sched-detail-error-msg {
+  font-size: 12.5px;
+  color: var(--ios-label);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.sched-detail-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sched-detail-media img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 0.5px solid var(--ios-separator);
+  cursor: pointer;
+}
+
+.sched-detail-prompt {
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid var(--ios-separator-subtle);
+  border-radius: 14px;
+  padding: 12px 13px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ios-label);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sched-detail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--ios-secondary-bg);
+  border-top: 0.5px solid var(--ios-separator-subtle);
+  flex-shrink: 0;
+}
+
+.sched-detail-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sched-detail-btn {
+  border: 0.5px solid var(--ios-separator);
+  background: var(--ios-tertiary-bg);
+  color: var(--ios-label);
+  border-radius: 9999px;
+  padding: 7px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sched-detail-btn.is-danger {
+  background: color-mix(in srgb, var(--ios-red) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ios-red) 30%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+}
+
+.sched-detail-btn.is-primary {
+  border-color: transparent;
+  background: var(--ios-indigo, #5e5ce6);
+  color: #ffffff;
+}
+
+/* --- 6. Conversation List Scheduled Error Reason & Upcoming Pill --- */
+.conv-sched-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ios-indigo, #5e5ce6) 13%, transparent);
+  color: var(--ios-indigo, #5e5ce6);
+  white-space: nowrap;
+}
+
+.conv-sched-error-reason {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ios-red) 10%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--ios-red) 25%, transparent);
+  color: var(--ios-red-text, var(--ios-red));
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.conv-sched-error-reason.is-missed {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.30);
+  color: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .conv-sched-error-reason.is-missed {
+    color: #fbbf24;
+  }
+}
+
+:root[data-theme="dark"] .conv-sched-error-reason.is-missed {
+  color: #fbbf24;
+}
+
+.conv-sched-error-reason svg {
+  flex-shrink: 0;
+}
+
+.conv-sched-error-reason > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

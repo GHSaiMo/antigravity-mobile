@@ -389,6 +389,8 @@ internal class ChatScreenUiHost(
     val showPermissionMenuState: MutableState<Boolean>,
     val pendingTurboModeConfirmState: MutableState<Boolean>,
     val showBtwSheetState: MutableState<Boolean>,
+    val showSchedulePromptDialogState: MutableState<Boolean>,
+    val editingScheduledPromptState: MutableState<com.antigravity.mobile.data.model.ScheduledPromptItem?>,
     val btwAnchorStepIndexState: MutableState<Int?>,
     val btwAnchorPreviewState: MutableState<String?>,
     val btwSelectedQuoteState: MutableState<String?>,
@@ -449,6 +451,8 @@ internal class ChatScreenUiHost(
     var showPermissionMenu by showPermissionMenuState
     var pendingTurboModeConfirm by pendingTurboModeConfirmState
     var showBtwSheet by showBtwSheetState
+    var showSchedulePromptDialog by showSchedulePromptDialogState
+    var editingScheduledPrompt by editingScheduledPromptState
     var btwAnchorStepIndex by btwAnchorStepIndexState
     var btwAnchorPreview by btwAnchorPreviewState
     var btwSelectedQuote by btwSelectedQuoteState

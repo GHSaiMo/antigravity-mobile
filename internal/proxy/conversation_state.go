@@ -274,12 +274,13 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 		needsInput = false
 	}
 
-	hasError := !errDismissed && (summaryBool(s, "hasError") ||
+	hasScheduleError := summaryInt(s, "scheduledErrorCount") > 0
+	hasError := (!errDismissed && (summaryBool(s, "hasError") ||
 		st == "CASCADE_RUN_STATUS_ERROR" ||
 		st == "ERROR" ||
 		st == "CASCADE_RUN_STATUS_FAILED" ||
 		st == "FAILED" ||
-		termUp == "EXECUTOR_TERMINATION_REASON_ERROR")
+		termUp == "EXECUTOR_TERMINATION_REASON_ERROR")) || hasScheduleError
 
 	isCancelled := st == "CASCADE_RUN_STATUS_CANCELLED" ||
 		st == "CASCADE_RUN_STATUS_CANCELED" ||

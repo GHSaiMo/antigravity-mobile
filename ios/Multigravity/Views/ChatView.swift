@@ -51,6 +51,10 @@ public struct ChatView: View {
     @State var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation? = nil
     @State var settledMessageIds: Set<String>? = nil
     @State var showAttachmentSheet = false
+    @State var schedulePromptEditorTarget: SchedulePromptPresentation? = nil
+    @State var schedulePromptQuotaReset: (date: Date, poolLabel: String)? = nil
+    @State var scheduledItemToSendNow: ScheduledPromptItem? = nil
+    @State var showSendScheduledNowConfirmAlert = false
     @State var showNavigatorSheet = false
     @State var isOverviewHubExpanded = false
     @State var showMcpSkillsSheet = false
@@ -731,7 +735,12 @@ public struct ChatView: View {
                     onOpenContextMention: {
                         viewModel.openMentionPicker(manual: true)
                     },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) },
+                    canScheduleSend: !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation,
+                    scheduledCount: viewModel.scheduledMessages.count,
+                    onOpenScheduleSend: {
+                        handleOpenSchedulePrompt(editing: nil)
+                    }
                 )
                 .transition(
                     .asymmetric(

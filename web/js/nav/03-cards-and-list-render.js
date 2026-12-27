@@ -71,6 +71,28 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const queuedPillHtml = queuedCount > 0
     ? `<span class="conv-draft-att-pill" title="${escapeHtml(_tr("队列"))}">${escapeHtml(`${_tr("队列")} ${queuedCount}`)}</span>`
     : "";
+  const scheduledCount = Number(item.scheduledCount || 0);
+  const scheduledErrorCount = Number(item.scheduledErrorCount || 0);
+  const scheduledNextAtMs = Number(item.scheduledNextAtMs || 0);
+  let scheduledPillHtml = "";
+  if (scheduledCount > 0 && scheduledErrorCount === 0) {
+    let clockTxt = "";
+    if (scheduledNextAtMs > 0) {
+      const d = new Date(scheduledNextAtMs);
+      if (!isNaN(d.getTime())) {
+        clockTxt = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      }
+    }
+    const pillLabel = clockTxt
+      ? _tr("定时 {time}").replace("{time}", clockTxt) + (scheduledCount > 1 ? ` · ${scheduledCount}` : "")
+      : `${_tr("定时发送")} ${scheduledCount}`;
+    scheduledPillHtml = `<span class="conv-sched-pill" title="${escapeHtml(_tr("定时发送"))}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg><span>${escapeHtml(pillLabel)}</span></span>`;
+  }
+  const scheduledErrorMsg = scheduledErrorCount > 0 ? String(item.scheduledErrorMessage || "").trim() : "";
+  const scheduledErrorKind = String(item.scheduledErrorKind || "").toLowerCase();
+  const scheduledErrorReasonHtml = scheduledErrorMsg
+    ? `<div class="conv-sched-error-reason${scheduledErrorKind === "missed" ? " is-missed" : ""}" data-i18n-skip="1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="8" x2="12" y2="12.5"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg><span>${escapeHtml(scheduledErrorMsg)}</span></div>`
+    : "";
   const convDraftObj = hasDraftAnywhere && DraftManager.getDraft ? DraftManager.getDraft(item.id) : null;
   const convDraftAttCount = Array.isArray(convDraftObj?.attachments) ? convDraftObj.attachments.length : 0;
   const convDraftAttBadge = convDraftAttCount > 0
@@ -214,7 +236,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
         : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
           </svg>`}
-      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${remoteHostBadgeHtml}${formatConvPrBadge(item)}${convDraftAttBadge}${queuedPillHtml}`;
+      <span class="ws-name"${isChatWs ? "" : ' data-i18n-skip="1"'}>${escapeHtml(wsName)}</span>${scheduledIconHtml}${remoteHostBadgeHtml}${formatConvPrBadge(item)}${convDraftAttBadge}${queuedPillHtml}${scheduledPillHtml}`;
   const muteIconHtml = !isSideQuestion && Boolean(item.annotations?.muted) ? renderMutedBellIconHtml() : "";
   const rightMetaHtml = isSideQuestion ? escapeHtml(timeStr) : `${stepCount} ${stepLabel} • ${timeStr}`;
 
@@ -232,6 +254,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
           </div>
           <span class="conv-steps-time">${muteIconHtml}${rightMetaHtml}</span>
         </div>
+        ${scheduledErrorReasonHtml}
       </div>
     </div>
   `;
@@ -501,6 +524,11 @@ function buildConversationListSignature({
       (gatewayOrderState.collapsedFolderIds || []).join(","),
       Array.from(expandedOverflowWsFolders).join(","),
       it.isScheduledTask ? "1" : "0",
+      it.scheduledCount || 0,
+      it.scheduledNextAtMs || 0,
+      it.scheduledErrorCount || 0,
+      it.scheduledErrorKind || "",
+      it.scheduledErrorMessage || "",
       it.hasRunningSubagents ? "1" : "0",
       it.swarmWorkingCount || 0,
       it.branchParentId || "",

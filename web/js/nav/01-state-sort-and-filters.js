@@ -317,6 +317,7 @@ function renderRoute() {
 
       // Per-session queue / background-task cards (previously only re-initialised by loadChat).
       LocalQueueManager.init(activeCascadeId);
+      if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.init(activeCascadeId);
       RunningTasksManager.init(activeCascadeId);
 
       const streamEl = document.getElementById("messages-stream");
@@ -447,6 +448,7 @@ function renderRoute() {
     syncReturnedConversationCard();
     RunningTasksManager.init(null);
     LocalQueueManager.init(null);
+    if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.init(null);
     currentCanProceed = false;
     currentProceedArtifactUri = null;
     updateProceedButton(false);
@@ -593,6 +595,7 @@ function renderRoute() {
     syncReturnedConversationCard(isInWorkspaceFolders);
     RunningTasksManager.init(null);
     LocalQueueManager.init(null);
+    if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.init(null);
     currentCanProceed = false;
     currentProceedArtifactUri = null;
     updateProceedButton(false);
@@ -1228,7 +1231,7 @@ function isConversationError(item) {
   if (item.errorDismissed) return false;
   const st = String(item.status || "").toUpperCase();
   const term = String(item.latestExecutorTerminationReason || "").toUpperCase();
-  return Boolean(item.hasError) || st === "CASCADE_RUN_STATUS_ERROR" || st === "ERROR" || st === "CASCADE_RUN_STATUS_FAILED" || term === "EXECUTOR_TERMINATION_REASON_ERROR";
+  return Boolean(item.hasError) || Number(item.scheduledErrorCount || 0) > 0 || st === "CASCADE_RUN_STATUS_ERROR" || st === "ERROR" || st === "CASCADE_RUN_STATUS_FAILED" || term === "EXECUTOR_TERMINATION_REASON_ERROR";
 }
 
 function isConversationCancelled(item) {

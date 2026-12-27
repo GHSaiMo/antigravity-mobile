@@ -222,6 +222,9 @@ import com.antigravity.mobile.ui.viewmodel.retryLoadMessages
 import com.antigravity.mobile.ui.viewmodel.saveDraftFor
 import com.antigravity.mobile.ui.viewmodel.sendAllQueuedMergedNow
 import com.antigravity.mobile.ui.viewmodel.sendQueuedMessageNow
+import com.antigravity.mobile.ui.viewmodel.deleteScheduledPrompt
+import com.antigravity.mobile.ui.viewmodel.resolveScheduledMediaUrl
+import com.antigravity.mobile.ui.viewmodel.sendScheduledPromptNow
 import com.antigravity.mobile.ui.viewmodel.skipInteraction
 import com.antigravity.mobile.ui.viewmodel.stopSubagent
 import com.antigravity.mobile.ui.viewmodel.stopTask
@@ -270,6 +273,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
             val hasFloatingCards = hasInlineError ||
                     showBottomTasksCard ||
                     showBottomSubagentsCard ||
+                    uiState.scheduledMessages.isNotEmpty() ||
                     uiState.queuedMessages.isNotEmpty() ||
                     uiState.pendingInteraction != null ||
                     isRecordingAudio ||
@@ -361,6 +365,33 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             canStop = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SUBAGENTS),
                             onOpen = openSubagent,
                             onStop = { viewModel.stopSubagent(it.conversationId) },
+                            onToggleExpand = { isExpanded ->
+                                handleFloatingCardToggle(isExpanded)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (uiState.scheduledMessages.isNotEmpty()) {
+                        ScheduledMessagesCard(
+                            items = uiState.scheduledMessages,
+                            onSendNow = { item ->
+                                dismissKeyboard()
+                                viewModel.sendScheduledPromptNow(item) { msg -> phase3Notice = msg }
+                            },
+                            onEdit = { item ->
+                                dismissKeyboard()
+                                editingScheduledPrompt = item
+                                showSchedulePromptDialog = true
+                            },
+                            onDelete = { item ->
+                                viewModel.deleteScheduledPrompt(item) { msg -> phase3Notice = msg }
+                            },
+                            resolveImageUrl = { raw -> viewModel.resolveScheduledMediaUrl(raw, thumb = true) },
+                            hasActiveQueuedMessages = uiState.queuedMessages.isNotEmpty(),
+                            graceWindowSec = uiState.scheduledGraceWindowSec,
+                            isInputFocused = isInputFocused || isImeVisible,
+                            cascadeId = uiState.cascadeId.ifBlank { cascadeId },
                             onToggleExpand = { isExpanded ->
                                 handleFloatingCardToggle(isExpanded)
                             },

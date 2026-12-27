@@ -1560,6 +1560,10 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/gateway/queue-mode":
 			h.handleHubQueueMode(w, r, local)
 			return
+		case path == "/gateway/scheduled-prompts",
+			strings.HasPrefix(path, "/gateway/scheduled-prompts/"):
+			h.handleHubScheduledPrompts(w, r, local)
+			return
 		case path == "/gateway/diagnostics/logs" || path == "/gateway/diagnostics/client-reports":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return

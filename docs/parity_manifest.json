@@ -1181,6 +1181,14 @@
       "android": "exempt",
       "note": "WebSocket Connect-RPC multiplexer injected exclusively into Desktop Web to multiplex Subscribe*/Watch*/*Stream RPCs over one connection."
     },
+    "/gateway/scheduled-prompts": {
+      "category": "composer",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Gateway-persisted one-shot scheduled prompts inside existing conversations (CRUD, send-now, 20m host-sleep grace window, and Errors triage integration) across Web PWA, iOS, and Android; Desktop Web schedules via Web PWA or native upstream automations."
+    },
     "/gateway/search/code": {
       "category": "search",
       "desktop_web": "native_upstream",

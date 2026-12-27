@@ -42,6 +42,7 @@ public nonisolated struct StreamUpdatePayload: Decodable, Sendable {
     public let bytesLoaded: Int64?
     public let pendingInteraction: PendingInteraction?
     public let queuedMessages: [QueuedMessageItem]?
+    public let scheduledMessages: [ScheduledPromptItem]?
     public let queueMode: String?
     public let managedQueueEnabled: Bool?
     public let deliveryStrategy: String?

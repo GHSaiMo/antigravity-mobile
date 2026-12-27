@@ -580,6 +580,7 @@ func (s *cascadeStreamSlot) run() {
 			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		}
 		details.AllMessages = p.AppendPendingImmediateUserMessages(cascadeID, rawResp, rawResp.Trajectory.Steps, details.AllMessages)
+		details.ScheduledMessages = p.GetScheduledPrompts(cascadeID)
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 		if firstFetch {
 			defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{

@@ -453,6 +453,89 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 	local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
 }
 
+// handleHubScheduledPrompts routes /gateway/scheduled-prompts[/{id}[/send-now]] to the
+// node owning cascadeId, hydrating Hub cloud drafts and replicating Hub-staged attachments on POST.
+func (h *Hub) handleHubScheduledPrompts(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+	if cid == "" {
+		cid = strings.TrimSpace(r.URL.Query().Get("cascade_id"))
+	}
+
+	var bodyBytes []byte
+	var rawMap map[string]interface{}
+	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+		var ok bool
+		bodyBytes, ok = readHubBodyWithLimit(w, r, 25<<20, "failed reading body")
+		if !ok {
+			return
+		}
+		if len(bodyBytes) > 0 && json.Unmarshal(bodyBytes, &rawMap) == nil && rawMap != nil && cid == "" {
+			if s, ok := rawMap["cascadeId"].(string); ok {
+				cid = strings.TrimSpace(s)
+			}
+		}
+	}
+
+	if cid != "" {
+		if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
+			if remoteNode, found := h.lookupNode(nodeID); found && remoteNode.Enabled {
+				if r.Method == http.MethodPost && rawMap != nil && (r.URL.Path == "/gateway/scheduled-prompts" || r.URL.Path == "/gateway/scheduled-prompts/") {
+					draftScopeKey, _ := rawMap["draftScopeKey"].(string)
+					if hydrated, stripped, releaseDraft, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cid, draftScopeKey); draftErr != nil {
+						if releaseDraft != nil {
+							releaseDraft()
+						}
+						writeJSONError(w, http.StatusConflict, draftErr.Error())
+						return
+					} else {
+						if releaseDraft != nil {
+							defer releaseDraft()
+						}
+						if hydrated || stripped {
+							if updated, mErr := json.Marshal(rawMap); mErr == nil {
+								bodyBytes = updated
+							}
+						}
+					}
+					if rewritten, changed, repErr := h.replicateAttachmentsForRemoteNode(r.Context(), remoteNode, rawMap); repErr != nil {
+						slog.Warn("[Hub] Failed to replicate scheduled-prompt attachments to remote node", "node", remoteNode.ID, "err", repErr)
+						writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("failed to transfer attachment to node %s: %v", remoteNode.Name, repErr))
+						return
+					} else if changed {
+						bodyBytes = rewritten
+					}
+				}
+				var hooks *forwardHooks
+				if r.Method != http.MethodGet {
+					hooks = &forwardHooks{
+						onStatus: func(statusCode int) {
+							if statusCode >= 200 && statusCode < 300 {
+								h.BumpEvents()
+							}
+						},
+					}
+				}
+				h.forwardHTTPToNode(w, r, remoteNode, "", nil, bodyBytes, hooks)
+				return
+			}
+		}
+	}
+
+	if h.opts.Headless || local == nil {
+		if remote, useRemote := h.pickDefaultTarget(); useRemote {
+			h.forwardHTTPToNode(w, r, remote, "", nil, bodyBytes, nil)
+			return
+		}
+		writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+		return
+	}
+	if len(bodyBytes) > 0 {
+		local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
+		return
+	}
+	local.ServeHTTP(w, r)
+}
+
 type statusCaptureResponseWriter struct {
 	http.ResponseWriter
 	statusCode  int

@@ -60,6 +60,7 @@ type StreamUpdatePayload struct {
 	Messages                []CascadeMessageItem   `json:"messages,omitempty"`
 	TurnOutline             []TurnOutlineItem      `json:"turnOutline,omitempty"`
 	QueuedMessages          []QueuedMessageItem    `json:"queuedMessages"`
+	ScheduledMessages       []ScheduledPromptItem  `json:"scheduledMessages,omitempty"`
 	QueueMode               string                 `json:"queueMode,omitempty"`
 	ManagedQueueEnabled     bool                   `json:"managedQueueEnabled"`
 	DeliveryStrategy        string                 `json:"deliveryStrategy,omitempty"`
@@ -293,6 +294,21 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 		b = strconv.AppendInt(b, int64(len(qm.Text)), 10)
 		b = append(b, ':')
 		b = strconv.AppendInt(b, int64(len(qm.Media)), 10)
+	}
+	b = append(b, "|sched:"...)
+	b = strconv.AppendInt(b, int64(len(p.ScheduledMessages)), 10)
+	for i := range p.ScheduledMessages {
+		sm := &p.ScheduledMessages[i]
+		b = append(b, ';')
+		b = append(b, sm.ID...)
+		b = append(b, ':')
+		b = append(b, sm.Status...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, sm.DeliverAtMs, 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, sm.UpdatedAtMs, 10)
+		b = append(b, ':')
+		b = append(b, sm.ErrorCode...)
 	}
 
 	// tasksKey
@@ -1298,6 +1314,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			Messages:                slicedMessages,
 			TurnOutline:             details.TurnOutline,
 			QueuedMessages:          details.QueuedMessages,
+			ScheduledMessages:       details.ScheduledMessages,
 			QueueMode:               snap.queueMode,
 			ManagedQueueEnabled:     snap.managedQueueEnabled,
 			DeliveryStrategy:        snap.deliveryStrategy,

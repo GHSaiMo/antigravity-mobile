@@ -119,6 +119,7 @@ extension APIClient {
             proceedArtifactUri: decoded.proceedArtifactUri,
             pendingInteraction: decoded.pendingInteraction,
             queuedMessages: sanitizedQueuedMessages,
+            scheduledMessages: decoded.scheduledMessages ?? [],
             queueMode: decoded.queueMode,
             managedQueueEnabled: decoded.managedQueueEnabled,
             deliveryStrategy: decoded.deliveryStrategy,

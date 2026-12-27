@@ -825,6 +825,13 @@
     RunningTasksManager.toggleExpand();
   });
 
+  // Expand / Collapse Scheduled Prompts Card — entire bottom header bar is tappable
+  document.getElementById("scheduled-header-bar")?.addEventListener("click", () => {
+    if (typeof ScheduledQueueManager !== "undefined") {
+      ScheduledQueueManager.toggleExpand();
+    }
+  });
+
   // Expand / Collapse Queued Messages Card — entire bottom header bar is tappable
   // except inline controls (mode toggle & compact send pill)
   document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
@@ -875,11 +882,16 @@
     }
   }
 
-  // Add Image (+) Chip & File Input
+  // Add Image (+) Chip & Attachment Menu (Photos/Files, @ Mention, Scheduled Prompts)
   const addImgBtn = document.getElementById("btn-add-image");
   const imgFileInput = document.getElementById("image-file-input");
-  addImgBtn?.addEventListener("click", () => {
-    imgFileInput?.click();
+  addImgBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (typeof ScheduledQueueManager !== "undefined" && typeof ScheduledQueueManager.toggleAttachMenu === "function") {
+      ScheduledQueueManager.toggleAttachMenu(addImgBtn);
+    } else {
+      imgFileInput?.click();
+    }
   });
   imgFileInput?.addEventListener("change", (e) => {
     if (e.target.files && e.target.files.length) {
@@ -1251,6 +1263,7 @@
     chatInput.addEventListener("focus", () => {
       clearTimeout(queueCompactBlurTimer);
       document.getElementById("queued-messages-card")?.classList.add("is-keyboard-compact");
+      document.getElementById("scheduled-messages-card")?.classList.add("is-keyboard-compact");
       window.Phase3?.syncHoldVoiceUi?.();
       // Keep messages pinned to bottom if already near bottom; avoid unconditional
       // window.scrollTo(0, 0) here so iOS Standalone WebClips that lift the scroll view
@@ -1272,6 +1285,7 @@
       queueCompactBlurTimer = setTimeout(() => {
         if (document.activeElement !== chatInput) {
           document.getElementById("queued-messages-card")?.classList.remove("is-keyboard-compact");
+          document.getElementById("scheduled-messages-card")?.classList.remove("is-keyboard-compact");
         }
         window.Phase3?.syncHoldVoiceUi?.();
       }, 160);

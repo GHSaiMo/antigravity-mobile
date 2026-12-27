@@ -63,6 +63,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -549,7 +550,10 @@ fun AttachmentPickerSheet(
     onScanDocument: () -> Unit = {},
     onRecordAudio: () -> Unit = {},
     onOpenCamera: () -> Unit,
-    onPickFiles: () -> Unit
+    onPickFiles: () -> Unit,
+    canSchedulePrompt: Boolean = false,
+    scheduledPromptCount: Int = 0,
+    onOpenSchedulePrompt: (() -> Unit)? = null
 ) {
     if (!BuildConfig.ENABLE_INLINE_PHOTO_LIBRARY) {
         PlayAttachmentPickerSheet(
@@ -561,7 +565,10 @@ fun AttachmentPickerSheet(
             onScanDocument = onScanDocument,
             onRecordAudio = onRecordAudio,
             onOpenCamera = onOpenCamera,
-            onPickFiles = onPickFiles
+            onPickFiles = onPickFiles,
+            canSchedulePrompt = canSchedulePrompt,
+            scheduledPromptCount = scheduledPromptCount,
+            onOpenSchedulePrompt = onOpenSchedulePrompt
         )
         return
     }
@@ -617,11 +624,13 @@ fun AttachmentPickerSheet(
     val currentAlbumTitle = currentAlbum?.title ?: "最近项目".loc
     val currentPhotos = library.itemsByAlbum[currentAlbum?.id ?: ALBUM_ID_RECENTS].orEmpty()
     val canSwitchAlbum = hasAccess && library.albums.size > 1
-    val leadingItemCount = remember(isShowingRecents, isDocumentScannerSupported, hasAccess) {
+    val showScheduleTile = canSchedulePrompt && onOpenSchedulePrompt != null
+    val leadingItemCount = remember(isShowingRecents, isDocumentScannerSupported, showScheduleTile, hasAccess) {
         var count = 0
         if (isShowingRecents) {
             count += 3 // files, record, camera
             if (isDocumentScannerSupported) count += 1
+            if (showScheduleTile) count += 1
         }
         if (!hasAccess) count += 1
         count
@@ -1153,6 +1162,66 @@ fun AttachmentPickerSheet(
                                         }
                                     }
                                 }
+                                if (showScheduleTile) {
+                                    item(key = "scheduled_prompt") {
+                                        TileFrame(
+                                            modifier = Modifier
+                                                .background(colors.accentIndigo.copy(alpha = if (colors.isDark) 0.14f else 0.09f))
+                                                .border(
+                                                    width = 0.85.dp,
+                                                    color = colors.accentIndigo.copy(alpha = if (colors.isDark) 0.36f else 0.24f),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable {
+                                                    haptic.light()
+                                                    onDismiss()
+                                                    onOpenSchedulePrompt?.invoke()
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 4.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.AlarmOn,
+                                                    contentDescription = "定时发送".loc,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = "定时发送".loc,
+                                                    color = colors.accentIndigo,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (scheduledPromptCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.accentIndigo)
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "$scheduledPromptCount",
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (!hasAccess) {
                                 item(key = "grant") {
@@ -1628,6 +1697,8 @@ private data class QuickAttachmentAction(
     val label: String,
     val icon: ImageVector,
     val enabled: Boolean = true,
+    val highlightedIndigo: Boolean = false,
+    val badgeCount: Int = 0,
     val onClick: () -> Unit
 )
 
@@ -1647,7 +1718,10 @@ private fun PlayAttachmentPickerSheet(
     onScanDocument: () -> Unit,
     onRecordAudio: () -> Unit,
     onOpenCamera: () -> Unit,
-    onPickFiles: () -> Unit
+    onPickFiles: () -> Unit,
+    canSchedulePrompt: Boolean = false,
+    scheduledPromptCount: Int = 0,
+    onOpenSchedulePrompt: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -1739,6 +1813,22 @@ private fun PlayAttachmentPickerSheet(
                 )
             )
         }
+        if (canSchedulePrompt && onOpenSchedulePrompt != null) {
+            add(
+                QuickAttachmentAction(
+                    key = "scheduled_prompt",
+                    label = "定时发送".loc,
+                    icon = Icons.Default.AlarmOn,
+                    highlightedIndigo = true,
+                    badgeCount = scheduledPromptCount,
+                    onClick = {
+                        haptic.light()
+                        onDismiss()
+                        onOpenSchedulePrompt()
+                    }
+                )
+            )
+        }
     }
 
     ModalBottomSheet(
@@ -1800,34 +1890,71 @@ private fun PlayAttachmentPickerSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowItems.forEach { action ->
+                            val tileBg = if (action.highlightedIndigo) {
+                                colors.accentIndigo.copy(alpha = if (colors.isDark) 0.14f else 0.09f)
+                            } else {
+                                colors.surfaceVariant
+                            }
+                            val tileTint = if (action.highlightedIndigo) colors.accentIndigo else colors.textPrimary
                             TileFrame(
                                 modifier = Modifier
                                     .weight(1f)
                                     .alpha(if (action.enabled) 1f else 0.45f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.surfaceVariant)
+                                    .background(tileBg)
+                                    .then(
+                                        if (action.highlightedIndigo) {
+                                            Modifier.border(
+                                                width = 0.85.dp,
+                                                color = colors.accentIndigo.copy(alpha = if (colors.isDark) 0.36f else 0.24f),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .clickable(onClick = action.onClick)
                             ) {
                                 Column(
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
                                         imageVector = action.icon,
                                         contentDescription = action.label,
-                                        tint = colors.textPrimary,
+                                        tint = tileTint,
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = action.label,
-                                        color = colors.textPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        color = tileTint,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (action.highlightedIndigo) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (action.badgeCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(5.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accentIndigo)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${action.badgeCount}",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -377,6 +377,7 @@ func RecordDeletedCascade(cascadeID string) {
 		return
 	}
 	purgeCascadeAuxiliaryCaches(cascadeID)
+	RemoveScheduledPromptsForCascade(cascadeID)
 
 	defaultTrajCache.deletedCascadesMu.Lock()
 	defer defaultTrajCache.deletedCascadesMu.Unlock()

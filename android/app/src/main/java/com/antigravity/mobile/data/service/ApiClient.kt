@@ -1377,4 +1377,56 @@ class ApiClient(
     suspend fun saveModelPreferences(favoriteModel1: String, favoriteModel2: String, ifUnset: Boolean = false) : Result<ModelPreferencesResponse> = saveModelPreferencesImpl(favoriteModel1, favoriteModel2, ifUnset)
     suspend fun saveOrchestratorExecutorModel(orchestratorExecutorModel: String) : Result<ModelPreferencesResponse> = saveOrchestratorExecutorModelImpl(orchestratorExecutorModel)
     // endregion
+
+    // region Delegates -> ScheduledPromptsApi.kt
+    suspend fun fetchScheduledPrompts(cascadeId: String) : Result<ScheduledPromptsResponse> = fetchScheduledPromptsImpl(cascadeId)
+    suspend fun createScheduledPrompt(
+        cascadeId: String,
+        deliverAtMs: Long,
+        triggerKind: String = ScheduledPromptItem.TRIGGER_CUSTOM,
+        text: String,
+        model: String? = null,
+        targetModelName: String? = null,
+        images: List<Pair<ByteArray, String>> = emptyList(),
+        attachmentIds: List<String> = emptyList(),
+        mediaAttachmentIds: List<String> = emptyList(),
+        slashCommands: List<String> = emptyList(),
+        contextItems: List<ContextMentionItem> = emptyList(),
+        draftScopeKey: String? = null,
+        clientMessageId: String? = null
+    ) : Result<ScheduledPromptMutationResponse> = createScheduledPromptImpl(
+        cascadeId = cascadeId,
+        deliverAtMs = deliverAtMs,
+        triggerKind = triggerKind,
+        text = text,
+        model = model,
+        targetModelName = targetModelName,
+        images = images,
+        attachmentIds = attachmentIds,
+        mediaAttachmentIds = mediaAttachmentIds,
+        slashCommands = slashCommands,
+        contextItems = contextItems,
+        draftScopeKey = draftScopeKey,
+        clientMessageId = clientMessageId
+    )
+    suspend fun updateScheduledPrompt(
+        id: String,
+        cascadeId: String,
+        text: String? = null,
+        deliverAtMs: Long? = null,
+        triggerKind: String? = null,
+        model: String? = null,
+        targetModelName: String? = null
+    ) : Result<ScheduledPromptMutationResponse> = updateScheduledPromptImpl(
+        id = id,
+        cascadeId = cascadeId,
+        text = text,
+        deliverAtMs = deliverAtMs,
+        triggerKind = triggerKind,
+        model = model,
+        targetModelName = targetModelName
+    )
+    suspend fun sendScheduledPromptNow(id: String, cascadeId: String) : Result<ScheduledPromptMutationResponse> = sendScheduledPromptNowImpl(id, cascadeId)
+    suspend fun deleteScheduledPrompt(id: String, cascadeId: String) : Result<ScheduledPromptMutationResponse> = deleteScheduledPromptImpl(id, cascadeId)
+    // endregion
 }

@@ -109,6 +109,14 @@ function initApp() {
       if (LocalQueueManager.isManagedQueueEnabled()) {
         LocalQueueManager.toggleQueueMode();
       }
+    } else if (action === "sched-send-now") {
+      if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.sendNow(btn.dataset.id);
+    } else if (action === "sched-edit") {
+      if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.openEditModal(btn.dataset.id);
+    } else if (action === "sched-delete") {
+      if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.remove(btn.dataset.id);
+    } else if (action === "sched-preview") {
+      if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.openDetailModal(btn.dataset.id);
     } else if (action === "cancel-current-task") {
       if (typeof cancelCurrentTask === "function") {
         cancelCurrentTask();

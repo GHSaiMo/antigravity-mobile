@@ -554,6 +554,7 @@ type CascadeMessagesResponse struct {
 	Messages           []CascadeMessageItem   `json:"messages"`
 	TurnOutline        []TurnOutlineItem      `json:"turnOutline,omitempty"`
 	QueuedMessages      []QueuedMessageItem    `json:"queuedMessages"`
+	ScheduledMessages   []ScheduledPromptItem  `json:"scheduledMessages,omitempty"`
 	QueueMode           string                 `json:"queueMode,omitempty"`
 	ManagedQueueEnabled bool                   `json:"managedQueueEnabled"`
 	DeliveryStrategy    string                 `json:"deliveryStrategy,omitempty"`
@@ -1386,6 +1387,7 @@ type TrajectoryDetails struct {
 	AllMessages        []CascadeMessageItem   `json:"allMessages"`
 	TurnOutline        []TurnOutlineItem      `json:"-"`
 	QueuedMessages     []QueuedMessageItem    `json:"queuedMessages"`
+	ScheduledMessages  []ScheduledPromptItem  `json:"scheduledMessages,omitempty"`
 	RunningTasks       []RunningTaskItem      `json:"runningTasks,omitempty"`
 	Subagents          []SubagentItem         `json:"subagents,omitempty"`
 	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`

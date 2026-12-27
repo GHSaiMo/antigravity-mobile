@@ -1218,6 +1218,22 @@ extension ConversationListView {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
+                if item.scheduledCount > 0 && item.scheduledErrorCount == 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text("\(item.scheduledCount)")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(.indigo)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.indigo.opacity(colorScheme == .dark ? 0.18 : 0.11), in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(String(localized: "待定时发送 \(item.scheduledCount) 条", locale: AppUILanguage.westernDigitLocale))
+                }
+
                 HStack(spacing: 4) {
                     if item.isMuted {
                         Image(systemName: "bell.slash.fill")
@@ -1256,6 +1272,36 @@ extension ConversationListView {
                         }
                     }
                 }
+            }
+
+            if item.scheduledErrorCount > 0 {
+                let isMissedOnly = item.scheduledErrorKind == "missed"
+                let accent: Color = isMissedOnly
+                    ? (colorScheme == .dark ? Color(red: 245/255.0, green: 158/255.0, blue: 11/255.0) : Color(red: 194/255.0, green: 106/255.0, blue: 6/255.0))
+                    : .red
+                let fallbackText = isMissedOnly
+                    ? String(localized: "定时发送已错过预定时间，等待确认")
+                    : String(localized: "定时发送失败，点进会话可立即发送或改期")
+                let detailText: String = {
+                    if let msg = item.scheduledErrorMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+                        return msg
+                    }
+                    return fallbackText
+                }()
+                HStack(spacing: 5) {
+                    Image(systemName: isMissedOnly ? "clock.badge.exclamationmark" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(accent)
+                    Text(detailText)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(accent.opacity(colorScheme == .dark ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
         .padding(14)

@@ -1494,6 +1494,22 @@ fun ConversationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    if (conversation.scheduledCount > 0 && conversation.scheduledErrorCount == 0) {
+                        Text(
+                            text = "定时 %d".loc(conversation.scheduledCount),
+                            color = colors.accentIndigo,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            style = ConversationCardCompactTextStyle,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentIndigo.copy(alpha = if (colors.isDark) 0.16f else 0.11f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                     if (conversation.queuedCount > 0) {
                         val neutralBadge = neutralBadgeColors(colors)
                         Text(
@@ -1527,6 +1543,38 @@ fun ConversationCard(
                         style = ConversationCardCompactTextStyle,
                         maxLines = 1,
                         softWrap = false
+                    )
+                }
+            }
+
+            if (conversation.scheduledErrorCount > 0 && !conversation.scheduledErrorMessage.isNullOrBlank()) {
+                val isFailedSchedule = conversation.scheduledErrorKind.equals("failed", ignoreCase = true)
+                val schedAccent = if (isFailedSchedule) colors.accentRed else colors.accentOrange
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(schedAccent.copy(alpha = if (colors.isDark) 0.14f else 0.09f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = schedAccent,
+                        modifier = Modifier.size(12.5.dp)
+                    )
+                    Text(
+                        text = conversation.scheduledErrorMessage,
+                        color = schedAccent,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        style = ConversationCardCompactTextStyle,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }

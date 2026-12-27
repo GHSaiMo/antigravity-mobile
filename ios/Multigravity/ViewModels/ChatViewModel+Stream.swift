@@ -756,6 +756,11 @@ extension ChatViewModel {
         }
         
         self.syncQueuedMessages(serverQueue: payload.queuedMessages)
+        if let sched = payload.scheduledMessages {
+            self.syncScheduledMessages(sched)
+        } else if payload.isFullSnapshot == true, !self.scheduledMessages.isEmpty {
+            self.syncScheduledMessages([])
+        }
         if let ds = payload.deliveryStrategy, !ds.isEmpty {
             let norm = (ds == "immediate") ? "immediate" : "queue"
             self.serverMessageDeliveryStrategy = norm

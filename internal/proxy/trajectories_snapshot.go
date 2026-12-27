@@ -1803,6 +1803,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if qCount > 0 {
 			out.QueuedCount += qCount
 		}
+		p.ApplyScheduledSummaryFields(id, s, "")
 		cState := ComputeCanonicalSummaryState(s, qCount, now)
 		switch cState.ResolvedStatus {
 		case ResolvedStatusAction:

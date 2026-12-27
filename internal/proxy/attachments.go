@@ -1553,6 +1553,14 @@ func CleanupInbox(inbox string, ttl time.Duration) int {
 	tmpCutoff := now.Add(-tmpTTL)
 	tmpDir := filepath.Clean(filepath.Join(inbox, ".tmp"))
 	protectedIDs := ActiveDraftAttachmentIDs()
+	if schedIDs := ActiveScheduledAttachmentIDs(); len(schedIDs) > 0 {
+		if protectedIDs == nil {
+			protectedIDs = make(map[string]struct{}, len(schedIDs))
+		}
+		for id := range schedIDs {
+			protectedIDs[id] = struct{}{}
+		}
+	}
 
 	attachmentMetaMu.Lock()
 	metaItems := loadAttachmentMetaLocked(inbox)

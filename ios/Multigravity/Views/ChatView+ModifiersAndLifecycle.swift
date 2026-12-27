@@ -353,8 +353,53 @@ extension ChatView {
                     onOpenDocumentScanner: {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
                     },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) },
+                    canScheduleSend: !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation,
+                    onOpenScheduleSend: {
+                        handleOpenSchedulePrompt(editing: nil)
+                    }
                 )
+            }
+            .fullScreenCover(item: $schedulePromptEditorTarget) { target in
+                SchedulePromptFullScreenView(
+                    presentation: target,
+                    existingItems: viewModel.scheduledMessages,
+                    quotaResetInfo: schedulePromptQuotaReset,
+                    onConfirm: { text, deliverDate, triggerKind, modelID, modelName in
+                        if let editing = target.editingItem {
+                            return await viewModel.updateScheduledPrompt(
+                                id: editing.id,
+                                text: text,
+                                deliverAt: deliverDate,
+                                triggerKind: triggerKind,
+                                modelID: modelID,
+                                modelDisplayName: modelName
+                            )
+                        } else {
+                            return await viewModel.schedulePrompt(
+                                text: text,
+                                deliverAt: deliverDate,
+                                triggerKind: triggerKind,
+                                modelID: modelID,
+                                modelDisplayName: modelName,
+                                fromComposerDraft: true
+                            )
+                        }
+                    }
+                )
+            }
+            .alert(String(localized: "立即发送定时指令？"), isPresented: $showSendScheduledNowConfirmAlert) {
+                Button(String(localized: "取消"), role: .cancel) {
+                    scheduledItemToSendNow = nil
+                }
+                Button(String(localized: "立即发送")) {
+                    if let item = scheduledItemToSendNow {
+                        scheduledItemToSendNow = nil
+                        Task { await viewModel.sendScheduledPromptNow(item) }
+                    }
+                }
+            } message: {
+                Text(String(localized: "当前对话仍有任务运行中，立即发送将直接投递该定时指令。"))
             }
             .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
                 Button("好", role: .cancel) {}

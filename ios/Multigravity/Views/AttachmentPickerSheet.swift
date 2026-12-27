@@ -381,6 +381,8 @@ struct AttachmentPickerSheet: View {
     let onOpenCamera: () -> Void
     let onOpenDocumentScanner: () -> Void
     let onFilesPicked: ([URL]) -> Void
+    var canScheduleSend: Bool = false
+    var onOpenScheduleSend: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -414,6 +416,9 @@ struct AttachmentPickerSheet: View {
             count += 3 // fileTile, recordAudioTile, cameraTile
             if VNDocumentCameraViewController.isSupported {
                 count += 1 // documentScannerTile
+            }
+            if canScheduleSend && onOpenScheduleSend != nil {
+                count += 1 // scheduleTile (Row 2 Col 1)
             }
         }
         if !photos.hasAccess {
@@ -536,6 +541,9 @@ struct AttachmentPickerSheet: View {
                                         documentScannerTile
                                     }
                                     cameraTile
+                                    if canScheduleSend, onOpenScheduleSend != nil {
+                                        scheduleTile
+                                    }
                                 }
                                 if !photos.hasAccess {
                                     permissionTile
@@ -898,6 +906,38 @@ struct AttachmentPickerSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private var scheduleTile: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                onOpenScheduleSend?()
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 26, weight: .regular))
+                    .foregroundStyle(Color.indigo)
+                    .frame(height: 32)
+                Text("定时发送")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.08))
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.indigo.opacity(colorScheme == .dark ? 0.34 : 0.22), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "定时发送"))
     }
     
     private var permissionTile: some View {
@@ -1658,6 +1698,9 @@ struct ChatAttachmentGlassPopover: View {
     let onOpenDocumentScanner: () -> Void
     let onOpenContextMention: () -> Void
     let onFilesPicked: ([URL]) -> Void
+    var canScheduleSend: Bool = false
+    var scheduledCount: Int = 0
+    var onOpenScheduleSend: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1814,6 +1857,65 @@ struct ChatAttachmentGlassPopover: View {
                         onOpenContextMention()
                     }
                 )
+
+                if canScheduleSend, let onOpenScheduleSend {
+                    Divider()
+                        .overlay(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        closePopover()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            onOpenScheduleSend()
+                        }
+                    } label: {
+                        let indigoTint = colorScheme == .dark
+                            ? Color(red: 129/255.0, green: 140/255.0, blue: 248/255.0)
+                            : Color(red: 94/255.0, green: 92/255.0, blue: 230/255.0)
+                        HStack(spacing: 13) {
+                            ZStack {
+                                Circle()
+                                    .fill(Color.indigo.opacity(colorScheme == .dark ? 0.24 : 0.12))
+                                    .frame(width: 38, height: 38)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(indigoTint.opacity(0.30), lineWidth: 0.8)
+                                    )
+                                Image(systemName: "clock.badge.checkmark")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(indigoTint)
+                            }
+
+                            HStack(spacing: 6) {
+                                Text(String(localized: "定时发送"))
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                                if scheduledCount > 0 {
+                                    Text("\(scheduledCount)")
+                                        .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(indigoTint)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Color.indigo.opacity(colorScheme == .dark ? 0.22 : 0.12), in: Capsule())
+                                }
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.secondary.opacity(0.7))
+                                .padding(.trailing, 6)
+                        }
+                        .padding(.vertical, 5)
+                        .padding(.leading, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)

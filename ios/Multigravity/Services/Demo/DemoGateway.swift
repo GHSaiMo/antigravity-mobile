@@ -383,6 +383,7 @@ final class DemoGateway: @unchecked Sendable {
     var taskLogs: [String: String] = [:]
     var mcpServers: [McpServerState] = []
     var skills: [SkillInfo] = []
+    var scheduledPrompts: [ScheduledPromptItem] = []
     var nextSwarmSeq: Int = 10
 
     private init() {
@@ -409,6 +410,7 @@ final class DemoGateway: @unchecked Sendable {
         taskLogs = [:]
         mcpServers = []
         skills = []
+        scheduledPrompts = []
         archivedProjectIds = []
         nextSwarmSeq = 10
         lock.unlock()
@@ -464,7 +466,10 @@ final class DemoGateway: @unchecked Sendable {
 
             let blockingTasksCount = c.runningTasks.filter { ($0["isDaemon"] as? Bool) != true }.count
             let hasRunningSubagents = c.subagents.contains { ($0["status"] as? String) == "running" }
-            let isErr = c.status == "CASCADE_RUN_STATUS_ERROR"
+            let schedForConv = scheduledPrompts.filter { $0.cascadeId == c.id }
+            let schedErrItems = schedForConv.filter(\.isError)
+            let schedPending = schedForConv.filter { !$0.isError }
+            let isErr = c.status == "CASCADE_RUN_STATUS_ERROR" || !schedErrItems.isEmpty
 
             var entry: [String: Any] = [
                 "trajectoryId": c.id,
@@ -484,6 +489,24 @@ final class DemoGateway: @unchecked Sendable {
                 "backgroundTaskCount": c.runningTasks.count,
                 "hasRunningSubagents": hasRunningSubagents
             ]
+            if !schedForConv.isEmpty {
+                entry["scheduledCount"] = schedForConv.count
+                if let nextAt = schedPending.map(\.deliverAtMs).min() {
+                    entry["scheduledNextAtMs"] = nextAt
+                }
+            }
+            if !schedErrItems.isEmpty {
+                entry["scheduledErrorCount"] = schedErrItems.count
+                let hasFailed = schedErrItems.contains(where: \.isFailed)
+                entry["scheduledErrorKind"] = hasFailed ? "failed" : "missed"
+                if let firstErr = schedErrItems.first?.lastError, !firstErr.isEmpty {
+                    entry["scheduledErrorMessage"] = firstErr
+                } else {
+                    entry["scheduledErrorMessage"] = hasFailed
+                        ? Self.t("定时发送失败", "定時傳送失敗", "Scheduled send failed", "予約送信に失敗しました", "Zamanlanmış gönderim başarısız")
+                        : Self.t("定时发送已错过预定时间", "定時傳送已錯過預定時間", "Scheduled prompt missed its window", "予約送信の時刻を過ぎました", "Zamanlanmış istem süresi geçti")
+                }
+            }
             if !workspaces.isEmpty {
                 entry["workspaces"] = workspaces
             }
@@ -900,6 +923,7 @@ final class DemoGateway: @unchecked Sendable {
             "canProceed": c.canProceed,
             "runningTasks": c.runningTasks,
             "queuedMessages": c.queuedMessages,
+            "scheduledMessages": scheduledPromptDictsLocked(cascadeId: c.id),
             "activeModel": c.modelId,
             "activeModelName": c.modelName,
             "modelDisplayName": c.modelName,

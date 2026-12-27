@@ -1009,7 +1009,7 @@
         this.closeExpandedComposer();
       });
       btnAttach?.addEventListener("click", () => {
-        document.getElementById("btn-add-image")?.click();
+        document.getElementById("image-file-input")?.click();
       });
       btnAt?.addEventListener("click", () => {
         this.mentionDismissedForCurrentAt = false;

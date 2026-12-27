@@ -160,6 +160,11 @@ public nonisolated struct TrajectorySummary: Codable, Sendable {
     public let triageBucket: String?
     public let activeTier: Int?
     public let queuedCount: Int?
+    public let scheduledCount: Int?
+    public let scheduledNextAtMs: Int64?
+    public let scheduledErrorCount: Int?
+    public let scheduledErrorKind: String?
+    public let scheduledErrorMessage: String?
     
     public var isSubagent: Bool {
         if isSideQuestion == true {
@@ -316,6 +321,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let proceedDismissed: Bool
     public let actionKind: String?
     public let queuedCount: Int
+    public let scheduledCount: Int
+    public let scheduledNextAtMs: Int64?
+    public let scheduledErrorCount: Int
+    public let scheduledErrorKind: String?
+    public let scheduledErrorMessage: String?
     public let activeTier: Int
     
     public var isDraft: Bool {
@@ -387,6 +397,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case proceedDismissed
         case actionKind
         case queuedCount
+        case scheduledCount
+        case scheduledNextAtMs
+        case scheduledErrorCount
+        case scheduledErrorKind
+        case scheduledErrorMessage
         case activeTier
     }
     
@@ -436,6 +451,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.actionKind = try container.decodeIfPresent(String.self, forKey: .actionKind)
         let decodedQueuedCount = try container.decodeIfPresent(Int.self, forKey: .queuedCount) ?? 0
         self.queuedCount = decodedQueuedCount
+        self.scheduledCount = try container.decodeIfPresent(Int.self, forKey: .scheduledCount) ?? 0
+        self.scheduledNextAtMs = try container.decodeIfPresent(Int64.self, forKey: .scheduledNextAtMs)
+        self.scheduledErrorCount = try container.decodeIfPresent(Int.self, forKey: .scheduledErrorCount) ?? 0
+        self.scheduledErrorKind = try container.decodeIfPresent(String.self, forKey: .scheduledErrorKind)
+        self.scheduledErrorMessage = try container.decodeIfPresent(String.self, forKey: .scheduledErrorMessage)
         let decodedActiveTier = try container.decodeIfPresent(Int.self, forKey: .activeTier) ?? -1
         self.activeTier = (decodedSideQuestion && decodedActiveTier == 3)
             ? (decodedQueuedCount > 0 ? 4 : -1)
@@ -486,6 +506,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if proceedDismissed { try container.encode(proceedDismissed, forKey: .proceedDismissed) }
         try container.encodeIfPresent(actionKind, forKey: .actionKind)
         if queuedCount > 0 { try container.encode(queuedCount, forKey: .queuedCount) }
+        if scheduledCount > 0 { try container.encode(scheduledCount, forKey: .scheduledCount) }
+        try container.encodeIfPresent(scheduledNextAtMs, forKey: .scheduledNextAtMs)
+        if scheduledErrorCount > 0 { try container.encode(scheduledErrorCount, forKey: .scheduledErrorCount) }
+        try container.encodeIfPresent(scheduledErrorKind, forKey: .scheduledErrorKind)
+        try container.encodeIfPresent(scheduledErrorMessage, forKey: .scheduledErrorMessage)
         if activeTier >= 0 { try container.encode(activeTier, forKey: .activeTier) }
     }
     
@@ -554,6 +579,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -602,6 +632,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -651,6 +686,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -699,6 +739,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -747,6 +792,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -795,6 +845,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             proceedDismissed: self.proceedDismissed,
             actionKind: self.actionKind,
             queuedCount: self.queuedCount,
+            scheduledCount: self.scheduledCount,
+            scheduledNextAtMs: self.scheduledNextAtMs,
+            scheduledErrorCount: self.scheduledErrorCount,
+            scheduledErrorKind: self.scheduledErrorKind,
+            scheduledErrorMessage: self.scheduledErrorMessage,
             activeTier: self.activeTier,
             repoName: self.repoName,
             environmentKind: self.environmentKind,
@@ -977,6 +1032,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         }
         self.actionKind = (self.status == .action) ? summary.actionKind : nil
         self.queuedCount = max(0, summary.queuedCount ?? 0)
+        self.scheduledCount = max(0, summary.scheduledCount ?? 0)
+        self.scheduledNextAtMs = summary.scheduledNextAtMs
+        self.scheduledErrorCount = max(0, summary.scheduledErrorCount ?? 0)
+        self.scheduledErrorKind = summary.scheduledErrorKind
+        self.scheduledErrorMessage = summary.scheduledErrorMessage
         
         self.stepCount = summary.stepCount ?? 0
         
@@ -1132,6 +1192,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         proceedDismissed: Bool = false,
         actionKind: String? = nil,
         queuedCount: Int = 0,
+        scheduledCount: Int = 0,
+        scheduledNextAtMs: Int64? = nil,
+        scheduledErrorCount: Int = 0,
+        scheduledErrorKind: String? = nil,
+        scheduledErrorMessage: String? = nil,
         activeTier: Int = -1,
         repoName: String? = nil,
         environmentKind: String? = nil,
@@ -1176,6 +1241,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.proceedDismissed = proceedDismissed
         self.actionKind = actionKind
         self.queuedCount = queuedCount
+        self.scheduledCount = scheduledCount
+        self.scheduledNextAtMs = scheduledNextAtMs
+        self.scheduledErrorCount = scheduledErrorCount
+        self.scheduledErrorKind = scheduledErrorKind
+        self.scheduledErrorMessage = scheduledErrorMessage
         self.activeTier = (isSideQuestion && activeTier == 3)
             ? (queuedCount > 0 ? 4 : -1)
             : activeTier

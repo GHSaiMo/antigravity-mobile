@@ -428,7 +428,8 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
     const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
       && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
       && LocalQueueManager.isImmediateDeliveryStrategy();
-    const ctrlSig = `${inVoiceCall ? 1 : 0}|${hasContent ? 1 : 0}|${isRunning ? 1 : 0}|${hasQueue ? 1 : 0}|${isImmediateStrategy ? 1 : 0}|${voiceEnabled ? 1 : 0}|${stopGuarded ? 1 : 0}|${activeLang}`;
+    const hasCascade = Boolean(activeCascadeId);
+    const ctrlSig = `${inVoiceCall ? 1 : 0}|${hasContent ? 1 : 0}|${isRunning ? 1 : 0}|${hasQueue ? 1 : 0}|${isImmediateStrategy ? 1 : 0}|${voiceEnabled ? 1 : 0}|${stopGuarded ? 1 : 0}|${hasCascade ? 1 : 0}|${activeLang}`;
     if (!sendBtn.dataset || sendBtn.dataset.ctrlSig !== ctrlSig) {
       if (sendBtn.dataset) sendBtn.dataset.ctrlSig = ctrlSig;
       const iconSend = sendBtn.querySelector(".icon-send");
@@ -1153,6 +1154,9 @@ async function connectStreamWs(cascadeId, opts = {}) {
               renderMessages(cachedSteps, noopRunning);
             }
           }
+          if (typeof ScheduledQueueManager !== "undefined" && !ScheduledQueueManager.hasSyncedCascade?.(cascadeId)) {
+            ScheduledQueueManager.fetchFromServer?.(cascadeId);
+          }
           return;
         }
         if (typeof cancelStaleCacheRevealTimer === "function") cancelStaleCacheRevealTimer();
@@ -1250,6 +1254,9 @@ async function connectStreamWs(cascadeId, opts = {}) {
           LocalQueueManager.syncFromServer(data.queuedMessages, data.steps || data.messages);
         } else if (data.steps) {
           LocalQueueManager.syncFromServer(null, data.steps);
+        }
+        if (typeof ScheduledQueueManager !== "undefined") {
+          ScheduledQueueManager.syncFromServer(cascadeId, data.scheduledMessages || []);
         }
 
         RunningTasksManager.syncFromServer(data.runningTasks);
@@ -1442,6 +1449,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
     updateChatControls(isRunning, wsUri);
     window.V233?.checkWorkspaceTrust?.(cascadeId, wsUri);
     LocalQueueManager.init(cascadeId);
+    if (typeof ScheduledQueueManager !== "undefined") ScheduledQueueManager.init(cascadeId);
     RunningTasksManager.init(cascadeId);
     renderMessages(steps, isRunning);
 
@@ -1489,6 +1497,9 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
               LocalQueueManager.syncFromServer(info.queuedMessages, info.messages || info.steps);
             } else if (info.messages) {
               LocalQueueManager.syncFromServer(null, info.messages);
+            }
+            if (typeof ScheduledQueueManager !== "undefined") {
+              ScheduledQueueManager.syncFromServer(cascadeId, info.scheduledMessages || []);
             }
             RunningTasksManager.syncFromServer(info.runningTasks);
             if (window.CIRunsManager?.syncFromServer) window.CIRunsManager.syncFromServer(cascadeId, info.ciRuns || []);

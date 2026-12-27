@@ -711,6 +711,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		h.i64(int64(archProjSig))
 		h.flag(IsCascadeMuted(id))
 		h.num(p.GetSummaryQueuedCount(id))
+		h.i64(int64(p.ScheduledSummarySignature(id)))
 		h.flag(IsProceedDismissed(id, cs.stepCount))
 		h.flag(IsErrorDismissed(id, cs.stepCount))
 		h.flag(IsInteractionDismissed(id, cs.stepCount))
@@ -2101,6 +2102,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if s == nil {
 			continue
 		}
+		p.ApplyScheduledSummaryFields(cid, s, langHint)
 		cs := ApplyCanonicalStateToSummaryMap(s, p.GetSummaryQueuedCount(cid), canonicalNow)
 		if cs.IsSideQuestion {
 			// Side questions do not track read/unread state on Antigravity Desktop; clear any

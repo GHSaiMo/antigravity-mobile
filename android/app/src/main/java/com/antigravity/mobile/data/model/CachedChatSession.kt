@@ -20,6 +20,7 @@ data class CachedChatSession(
     val proceedArtifactUri: String? = null,
     val pendingInteraction: PendingInteraction? = null,
     val queuedMessages: List<QueuedMessageItem>? = null,
+    val scheduledMessages: List<ScheduledPromptItem>? = null,
     val runningTasks: List<RunningTaskItem>? = null,
     val subagents: List<SubagentItem>? = null,
     val contextMeter: ContextMeterItem? = null,

@@ -1230,6 +1230,9 @@ const LocalQueueManager = {
       listEl.innerHTML = "";
       this._lastRenderSig = "empty";
       this._lastListSig = "";
+      if (typeof ScheduledQueueManager !== "undefined" && typeof ScheduledQueueManager.onQueueVisibilityChanged === "function") {
+        ScheduledQueueManager.onQueueVisibilityChanged();
+      }
       return;
     }
 
@@ -1289,6 +1292,9 @@ const LocalQueueManager = {
 
     cardEl.classList.remove("hidden");
     countEl.textContent = this.queue.length;
+    if (typeof ScheduledQueueManager !== "undefined" && typeof ScheduledQueueManager.onQueueVisibilityChanged === "function") {
+      ScheduledQueueManager.onQueueVisibilityChanged();
+    }
 
     const headerDelivEl = document.getElementById("queued-header-delivery");
     if (headerDelivEl) {

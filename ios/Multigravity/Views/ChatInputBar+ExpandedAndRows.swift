@@ -352,7 +352,7 @@ struct SendHoldActionButton: View {
                         isPressing = true
                         didFireAlternate = false
                         didDragOut = false
-                        guard canAlternateSend, let onAlternateSend else { return }
+                        guard canAlternateSend, onAlternateSend != nil else { return }
                         chargeTask?.cancel()
                         chargeTask = Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 110_000_000)
@@ -370,7 +370,7 @@ struct SendHoldActionButton: View {
                             isCharging = false
                             chargeProgress = 0
                             chargeTask = nil
-                            onAlternateSend()
+                            onAlternateSend?()
                         }
                     } else if isPressing && !didFireAlternate && !hitBox.contains(value.location) {
                         didDragOut = true

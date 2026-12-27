@@ -295,6 +295,10 @@ type Proxy struct {
 	queueStopCh      chan struct{}
 	queueStopOnce    sync.Once
 
+	schedWatcherOnce sync.Once
+	schedStopCh      chan struct{}
+	schedStopOnce    sync.Once
+
 	msgDedupMu            sync.Mutex
 	msgDedup              map[string]time.Time
 	supersededClientMsgMu sync.Mutex
@@ -610,6 +614,7 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 		},
 		mobileStickyDuration: DefaultMobileStickyDuration,
 		queueStopCh:          make(chan struct{}),
+		schedStopCh:          make(chan struct{}),
 	}
 	p.events.rev = uint64(time.Now().UnixNano()&0xfffffff) + 1
 	p.events.accountEpoch = cockpit.CurrentAccountEpoch()
@@ -618,6 +623,7 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 		p.dataDirScope = scoped.TargetScope()
 	}
 	p.resumePersistedManagedQueues()
+	p.resumePersistedScheduledPrompts()
 
 	insp.OnUpdate(func(info inspector.InstanceInfo) {
 		p.updateUpstream(info)
@@ -882,6 +888,7 @@ func (p *Proxy) Shutdown() {
 		warmCancel()
 	}
 	p.stopManagedQueueWatcher()
+	p.stopScheduledPromptWatcher()
 	p.stopUpstreamLaunchProbes()
 	p.cancelPendingPermissionRestore()
 	p.streamHub.StopAll()
@@ -1274,6 +1281,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/queue-mode/dispatch":
 		p.HandleQueueModeDispatch(w, r)
+		return
+	case r.URL.Path == "/gateway/scheduled-prompts",
+		strings.HasPrefix(r.URL.Path, "/gateway/scheduled-prompts/"):
+		p.HandleScheduledPrompts(w, r)
 		return
 	case r.URL.Path == "/gateway/voice/settings":
 		p.HandleVoiceSettings(w, r)

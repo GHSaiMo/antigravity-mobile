@@ -305,6 +305,7 @@ internal fun ChatViewModel.refreshMessages() {
                     knownServerMessageIds = emptySet()
                     _uiState.value = _uiState.value.copy(
                         messages = emptyList(),
+                        scheduledMessages = ScheduledPromptItem.sortItems(payload.scheduledMessages.orEmpty()),
                         turnOutline = emptyList(),
                         stepCount = 0,
                         totalTools = 0,
@@ -327,6 +328,7 @@ internal fun ChatViewModel.refreshMessages() {
                     }
                     _uiState.value = _uiState.value.copy(
                         messages = merged,
+                        scheduledMessages = ScheduledPromptItem.sortItems(payload.scheduledMessages.orEmpty()),
                         turnOutline = payload.turnOutline ?: _uiState.value.turnOutline,
                         stepCount = payload.totalSteps,
                         totalTools = payload.totalTools,

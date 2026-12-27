@@ -24,6 +24,9 @@ data class CockpitQuotaBucket(
     @SerialName("est_total_tokens") val estTotalTokens: Long = 0L,
     @SerialName("est_reliable") val estReliable: Boolean = false
 ) {
+    val resetEpochMs: Long?
+        get() = parseResetInstantUtc(resetTime)?.toEpochMilli()
+
     val formattedResetClockTime: String?
         get() {
             val instant = parseResetInstantUtc(resetTime) ?: return null

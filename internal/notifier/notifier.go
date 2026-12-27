@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/proxy"
 )
 
@@ -2270,6 +2271,99 @@ func (n *Notifier) NotifyFailed(cascadeID, title string, totalSteps int) error {
 		return err
 	}
 	return nil
+}
+
+// OnScheduledPromptError implements proxy.ScheduledPromptErrorSink to deliver a single
+// deduplicated push alert when a gateway-scheduled prompt is missed or fails to dispatch.
+func (n *Notifier) OnScheduledPromptError(cascadeID, title, itemID, errorKind, errorCode, errorMessage string, deliverAtMs int64) {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskError || proxy.IsCascadeMuted(cascadeID) {
+		return
+	}
+	dedupKey := fmt.Sprintf("sched_err:%s:%s:%s", cascadeID, itemID, errorKind)
+	if !n.dedup.TryNotify(dedupKey, 24*time.Hour) {
+		return
+	}
+
+	redacted := n.Redacted()
+	clock := ""
+	if deliverAtMs > 0 {
+		clock = time.UnixMilli(deliverAtMs).Local().Format("15:04")
+	}
+	buildCopy := func(lang string) (string, string) {
+		if redacted {
+			return msgTitleFailedFor(lang), msgRedactedFailedBodyFor(lang)
+		}
+		norm := i18n.ResolveLang(lang)
+		displayTitle := strings.TrimSpace(title)
+		if displayTitle == "" || displayTitle == MsgUntitledSession {
+			displayTitle = msgDefaultTaskFor(lang)
+		}
+		var heading string
+		if errorKind == proxy.ScheduledStatusMissed {
+			switch norm {
+			case i18n.LangZh:
+				heading = "定时发送已错过"
+			case i18n.LangZhHant:
+				heading = "定時發送已錯過"
+			case i18n.LangJa:
+				heading = "予約送信が未実行です"
+			case i18n.LangKo:
+				heading = "예약 전송을 놓쳤습니다"
+			default:
+				heading = "Scheduled Prompt Missed"
+			}
+		} else {
+			switch norm {
+			case i18n.LangZh:
+				heading = "定时发送失败"
+			case i18n.LangZhHant:
+				heading = "定時發送失敗"
+			case i18n.LangJa:
+				heading = "予約送信に失敗しました"
+			case i18n.LangKo:
+				heading = "예약 전송 실패"
+			default:
+				heading = "Scheduled Prompt Failed"
+			}
+		}
+		body := strings.TrimSpace(errorMessage)
+		if body == "" {
+			if clock != "" {
+				body = fmt.Sprintf("%s (%s)", displayTitle, clock)
+			} else {
+				body = displayTitle
+			}
+		} else if !strings.Contains(body, displayTitle) {
+			body = fmt.Sprintf("%s · %s", displayTitle, body)
+		}
+		return heading, body
+	}
+
+	notifTitle, notifBody := buildCopy("")
+	sessionTitle := ""
+	if clean := SanitizePushText(strings.TrimSpace(title)); clean != "" && clean != MsgUntitledSession {
+		sessionTitle = truncateString(clean, 80)
+	}
+	payload := PushPayload{
+		Title:     notifTitle,
+		Body:      notifBody,
+		Icon:      n.cfg.IconURL,
+		Group:     n.cfg.Group,
+		URL:       fmt.Sprintf("antigravity://cascade/%s", cascadeID),
+		Level:     "timeSensitive",
+		Sound:     "failure",
+		Category:  "antigravity_error",
+		CascadeID: cascadeID,
+		Meta: sanitizePushMeta(&PushMeta{
+			EventType:    "error",
+			SessionTitle: sessionTitle,
+			ActionLabel:  errorKind,
+		}, redacted),
+		Localize: buildCopy,
+	}
+	if err := n.sendToAll(context.Background(), payload); err != nil {
+		n.dedup.Remove(dedupKey)
+	}
 }
 
 // NotifyCockpitAlert sends a notification when Cockpit Tools fails to respond after launch retries.

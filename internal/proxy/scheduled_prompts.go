@@ -1,0 +1,1744 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
+)
+
+const (
+	ScheduledStatusScheduled   = "scheduled"
+	ScheduledStatusDispatching = "dispatching"
+	ScheduledStatusMissed      = "missed"
+	ScheduledStatusFailed      = "failed"
+
+	ScheduledErrCodeMissed           = "scheduled_missed"
+	ScheduledErrCodeConversationBusy = "conversation_busy"
+
+	maxScheduledPromptsPerCascade = 20
+	maxScheduledPromptsTotal      = 200
+	minScheduledLeadTime          = 30 * time.Second
+	maxScheduledHorizon           = 30 * 24 * time.Hour
+
+	scheduledPromptRateLimitMaxRetries = 3
+)
+
+// Overridable in tests.
+var (
+	scheduledPromptGraceWindow   = 20 * time.Minute
+	scheduledPromptTickInterval  = 2 * time.Second
+	scheduledPromptNow           = time.Now
+	scheduledPromptRateBackoffs  = []time.Duration{1 * time.Minute, 2 * time.Minute, 5 * time.Minute}
+	scheduledPromptTransBackoffs = []time.Duration{10 * time.Second, 30 * time.Second, 60 * time.Second, 2 * time.Minute}
+)
+
+// ScheduledPromptErrorSink is an optional extension of NotificationSink invoked when
+// a scheduled prompt transitions into missed or failed status so mobile/webhook devices
+// receive a single deduplicated error alert.
+type ScheduledPromptErrorSink interface {
+	OnScheduledPromptError(cascadeID, title, itemID, errorKind, errorCode, errorMessage string, deliverAtMs int64)
+}
+
+// ScheduledPromptItem is the client-facing wire representation of one scheduled prompt.
+type ScheduledPromptItem struct {
+	ID              string   `json:"id"`
+	CascadeID       string   `json:"cascadeId"`
+	ClientMessageID string   `json:"clientMessageId,omitempty"`
+	Text            string   `json:"text"`
+	DeliverAtMs     int64    `json:"deliverAtMs"`
+	CreatedAtMs     int64    `json:"createdAtMs"`
+	UpdatedAtMs     int64    `json:"updatedAtMs,omitempty"`
+	TriggerKind     string   `json:"triggerKind,omitempty"` // custom | preset_15m | preset_1h | preset_3h | quota_reset_5h | tomorrow_morning
+	Status          string   `json:"status"`                // scheduled | dispatching | missed | failed
+	MissedAtMs      int64    `json:"missedAtMs,omitempty"`
+	ErrorCode       string   `json:"errorCode,omitempty"`
+	LastError       string   `json:"lastError,omitempty"`
+	TargetModel     string   `json:"targetModel,omitempty"`
+	TargetModelName string   `json:"targetModelName,omitempty"`
+	Media           []string `json:"media,omitempty"`
+	ImageURLs       []string `json:"imageUrls,omitempty"`
+	AttachmentCount int      `json:"attachmentCount,omitempty"`
+}
+
+// ScheduledPromptsResponse is returned by GET /gateway/scheduled-prompts.
+type ScheduledPromptsResponse struct {
+	Items          []ScheduledPromptItem `json:"items"`
+	GraceWindowSec int                   `json:"graceWindowSec"`
+	ServerNowMs    int64                 `json:"serverNowMs"`
+}
+
+type scheduledPromptEntry struct {
+	ID                 string                 `json:"id"`
+	CascadeID          string                 `json:"cascadeId"`
+	ClientMessageID    string                 `json:"clientMessageId,omitempty"`
+	Text               string                 `json:"text"`
+	DeliverAtMs        int64                  `json:"deliverAtMs"`
+	CreatedAtMs        int64                  `json:"createdAtMs"`
+	UpdatedAtMs        int64                  `json:"updatedAtMs,omitempty"`
+	TriggerKind        string                 `json:"triggerKind,omitempty"`
+	Status             string                 `json:"status"`
+	MissedAtMs         int64                  `json:"missedAtMs,omitempty"`
+	ErrorCode          string                 `json:"errorCode,omitempty"`
+	LastError          string                 `json:"lastError,omitempty"`
+	TargetModel        string                 `json:"targetModel,omitempty"`
+	TargetModelName    string                 `json:"targetModelName,omitempty"`
+	UILang             string                 `json:"uiLang,omitempty"`
+	Media              []string               `json:"media,omitempty"`
+	ImageURLs          []string               `json:"imageUrls,omitempty"`
+	MediaAttachmentIDs []string               `json:"mediaAttachmentIds,omitempty"`
+	FileAttachmentIDs  []string               `json:"fileAttachmentIds,omitempty"`
+	AttachmentCount    int                    `json:"attachmentCount,omitempty"`
+	Payload            map[string]interface{} `json:"payload"`
+	Attempts           int                    `json:"attempts,omitempty"`
+	RateLimitAttempts  int                    `json:"rateLimitAttempts,omitempty"`
+	NextRetryAtMs      int64                  `json:"nextRetryAtMs,omitempty"`
+	ErrorNotifiedAtMs  int64                  `json:"errorNotifiedAtMs,omitempty"`
+	LastBusyObserved   bool                   `json:"lastBusyObserved,omitempty"`
+}
+
+type scheduledPromptsDiskSnapshot struct {
+	Version int                               `json:"version"`
+	Items   map[string][]scheduledPromptEntry `json:"items"`
+}
+
+type scheduledPersistWrite struct {
+	path string
+	seq  uint64
+	data []byte
+}
+
+var (
+	schedPromptMu           sync.RWMutex
+	schedPromptPersistMu    sync.Mutex
+	schedPromptLoaded       bool
+	schedPromptDir          string
+	schedPromptsByCascade   = make(map[string][]scheduledPromptEntry)
+	schedDispatchingIDs     = make(map[string]bool)
+	schedPromptPersistSeq   uint64
+	schedPromptPersistedSeq uint64
+)
+
+func scheduledPromptsFilePath(dir string) string {
+	return filepath.Join(dir, "scheduled_prompts.json")
+}
+
+func resetScheduledPromptsStateForTest() {
+	schedPromptMu.Lock()
+	schedPromptLoaded = false
+	schedPromptDir = ""
+	schedPromptsByCascade = make(map[string][]scheduledPromptEntry)
+	schedDispatchingIDs = make(map[string]bool)
+	schedPromptPersistSeq = 0
+	schedPromptMu.Unlock()
+	schedPromptPersistMu.Lock()
+	schedPromptPersistedSeq = 0
+	schedPromptPersistMu.Unlock()
+}
+
+func ensureScheduledPromptsLoadedLocked() {
+	dir := config.GetDataDir()
+	if schedPromptLoaded && schedPromptDir == dir {
+		return
+	}
+	schedPromptLoaded = true
+	schedPromptDir = dir
+	schedPromptsByCascade = make(map[string][]scheduledPromptEntry)
+	schedDispatchingIDs = make(map[string]bool)
+
+	raw, err := os.ReadFile(scheduledPromptsFilePath(dir))
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var snap scheduledPromptsDiskSnapshot
+	if json.Unmarshal(raw, &snap) != nil || snap.Items == nil {
+		return
+	}
+	for cid, list := range snap.Items {
+		cleanCID := strings.TrimSpace(cid)
+		if cleanCID == "" || len(list) == 0 {
+			continue
+		}
+		valid := make([]scheduledPromptEntry, 0, len(list))
+		for _, item := range list {
+			item.ID = strings.TrimSpace(item.ID)
+			item.CascadeID = cleanCID
+			if item.ID == "" || item.DeliverAtMs <= 0 {
+				continue
+			}
+			// Recover mid-flight entries after process restart back to scheduled.
+			if item.Status == ScheduledStatusDispatching || item.Status == "" {
+				item.Status = ScheduledStatusScheduled
+			}
+			valid = append(valid, item)
+		}
+		if len(valid) > 0 {
+			sortScheduledEntries(valid)
+			schedPromptsByCascade[cleanCID] = valid
+		}
+	}
+}
+
+func prepareScheduledPromptsPersistLocked() scheduledPersistWrite {
+	dir := schedPromptDir
+	if dir == "" {
+		dir = config.GetDataDir()
+		schedPromptDir = dir
+	}
+	schedPromptPersistSeq++
+	seq := schedPromptPersistSeq
+	snap := scheduledPromptsDiskSnapshot{
+		Version: 1,
+		Items:   make(map[string][]scheduledPromptEntry, len(schedPromptsByCascade)),
+	}
+	for cid, list := range schedPromptsByCascade {
+		if len(list) == 0 {
+			continue
+		}
+		cp := make([]scheduledPromptEntry, len(list))
+		copy(cp, list)
+		snap.Items[cid] = cp
+	}
+	data, _ := json.Marshal(snap)
+	return scheduledPersistWrite{
+		path: scheduledPromptsFilePath(dir),
+		seq:  seq,
+		data: data,
+	}
+}
+
+func commitScheduledPromptsPersist(w scheduledPersistWrite) {
+	if w.path == "" || len(w.data) == 0 {
+		return
+	}
+	schedPromptPersistMu.Lock()
+	defer schedPromptPersistMu.Unlock()
+	if w.seq < schedPromptPersistedSeq {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
+		slog.Warn("[ScheduledPrompts] failed creating data dir", "err", err)
+		return
+	}
+	if err := writeFileAtomic(w.path, w.data, 0o600); err != nil {
+		slog.Warn("[ScheduledPrompts] failed persisting scheduled_prompts.json", "err", err)
+		return
+	}
+	schedPromptPersistedSeq = w.seq
+}
+
+func generateScheduledPromptID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return "sched-" + hex.EncodeToString(b[:])
+}
+
+func isScheduledEntryErrorStatus(status string) bool {
+	return status == ScheduledStatusMissed || status == ScheduledStatusFailed
+}
+
+func sortScheduledEntries(list []scheduledPromptEntry) {
+	sort.SliceStable(list, func(i, j int) bool {
+		errI := isScheduledEntryErrorStatus(list[i].Status)
+		errJ := isScheduledEntryErrorStatus(list[j].Status)
+		if errI != errJ {
+			return errI // Missed / failed entries pinned to top
+		}
+		if list[i].DeliverAtMs != list[j].DeliverAtMs {
+			return list[i].DeliverAtMs < list[j].DeliverAtMs
+		}
+		return list[i].CreatedAtMs < list[j].CreatedAtMs
+	})
+}
+
+func scheduledEntryToWire(e scheduledPromptEntry) ScheduledPromptItem {
+	attCount := e.AttachmentCount
+	if attCount == 0 {
+		attCount = len(e.MediaAttachmentIDs) + len(e.FileAttachmentIDs)
+	}
+	return ScheduledPromptItem{
+		ID:              e.ID,
+		CascadeID:       e.CascadeID,
+		ClientMessageID: e.ClientMessageID,
+		Text:            e.Text,
+		DeliverAtMs:     e.DeliverAtMs,
+		CreatedAtMs:     e.CreatedAtMs,
+		UpdatedAtMs:     e.UpdatedAtMs,
+		TriggerKind:     e.TriggerKind,
+		Status:          e.Status,
+		MissedAtMs:      e.MissedAtMs,
+		ErrorCode:       e.ErrorCode,
+		LastError:       e.LastError,
+		TargetModel:     e.TargetModel,
+		TargetModelName: e.TargetModelName,
+		Media:           append([]string(nil), e.Media...),
+		ImageURLs:       append([]string(nil), e.ImageURLs...),
+		AttachmentCount: attCount,
+	}
+}
+
+func extractAttachmentIDsFromRawMap(rawMap map[string]interface{}) (mediaIDs []string, fileIDs []string) {
+	if rawMap == nil {
+		return nil, nil
+	}
+	seenM := make(map[string]struct{})
+	seenF := make(map[string]struct{})
+	if list, ok := rawMap["mediaAttachmentIds"].([]interface{}); ok {
+		for _, v := range list {
+			if s, ok := v.(string); ok {
+				clean := strings.ToLower(strings.TrimSpace(s))
+				if attachmentIDPattern.MatchString(clean) {
+					if _, dup := seenM[clean]; !dup {
+						seenM[clean] = struct{}{}
+						mediaIDs = append(mediaIDs, clean)
+					}
+				}
+			}
+		}
+	}
+	if list, ok := rawMap["attachments"].([]interface{}); ok {
+		for _, item := range list {
+			var rawID string
+			switch v := item.(type) {
+			case string:
+				rawID = v
+			case map[string]interface{}:
+				if s, ok := v["id"].(string); ok {
+					rawID = s
+				} else if s, ok := v["attachmentId"].(string); ok {
+					rawID = s
+				}
+			}
+			clean := strings.ToLower(strings.TrimSpace(rawID))
+			if attachmentIDPattern.MatchString(clean) {
+				if _, dup := seenF[clean]; !dup {
+					seenF[clean] = struct{}{}
+					fileIDs = append(fileIDs, clean)
+				}
+			}
+		}
+	}
+	return mediaIDs, fileIDs
+}
+
+// ActiveScheduledAttachmentIDs returns all inbox attachment IDs referenced by persisted
+// scheduled prompts so CleanupInbox never garbage-collects files scheduled >24h ahead.
+func ActiveScheduledAttachmentIDs() map[string]struct{} {
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	var out map[string]struct{}
+	for _, list := range schedPromptsByCascade {
+		for _, item := range list {
+			for _, id := range item.MediaAttachmentIDs {
+				clean := strings.ToLower(strings.TrimSpace(id))
+				if clean != "" {
+					if out == nil {
+						out = make(map[string]struct{})
+					}
+					out[clean] = struct{}{}
+				}
+			}
+			for _, id := range item.FileAttachmentIDs {
+				clean := strings.ToLower(strings.TrimSpace(id))
+				if clean != "" {
+					if out == nil {
+						out = make(map[string]struct{})
+					}
+					out[clean] = struct{}{}
+				}
+			}
+		}
+	}
+	schedPromptMu.Unlock()
+	return out
+}
+
+// GetScheduledPrompts returns the sorted wire list for cascadeID (or all cascades when empty).
+func (p *Proxy) GetScheduledPrompts(cascadeID string) []ScheduledPromptItem {
+	cid := strings.TrimSpace(cascadeID)
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	var out []ScheduledPromptItem
+	if cid != "" {
+		list := schedPromptsByCascade[cid]
+		if len(list) > 0 {
+			cp := make([]scheduledPromptEntry, len(list))
+			copy(cp, list)
+			sortScheduledEntries(cp)
+			out = make([]ScheduledPromptItem, 0, len(cp))
+			for _, e := range cp {
+				out = append(out, scheduledEntryToWire(e))
+			}
+		}
+	} else {
+		var all []scheduledPromptEntry
+		for _, list := range schedPromptsByCascade {
+			all = append(all, list...)
+		}
+		sortScheduledEntries(all)
+		out = make([]ScheduledPromptItem, 0, len(all))
+		for _, e := range all {
+			out = append(out, scheduledEntryToWire(e))
+		}
+	}
+	schedPromptMu.Unlock()
+	if out == nil {
+		return []ScheduledPromptItem{}
+	}
+	return out
+}
+
+// RemoveScheduledPromptsForCascade deletes all scheduled prompts belonging to a deleted cascade.
+func RemoveScheduledPromptsForCascade(cascadeID string) int {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return 0
+	}
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	prev := len(schedPromptsByCascade[cid])
+	if prev == 0 {
+		schedPromptMu.Unlock()
+		return 0
+	}
+	delete(schedPromptsByCascade, cid)
+	w := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+	commitScheduledPromptsPersist(w)
+	return prev
+}
+
+// ScheduledSummarySignature returns a fast change hash of scheduled prompt state for cascadeID
+// so per-ID summary caches invalidate whenever items are created, edited, missed, failed, or cleared.
+func (p *Proxy) ScheduledSummarySignature(cascadeID string) uint64 {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return 0
+	}
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	list := schedPromptsByCascade[cid]
+	if len(list) == 0 {
+		schedPromptMu.Unlock()
+		return 0
+	}
+	h := newFNV64()
+	h.num(len(list))
+	for i := range list {
+		e := &list[i]
+		h.str(e.ID)
+		h.str(e.Status)
+		h.i64(e.DeliverAtMs)
+		h.str(e.ErrorCode)
+		h.str(e.LastError)
+	}
+	schedPromptMu.Unlock()
+	return uint64(h)
+}
+
+func formatScheduledClockHHMM(ms int64) string {
+	if ms <= 0 {
+		return "--:--"
+	}
+	return time.UnixMilli(ms).Local().Format("15:04")
+}
+
+func formatScheduledErrorSummary(lang, status, errorCode, lastError string, deliverAtMs int64) string {
+	clock := formatScheduledClockHHMM(deliverAtMs)
+	norm := i18n.ResolveLang(lang)
+	isZH := norm == i18n.LangZh
+	isZHT := norm == i18n.LangZhHant
+	isJA := norm == i18n.LangJa
+	isKO := norm == i18n.LangKo
+
+	if status == ScheduledStatusMissed {
+		if errorCode == ScheduledErrCodeConversationBusy {
+			switch {
+			case isZH:
+				return fmt.Sprintf("定时发送已暂停（原定 %s，对话持续忙碌/待审批）", clock)
+			case isZHT:
+				return fmt.Sprintf("定時發送已暫停（原定 %s，對話持續忙碌/待審批）", clock)
+			case isJA:
+				return fmt.Sprintf("予約送信を一時停止（%s 予定・会話がビジー中）", clock)
+			case isKO:
+				return fmt.Sprintf("예약 전송 일시 중지(%s 예정 · 대화 진행 중)", clock)
+			default:
+				return fmt.Sprintf("Scheduled prompt paused (%s · chat stayed busy/waiting)", clock)
+			}
+		}
+		switch {
+		case isZH:
+			return fmt.Sprintf("定时发送已错过（原定 %s）", clock)
+		case isZHT:
+			return fmt.Sprintf("定時發送已錯過（原定 %s）", clock)
+		case isJA:
+			return fmt.Sprintf("予約送信が未実行（%s 予定）", clock)
+		case isKO:
+			return fmt.Sprintf("예약 전송 놓침(%s 예정)", clock)
+		default:
+			return fmt.Sprintf("Missed scheduled prompt (%s)", clock)
+		}
+	}
+
+	switch errorCode {
+	case ErrCodeUpstreamFiveHourLimit, ErrCodeUpstreamRateLimited:
+		switch {
+		case isZH:
+			return "定时发送失败：5h 额度仍未恢复"
+		case isZHT:
+			return "定時發送失敗：5h 額度仍未恢復"
+		case isJA:
+			return "予約送信失敗：5時間枠の上限に達しています"
+		case isKO:
+			return "예약 전송 실패: 5시간 할당량이 아직 초기화되지 않음"
+		default:
+			return "Scheduled send failed: 5h quota still limited"
+		}
+	case ErrCodeUpstreamAuthExpired, ErrCodeGeminiAPIKeyError:
+		switch {
+		case isZH:
+			return "定时发送失败：账号登录或凭据已失效"
+		case isZHT:
+			return "定時發送失敗：帳號登入或憑證已失效"
+		case isJA:
+			return "予約送信失敗：認証の有効期限切れ"
+		case isKO:
+			return "예약 전송 실패: 계정 인증 만료"
+		default:
+			return "Scheduled send failed: authentication expired"
+		}
+	case ErrCodeUpstreamContextOverflow, ErrCodePayloadTooLarge:
+		switch {
+		case isZH:
+			return "定时发送失败：上下文或附件超限"
+		case isZHT:
+			return "定時發送失敗：上下文或附件超限"
+		case isJA:
+			return "予約送信失敗：コンテキストまたは添付サイズが上限超過"
+		case isKO:
+			return "예약 전송 실패: 컨텍스트 또는 첨부 크기 초과"
+		default:
+			return "Scheduled send failed: context or payload limit exceeded"
+		}
+	case ErrCodeUpstreamUnavailable, ErrCodeUpstreamProxyError:
+		switch {
+		case isZH:
+			return "定时发送失败：电脑端 Antigravity 未响应"
+		case isZHT:
+			return "定時發送失敗：電腦端 Antigravity 未回應"
+		case isJA:
+			return "予約送信失敗：デスクトップ Antigravity が応答しません"
+		case isKO:
+			return "예약 전송 실패: 데스크톱 Antigravity 응답 없음"
+		default:
+			return "Scheduled send failed: desktop Antigravity unavailable"
+		}
+	default:
+		if trimmed := strings.TrimSpace(lastError); trimmed != "" {
+			if runes := []rune(trimmed); len(runes) > 64 {
+				trimmed = string(runes[:61]) + "..."
+			}
+			switch {
+			case isZH:
+				return "定时发送失败：" + trimmed
+			case isZHT:
+				return "定時發送失敗：" + trimmed
+			default:
+				return "Scheduled send failed: " + trimmed
+			}
+		}
+		switch {
+		case isZH:
+			return "定时发送失败，请检查后重试"
+		case isZHT:
+			return "定時發送失敗，請檢查後重試"
+		default:
+			return "Scheduled send failed; tap to review"
+		}
+	}
+}
+
+// ApplyScheduledSummaryFields stamps lightweight scheduled-prompt counts and error descriptors
+// onto a conversation summary map BEFORE ComputeCanonicalSummaryState evaluates triage buckets.
+func (p *Proxy) ApplyScheduledSummaryFields(cascadeID string, s map[string]interface{}, uiLang string) {
+	if s == nil {
+		return
+	}
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		delete(s, "scheduledCount")
+		delete(s, "scheduledNextAtMs")
+		delete(s, "scheduledErrorCount")
+		delete(s, "scheduledErrorKind")
+		delete(s, "scheduledErrorMessage")
+		return
+	}
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	list := schedPromptsByCascade[cid]
+	if len(list) == 0 {
+		schedPromptMu.Unlock()
+		delete(s, "scheduledCount")
+		delete(s, "scheduledNextAtMs")
+		delete(s, "scheduledErrorCount")
+		delete(s, "scheduledErrorKind")
+		delete(s, "scheduledErrorMessage")
+		return
+	}
+	total := len(list)
+	var nextAtMs int64
+	errCount := 0
+	var primaryErr *scheduledPromptEntry
+	for i := range list {
+		e := list[i]
+		if isScheduledEntryErrorStatus(e.Status) {
+			errCount++
+			if primaryErr == nil ||
+				(primaryErr.Status != ScheduledStatusMissed && e.Status == ScheduledStatusMissed) ||
+				(primaryErr.Status == e.Status && e.DeliverAtMs < primaryErr.DeliverAtMs) {
+				cp := e
+				primaryErr = &cp
+			}
+		} else if e.DeliverAtMs > 0 && (nextAtMs == 0 || e.DeliverAtMs < nextAtMs) {
+			nextAtMs = e.DeliverAtMs
+		}
+	}
+	schedPromptMu.Unlock()
+
+	s["scheduledCount"] = total
+	if nextAtMs > 0 {
+		s["scheduledNextAtMs"] = nextAtMs
+	} else {
+		delete(s, "scheduledNextAtMs")
+	}
+	if errCount > 0 && primaryErr != nil {
+		lang := strings.TrimSpace(uiLang)
+		if lang == "" {
+			lang = primaryErr.UILang
+		}
+		s["scheduledErrorCount"] = errCount
+		s["scheduledErrorKind"] = primaryErr.Status
+		s["scheduledErrorMessage"] = formatScheduledErrorSummary(lang, primaryErr.Status, primaryErr.ErrorCode, primaryErr.LastError, primaryErr.DeliverAtMs)
+	} else {
+		delete(s, "scheduledErrorCount")
+		delete(s, "scheduledErrorKind")
+		delete(s, "scheduledErrorMessage")
+	}
+}
+
+func (p *Proxy) notifyScheduledStateChanged(cascadeID string) {
+	if p == nil {
+		return
+	}
+	p.invalidateAllTrajectories()
+	p.events.notifyEnrichedChange()
+	if cascadeID != "" {
+		p.notifyStreamTouch(cascadeID)
+	}
+}
+
+func (p *Proxy) emitScheduledPromptErrorOnce(entry scheduledPromptEntry) {
+	if p == nil || !isScheduledEntryErrorStatus(entry.Status) {
+		return
+	}
+	nowMs := scheduledPromptNow().UnixMilli()
+	// Atomically claim one-time notification so restarts or concurrent ticks never spam alerts.
+	claimed := false
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	list := schedPromptsByCascade[entry.CascadeID]
+	for i := range list {
+		if list[i].ID == entry.ID {
+			if list[i].ErrorNotifiedAtMs == 0 {
+				list[i].ErrorNotifiedAtMs = nowMs
+				claimed = true
+			}
+			break
+		}
+	}
+	var w scheduledPersistWrite
+	if claimed {
+		w = prepareScheduledPromptsPersistLocked()
+	}
+	schedPromptMu.Unlock()
+	if !claimed {
+		return
+	}
+	commitScheduledPromptsPersist(w)
+
+	title := strings.TrimSpace(getCachedCascadeTitleAny(entry.CascadeID))
+	if title == "" {
+		title = "Multigravity"
+	}
+	msg := formatScheduledErrorSummary(entry.UILang, entry.Status, entry.ErrorCode, entry.LastError, entry.DeliverAtMs)
+	p.BroadcastAlertEvent("error", entry.CascadeID, title, msg)
+
+	if sink := p.NotificationSink(); sink != nil {
+		if schedSink, ok := sink.(ScheduledPromptErrorSink); ok {
+			schedSink.OnScheduledPromptError(entry.CascadeID, title, entry.ID, entry.Status, entry.ErrorCode, msg, entry.DeliverAtMs)
+		}
+	}
+}
+
+func normalizeScheduledTriggerKind(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "preset_15m", "preset_1h", "preset_3h", "quota_reset_5h", "tomorrow_morning", "custom":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "custom"
+	}
+}
+
+func validateDeliverAtMs(deliverAtMs int64, now time.Time) error {
+	if deliverAtMs <= 0 {
+		return errors.New("deliverAtMs is required")
+	}
+	target := time.UnixMilli(deliverAtMs)
+	if target.Before(now.Add(minScheduledLeadTime)) {
+		return errors.New("scheduled time must be at least 30 seconds in the future")
+	}
+	if target.After(now.Add(maxScheduledHorizon)) {
+		return errors.New("scheduled time cannot be more than 30 days in the future")
+	}
+	return nil
+}
+
+// HandleScheduledPrompts serves:
+//   - GET    /gateway/scheduled-prompts[?cascadeId=...]
+//   - POST   /gateway/scheduled-prompts
+//   - PUT    /gateway/scheduled-prompts/{id}
+//   - DELETE /gateway/scheduled-prompts/{id}
+//   - POST   /gateway/scheduled-prompts/{id}/send-now
+func (p *Proxy) HandleScheduledPrompts(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	if path == "/gateway/scheduled-prompts" || path == "/gateway/scheduled-prompts/" {
+		switch r.Method {
+		case http.MethodGet:
+			p.handleListScheduledPrompts(w, r)
+		case http.MethodPost:
+			p.handleCreateScheduledPrompt(w, r)
+		default:
+			writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
+		}
+		return
+	}
+
+	const prefix = "/gateway/scheduled-prompts/"
+	if !strings.HasPrefix(path, prefix) {
+		writeJSONError(w, "not found", http.StatusNotFound)
+		return
+	}
+	rest := strings.TrimPrefix(path, prefix)
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSONError(w, "scheduled prompt id required", http.StatusBadRequest)
+		return
+	}
+	itemID := strings.TrimSpace(parts[0])
+	if len(parts) == 2 && parts[1] == "send-now" {
+		if r.Method != http.MethodPost {
+			writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
+			return
+		}
+		p.handleSendScheduledPromptNow(w, r, itemID)
+		return
+	}
+	if len(parts) > 1 {
+		writeJSONError(w, "not found", http.StatusNotFound)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch:
+		p.handleUpdateScheduledPrompt(w, r, itemID)
+	case http.MethodDelete:
+		p.handleDeleteScheduledPrompt(w, r, itemID)
+	default:
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
+	}
+}
+
+func (p *Proxy) handleListScheduledPrompts(w http.ResponseWriter, r *http.Request) {
+	cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+	if cid == "" {
+		cid = strings.TrimSpace(r.URL.Query().Get("cascade_id"))
+	}
+	items := p.GetScheduledPrompts(cid)
+	writeJSONStatus(w, http.StatusOK, ScheduledPromptsResponse{
+		Items:          items,
+		GraceWindowSec: int(scheduledPromptGraceWindow / time.Second),
+		ServerNowMs:    scheduledPromptNow().UnixMilli(),
+	})
+}
+
+func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Request) {
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	if err != nil {
+		writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+		return
+	}
+	var rawMap map[string]interface{}
+	if err := json.Unmarshal(bodyBytes, &rawMap); err != nil || rawMap == nil {
+		writeJSONError(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	cascadeID, _ := rawMap["cascadeId"].(string)
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidCascadeID)
+		writeJSONError(w, "valid existing cascadeId is required", http.StatusBadRequest)
+		return
+	}
+
+	var deliverAtMs int64
+	if v, ok := rawMap["deliverAtMs"].(float64); ok {
+		deliverAtMs = int64(v)
+	}
+	now := scheduledPromptNow()
+	if err := validateDeliverAtMs(deliverAtMs, now); err != nil {
+		writeJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	triggerKind, _ := rawMap["triggerKind"].(string)
+	triggerKind = normalizeScheduledTriggerKind(triggerKind)
+	targetModel, _ := rawMap["model"].(string)
+	if targetModel == "" {
+		targetModel, _ = rawMap["targetModel"].(string)
+	}
+	targetModel = strings.TrimSpace(targetModel)
+	targetModelName, _ := rawMap["targetModelName"].(string)
+	targetModelName = strings.TrimSpace(targetModelName)
+
+	draftScopeKey, _ := rawMap["draftScopeKey"].(string)
+	draftScopeKey = strings.TrimSpace(draftScopeKey)
+
+	// Extract client message ID (or mint one for idempotent delivery tracking).
+	clientMsgID := strings.TrimSpace(r.Header.Get("X-Client-Message-Id"))
+	if clientMsgID == "" {
+		if s, ok := rawMap["clientMessageId"].(string); ok {
+			clientMsgID = strings.TrimSpace(s)
+		}
+	}
+	if !clientMessageIDRe.MatchString(clientMsgID) {
+		clientMsgID = "mgy-sched-" + generateScheduledPromptID()
+	}
+
+	// Build a clean upstream-ready payload map (stripping scheduling wrapper fields).
+	payload := cloneRawPayloadMap(rawMap)
+	if payload == nil {
+		payload = make(map[string]interface{})
+	}
+	delete(payload, "deliverAtMs")
+	delete(payload, "triggerKind")
+	delete(payload, "targetModel")
+	delete(payload, "targetModelName")
+	delete(payload, "clientMessageId")
+	payload["cascadeId"] = cascadeID
+
+	// Hydrate cloud draft if requested (keeps zero double-upload when client synced draft to gateway).
+	_, _, releaseCloudDraft, cloudDraftErr := HydrateCloudDraftForSend(payload, cascadeID, draftScopeKey)
+	if releaseCloudDraft != nil {
+		defer releaseCloudDraft()
+	}
+	if cloudDraftErr != nil {
+		errCode := ErrCodeDraftStale
+		if errors.Is(cloudDraftErr, ErrCloudDraftInFlight) {
+			errCode = ErrCodeDraftInFlight
+		}
+		w.Header().Set(HeaderMgyError, errCode)
+		writeJSONStatus(w, http.StatusConflict, map[string]string{
+			"code":  errCode,
+			"error": cloudDraftErr.Error(),
+		})
+		return
+	}
+
+	mediaAttIDs, fileAttIDs := extractAttachmentIDsFromRawMap(payload)
+
+	// Validate inline images if any are supplied directly.
+	if imgErr := validateInlineMediaImages(payload); imgErr != nil {
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
+		writeJSONError(w, imgErr.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// Synthesize items[] from "text" when missing.
+	if items, ok := payload["items"].([]interface{}); !ok || len(items) == 0 {
+		if txt, ok := payload["text"].(string); ok && strings.TrimSpace(txt) != "" {
+			payload["items"] = []interface{}{map[string]interface{}{"text": strings.TrimSpace(txt)}}
+		}
+	}
+	stripBlankTextItemsForMediaOnly(payload)
+
+	// Validate `@` contextItems and raw scope items upfront so invalid paths fail fast at schedule time.
+	if _, ctxErr := appendNormalizedContextItems(payload); ctxErr != nil {
+		writeJSONError(w, ctxErr.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, scopeErr := validateRawScopeItemsWithChanged(payload); scopeErr != nil {
+		writeJSONError(w, scopeErr.Error(), http.StatusBadRequest)
+		return
+	}
+
+	uiLang := resolveRequestUILang(r)
+	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), payload, uiLang); slashErr != nil {
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
+		writeJSONError(w, slashErr.Error(), http.StatusBadRequest)
+		return
+	}
+	applyClientMessageID(payload, clientMsgID)
+
+	// Keep lightweight media/file IDs in payload for dispatch-time hydration (never embed huge images twice).
+	if len(mediaAttIDs) > 0 {
+		idsIface := make([]interface{}, len(mediaAttIDs))
+		for i, id := range mediaAttIDs {
+			idsIface[i] = id
+		}
+		payload["mediaAttachmentIds"] = idsIface
+	}
+	if targetModel != "" {
+		payload["model"] = targetModel
+	}
+
+	displayText, displayMedia, displayImageURLs := extractDisplayFromRawMessage(payload)
+	if displayText == "" {
+		if t, ok := rawMap["text"].(string); ok {
+			displayText = strings.TrimSpace(t)
+		}
+	}
+	if displayText == "" && len(displayMedia) == 0 && len(displayImageURLs) == 0 && len(mediaAttIDs) == 0 && len(fileAttIDs) == 0 {
+		writeJSONError(w, "prompt text or attachment is required", http.StatusBadRequest)
+		return
+	}
+
+	// Derive display image URLs from mediaAttachmentIds so client thumbnails render across devices.
+	if len(displayImageURLs) == 0 && len(mediaAttIDs) > 0 {
+		for _, id := range mediaAttIDs {
+			displayImageURLs = append(displayImageURLs, "/api/v1/attachments/"+id)
+		}
+	}
+
+	// Resolve friendly model display name when omitted.
+	if targetModelName == "" && targetModel != "" {
+		p.ensureLiveModels(r.Context())
+		resolved := liveModels.resolveSendableModelForUpstream(targetModel, p.IsCLIUpstream())
+		if resolved.CanonicalName != "" {
+			targetModelName = resolved.CanonicalName
+		} else {
+			targetModelName = targetModel
+		}
+	}
+
+	attCount := len(mediaAttIDs) + len(fileAttIDs)
+	if attCount == 0 {
+		attCount = len(displayMedia)
+	}
+
+	entry := scheduledPromptEntry{
+		ID:                 generateScheduledPromptID(),
+		CascadeID:          cascadeID,
+		ClientMessageID:    clientMsgID,
+		Text:               displayText,
+		DeliverAtMs:        deliverAtMs,
+		CreatedAtMs:        now.UnixMilli(),
+		UpdatedAtMs:        now.UnixMilli(),
+		TriggerKind:        triggerKind,
+		Status:             ScheduledStatusScheduled,
+		TargetModel:        targetModel,
+		TargetModelName:    targetModelName,
+		UILang:             uiLang,
+		Media:              displayMedia,
+		ImageURLs:          displayImageURLs,
+		MediaAttachmentIDs: mediaAttIDs,
+		FileAttachmentIDs:  fileAttIDs,
+		AttachmentCount:    attCount,
+		Payload:            payload,
+	}
+
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	totalCount := 0
+	for _, list := range schedPromptsByCascade {
+		totalCount += len(list)
+	}
+	if len(schedPromptsByCascade[cascadeID]) >= maxScheduledPromptsPerCascade {
+		schedPromptMu.Unlock()
+		writeJSONError(w, fmt.Sprintf("maximum %d scheduled prompts per conversation reached", maxScheduledPromptsPerCascade), http.StatusConflict)
+		return
+	}
+	if totalCount >= maxScheduledPromptsTotal {
+		schedPromptMu.Unlock()
+		writeJSONError(w, fmt.Sprintf("maximum %d total scheduled prompts reached", maxScheduledPromptsTotal), http.StatusConflict)
+		return
+	}
+	schedPromptsByCascade[cascadeID] = append(schedPromptsByCascade[cascadeID], entry)
+	sortScheduledEntries(schedPromptsByCascade[cascadeID])
+	persistWrite := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+
+	commitScheduledPromptsPersist(persistWrite)
+	p.ensureScheduledPromptWatcherStarted()
+
+	// Clear synchronized cloud draft if the caller scheduled directly from the composer draft.
+	if draftScopeKey != "" {
+		if sentBytes, mErr := json.Marshal(payload); mErr == nil {
+			p.MarkDraftSentFromPayloadWithMediaIDs(cascadeID, sentBytes, mediaAttIDs, draftScopeKey)
+		}
+	}
+
+	p.notifyScheduledStateChanged(cascadeID)
+
+	writeJSONStatus(w, http.StatusCreated, map[string]interface{}{
+		"ok":             true,
+		"item":           scheduledEntryToWire(entry),
+		"graceWindowSec": int(scheduledPromptGraceWindow / time.Second),
+		"serverNowMs":    now.UnixMilli(),
+	})
+}
+
+func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Request, itemID string) {
+	var req struct {
+		Text            *string `json:"text"`
+		DeliverAtMs     *int64  `json:"deliverAtMs"`
+		TriggerKind     *string `json:"triggerKind"`
+		Model           *string `json:"model"`
+		TargetModel     *string `json:"targetModel"`
+		TargetModelName *string `json:"targetModelName"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+		writeJSONError(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	now := scheduledPromptNow()
+	if req.DeliverAtMs != nil {
+		if err := validateDeliverAtMs(*req.DeliverAtMs, now); err != nil {
+			writeJSONError(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	var targetCID string
+	var targetIdx = -1
+	for cid, list := range schedPromptsByCascade {
+		for i := range list {
+			if list[i].ID == itemID {
+				targetCID = cid
+				targetIdx = i
+				break
+			}
+		}
+		if targetIdx >= 0 {
+			break
+		}
+	}
+	if targetIdx < 0 {
+		schedPromptMu.Unlock()
+		writeJSONError(w, "scheduled prompt not found", http.StatusNotFound)
+		return
+	}
+	if schedDispatchingIDs[itemID] {
+		schedPromptMu.Unlock()
+		writeJSONError(w, "scheduled prompt is currently dispatching", http.StatusConflict)
+		return
+	}
+
+	e := schedPromptsByCascade[targetCID][targetIdx]
+	if req.Text != nil {
+		trimmed := strings.TrimSpace(*req.Text)
+		if trimmed == "" && len(e.Media) == 0 && len(e.MediaAttachmentIDs) == 0 && len(e.FileAttachmentIDs) == 0 {
+			schedPromptMu.Unlock()
+			writeJSONError(w, "prompt text cannot be empty without attachments", http.StatusBadRequest)
+			return
+		}
+		e.Text = trimmed
+		if e.Payload == nil {
+			e.Payload = map[string]interface{}{"cascadeId": targetCID}
+		}
+		// Replace the primary text item while preserving any non-text scope/slash items.
+		var keptNonText []interface{}
+		if items, ok := e.Payload["items"].([]interface{}); ok {
+			for _, it := range items {
+				if m, ok := it.(map[string]interface{}); ok {
+					if _, hasText := m["text"]; hasText && len(m) == 1 {
+						continue
+					}
+					keptNonText = append(keptNonText, it)
+				}
+			}
+		}
+		newItems := make([]interface{}, 0, len(keptNonText)+1)
+		newItems = append(newItems, keptNonText...)
+		if trimmed != "" {
+			newItems = append(newItems, map[string]interface{}{"text": trimmed})
+		}
+		e.Payload["items"] = newItems
+		delete(e.Payload, "text")
+	}
+
+	if req.DeliverAtMs != nil {
+		e.DeliverAtMs = *req.DeliverAtMs
+		// Rescheduling a missed/failed prompt to a valid future time reactivates it and clears Error state.
+		e.Status = ScheduledStatusScheduled
+		e.MissedAtMs = 0
+		e.ErrorCode = ""
+		e.LastError = ""
+		e.Attempts = 0
+		e.RateLimitAttempts = 0
+		e.NextRetryAtMs = 0
+		e.ErrorNotifiedAtMs = 0
+		e.LastBusyObserved = false
+	}
+	if req.TriggerKind != nil {
+		e.TriggerKind = normalizeScheduledTriggerKind(*req.TriggerKind)
+	}
+	modelPtr := req.Model
+	if modelPtr == nil {
+		modelPtr = req.TargetModel
+	}
+	if modelPtr != nil {
+		m := strings.TrimSpace(*modelPtr)
+		e.TargetModel = m
+		if req.TargetModelName != nil {
+			e.TargetModelName = strings.TrimSpace(*req.TargetModelName)
+		} else if m == "" {
+			e.TargetModelName = ""
+		} else {
+			e.TargetModelName = m
+		}
+		if e.Payload != nil {
+			if m != "" {
+				e.Payload["model"] = m
+			} else {
+				delete(e.Payload, "model")
+			}
+		}
+	}
+	e.UpdatedAtMs = now.UnixMilli()
+	schedPromptsByCascade[targetCID][targetIdx] = e
+	sortScheduledEntries(schedPromptsByCascade[targetCID])
+	persistWrite := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+
+	commitScheduledPromptsPersist(persistWrite)
+	p.ensureScheduledPromptWatcherStarted()
+	p.notifyScheduledStateChanged(targetCID)
+
+	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		"ok":          true,
+		"item":        scheduledEntryToWire(e),
+		"serverNowMs": now.UnixMilli(),
+	})
+}
+
+func (p *Proxy) handleDeleteScheduledPrompt(w http.ResponseWriter, r *http.Request, itemID string) {
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	var targetCID string
+	found := false
+	for cid, list := range schedPromptsByCascade {
+		for i := range list {
+			if list[i].ID == itemID {
+				targetCID = cid
+				found = true
+				next := append(list[:i], list[i+1:]...)
+				if len(next) == 0 {
+					delete(schedPromptsByCascade, cid)
+				} else {
+					schedPromptsByCascade[cid] = next
+				}
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	if !found {
+		schedPromptMu.Unlock()
+		writeJSONError(w, "scheduled prompt not found", http.StatusNotFound)
+		return
+	}
+	persistWrite := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+
+	commitScheduledPromptsPersist(persistWrite)
+	p.notifyScheduledStateChanged(targetCID)
+
+	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		"ok":        true,
+		"id":        itemID,
+		"cascadeId": targetCID,
+	})
+}
+
+func (p *Proxy) handleSendScheduledPromptNow(w http.ResponseWriter, r *http.Request, itemID string) {
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	var entry scheduledPromptEntry
+	found := false
+	for cid, list := range schedPromptsByCascade {
+		for i := range list {
+			if list[i].ID == itemID {
+				if schedDispatchingIDs[itemID] {
+					schedPromptMu.Unlock()
+					writeJSONError(w, "scheduled prompt is already dispatching", http.StatusConflict)
+					return
+				}
+				schedDispatchingIDs[itemID] = true
+				list[i].Status = ScheduledStatusDispatching
+				entry = list[i]
+				entry.CascadeID = cid
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	schedPromptMu.Unlock()
+
+	if !found {
+		writeJSONError(w, "scheduled prompt not found", http.StatusNotFound)
+		return
+	}
+
+	errCode, errMsg, statusCode := p.dispatchScheduledPromptEntry(r.Context(), entry, true)
+	if errCode == "" {
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":        true,
+			"id":        entry.ID,
+			"cascadeId": entry.CascadeID,
+		})
+		return
+	}
+	if statusCode < 400 {
+		statusCode = http.StatusBadGateway
+	}
+	w.Header().Set(HeaderMgyError, errCode)
+	writeJSONStatus(w, statusCode, map[string]interface{}{
+		"ok":    false,
+		"code":  errCode,
+		"error": errMsg,
+	})
+}
+
+func (p *Proxy) resumePersistedScheduledPrompts() {
+	if p == nil {
+		return
+	}
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	hasScheduled := false
+	for _, list := range schedPromptsByCascade {
+		for _, e := range list {
+			if e.Status == ScheduledStatusScheduled {
+				hasScheduled = true
+				break
+			}
+		}
+		if hasScheduled {
+			break
+		}
+	}
+	schedPromptMu.Unlock()
+	if hasScheduled {
+		p.ensureScheduledPromptWatcherStarted()
+	}
+}
+
+func (p *Proxy) stopScheduledPromptWatcher() {
+	if p == nil || p.schedStopCh == nil {
+		return
+	}
+	p.schedStopOnce.Do(func() {
+		close(p.schedStopCh)
+	})
+}
+
+func (p *Proxy) ensureScheduledPromptWatcherStarted() {
+	if p == nil {
+		return
+	}
+	p.schedWatcherOnce.Do(func() {
+		stopCh := p.schedStopCh
+		safeGo("scheduledPrompts.watcher", func() {
+			ticker := time.NewTicker(scheduledPromptTickInterval)
+			defer ticker.Stop()
+			// Run one immediate evaluation pass so persisted overdue items after wake/restart
+			// are reconciled immediately instead of waiting a full tick.
+			p.tickScheduledPrompts()
+			for {
+				select {
+				case <-stopCh:
+					return
+				case <-ticker.C:
+					p.tickScheduledPrompts()
+				}
+			}
+		})
+	})
+}
+
+// tickScheduledPrompts evaluates all persisted scheduled entries once.
+// Exported internally for deterministic unit tests.
+func (p *Proxy) tickScheduledPrompts() {
+	if p == nil {
+		return
+	}
+	now := scheduledPromptNow()
+	nowMs := now.UnixMilli()
+	graceMs := scheduledPromptGraceWindow.Milliseconds()
+
+	var toMarkMissed []scheduledPromptEntry
+	var toDispatch []scheduledPromptEntry
+	dirty := false
+
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	for cid, list := range schedPromptsByCascade {
+		changedInCascade := false
+		for i := range list {
+			e := &list[i]
+			if e.Status != ScheduledStatusScheduled || schedDispatchingIDs[e.ID] {
+				continue
+			}
+			if nowMs < e.DeliverAtMs {
+				continue
+			}
+			if nowMs-e.DeliverAtMs > graceMs {
+				e.Status = ScheduledStatusMissed
+				e.MissedAtMs = nowMs
+				e.UpdatedAtMs = nowMs
+				if e.LastBusyObserved {
+					e.ErrorCode = ScheduledErrCodeConversationBusy
+				} else if e.ErrorCode == "" {
+					e.ErrorCode = ScheduledErrCodeMissed
+				}
+				e.LastError = formatScheduledErrorSummary(e.UILang, e.Status, e.ErrorCode, e.LastError, e.DeliverAtMs)
+				toMarkMissed = append(toMarkMissed, *e)
+				changedInCascade = true
+				dirty = true
+				continue
+			}
+			if e.NextRetryAtMs > 0 && nowMs < e.NextRetryAtMs {
+				continue
+			}
+			schedDispatchingIDs[e.ID] = true
+			e.Status = ScheduledStatusDispatching
+			cp := *e
+			cp.CascadeID = cid
+			toDispatch = append(toDispatch, cp)
+		}
+		if changedInCascade {
+			sortScheduledEntries(list)
+			schedPromptsByCascade[cid] = list
+		}
+	}
+	var persistWrite scheduledPersistWrite
+	if dirty {
+		persistWrite = prepareScheduledPromptsPersistLocked()
+	}
+	schedPromptMu.Unlock()
+
+	if dirty {
+		commitScheduledPromptsPersist(persistWrite)
+		notifiedCascades := make(map[string]struct{})
+		for _, m := range toMarkMissed {
+			p.emitScheduledPromptErrorOnce(m)
+			notifiedCascades[m.CascadeID] = struct{}{}
+		}
+		for cid := range notifiedCascades {
+			p.notifyScheduledStateChanged(cid)
+		}
+	}
+
+	for _, entry := range toDispatch {
+		item := entry
+		safeGo("scheduledPrompts.dispatch", func() {
+			p.dispatchScheduledPromptEntry(context.Background(), item, false)
+		})
+	}
+}
+
+func (p *Proxy) releaseScheduledDispatching(itemID string) {
+	schedPromptMu.Lock()
+	delete(schedDispatchingIDs, itemID)
+	schedPromptMu.Unlock()
+}
+
+func (p *Proxy) removeScheduledEntry(cascadeID, itemID string) {
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	delete(schedDispatchingIDs, itemID)
+	cur := schedPromptsByCascade[cascadeID]
+	kept := make([]scheduledPromptEntry, 0, len(cur))
+	for _, e := range cur {
+		if e.ID != itemID {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == 0 {
+		delete(schedPromptsByCascade, cascadeID)
+	} else {
+		schedPromptsByCascade[cascadeID] = kept
+	}
+	w := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+	commitScheduledPromptsPersist(w)
+	p.notifyScheduledStateChanged(cascadeID)
+}
+
+func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError string) {
+	nowMs := scheduledPromptNow().UnixMilli()
+	var updated scheduledPromptEntry
+	found := false
+
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	delete(schedDispatchingIDs, itemID)
+	list := schedPromptsByCascade[cascadeID]
+	for i := range list {
+		if list[i].ID == itemID {
+			list[i].Status = ScheduledStatusFailed
+			list[i].ErrorCode = errorCode
+			list[i].LastError = formatScheduledErrorSummary(list[i].UILang, ScheduledStatusFailed, errorCode, lastError, list[i].DeliverAtMs)
+			list[i].UpdatedAtMs = nowMs
+			list[i].NextRetryAtMs = 0
+			updated = list[i]
+			found = true
+			break
+		}
+	}
+	if found {
+		sortScheduledEntries(list)
+		schedPromptsByCascade[cascadeID] = list
+	}
+	w := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+
+	if found {
+		commitScheduledPromptsPersist(w)
+		p.emitScheduledPromptErrorOnce(updated)
+		p.notifyScheduledStateChanged(cascadeID)
+	}
+}
+
+func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duration, markBusy bool, isRateLimit bool, errorCode, lastError string) {
+	now := scheduledPromptNow()
+	nowMs := now.UnixMilli()
+	graceMs := scheduledPromptGraceWindow.Milliseconds()
+
+	var becameError *scheduledPromptEntry
+
+	schedPromptMu.Lock()
+	ensureScheduledPromptsLoadedLocked()
+	delete(schedDispatchingIDs, itemID)
+	list := schedPromptsByCascade[cascadeID]
+	for i := range list {
+		if list[i].ID != itemID {
+			continue
+		}
+		e := &list[i]
+		e.UpdatedAtMs = nowMs
+		if markBusy {
+			e.LastBusyObserved = true
+		} else {
+			e.Attempts++
+			if isRateLimit {
+				e.RateLimitAttempts++
+			}
+		}
+		if errorCode != "" {
+			e.ErrorCode = errorCode
+		}
+		if lastError != "" {
+			e.LastError = lastError
+		}
+		// If rate-limit retries exhausted or past grace window, settle deterministically into failed/missed.
+		if isRateLimit && e.RateLimitAttempts >= scheduledPromptRateLimitMaxRetries {
+			e.Status = ScheduledStatusFailed
+			e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, lastError, e.DeliverAtMs)
+			e.NextRetryAtMs = 0
+			cp := *e
+			becameError = &cp
+		} else if nowMs-e.DeliverAtMs > graceMs {
+			if markBusy {
+				e.Status = ScheduledStatusMissed
+				e.MissedAtMs = nowMs
+				e.ErrorCode = ScheduledErrCodeConversationBusy
+				e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusMissed, e.ErrorCode, "", e.DeliverAtMs)
+			} else {
+				e.Status = ScheduledStatusFailed
+				if e.ErrorCode == "" {
+					e.ErrorCode = ErrCodeUpstreamUnavailable
+				}
+				e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, lastError, e.DeliverAtMs)
+			}
+			e.NextRetryAtMs = 0
+			cp := *e
+			becameError = &cp
+		} else {
+			e.Status = ScheduledStatusScheduled
+			if delay > 0 {
+				e.NextRetryAtMs = now.Add(delay).UnixMilli()
+			} else {
+				e.NextRetryAtMs = 0
+			}
+		}
+		sortScheduledEntries(list)
+		schedPromptsByCascade[cascadeID] = list
+		break
+	}
+	w := prepareScheduledPromptsPersistLocked()
+	schedPromptMu.Unlock()
+
+	commitScheduledPromptsPersist(w)
+	if becameError != nil {
+		p.emitScheduledPromptErrorOnce(*becameError)
+		p.notifyScheduledStateChanged(cascadeID)
+	}
+}
+
+func (p *Proxy) dispatchScheduledPromptEntry(parentCtx context.Context, entry scheduledPromptEntry, manualSendNow bool) (errCode string, errMsg string, httpStatus int) {
+	if p == nil {
+		p.releaseScheduledDispatching(entry.ID)
+		return ErrCodeUpstreamUnavailable, "proxy unavailable", http.StatusServiceUnavailable
+	}
+
+	port, token, _ := p.ensureActiveUpstream(parentCtx)
+	if port <= 0 || token == "" {
+		if manualSendNow {
+			p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamUnavailable, "desktop Antigravity unavailable")
+			return ErrCodeUpstreamUnavailable, formatScheduledErrorSummary(entry.UILang, ScheduledStatusFailed, ErrCodeUpstreamUnavailable, "", entry.DeliverAtMs), http.StatusServiceUnavailable
+		}
+		idx := entry.Attempts
+		if idx >= len(scheduledPromptTransBackoffs) {
+			idx = len(scheduledPromptTransBackoffs) - 1
+		}
+		p.deferScheduledEntry(entry.CascadeID, entry.ID, scheduledPromptTransBackoffs[idx], false, false, ErrCodeUpstreamUnavailable, "desktop Antigravity unavailable")
+		return ErrCodeUpstreamUnavailable, "upstream unavailable", http.StatusServiceUnavailable
+	}
+
+	// For automatic scheduled fire (not manual Send Now), wait politely if the target conversation
+	// is currently busy or waiting on user approval (within the 20m grace window).
+	if !manualSendNow {
+		rawResp, fetchErr := p.fetchUpstreamTrajectory(entry.CascadeID, port, token)
+		if fetchErr == nil && rawResp != nil {
+			details := p.ParseTrajectoryDetailsCached(rawResp)
+			if hasActiveBlockingWorkForQueue(&details) {
+				p.deferScheduledEntry(entry.CascadeID, entry.ID, 5*time.Second, true, false, "", "")
+				return "", "", http.StatusAccepted
+			}
+		}
+	}
+
+	payloadMap := cloneRawPayloadMap(entry.Payload)
+	if payloadMap == nil {
+		payloadMap = map[string]interface{}{
+			"cascadeId": entry.CascadeID,
+			"items":     []interface{}{map[string]interface{}{"text": entry.Text}},
+		}
+	}
+	payloadMap["cascadeId"] = entry.CascadeID
+	if len(entry.MediaAttachmentIDs) > 0 {
+		idsIface := make([]interface{}, len(entry.MediaAttachmentIDs))
+		for i, id := range entry.MediaAttachmentIDs {
+			idsIface[i] = id
+		}
+		payloadMap["mediaAttachmentIds"] = idsIface
+	}
+	if len(entry.FileAttachmentIDs) > 0 {
+		if _, hasAtt := payloadMap["attachments"]; !hasAtt {
+			atts := make([]interface{}, len(entry.FileAttachmentIDs))
+			for i, id := range entry.FileAttachmentIDs {
+				atts[i] = map[string]interface{}{"id": id}
+			}
+			payloadMap["attachments"] = atts
+		}
+	}
+
+	_, hydratedMediaIDs, attErr := applyAttachmentsToMessageDetailedForLang(payloadMap, false, entry.UILang)
+	if attErr != nil {
+		cleanupStagedMediaPaths(payloadMap)
+		p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeInvalidAttachments, attErr.Error())
+		return ErrCodeInvalidAttachments, attErr.Error(), http.StatusBadRequest
+	}
+
+	dispatchedOK := false
+	defer func() {
+		if !dispatchedOK {
+			cleanupStagedMediaPaths(payloadMap)
+		}
+	}()
+
+	// Re-validate model against current liveModels (survives account switches & Antigravity upgrades).
+	p.ensureLiveModels(parentCtx)
+	isCLI := p.IsCLIUpstream()
+	allowSynth := p.allowSyntheticOrchestrator()
+	targetModel := strings.TrimSpace(entry.TargetModel)
+	if targetModel == "" {
+		if m, ok := payloadMap["model"].(string); ok {
+			targetModel = strings.TrimSpace(m)
+		}
+	}
+	delete(payloadMap, "model")
+
+	var cfgObj interface{}
+	if existingCfg, exists := payloadMap["cascadeConfig"]; exists && existingCfg != nil {
+		cfgObj = existingCfg
+	} else if rawCfg := p.GetCascadeConfig(entry.CascadeID, port, token); len(rawCfg) > 0 {
+		_ = json.Unmarshal(rawCfg, &cfgObj)
+	}
+	if targetModel != "" {
+		resolved := liveModels.resolveSendableModelForUpstream(targetModel, isCLI)
+		if resolved.Enum != "" {
+			canon := resolved.CanonicalName
+			if canon == "" {
+				canon = targetModel
+			}
+			cfgObj = applyModelToCascadeConfigForMode(cfgObj, resolved.Enum, canon, allowSynth)
+		}
+	}
+	if cfgObj != nil {
+		if patched, _, changed := sanitizeCascadeConfigModelForSendMode(cfgObj, entry.CascadeID, "ScheduledPromptDispatch", isCLI); changed {
+			cfgObj = patched
+		}
+		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
+		payloadMap["cascadeConfig"] = cfgObj
+		applyOrchestratorAgentSpec(payloadMap, cfgObj)
+	}
+
+	bodyBytes, err := json.Marshal(payloadMap)
+	if err != nil {
+		p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamInvalidArg, err.Error())
+		return ErrCodeUpstreamInvalidArg, err.Error(), http.StatusBadRequest
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), sendUserCascadeUpstreamTimeout)
+	defer cancel()
+	sendURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sendURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamProxyError, err.Error())
+		return ErrCodeUpstreamProxyError, err.Error(), http.StatusInternalServerError
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	req.Header.Set("x-codeium-csrf-token", token)
+
+	client := p.streamClient
+	if client == nil {
+		client = p.longClient
+	}
+	if client == nil {
+		client = p.shortClient
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+
+	resp, doErr := client.Do(req)
+	if doErr != nil {
+		if manualSendNow {
+			p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamProxyError, doErr.Error())
+			return ErrCodeUpstreamProxyError, doErr.Error(), http.StatusBadGateway
+		}
+		idx := entry.Attempts
+		if idx >= len(scheduledPromptTransBackoffs) {
+			idx = len(scheduledPromptTransBackoffs) - 1
+		}
+		p.deferScheduledEntry(entry.CascadeID, entry.ID, scheduledPromptTransBackoffs[idx], false, false, ErrCodeUpstreamProxyError, doErr.Error())
+		return ErrCodeUpstreamProxyError, doErr.Error(), http.StatusBadGateway
+	}
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		dispatchedOK = true
+		if len(hydratedMediaIDs) > 0 {
+			if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+				MarkAttachmentsSentInInbox(inbox, hydratedMediaIDs)
+			}
+		}
+		p.removeScheduledEntry(entry.CascadeID, entry.ID)
+		slog.Info("[ScheduledPrompts] dispatched scheduled prompt", "id", entry.ID, "cascadeId", shortCascadeID(entry.CascadeID), "manual", manualSendNow)
+		ClearAttentionDismissed(entry.CascadeID, "all")
+		ClearTrajectoryCache(entry.CascadeID)
+		ClearPendingMessagesCache(entry.CascadeID)
+		MarkCascadeMutated(entry.CascadeID, 4*time.Second)
+		p.notifyStreamTouch(entry.CascadeID)
+		return "", "", http.StatusOK
+	}
+
+	classified := classifyUpstreamErrorHeader(resp.StatusCode, respBody)
+	rawErrText := strings.TrimSpace(extractConnectErrorMessage(respBody, fmt.Sprintf("HTTP %d", resp.StatusCode)))
+
+	// 404: target conversation was deleted; drop orphan entry cleanly without polluting Errors list.
+	if resp.StatusCode == http.StatusNotFound || classified == ErrCodeUpstreamNotFound {
+		slog.Info("[ScheduledPrompts] target cascade not found (404); cleaning orphan entry", "id", entry.ID, "cascadeId", shortCascadeID(entry.CascadeID))
+		p.removeScheduledEntry(entry.CascadeID, entry.ID)
+		return ErrCodeUpstreamNotFound, rawErrText, http.StatusNotFound
+	}
+
+	// 429 / 5h rolling quota limit: bounded 3-step backoff retry on auto dispatch; immediate fail on manual.
+	if resp.StatusCode == http.StatusTooManyRequests || classified == ErrCodeUpstreamFiveHourLimit || classified == ErrCodeUpstreamRateLimited {
+		if classified == "" {
+			classified = ErrCodeUpstreamRateLimited
+		}
+		if manualSendNow {
+			p.failScheduledEntry(entry.CascadeID, entry.ID, classified, rawErrText)
+			return classified, rawErrText, resp.StatusCode
+		}
+		idx := entry.RateLimitAttempts
+		if idx >= len(scheduledPromptRateBackoffs) {
+			idx = len(scheduledPromptRateBackoffs) - 1
+		}
+		p.deferScheduledEntry(entry.CascadeID, entry.ID, scheduledPromptRateBackoffs[idx], false, true, classified, rawErrText)
+		return classified, rawErrText, resp.StatusCode
+	}
+
+	// Permanent 4xx: zero retry, surface immediately in Errors.
+	if isPermanentQueueHTTPStatus(resp.StatusCode) {
+		if classified == "" {
+			classified = ErrCodeUpstreamInvalidArg
+		}
+		p.failScheduledEntry(entry.CascadeID, entry.ID, classified, rawErrText)
+		return classified, rawErrText, resp.StatusCode
+	}
+
+	// Transient 5xx: retry within grace window.
+	if classified == "" {
+		classified = ErrCodeUpstreamProxyError
+	}
+	if manualSendNow {
+		p.failScheduledEntry(entry.CascadeID, entry.ID, classified, rawErrText)
+		return classified, rawErrText, resp.StatusCode
+	}
+	idx := entry.Attempts
+	if idx >= len(scheduledPromptTransBackoffs) {
+		idx = len(scheduledPromptTransBackoffs) - 1
+	}
+	p.deferScheduledEntry(entry.CascadeID, entry.ID, scheduledPromptTransBackoffs[idx], false, false, classified, rawErrText)
+	return classified, rawErrText, resp.StatusCode
+}

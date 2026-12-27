@@ -991,6 +991,155 @@ extension DemoGateway {
         )
     }
 
+    // MARK: - Scheduled Prompts (Demo Mode)
+
+    func scheduledPromptDictsLocked(cascadeId: String) -> [[String: Any]] {
+        let matched = scheduledPrompts
+            .filter { $0.cascadeId == cascadeId }
+            .sorted { a, b in
+                if a.isError != b.isError { return a.isError }
+                if a.deliverAtMs != b.deliverAtMs { return a.deliverAtMs < b.deliverAtMs }
+                return a.createdAtMs < b.createdAtMs
+            }
+        guard let data = try? JSONEncoder().encode(matched),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        return arr
+    }
+
+    func scheduledPromptsPayload(cascadeId: String?) -> Data {
+        lock.lock()
+        let filtered: [ScheduledPromptItem]
+        if let cid = cascadeId, !cid.isEmpty {
+            filtered = scheduledPrompts.filter { $0.cascadeId == cid }
+        } else {
+            filtered = scheduledPrompts
+        }
+        let sorted = filtered.sorted { a, b in
+            if a.isError != b.isError { return a.isError }
+            if a.deliverAtMs != b.deliverAtMs { return a.deliverAtMs < b.deliverAtMs }
+            return a.createdAtMs < b.createdAtMs
+        }
+        lock.unlock()
+        let resp = ScheduledPromptsResponse(items: sorted, graceWindowSec: 1200, serverNowMs: Int64(Date().timeIntervalSince1970 * 1000.0))
+        return (try? JSONEncoder().encode(resp)) ?? Data("{\"items\":[]}".utf8)
+    }
+
+    func createScheduledPromptPayload(data: Data) -> (Int, Data) {
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let cascadeId = ((obj["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let deliverAtMs = (obj["deliverAtMs"] as? NSNumber)?.int64Value ?? 0
+        let text = ((obj["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let triggerKind = (obj["triggerKind"] as? String) ?? "custom"
+        let model = obj["model"] as? String
+        let modelName = obj["targetModelName"] as? String
+        let media = (obj["media"] as? [[String: Any]])?.compactMap { $0["inlineData"] as? String }
+        let attIds = (obj["attachmentIds"] as? [String]) ?? []
+        let attCount = (media?.count ?? 0) + attIds.count
+        guard !cascadeId.isEmpty else {
+            return (400, Data("{\"error\":\"cascadeId is required\"}".utf8))
+        }
+        guard !text.isEmpty || attCount > 0 else {
+            return (400, Data("{\"error\":\"text or attachment is required\"}".utf8))
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        guard deliverAtMs > nowMs else {
+            return (400, Data("{\"error\":\"deliverAtMs must be in the future\"}".utf8))
+        }
+        lock.lock()
+        nextIdCounter += 1
+        let item = ScheduledPromptItem(
+            id: "sp-demo-\(nextIdCounter)",
+            cascadeId: cascadeId,
+            clientMessageId: "sp-demo-\(nextIdCounter)",
+            text: text,
+            deliverAtMs: deliverAtMs,
+            createdAtMs: nowMs,
+            updatedAtMs: nowMs,
+            triggerKind: triggerKind,
+            status: "scheduled",
+            targetModel: model,
+            targetModelName: modelName,
+            media: (media?.isEmpty == false) ? media : nil,
+            attachmentCount: attCount > 0 ? attCount : nil
+        )
+        scheduledPrompts.append(item)
+        lock.unlock()
+        let resp = ScheduledPromptMutationResponse(ok: true, item: item, graceWindowSec: 1200, serverNowMs: nowMs, code: nil, error: nil)
+        return (200, (try? JSONEncoder().encode(resp)) ?? Data("{\"ok\":true}".utf8))
+    }
+
+    func updateScheduledPromptPayload(id: String, data: Data) -> (Int, Data) {
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        lock.lock()
+        guard let idx = scheduledPrompts.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return (404, Data("{\"error\":\"scheduled prompt not found\"}".utf8))
+        }
+        let cur = scheduledPrompts[idx]
+        let nextText = (obj["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? cur.text
+        let nextDeliverAtMs = (obj["deliverAtMs"] as? NSNumber)?.int64Value ?? cur.deliverAtMs
+        let nextTrigger = (obj["triggerKind"] as? String) ?? cur.triggerKind
+        let nextModel = (obj["model"] as? String) ?? cur.targetModel
+        let nextModelName = (obj["targetModelName"] as? String) ?? cur.targetModelName
+        let updated = ScheduledPromptItem(
+            id: cur.id,
+            cascadeId: cur.cascadeId,
+            clientMessageId: cur.clientMessageId,
+            text: nextText,
+            deliverAtMs: nextDeliverAtMs,
+            createdAtMs: cur.createdAtMs,
+            updatedAtMs: nowMs,
+            triggerKind: nextTrigger,
+            status: "scheduled",
+            missedAtMs: nil,
+            errorCode: nil,
+            lastError: nil,
+            targetModel: nextModel,
+            targetModelName: nextModelName,
+            media: cur.media,
+            imageUrls: cur.imageUrls,
+            attachmentCount: cur.attachmentCount
+        )
+        scheduledPrompts[idx] = updated
+        lock.unlock()
+        let resp = ScheduledPromptMutationResponse(ok: true, item: updated, graceWindowSec: 1200, serverNowMs: nowMs, code: nil, error: nil)
+        return (200, (try? JSONEncoder().encode(resp)) ?? Data("{\"ok\":true}".utf8))
+    }
+
+    func deleteScheduledPromptPayload(id: String) -> (Int, Data) {
+        lock.lock()
+        let before = scheduledPrompts.count
+        scheduledPrompts.removeAll { $0.id == id }
+        let removed = scheduledPrompts.count < before
+        lock.unlock()
+        if !removed {
+            return (404, Data("{\"error\":\"scheduled prompt not found\"}".utf8))
+        }
+        return (200, Data("{\"ok\":true}".utf8))
+    }
+
+    func sendScheduledPromptNowPayload(id: String) -> (Int, Data) {
+        lock.lock()
+        guard let idx = scheduledPrompts.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return (404, Data("{\"error\":\"scheduled prompt not found\"}".utf8))
+        }
+        let item = scheduledPrompts.remove(at: idx)
+        lock.unlock()
+        if let err = send(
+            cascadeId: item.cascadeId,
+            text: item.text,
+            clientMessageId: item.clientMessageId,
+            media: item.media
+        ) {
+            return (400, (try? JSONSerialization.data(withJSONObject: ["error": err])) ?? Data("{\"error\":\"send failed\"}".utf8))
+        }
+        return (200, Data("{\"ok\":true}".utf8))
+    }
+
     static func mime(for name: String) -> String {
         let ext = (name as NSString).pathExtension
         if let ut = UTType(filenameExtension: ext), let m = ut.preferredMIMEType {

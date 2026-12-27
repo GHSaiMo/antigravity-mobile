@@ -26,6 +26,44 @@ extension ChatView {
         handleSend(deliveryOverride: override)
     }
 
+    func handleOpenSchedulePrompt(editing item: ScheduledPromptItem?) {
+        guard !viewModel.cascadeId.isEmpty, !viewModel.isDraftConversation else {
+            copyToastTask?.cancel()
+            withAnimation {
+                copyToastMessage = String(localized: "请先进入一个已有对话后再设置定时发送")
+            }
+            copyToastTask = Task {
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    withAnimation {
+                        copyToastMessage = nil
+                    }
+                }
+            }
+            return
+        }
+        isInputFocused = false
+        expandedComposerState.dismiss(animated: false)
+        showAttachmentSheet = false
+        let initialText = item?.text ?? viewModel.inputText
+        let initialModelID = item?.targetModel ?? viewModel.activeModel
+        let initialModelName = item?.targetModelName ?? viewModel.activeModelDisplayName
+        let attCount = item?.totalAttachmentCount ?? (viewModel.selectedImageData.count + viewModel.selectedFiles.count)
+        schedulePromptQuotaReset = nil
+        schedulePromptEditorTarget = SchedulePromptPresentation(
+            editingItem: item,
+            initialText: initialText,
+            initialModelID: initialModelID,
+            initialModelDisplayName: initialModelName,
+            attachmentCount: attCount
+        )
+        let targetModelForQuota = initialModelID
+        Task { @MainActor in
+            schedulePromptQuotaReset = await viewModel.resolveNextFiveHourReset(forModelID: targetModelForQuota)
+        }
+    }
+
     func handleSend(deliveryOverride: SendDeliveryOverride) {
         guard !viewModel.isSending else { return }
         if dictationManager.isDictating || dictationManager.isFinalizing {

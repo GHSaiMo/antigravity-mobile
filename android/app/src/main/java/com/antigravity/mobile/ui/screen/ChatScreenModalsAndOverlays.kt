@@ -242,6 +242,9 @@ import com.antigravity.mobile.ui.viewmodel.confirmGuestShareElevatedRisk
 import com.antigravity.mobile.ui.viewmodel.createGuestShareFromPrompt
 import com.antigravity.mobile.ui.viewmodel.dismissGuestShareCreatePrompt
 import com.antigravity.mobile.ui.viewmodel.dismissGuestShareElevatedRiskOnly
+import com.antigravity.mobile.ui.viewmodel.resolveNextQuotaReset5h
+import com.antigravity.mobile.ui.viewmodel.schedulePrompt
+import com.antigravity.mobile.ui.viewmodel.updateScheduledPrompt
 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -396,7 +399,12 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         )
     }
 
-    // "+" attachment panel (camera, recent photos & videos, add file) — classic sheet when Glass Popover is OFF
+    val canScheduleInCurrentChat = uiState.cascadeId.isNotBlank() &&
+        !uiState.cascadeId.startsWith("local_draft_") &&
+        !uiState.cascadeId.startsWith("draft_") &&
+        uiState.parentConversationId.isNullOrBlank()
+
+    // "+" attachment panel (camera, recent photos & videos, add file, scheduled prompt) — classic sheet when Glass Popover is OFF
     if (showAttachmentSheet && !useGlassAttachmentPopover) {
         AttachmentPickerSheet(
             remainingImageSlots = (ChatViewModel.MAX_DRAFT_IMAGES - uiState.selectedImages.size).coerceAtLeast(0),
@@ -423,7 +431,15 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                     cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
                 }
             },
-            onPickFiles = { filePickerLauncher.launch(arrayOf("*/*")) }
+            onPickFiles = { filePickerLauncher.launch(arrayOf("*/*")) },
+            canSchedulePrompt = canScheduleInCurrentChat,
+            scheduledPromptCount = uiState.scheduledMessages.size,
+            onOpenSchedulePrompt = {
+                dismissKeyboard()
+                isInputExpanded = false
+                editingScheduledPrompt = null
+                showSchedulePromptDialog = true
+            }
         )
     }
 
@@ -1711,7 +1727,63 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         onOpenContextMention = {
             dismissKeyboard()
             viewModel.openMentionPicker("", manual = true)
+        },
+        canSchedulePrompt = canScheduleInCurrentChat,
+        scheduledPromptCount = uiState.scheduledMessages.size,
+        onOpenSchedulePrompt = {
+            dismissKeyboard()
+            isInputExpanded = false
+            editingScheduledPrompt = null
+            showSchedulePromptDialog = true
         }
     )
+
+    // Full-screen Scheduled Prompt creation / edit modal
+    if (showSchedulePromptDialog) {
+        val editing = editingScheduledPrompt
+        val draftAttachmentCount = uiState.selectedImages.size +
+            uiState.selectedFiles.size +
+            uiState.selectedContextItems.size +
+            uiState.selectedSlashCommands.size
+        SchedulePromptDialog(
+            initialText = viewModel.inputText.value,
+            initialModelId = uiState.activeModel,
+            availableModels = modelCatalog?.models.orEmpty(),
+            editingItem = editing,
+            lockedAttachmentCount = if (editing != null) editing.effectiveAttachmentCount else draftAttachmentCount,
+            existingSchedules = uiState.scheduledMessages,
+            graceWindowSec = uiState.scheduledGraceWindowSec,
+            resolveQuotaReset5h = { mid -> viewModel.resolveNextQuotaReset5h(mid) },
+            onDismiss = {
+                showSchedulePromptDialog = false
+                editingScheduledPrompt = null
+            },
+            onSubmit = { text, deliverAtMs, triggerKind, modelId, modelName ->
+                if (editing != null) {
+                    viewModel.updateScheduledPrompt(
+                        item = editing,
+                        text = text,
+                        deliverAtMs = deliverAtMs,
+                        triggerKind = triggerKind,
+                        model = modelId,
+                        targetModelName = modelName
+                    ).onSuccess {
+                        phase3Notice = "已更新定时发送".loc
+                    }
+                } else {
+                    viewModel.schedulePrompt(
+                        text = text,
+                        deliverAtMs = deliverAtMs,
+                        triggerKind = triggerKind,
+                        model = modelId,
+                        targetModelName = modelName,
+                        consumeComposerDraft = true
+                    ).onSuccess {
+                        phase3Notice = "已预约定时发送".loc
+                    }
+                }
+            }
+        )
+    }
     }
 }

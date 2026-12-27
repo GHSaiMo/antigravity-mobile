@@ -766,6 +766,11 @@ internal fun mergeUpsertedConversation(old: ConversationItem, item: Conversation
         branchParentTitle = item.branchParentTitle?.takeIf { it.isNotBlank() } ?: old.branchParentTitle,
         forkStepIndex = mergedForkStepIndex,
         actionKind = mergedActionKind,
+        scheduledCount = if (hasAuthoritativeStatus) item.scheduledCount else old.scheduledCount,
+        scheduledNextAtMs = if (hasAuthoritativeStatus) item.scheduledNextAtMs else old.scheduledNextAtMs,
+        scheduledErrorCount = if (hasAuthoritativeStatus) item.scheduledErrorCount else old.scheduledErrorCount,
+        scheduledErrorKind = if (hasAuthoritativeStatus) item.scheduledErrorKind else old.scheduledErrorKind,
+        scheduledErrorMessage = if (hasAuthoritativeStatus) item.scheduledErrorMessage else old.scheduledErrorMessage,
         isCloud = old.isCloud || item.isCloud,
         remoteControlHost = item.normalizedRemoteControlHost ?: old.normalizedRemoteControlHost
     )

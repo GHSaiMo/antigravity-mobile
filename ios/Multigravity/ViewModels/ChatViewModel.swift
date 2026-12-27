@@ -922,6 +922,7 @@ public final class ChatViewModel {
     public var pendingInteraction: PendingInteraction? = nil
     public var isSubmittingInteraction: Bool = false
     public var queuedMessages: [QueuedMessageItem] = []
+    public var scheduledMessages: [ScheduledPromptItem] = []
     public var queueDeliveryMode: String = "merge"
     public var serverManagedQueueEnabled: Bool? = nil
     public var serverMessageDeliveryStrategy: String? = nil

@@ -492,6 +492,7 @@ data class StreamUpdatePayload(
     val messages: List<GatewayMessageItem>? = null,
     val turnOutline: List<TurnOutlineItem>? = null,
     val queuedMessages: List<QueuedMessageItem>? = null,
+    val scheduledMessages: List<ScheduledPromptItem>? = null,
     val queueMode: String? = null,
     val managedQueueEnabled: Boolean? = null,
     val deliveryStrategy: String? = null,

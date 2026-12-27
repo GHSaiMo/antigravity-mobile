@@ -198,6 +198,7 @@ internal fun ChatViewModel.saveSessionToCache() {
         proceedArtifactUri = state.proceedArtifactUri,
         pendingInteraction = state.pendingInteraction,
         queuedMessages = state.queuedMessages,
+        scheduledMessages = state.scheduledMessages.takeIf { it.isNotEmpty() },
         runningTasks = state.runningTasks,
         subagents = state.subagents,
         contextMeter = state.contextMeter,
@@ -248,10 +249,15 @@ internal fun ChatViewModel.currentConversationItem(): ConversationItem? {
         hasRunningTasks ||
         hasRunningSubagents ||
         swarmWorkingCount > 0
+    val scheduledList = state.scheduledMessages
+    val scheduledErrors = scheduledList.filter { it.isError }
+    val scheduledErrorCount = scheduledErrors.size
+    val primaryScheduledError = scheduledErrors.firstOrNull { it.isMissed } ?: scheduledErrors.firstOrNull()
+    val scheduledNextAtMs = scheduledList.filter { !it.isError && it.deliverAtMs > 0L }.minOfOrNull { it.deliverAtMs }
     val status = when {
         state.pendingInteraction != null || state.canProceed -> ConversationStatus.ACTION
         isWorking -> ConversationStatus.RUNNING
-        state.isLatestMessageError -> ConversationStatus.ERROR
+        state.isLatestMessageError || scheduledErrorCount > 0 -> ConversationStatus.ERROR
         else -> ConversationStatus.IDLE
     }
     val actionKind = when {
@@ -300,7 +306,12 @@ internal fun ChatViewModel.currentConversationItem(): ConversationItem? {
         branchParentId = state.branchOrigin?.parentCascadeId?.takeIf { it.isNotBlank() },
         branchParentTitle = state.branchOrigin?.parentTitle,
         forkStepIndex = state.branchOrigin?.forkStepIndex,
-        actionKind = actionKind
+        actionKind = actionKind,
+        scheduledCount = scheduledList.size,
+        scheduledNextAtMs = scheduledNextAtMs,
+        scheduledErrorCount = scheduledErrorCount,
+        scheduledErrorKind = primaryScheduledError?.status,
+        scheduledErrorMessage = primaryScheduledError?.lastError?.trim()?.takeIf { it.isNotEmpty() }
     )
 }
 
@@ -443,6 +454,7 @@ private fun ChatViewModel.buildStateFromCachedSession(
         gitChipLabel = cached.gitChipLabel?.takeIf { it.isNotBlank() } ?: "Commit",
         hasSessionChanges = cached.hasSessionChanges ?: false,
         queuedMessages = (cached.queuedMessages ?: emptyList()).filter { isUserQueuedItem(it) },
+        scheduledMessages = ScheduledPromptItem.sortItems(cached.scheduledMessages.orEmpty()),
         isLoading = false,
         isNewConversation = false,
         isScheduledTask = isScheduledTask || healed.any { it.isScheduledTask },
@@ -1061,6 +1073,7 @@ internal fun ChatViewModel.initSession(
                         subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
                             ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                         queuedMessages = syncQueuedMessages(payload.queuedMessages, mergedMsgs),
+                        scheduledMessages = ScheduledPromptItem.sortItems(payload.scheduledMessages.orEmpty()),
                         queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                         managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
                         deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->
@@ -1671,6 +1684,7 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
                         ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                     queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
+                    scheduledMessages = ScheduledPromptItem.sortItems(payload.scheduledMessages.orEmpty()),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
                     deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->
@@ -1919,6 +1933,7 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             subagentModel = payload.subagentModel?.takeIf { it.isNotBlank() }
                             ?: if (payload.parentConversationId.isNullOrBlank()) null else _uiState.value.subagentModel,
                             queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
+                            scheduledMessages = ScheduledPromptItem.sortItems(payload.scheduledMessages.orEmpty()),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
                     deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->

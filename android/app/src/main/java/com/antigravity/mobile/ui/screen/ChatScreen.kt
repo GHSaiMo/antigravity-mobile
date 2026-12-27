@@ -1555,6 +1555,10 @@ fun ChatScreen(
     var pendingTurboModeConfirm by pendingTurboModeConfirmState
     val showBtwSheetState = remember { mutableStateOf(false) }
     var showBtwSheet by showBtwSheetState
+    val showSchedulePromptDialogState = remember { mutableStateOf(false) }
+    var showSchedulePromptDialog by showSchedulePromptDialogState
+    val editingScheduledPromptState = remember { mutableStateOf<com.antigravity.mobile.data.model.ScheduledPromptItem?>(null) }
+    var editingScheduledPrompt by editingScheduledPromptState
     val btwAnchorStepIndexState = remember { mutableStateOf<Int?>(null) }
     var btwAnchorStepIndex by btwAnchorStepIndexState
     val btwAnchorPreviewState = remember { mutableStateOf<String?>(null) }
@@ -1671,6 +1675,8 @@ fun ChatScreen(
             showPermissionMenu = false
             pendingTurboModeConfirm = false
             showBtwSheet = false
+            showSchedulePromptDialog = false
+            editingScheduledPrompt = null
             btwAnchorStepIndex = null
             pendingForkStepIndex = null
             showPromoteSideQuestionDialog = false
@@ -2189,6 +2195,8 @@ fun ChatScreen(
         showPermissionMenuState = showPermissionMenuState,
         pendingTurboModeConfirmState = pendingTurboModeConfirmState,
         showBtwSheetState = showBtwSheetState,
+        showSchedulePromptDialogState = showSchedulePromptDialogState,
+        editingScheduledPromptState = editingScheduledPromptState,
         btwAnchorStepIndexState = btwAnchorStepIndexState,
         btwAnchorPreviewState = btwAnchorPreviewState,
         btwSelectedQuoteState = btwSelectedQuoteState,

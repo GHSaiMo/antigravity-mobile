@@ -131,6 +131,8 @@ data class ChatUiState(
     val subagentRole: String? = null,
     val subagentModel: String? = null,
     val queuedMessages: List<QueuedMessageItem> = emptyList(),
+    val scheduledMessages: List<ScheduledPromptItem> = emptyList(),
+    val scheduledGraceWindowSec: Int = 1200,
     val queueDeliveryMode: String = "merge",
     val managedQueueEnabled: Boolean = false,
     val deliveryStrategy: String = "queue",
@@ -331,6 +333,7 @@ class ChatViewModel(
         queueDeliveryClearJobs.values.forEach { it.cancel() }
         queueDeliveryClearJobs.clear()
         inFlightSendingQueueIds.clear()
+        inFlightScheduledActionIds.clear()
         isDispatchingMergedQueue = false
     }
 
@@ -755,6 +758,8 @@ class ChatViewModel(
     internal val deletedQueueTombstones = mutableListOf<QueuedMessageTombstone>()
     internal val inFlightDeletingQueueIds = mutableSetOf<String>()
     internal val inFlightSendingQueueIds = mutableSetOf<String>()
+    internal val inFlightScheduledActionIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+    internal var cachedQuotaSnapshotForSchedule: Pair<Long, CockpitQuotaResponse>? = null
     internal var isDispatchingMergedQueue: Boolean = false
     internal val inFlightQueueUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     internal val cancelledQueueClientIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
