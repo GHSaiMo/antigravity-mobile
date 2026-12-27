@@ -1376,6 +1376,11 @@ var (
 	refreshMutex          sync.Mutex
 	isRefreshing          bool
 	refreshDone           chan struct{}
+	refreshEpoch          uint64
+	refreshFollowUpNeeded bool
+	refreshFollowUpEpoch  uint64
+	refreshFollowUpEmail  string
+	refreshFollowUpDone   chan struct{}
 	lastRefreshStatus     string
 	lastRefreshAttempt    time.Time
 	lastBackupRefreshAt   time.Time
@@ -1389,10 +1394,16 @@ func ResetRefreshStateForTest() {
 	refreshMutex.Lock()
 	isRefreshing = false
 	refreshDone = nil
+	refreshEpoch = 0
+	refreshFollowUpNeeded = false
+	refreshFollowUpEpoch = 0
+	refreshFollowUpEmail = ""
+	refreshFollowUpDone = nil
 	lastRefreshStatus = ""
 	lastRefreshAttempt = time.Time{}
 	lastBackupRefreshAt = time.Time{}
 	refreshMutex.Unlock()
+	ResetRecentLiveQuotasForTest()
 }
 
 // GetCockpitDataDir returns the path to Cockpit Tools data directory.
@@ -1440,6 +1451,10 @@ func GetCockpitDataDir() (string, error) {
 
 // formatResetFriendly converts an ISO timestamp to "3d 11h 34m" (if >24h), "7h 3m" (if <24h), "<1m", or "已就绪".
 func formatResetFriendly(isoStr string) string {
+	return formatResetFriendlyAt(isoStr, cockpitNowFunc())
+}
+
+func formatResetFriendlyAt(isoStr string, now time.Time) string {
 	if strings.TrimSpace(isoStr) == "" {
 		return "未知"
 	}
@@ -1450,7 +1465,7 @@ func formatResetFriendly(isoStr string) string {
 			return isoStr
 		}
 	}
-	diff := time.Until(t)
+	diff := t.Sub(now)
 	if diff <= 0 {
 		return "已就绪"
 	}
@@ -2229,12 +2244,123 @@ func runCockpitBackupRefresh(backupIDs []string) (string, error) {
 	return RefreshStatusCockpitOffline, nil
 }
 
+func joinInFlightRefreshLocked(curEpoch uint64, activeEmail string) (chan struct{}, bool) {
+	if !isRefreshing {
+		return nil, false
+	}
+	if refreshEpoch == curEpoch && !refreshFollowUpNeeded {
+		return refreshDone, true
+	}
+	if refreshFollowUpNeeded && refreshFollowUpEpoch == curEpoch {
+		if activeEmail != "" {
+			refreshFollowUpEmail = activeEmail
+		}
+		return refreshFollowUpDone, true
+	}
+	// An account switch bumped the epoch while a pre-switch backup refresh (which excluded
+	// the outgoing account) was still in flight. Coalesce a follow-up pass for the new epoch
+	// so the newly inactive outgoing account is refreshed as soon as the in-flight pass exits.
+	refreshFollowUpNeeded = true
+	refreshFollowUpEpoch = curEpoch
+	refreshFollowUpEmail = activeEmail
+	if refreshFollowUpDone == nil {
+		refreshFollowUpDone = make(chan struct{})
+	}
+	return refreshFollowUpDone, true
+}
+
+func runCockpitBackupRefreshSafe(ids []string) string {
+	status := RefreshStatusCockpitOffline
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("[Cockpit] Backup quota refresh panicked", "recover", r)
+		}
+	}()
+	var rErr error
+	status, rErr = runCockpitBackupRefresh(ids)
+	_ = rErr
+	return status
+}
+
+func runBackupRefreshWorker(ids []string, epoch uint64, done chan struct{}) {
+	doneClosed := false
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("[Cockpit] Backup quota refresh worker panicked", "recover", r)
+		}
+		refreshMutex.Lock()
+		if !doneClosed && done != nil {
+			close(done)
+			doneClosed = true
+		}
+		if refreshFollowUpDone != nil {
+			close(refreshFollowUpDone)
+			refreshFollowUpDone = nil
+		}
+		refreshFollowUpNeeded = false
+		refreshFollowUpEpoch = 0
+		refreshFollowUpEmail = ""
+		isRefreshing = false
+		refreshEpoch = 0
+		refreshDone = nil
+		refreshMutex.Unlock()
+	}()
+
+	var selErr error
+	for {
+		status := RefreshStatusCockpitOffline
+		switch {
+		case selErr != nil:
+			status = RefreshStatusCockpitOffline
+		case len(ids) == 0:
+			status = RefreshStatusNoBackups
+		default:
+			status = runCockpitBackupRefreshSafe(ids)
+		}
+
+		refreshMutex.Lock()
+		lastRefreshStatus = status
+		if status == RefreshStatusRefreshed && CurrentAccountEpoch() == epoch {
+			lastBackupRefreshAt = cockpitNowFunc()
+		}
+		close(done)
+		doneClosed = true
+
+		if !refreshFollowUpNeeded {
+			isRefreshing = false
+			refreshEpoch = 0
+			if refreshDone == done {
+				refreshDone = nil
+			}
+			refreshMutex.Unlock()
+			return
+		}
+
+		nextEmail := refreshFollowUpEmail
+		nextDone := refreshFollowUpDone
+		refreshFollowUpNeeded = false
+		refreshFollowUpEpoch = 0
+		refreshFollowUpEmail = ""
+		refreshFollowUpDone = nil
+		refreshDone = nextDone
+		nextEpoch := CurrentAccountEpoch()
+		refreshEpoch = nextEpoch
+		done = nextDone
+		doneClosed = false
+		refreshMutex.Unlock()
+
+		ids, _, selErr = selectBackupAccountsForRefresh(nextEmail)
+		epoch = nextEpoch
+	}
+}
+
 func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}, RefreshOutcome) {
 	// Fast-path short-circuit when a refresh is already in flight to avoid redundant account index
-	// and encrypted detail reads on concurrent quota-sheet opens.
+	// and encrypted detail reads on concurrent quota-sheet opens. If an account switch occurred
+	// mid-flight (epoch changed), queue a follow-up pass so the outgoing account is not skipped.
+	curEpoch := CurrentAccountEpoch()
 	refreshMutex.Lock()
-	if isRefreshing {
-		ch := refreshDone
+	if ch, ok := joinInFlightRefreshLocked(curEpoch, activeEmail); ok {
 		refreshMutex.Unlock()
 		return ch, RefreshOutcome{Status: RefreshStatusInFlight}
 	}
@@ -2251,8 +2377,7 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 	startEpoch := CurrentAccountEpoch()
 	now := cockpitNowFunc()
 	refreshMutex.Lock()
-	if isRefreshing {
-		ch := refreshDone
+	if ch, ok := joinInFlightRefreshLocked(startEpoch, activeEmail); ok {
 		refreshMutex.Unlock()
 		return ch, RefreshOutcome{Status: RefreshStatusInFlight}
 	}
@@ -2289,29 +2414,12 @@ func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}
 
 	lastRefreshAttempt = now
 	isRefreshing = true
+	refreshEpoch = startEpoch
 	done := make(chan struct{})
 	refreshDone = done
 	refreshMutex.Unlock()
 
-	go func(ids []string, epoch uint64) {
-		status := RefreshStatusCockpitOffline
-		defer func() {
-			refreshMutex.Lock()
-			lastRefreshStatus = status
-			if status == RefreshStatusRefreshed && CurrentAccountEpoch() == epoch {
-				lastBackupRefreshAt = cockpitNowFunc()
-			}
-			isRefreshing = false
-			if refreshDone == done {
-				refreshDone = nil
-			}
-			close(done)
-			refreshMutex.Unlock()
-		}()
-		var rErr error
-		status, rErr = runCockpitBackupRefresh(ids)
-		_ = rErr
-	}(append([]string(nil), backupIDs...), startEpoch)
+	go runBackupRefreshWorker(append([]string(nil), backupIDs...), startEpoch, done)
 
 	return done, RefreshOutcome{Status: RefreshStatusInFlight}
 }
