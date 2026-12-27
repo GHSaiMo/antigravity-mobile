@@ -1766,7 +1766,7 @@
   " · 下轮生效": " · Giliran seterusnya",
   "智能自动": "Auto Pintar",
   "智能自动 (沙箱)": "Auto Pintar (Kotak Pasir)",
-  "全自动 (无沙箱)": "Auto Penuh (Tanpa Kotak Pasir)",
+  "全自动 (无沙箱)": "Turbo (Tanpa Kotak Pasir)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "Ejen akan menjalankan perintah terminal secara automatik dan mengakses fail di luar ruang kerja dalam perbualan ini sahaja.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Konfigurasikan kebenaran desktop lalai, togol cip kebenaran dalam sembang dan semak alat & kemahiran MCP. Tekan lama butang alat kanan atas dalam mana-mana sembang untuk melaras kebenaran perbualan itu.",
   "无效的会话 ID": "ID perbualan tidak sah",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Auto Pintar · Kotak Pasir",
   "全自动 · 无沙箱": "Auto Penuh · Tanpa Kotak Pasir",
   "开启全自动 · 无沙箱？": "Dayakan Auto Penuh (Tanpa Kotak Pasir)?",
-  "开启全自动 (无沙箱)？": "Dayakan Auto Penuh (Tanpa Kotak Pasir)?",
+  "开启全自动 (无沙箱)？": "Dayakan Turbo (Tanpa Kotak Pasir)?",
   "实时接管浏览器": "Kawalan Pelayar Langsung",
   "宿主浏览器实时画面": "Paparan Langsung Pelayar Hos",
   "正在连接宿主浏览器画面...": "Menyambung ke paparan pelayar hos...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Gagal hantar sekarang: %s",
   "删除定时发送失败: %s": "Gagal memadam penghantaran berjadual: %s",
   "已预约定时发送": "Penghantaran dijadualkan",
-  "已更新定时发送": "Penghantaran berjadual dikemas kini"
+  "已更新定时发送": "Penghantaran berjadual dikemas kini",
+  "Turbo 全自动 (无沙箱)": "Turbo (Tanpa Kotak Pasir)",
+  "命令与文件修改前均需确认": "Tanya sebelum menjalankan perintah atau menyunting fail",
+  "自动判断并放行常规命令": "Putuskan secara automatik sama ada perintah dijalankan"
 }

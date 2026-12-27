@@ -1765,8 +1765,8 @@
   "当前对话审核模式": "Sohbet İzin Modu",
   " · 下轮生效": " · Sonraki tur",
   "智能自动": "Akıllı Otomatik",
-  "智能自动 (沙箱)": "Akıllı Otomatik (Sandbox)",
-  "全自动 (无沙箱)": "Tam Otomatik (Sandbox Yok)",
+  "智能自动 (沙箱)": "Akıllı Otomatik (Sanal Alan)",
+  "全自动 (无沙箱)": "Turbo (Sanal Alan Yok)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "Agent yalnızca bu sohbette terminal komutlarını otomatik çalıştırır ve çalışma alanı dışındaki dosyalara erişir.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Varsayılan masaüstü izinlerini yapılandırın, sohbet içi izin etiketini açıp kapatın ve MCP araçlarıyla Skill'leri inceleyin. Bir sohbetin iznini değiştirmek için sohbet içinde sağ üstteki araçlar düğmesine uzun basın.",
   "无效的会话 ID": "Geçersiz sohbet kimliği",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Akıllı Otomatik · Sandbox",
   "全自动 · 无沙箱": "Tam Otomatik · Sandbox Yok",
   "开启全自动 · 无沙箱？": "Tam Otomatik (Sandbox Yok) etkinleştirilsin mi?",
-  "开启全自动 (无沙箱)？": "Tam Otomatik (Sandbox Yok) etkinleştirilsin mi?",
+  "开启全自动 (无沙箱)？": "Turbo (Sanal Alan Yok) etkinleştirilsin mi?",
   "实时接管浏览器": "Canlı Tarayıcı Kontrolü",
   "宿主浏览器实时画面": "Host Tarayıcı Canlı Görünümü",
   "正在连接宿主浏览器画面...": "Host tarayıcı görünümüne bağlanılıyor...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Hemen gönderim başarısız: %s",
   "删除定时发送失败: %s": "Zamanlı gönderim silinemedi: %s",
   "已预约定时发送": "Zamanlı gönderim planlandı",
-  "已更新定时发送": "Zamanlı gönderim güncellendi"
+  "已更新定时发送": "Zamanlı gönderim güncellendi",
+  "Turbo 全自动 (无沙箱)": "Turbo (Sanal Alan Yok)",
+  "命令与文件修改前均需确认": "Komut çalıştırmadan ve dosya düzenlemeden önce sor",
+  "自动判断并放行常规命令": "Komutların çalıştırılmasına otomatik karar verir"
 }

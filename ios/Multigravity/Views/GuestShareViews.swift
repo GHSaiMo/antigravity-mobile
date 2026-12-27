@@ -8,6 +8,7 @@ public struct GuestShareControlBar: View {
     public let livePermissionMode: String
     public let effectiveGlobalPermissionMode: String
     public let isPermissionOverridden: Bool
+    public let showSandboxLabels: Bool
     public let isTurnRunning: Bool
     public let isBusy: Bool
     public let onSelectCollaborate: () -> Void
@@ -24,6 +25,7 @@ public struct GuestShareControlBar: View {
         livePermissionMode: String,
         effectiveGlobalPermissionMode: String = "strict",
         isPermissionOverridden: Bool = false,
+        showSandboxLabels: Bool = true,
         isTurnRunning: Bool = false,
         isBusy: Bool = false,
         onSelectCollaborate: @escaping () -> Void,
@@ -37,6 +39,7 @@ public struct GuestShareControlBar: View {
         self.livePermissionMode = livePermissionMode
         self.effectiveGlobalPermissionMode = effectiveGlobalPermissionMode
         self.isPermissionOverridden = isPermissionOverridden
+        self.showSandboxLabels = showSandboxLabels
         self.isTurnRunning = isTurnRunning
         self.isBusy = isBusy
         self.onSelectCollaborate = onSelectCollaborate
@@ -221,17 +224,26 @@ public struct GuestShareControlBar: View {
                         Button {
                             onSelectPerm("strict")
                         } label: {
-                            Label("请求审批 (沙箱)", systemImage: (isPermissionOverridden && perm == "strict") ? "checkmark" : "lock.shield")
+                            Label(
+                                PermissionStateResponse.localizedLabel(forMode: "strict", showSandbox: showSandboxLabels),
+                                systemImage: (isPermissionOverridden && perm == "strict") ? "checkmark" : "lock.shield"
+                            )
                         }
                         Button {
                             onSelectPerm("auto")
                         } label: {
-                            Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && perm == "auto") ? "checkmark" : "sparkles")
+                            Label(
+                                PermissionStateResponse.localizedLabel(forMode: "auto", showSandbox: showSandboxLabels),
+                                systemImage: (isPermissionOverridden && perm == "auto") ? "checkmark" : "sparkles"
+                            )
                         }
                         Button {
                             onSelectPerm("turbo")
                         } label: {
-                            Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && perm == "turbo") ? "checkmark" : "bolt.shield")
+                            Label(
+                                PermissionStateResponse.localizedLabel(forMode: "turbo", showSandbox: showSandboxLabels),
+                                systemImage: (isPermissionOverridden && perm == "turbo") ? "checkmark" : "bolt.shield"
+                            )
                         }
                     }
                 } label: {

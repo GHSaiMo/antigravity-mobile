@@ -162,8 +162,10 @@ func foldConsolidatedPermissionState(state PermissionState, consolidated bool) P
 	}
 	state.ConsolidatedPresets = true
 	strictLabel := "请求审批 (沙箱)"
+	autoLabel := "智能自动 (沙箱)"
 	if state.Source == "cli-settings" && !state.EnableTerminalSandbox {
 		strictLabel = "严格审批"
+		autoLabel = "智能自动"
 	}
 	if state.Mode == "default" {
 		state.Preset = "strict"
@@ -176,12 +178,16 @@ func foldConsolidatedPermissionState(state PermissionState, consolidated bool) P
 		}
 	} else if state.Mode == "strict" {
 		state.Label = strictLabel
+	} else if state.Mode == "auto" {
+		state.Label = autoLabel
 	}
 	if state.GlobalMode == "default" {
 		state.GlobalMode = "strict"
 		state.GlobalLabel = strictLabel
 	} else if state.GlobalMode == "strict" {
 		state.GlobalLabel = strictLabel
+	} else if state.GlobalMode == "auto" {
+		state.GlobalLabel = autoLabel
 	}
 	if state.CascadeMode == "default" {
 		state.CascadeMode = "strict"
@@ -474,6 +480,9 @@ func readCLISettingsPermissionStateDetailed(settingsPath string, consolidated bo
 	if preset, mode, label, upPreset, execPol, filePol, unlocked, explicit := classifyCLIToolPermission(rawTP, consolidated); explicit {
 		state.Preset = preset
 		state.Mode = mode
+		if mode == "auto" && !state.EnableTerminalSandbox {
+			label = "智能自动"
+		}
 		state.Label = label
 		state.PermissionPreset = upPreset
 		state.AutoExecutionPolicy = execPol
@@ -522,6 +531,9 @@ func writeCLIPermissionSettings(settingsPath, mode string, consolidated bool) (P
 		sandbox = v
 	}
 	preset, resolvedMode, label, upPreset, execPol, filePol, unlocked, _ := classifyCLIToolPermission(wantToolPerm, consolidated)
+	if resolvedMode == "auto" && !sandbox {
+		label = "智能自动"
+	}
 	return PermissionState{
 		OK:                     true,
 		Preset:                 preset,
@@ -800,6 +812,10 @@ func (p *Proxy) buildCascadePermissionResponse(ctx context.Context, cascadeID st
 	overrideMode := p.resolveDesktopCascadePermissionMode(ctx, cascadeID)
 	if overrideMode != "" {
 		eff := buildPermissionStateFromMode(overrideMode, "desktop")
+		if globalState.Source == "cli-settings" {
+			eff.Source = "cli-settings"
+			eff.EnableTerminalSandbox = globalState.EnableTerminalSandbox
+		}
 		eff.GlobalMode = globalState.Mode
 		eff.GlobalLabel = globalState.Label
 		eff.CascadeID = cascadeID
@@ -959,6 +975,10 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	eff := buildPermissionStateFromMode(normMode, "desktop")
+	if globalState.Source == "cli-settings" {
+		eff.Source = "cli-settings"
+		eff.EnableTerminalSandbox = globalState.EnableTerminalSandbox
+	}
 	eff.GlobalMode = globalState.Mode
 	eff.GlobalLabel = globalState.Label
 	eff.CascadeID = cid

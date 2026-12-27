@@ -363,6 +363,7 @@ struct OpenSourceLicensesSheet: View {
 struct AgentPermissionSettingsView: View {
     @Bindable var settings = AppSettings.shared
     @Binding var confirmedPermissionPreset: String
+    var showSandboxLabels: Bool = true
     @State private var showTurboConfirm = false
     let onApplyPreset: (String) -> Void
 
@@ -378,21 +379,21 @@ struct AgentPermissionSettingsView: View {
         [
             PresetOption(
                 id: "strict",
-                title: String(localized: "请求审批 (沙箱)"),
-                subtitle: String(localized: "沙箱内自动运行命令，敏感操作前询问"),
+                title: PermissionStateResponse.localizedLabel(forMode: "strict", showSandbox: showSandboxLabels),
+                subtitle: showSandboxLabels ? String(localized: "沙箱内自动运行命令，敏感操作前询问") : String(localized: "命令与文件修改前均需确认"),
                 icon: "lock.shield",
                 tint: .teal
             ),
             PresetOption(
                 id: "auto",
-                title: String(localized: "智能自动 (沙箱)"),
-                subtitle: String(localized: "在终端沙箱保护下自动推进"),
+                title: PermissionStateResponse.localizedLabel(forMode: "auto", showSandbox: showSandboxLabels),
+                subtitle: showSandboxLabels ? String(localized: "在终端沙箱保护下自动推进") : String(localized: "自动判断并放行常规命令"),
                 icon: "sparkles",
                 tint: .indigo
             ),
             PresetOption(
                 id: "turbo",
-                title: String(localized: "全自动 (无沙箱)"),
+                title: PermissionStateResponse.localizedLabel(forMode: "turbo", showSandbox: showSandboxLabels),
                 subtitle: String(localized: "关闭终端沙箱并自动放行命令与跨区写入"),
                 icon: "bolt.shield",
                 tint: .orange

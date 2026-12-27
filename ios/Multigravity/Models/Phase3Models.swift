@@ -421,6 +421,8 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
     public let mode: String?
     public let label: String
     public let isUnlocked: Bool
+    public let enableTerminalSandbox: Bool?
+    public let source: String?
     public let globalMode: String?
     public let globalLabel: String?
     public let cascadeId: String?
@@ -434,6 +436,8 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         mode: String? = nil,
         label: String = String(localized: "请求审批 (沙箱)"),
         isUnlocked: Bool = false,
+        enableTerminalSandbox: Bool? = nil,
+        source: String? = nil,
         globalMode: String? = nil,
         globalLabel: String? = nil,
         cascadeId: String? = nil,
@@ -446,12 +450,22 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         self.mode = mode
         self.label = label
         self.isUnlocked = isUnlocked
+        self.enableTerminalSandbox = enableTerminalSandbox
+        self.source = source
         self.globalMode = globalMode
         self.globalLabel = globalLabel
         self.cascadeId = cascadeId
         self.cascadeMode = cascadeMode
         self.isCascadeOverride = isCascadeOverride
         self.consolidatedPresets = consolidatedPresets
+    }
+
+    public var showSandboxLabels: Bool {
+        let src = source?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if src == "cli-settings" && enableTerminalSandbox == false {
+            return false
+        }
+        return true
     }
 
     public static func canonicalMode(from raw: String) -> String {
@@ -464,17 +478,17 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         }
     }
 
-    public static func localizedLabel(forMode mode: String, consolidated: Bool = true) -> String {
+    public static func localizedLabel(forMode mode: String, consolidated: Bool = true, showSandbox: Bool = true) -> String {
         let canonical = canonicalMode(from: mode)
         if consolidated && (canonical == "strict" || canonical == "default") {
-            return String(localized: "请求审批 (沙箱)")
+            return showSandbox ? String(localized: "请求审批 (沙箱)") : String(localized: "请求审批")
         }
         switch canonical {
         case "strict": return String(localized: "严格审批")
         case "default": return String(localized: "默认沙箱")
-        case "auto": return String(localized: "智能自动 (沙箱)")
-        case "turbo": return String(localized: "全自动 (无沙箱)")
-        default: return String(localized: "请求审批 (沙箱)")
+        case "auto": return showSandbox ? String(localized: "智能自动 (沙箱)") : String(localized: "智能自动")
+        case "turbo": return String(localized: "Turbo 全自动 (无沙箱)")
+        default: return showSandbox ? String(localized: "请求审批 (沙箱)") : String(localized: "请求审批")
         }
     }
 
@@ -535,11 +549,11 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
     }
 
     public var localizedLabel: String {
-        Self.localizedLabel(forMode: effectiveMode)
+        Self.localizedLabel(forMode: effectiveMode, consolidated: consolidatedPresets ?? true, showSandbox: showSandboxLabels)
     }
 
     public var localizedGlobalLabel: String {
-        Self.localizedLabel(forMode: effectiveGlobalMode)
+        Self.localizedLabel(forMode: effectiveGlobalMode, consolidated: consolidatedPresets ?? true, showSandbox: showSandboxLabels)
     }
 }
 

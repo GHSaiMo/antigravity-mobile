@@ -100331,121 +100331,121 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full Auto (No Sandbox)"
+            "value": "Turbo (No Sandbox)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フル自動（サンドボックスなし）"
+            "value": "Turbo（サンドボックスなし）"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tam Otomatik (Sandbox Yok)"
+            "value": "Turbo (Sanal Alan Yok)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全自动 (无沙箱)"
+            "value": "Turbo 全自动 (无沙箱)"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "全自動 (無沙盒)"
+            "value": "Turbo 全自動 (無沙盒)"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tự động hoàn toàn (Không sandbox)"
+            "value": "Turbo (Không sandbox)"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "전체 자동 (샌드박스 없음)"
+            "value": "Turbo (샌드박스 없음)"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automático Total (Sem Sandbox)"
+            "value": "Turbo (Sem Sandbox)"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Авто (без песочницы)"
+            "value": "Turbo (без песочницы)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automático total (sin sandbox)"
+            "value": "Turbo (Sin sandbox)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vollauto (ohne Sandbox)"
+            "value": "Turbo (ohne Sandbox)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto complet (sans sandbox)"
+            "value": "Turbo (Sans bac à sable)"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otomatis Penuh (Tanpa Sandbox)"
+            "value": "Turbo (Tanpa Sandbox)"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "อัตโนมัติทั้งหมด (ไม่มี Sandbox)"
+            "value": "Turbo (ไม่ใช้แซนด์บ็อกซ์)"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatico (senza sandbox)"
+            "value": "Turbo (Senza sandbox)"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pełny automat (bez sandboxa)"
+            "value": "Turbo (bez sandboxa)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تلقائي بالكامل (بلا وضع حماية)"
+            "value": "Turbo (بدون عزل)"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Повний автомат (без пісочниці)"
+            "value": "Turbo (без пісочниці)"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אוטומטי מלא (ללא Sandbox)"
+            "value": "Turbo (ללא ארגז חול)"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto Penuh (Tanpa Kotak Pasir)"
+            "value": "Turbo (Tanpa Kotak Pasir)"
           }
         }
       }
@@ -203506,19 +203506,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable Full Auto (No Sandbox)?"
+            "value": "Enable Turbo (No Sandbox)?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フル自動（サンドボックスなし）を有効にしますか？"
+            "value": "Turbo（サンドボックスなし）を有効にしますか？"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tam Otomatik (Sandbox Yok) Açılsın mı?"
+            "value": "Turbo (Sanal Alan Yok) etkinleştirilsin mi?"
           }
         },
         "zh-Hans": {
@@ -203530,97 +203530,97 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟全自動 (無沙盒)？"
+            "value": "開啟 Turbo 全自動 (無沙盒)？"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bật Tự động hoàn toàn (Không Sandbox)?"
+            "value": "Bật Turbo (Không sandbox)?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "완전 자동(샌드박스 없음)을 켤까요?"
+            "value": "Turbo (샌드박스 없음)을 켤까요?"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ativar Auto Total (Sem Sandbox)?"
+            "value": "Ativar Turbo (Sem Sandbox)?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Включить полный авторежим (без песочницы)?"
+            "value": "Включить Turbo (без песочницы)?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Activar Modo auto total (sin sandbox)?"
+            "value": "¿Activar Turbo (Sin sandbox)?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vollautomatik (ohne Sandbox) aktivieren?"
+            "value": "Turbo (ohne Sandbox) aktivieren?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activer Auto total (sans sandbox) ?"
+            "value": "Activer Turbo (Sans bac à sable) ?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktifkan Otomatis Penuh (Tanpa Sandbox)?"
+            "value": "Aktifkan Turbo (Tanpa Sandbox)?"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เปิดโหมดอัตโนมัติเต็มรูปแบบ (ไม่มี Sandbox)?"
+            "value": "เปิดใช้ Turbo (ไม่ใช้แซนด์บ็อกซ์) หรือไม่?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Attivare Automatico (senza sandbox)?"
+            "value": "Attivare Turbo (Senza sandbox)?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Włączyć Pełny automat (bez sandboxa)?"
+            "value": "Włączyć Turbo (bez sandboxa)?"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تفعيل الوضع التلقائي الكامل (دون عزل)؟"
+            "value": "تفعيل Turbo (بدون عزل)؟"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Увімкнути повний авторежим (без пісочниці)?"
+            "value": "Увімкнути Turbo (без пісочниці)?"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "להפעיל אוטומטי מלא (ללא Sandbox)?"
+            "value": "להפעיל Turbo (ללא ארגז חול)?"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dayakan Auto Penuh (Tanpa Kotak Pasir)?"
+            "value": "Dayakan Turbo (Tanpa Kotak Pasir)?"
           }
         }
       }
@@ -273929,7 +273929,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Auto"
+            "value": "Inteligentny auto"
           }
         },
         "ar": {
@@ -273976,7 +273976,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akıllı Otomatik (Sandbox)"
+            "value": "Akıllı Otomatik (Sanal Alan)"
           }
         },
         "zh-Hans": {
@@ -274030,7 +274030,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto intelligent (Sandbox)"
+            "value": "Auto intelligent (Bac à sable)"
           }
         },
         "id": {
@@ -274042,7 +274042,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "อัตโนมัติอัจฉริยะ (Sandbox)"
+            "value": "อัตโนมัติอัจฉริยะ (แซนด์บ็อกซ์)"
           }
         },
         "it": {
@@ -274054,13 +274054,13 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inteligentny auto (piaskownica)"
+            "value": "Inteligentny auto (sandbox)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تلقائي ذكي (Sandbox)"
+            "value": "تلقائي ذكي (معزول)"
           }
         },
         "uk": {
@@ -274072,7 +274072,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אוטומטי חכם (Sandbox)"
+            "value": "אוטומטי חכם (ארגז חול)"
           }
         },
         "ms": {
@@ -398245,13 +398245,13 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wymagaj przeglądu"
+            "value": "Wymagaj akceptacji"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "طلب المراجعة"
+            "value": "طلب مراجعة"
           }
         },
         "uk": {
@@ -398309,7 +398309,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "承認を求める (サンドボックス)"
+            "value": "承認を求める（サンドボックス）"
           }
         },
         "ko": {
@@ -398327,7 +398327,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запрашивать проверку (Песочница)"
+            "value": "Запрашивать проверку (песочница)"
           }
         },
         "th": {
@@ -398369,13 +398369,13 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wymagaj przeglądu (Sandbox)"
+            "value": "Wymagaj akceptacji (sandbox)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "طلب المراجعة (بيئة معزولة)"
+            "value": "طلب مراجعة (معزول)"
           }
         },
         "uk": {
@@ -403257,13 +403257,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "グローバル既定 (%@)"
+            "value": "グローバルに従う (%@)"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Genel Varsayılanı İzle (%@)"
+            "value": "Genel Ayarı İzle (%@)"
           }
         },
         "zh-Hans": {
@@ -403281,7 +403281,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Theo mặc định chung (%@)"
+            "value": "Theo toàn cục (%@)"
           }
         },
         "ko": {
@@ -403299,25 +403299,25 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Глобально (%@)"
+            "value": "Как глобально (%@)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Global (%@)"
+            "value": "Seguir global (%@)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Global (%@)"
+            "value": "Global folgen (%@)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Global (%@)"
+            "value": "Suivre le global (%@)"
           }
         },
         "id": {
@@ -403335,13 +403335,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Globale (%@)"
+            "value": "Segui globale (%@)"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Globalny (%@)"
+            "value": "Jak globalnie (%@)"
           }
         },
         "ar": {
@@ -507114,6 +507114,256 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟 Multigravity 並直達通知中心檢視最新未讀提醒。"
+          }
+        }
+      }
+    },
+    "Turbo 全自动 (无沙箱)": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo 全自动 (无沙箱)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo 全自動 (無沙盒)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (No Sandbox)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (ohne Sandbox)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Sin sandbox)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Sans bac à sable)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Senza sandbox)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Sem Sandbox)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (bez sandboxa)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (без песочницы)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (без пісочниці)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo（サンドボックスなし）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (샌드박스 없음)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Sanal Alan Yok)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Tanpa Sandbox)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Tanpa Kotak Pasir)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (Không sandbox)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (ไม่ใช้แซนด์บ็อกซ์)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (بدون عزل)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo (ללא ארגז חול)"
+          }
+        }
+      }
+    },
+    "自动判断并放行常规命令": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动判断并放行常规命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動判斷並放行一般指令"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically decide if commands run"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entscheidet automatisch, ob Befehle ausgeführt werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide automáticamente si ejecutar comandos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décide automatiquement d’exécuter les commandes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide automaticamente se eseguire i comandi"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide automaticamente se executa comandos"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie decyduje o uruchamianiu poleceń"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически решает, запускать ли команды"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично вирішує, чи виконувати команди"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コマンドを実行するか自動で判断"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "명령 실행 여부를 자동으로 판단"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komutların çalıştırılmasına otomatik karar verir"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Putuskan otomatis apakah perintah dijalankan"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Putuskan secara automatik sama ada perintah dijalankan"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động quyết định có chạy lệnh hay không"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัดสินใจอัตโนมัติว่าจะรันคำสั่งหรือไม่"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يقرر تلقائيًا ما إذا كان سيشغّل الأوامر"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מחליט אוטומטית אם להריץ פקודות"
           }
         }
       }

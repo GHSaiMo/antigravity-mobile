@@ -144,6 +144,7 @@ fun QuickActionChips(
     effectivePermissionMode: String = "strict",
     isPermissionOverridden: Boolean = false,
     globalPermissionMode: String = "strict",
+    showPermissionSandboxLabels: Boolean = true,
     permissionSlidePickerState: PermissionSlidePickerState? = null,
     onSelectPermissionMode: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -176,6 +177,7 @@ fun QuickActionChips(
     val latestEffectivePermissionMode by rememberUpdatedState(effectivePermissionMode)
     val latestIsPermissionOverridden by rememberUpdatedState(isPermissionOverridden)
     val latestGlobalPermissionMode by rememberUpdatedState(globalPermissionMode)
+    val latestShowPermissionSandboxLabels by rememberUpdatedState(showPermissionSandboxLabels)
     val latestOnSelectPermissionMode by rememberUpdatedState(onSelectPermissionMode)
     val maxSuggestionBubbleWidth = if (rowViewportWidthDp > 0.dp) {
         // 左右 16dp*2 内边距 + 34dp (+) + 8dp 间距 + 6dp 右上角小叉留白；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行
@@ -789,7 +791,8 @@ fun QuickActionChips(
                     permissionSlidePickerState?.open(
                         effectiveMode = latestEffectivePermissionMode,
                         isOverridden = latestIsPermissionOverridden,
-                        globalMode = latestGlobalPermissionMode
+                        globalMode = latestGlobalPermissionMode,
+                        showSandbox = latestShowPermissionSandboxLabels
                     )
                 },
                 onSelectMode = { chosen ->

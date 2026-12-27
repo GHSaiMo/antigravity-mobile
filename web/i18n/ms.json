@@ -2250,15 +2250,15 @@
     "命令": "Perintah",
     "消息发送中": "Menghantar mesej",
     "智能自动 (沙箱)": "Auto Pintar (Kotak Pasir)",
-    "全自动 (无沙箱)": "Auto Penuh (Tanpa Kotak Pasir)",
+    "全自动 (无沙箱)": "Turbo (Tanpa Kotak Pasir)",
     "命令与文件修改前均需确认": "Tanya sebelum menjalankan perintah atau menyunting fail",
     "安全命令自动执行，其余需确认": "Jalankan perintah selamat secara automatik; sahkan yang lain",
     "在终端沙箱保护下自动推进": "Teruskan secara automatik dalam kotak pasir terminal",
     "关闭终端沙箱并自动放行命令与跨区写入": "Nyahaktifkan kotak pasir; jalankan perintah & tulis luar secara automatik",
-    "跟随全局默认 (%s)": "Ikut Lalai Global (%s)",
+    "跟随全局默认 (%s)": "Ikut Global (%s)",
     " · 下轮生效": " · Giliran seterusnya",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Mengaktifkan Auto Penuh (Tanpa Kotak Pasir) membolehkan Ejen menjalankan perintah terminal secara automatik dan mengakses fail di luar ruang kerja merentas semua sembang Desktop. Aktifkan juga?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Mengaktifkan Auto Penuh (Tanpa Kotak Pasir) untuk sembang ini membolehkan Ejen menjalankan perintah terminal dan mengakses fail di luar ruang kerja dalam sembang ini sahaja. Aktifkan juga?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Mengaktifkan Turbo (Tanpa Kotak Pasir) membolehkan Ejen menjalankan perintah terminal secara automatik dan mengakses fail di luar ruang kerja merentas semua sembang Desktop. Aktifkan juga?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Mengaktifkan Turbo (Tanpa Kotak Pasir) untuk sembang ini membolehkan Ejen menjalankan perintah terminal dan mengakses fail di luar ruang kerja dalam sembang ini sahaja. Aktifkan juga?",
     "建议排查步骤": "Semakan disyorkan",
     "链路自检结果": "Keputusan diagnostik pautan",
     "一键链路自检": "Jalankan semakan pautan",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} hantar berjadual gagal dihantar. Hantar sekarang atau jadual semula.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Cubaan terakhir gagal dihantar: {reason}. Pilih masa baharu untuk jadual semula.",
     "{n} 字": "{n} aksara",
-    "定时 {time}": "Jadual {time}"
+    "定时 {time}": "Jadual {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Tanpa Kotak Pasir)",
+    "自动判断并放行常规命令": "Putuskan secara automatik sama ada perintah dijalankan"
   },
   "rules": [
     [

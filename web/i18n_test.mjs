@@ -750,7 +750,7 @@ test("all 19 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("Token 历史看板"), "Historia tokenów");
   assert.equal(I18n.t("发送测试推送"), "Wyślij test push");
   assert.equal(I18n.t("搜索会话或工作区..."), "Szukaj czatów i projektów…");
-  assert.equal(I18n.t("智能自动 (沙箱)"), "Auto (piaskownica)");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "Inteligentny auto (sandbox)");
   assert.equal(I18n.t("跟随网关默认"), "Domyślny (Gateway)");
   assert.equal(I18n.t("跟随翻译通道"), "Jak silnik tłumaczeń");
   assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Aktualizacja szkicu z: MacBook");
@@ -784,7 +784,7 @@ test("all 19 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("Token 历史看板"), "Історія токенів");
   assert.equal(I18n.t("发送测试推送"), "Тестовий push");
   assert.equal(I18n.t("搜索会话或工作区..."), "Пошук чатів або просторів...");
-  assert.equal(I18n.t("智能自动 (沙箱)"), "Авто (пісочниця)");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "Розумне авто (пісочниця)");
   assert.equal(I18n.t("跟随网关默认"), "Типово (Gateway)");
   assert.equal(I18n.t("跟随翻译通道"), "Як перекладач");
   assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Оновлення чернетки з MacBook");
@@ -1352,4 +1352,49 @@ test("post-v1.3.9 20-locale visual/RTL/i18n audit regressions: missing keys, plu
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.ok(indexHtml.includes('id="btn-font-scale-dec"') && indexHtml.includes('data-i18n-aria="缩小字号"'), "index.html must localize decrease font size aria-label");
   assert.ok(indexHtml.includes('id="btn-font-scale-inc"') && indexHtml.includes('data-i18n-aria="放大字号"'), "index.html must localize increase font size aria-label");
+});
+
+test("issue #270 20-locale permission labels: Follow Global cue, Turbo anchor, cross-platform parity, and CLI sandbox awareness", () => {
+  const bareGlobalRe = /^(Global|Globale|Globalny|Глобально)\s*\(%s\)$/i;
+  for (const lang of PACK_LANGS) {
+    const d = readPackJson(lang).dict;
+    const follow = d["跟随全局默认 (%s)"];
+    assert.equal(typeof follow, "string", `${lang}: missing 跟随全局默认 (%s)`);
+    assert.ok(follow.includes("%s"), `${lang}: 跟随全局默认 (%s) must preserve %s placeholder`);
+    assert.equal(bareGlobalRe.test(follow.trim()), false, `${lang}: must include Follow/Inherit cue, not bare ${follow}`);
+
+    const turbo = d["Turbo 全自动 (无沙箱)"];
+    assert.equal(typeof turbo, "string", `${lang}: missing Turbo 全自动 (无沙箱)`);
+    assert.ok(turbo.includes("Turbo"), `${lang}: Turbo label must include Turbo anchor: ${turbo}`);
+    assert.equal(d["全自动 (无沙箱)"], turbo, `${lang}: legacy 全自动 (无沙箱) alias must match Turbo 全自动 (无沙箱)`);
+
+    for (const k of ["请求审批", "请求审批 (沙箱)", "智能自动", "智能自动 (沙箱)"]) {
+      assert.equal(typeof d[k], "string", `${lang}: missing ${k}`);
+      assert.notEqual(d[k].trim(), "", `${lang}: empty ${k}`);
+    }
+  }
+
+  assert.equal(readPackJson("de").dict["跟随全局默认 (%s)"], "Global folgen (%s)");
+  assert.equal(readPackJson("de").dict["智能自动 (沙箱)"], "Smart Auto (Sandbox)");
+  assert.equal(readPackJson("de").dict["Turbo 全自动 (无沙箱)"], "Turbo (ohne Sandbox)");
+  assert.equal(readPackJson("en").dict["Turbo 全自动 (无沙箱)"], "Turbo (No Sandbox)");
+  assert.equal(readPackJson("ru").dict["Turbo 全自动 (无沙箱)"], "Turbo (без песочницы)");
+  assert.equal(readPackJson("it").dict["Turbo 全自动 (无沙箱)"], "Turbo (Senza sandbox)");
+
+  // Cross-platform parity: verify Android assets/i18n/<lang>.json and iOS Localizable.xcstrings match Web exactly
+  const iosCatalog = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "ios", "Multigravity", "Localizable.xcstrings"), "utf8")).strings;
+  for (const lang of PACK_LANGS) {
+    const webDict = readPackJson(lang).dict;
+    const andDict = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "assets", "i18n", `${lang}.json`), "utf8"));
+    for (const k of ["跟随全局默认 (%s)", "请求审批", "请求审批 (沙箱)", "智能自动", "智能自动 (沙箱)", "Turbo 全自动 (无沙箱)"]) {
+      assert.equal(andDict[k], webDict[k], `Android ${lang}[${k}] drifted from Web`);
+      const iosKey = k.replace("%s", "%@");
+      const iosVal = iosCatalog[iosKey]?.localizations?.[lang]?.stringUnit?.value;
+      assert.equal(iosVal, webDict[k].replace("%s", "%@"), `iOS ${lang}[${iosKey}] drifted from Web`);
+    }
+  }
+
+  // CLI unsandboxed awareness in phase3 permissions module
+  const p3Src = fs.readFileSync(path.join(__dirname, "js", "phase3", "01-permissions-tools-board.js"), "utf8");
+  assert.ok(p3Src.includes("showSandboxInPermissionLabels"), "phase3 permissions must respect CLI enableTerminalSandbox=false");
 });

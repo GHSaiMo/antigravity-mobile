@@ -199,6 +199,8 @@ data class PermissionStateResponse(
     val preset: String = "strict", // legacy: "strict" | "sandbox" | "auto"
     val label: String = "请求审批 (沙箱)".loc,
     val isUnlocked: Boolean = false,
+    val enableTerminalSandbox: Boolean? = null,
+    val source: String? = null,
     val globalMode: String? = null,
     val globalLabel: String? = null,
     val cascadeId: String? = null,
@@ -206,6 +208,9 @@ data class PermissionStateResponse(
     val isCascadeOverride: Boolean? = null,
     val consolidatedPresets: Boolean? = null
 ) {
+    val showSandboxLabels: Boolean
+        get() = !(source?.trim()?.equals("cli-settings", ignoreCase = true) == true && enableTerminalSandbox == false)
+
     val effectiveMode: String
         get() = when (mode.trim().lowercase()) {
             "strict", "default", "auto", "turbo" -> mode.trim().lowercase()
@@ -227,10 +232,10 @@ data class PermissionStateResponse(
         get() = isCascadeOverride == true || !cascadeMode.isNullOrBlank()
 
     val localizedGlobalLabel: String
-        get() = localizedLabel(effectiveGlobalMode)
+        get() = localizedLabel(effectiveGlobalMode, consolidatedPresets ?: true, showSandboxLabels)
 
     val localizedEffectiveLabel: String
-        get() = localizedLabel(effectiveMode)
+        get() = localizedLabel(effectiveMode, consolidatedPresets ?: true, showSandboxLabels)
 
     companion object {
         fun canonicalMode(raw: String?): String = when (raw?.trim()?.lowercase().orEmpty()) {
@@ -240,15 +245,17 @@ data class PermissionStateResponse(
             else -> "strict"
         }
 
-        fun localizedLabel(mode: String, consolidated: Boolean = true): String {
+        fun localizedLabel(mode: String, consolidated: Boolean = true, showSandbox: Boolean = true): String {
             val c = canonicalMode(mode)
-            if (consolidated && (c == "strict" || c == "default")) return "请求审批 (沙箱)".loc
+            if (consolidated && (c == "strict" || c == "default")) {
+                return if (showSandbox) "请求审批 (沙箱)".loc else "请求审批".loc
+            }
             return when (c) {
-                "turbo" -> "全自动 (无沙箱)".loc
-                "auto" -> "智能自动 (沙箱)".loc
+                "turbo" -> "Turbo 全自动 (无沙箱)".loc
+                "auto" -> if (showSandbox) "智能自动 (沙箱)".loc else "智能自动".loc
                 "default" -> "默认沙箱".loc
                 "strict" -> "严格审批".loc
-                else -> "请求审批 (沙箱)".loc
+                else -> if (showSandbox) "请求审批 (沙箱)".loc else "请求审批".loc
             }
         }
 

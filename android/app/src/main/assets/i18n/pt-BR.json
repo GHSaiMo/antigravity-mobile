@@ -1765,8 +1765,8 @@
   "当前对话审核模式": "Modo de permissão da conversa",
   " · 下轮生效": " · Próximo turno",
   "智能自动": "Auto inteligente",
-  "智能自动 (沙箱)": "Automático Inteligente (Sandbox)",
-  "全自动 (无沙箱)": "Automático Total (Sem Sandbox)",
+  "智能自动 (沙箱)": "Auto inteligente (Sandbox)",
+  "全自动 (无沙箱)": "Turbo (Sem Sandbox)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "O agente executará comandos no terminal e acessará arquivos fora do workspace automaticamente apenas nesta conversa.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Configure as permissões padrão do computador, ative o chip de permissão na conversa e confira ferramentas MCP e skills. Segure o botão de ferramentas no canto superior direito de qualquer conversa para ajustar sua permissão.",
   "无效的会话 ID": "ID de conversa inválido",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Auto Inteligente · Sandbox",
   "全自动 · 无沙箱": "Auto Total · Sem Sandbox",
   "开启全自动 · 无沙箱？": "Ativar Auto Total (Sem Sandbox)?",
-  "开启全自动 (无沙箱)？": "Ativar Auto Total (Sem Sandbox)?",
+  "开启全自动 (无沙箱)？": "Ativar Turbo (Sem Sandbox)?",
   "实时接管浏览器": "Controle ao vivo do navegador",
   "宿主浏览器实时画面": "Visualização ao vivo do navegador do host",
   "正在连接宿主浏览器画面...": "Conectando à visualização do navegador do host...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Falha ao enviar agora: %s",
   "删除定时发送失败: %s": "Falha ao excluir envio agendado: %s",
   "已预约定时发送": "Envio agendado",
-  "已更新定时发送": "Envio agendado atualizado"
+  "已更新定时发送": "Envio agendado atualizado",
+  "Turbo 全自动 (无沙箱)": "Turbo (Sem Sandbox)",
+  "命令与文件修改前均需确认": "Perguntar antes de executar comandos ou editar arquivos",
+  "自动判断并放行常规命令": "Decide automaticamente se executa comandos"
 }

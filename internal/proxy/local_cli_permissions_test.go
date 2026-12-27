@@ -290,6 +290,29 @@ func TestCLIPermissions_ReadWriteSettingsJSONAndSafeReload(t *testing.T) {
 		t.Fatalf("CLI strict label with enableTerminalSandbox=true = %+v, want 请求审批 (沙箱)", foldedSandboxed)
 	}
 
+	// 1c. CLI proceed-in-sandbox (auto) with enableTerminalSandbox=false must NOT claim "(沙箱)",
+	// while enableTerminalSandbox=true keeps "智能自动 (沙箱)".
+	cliAutoUnsandboxed := PermissionState{
+		OK:                    true,
+		Preset:                "auto",
+		Mode:                  "auto",
+		GlobalMode:            "auto",
+		Label:                 "智能自动 (沙箱)",
+		GlobalLabel:           "智能自动 (沙箱)",
+		Source:                "cli-settings",
+		EnableTerminalSandbox: false,
+	}
+	foldedAutoUnsandboxed := foldConsolidatedPermissionState(cliAutoUnsandboxed, true)
+	if foldedAutoUnsandboxed.Label != "智能自动" || foldedAutoUnsandboxed.GlobalLabel != "智能自动" {
+		t.Fatalf("CLI auto label with enableTerminalSandbox=false = %+v, want 智能自动", foldedAutoUnsandboxed)
+	}
+	cliAutoSandboxed := cliAutoUnsandboxed
+	cliAutoSandboxed.EnableTerminalSandbox = true
+	foldedAutoSandboxed := foldConsolidatedPermissionState(cliAutoSandboxed, true)
+	if foldedAutoSandboxed.Label != "智能自动 (沙箱)" || foldedAutoSandboxed.GlobalLabel != "智能自动 (沙箱)" {
+		t.Fatalf("CLI auto label with enableTerminalSandbox=true = %+v, want 智能自动 (沙箱)", foldedAutoSandboxed)
+	}
+
 	// 2. Managed CLI + idle: POST turbo writes always-proceed, preserves unrelated keys, triggers reload.
 	recTurbo := httptest.NewRecorder()
 	p.HandlePermissions(recTurbo, httptest.NewRequest(http.MethodPost, "/gateway/permissions", bytes.NewBufferString(`{"mode":"turbo"}`)))

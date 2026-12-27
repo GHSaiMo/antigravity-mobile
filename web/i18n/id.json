@@ -2250,15 +2250,15 @@
     "命令": "Perintah",
     "消息发送中": "Mengirim pesan",
     "智能自动 (沙箱)": "Otomatis Cerdas (Sandbox)",
-    "全自动 (无沙箱)": "Otomatis Penuh (Tanpa Sandbox)",
+    "全自动 (无沙箱)": "Turbo (Tanpa Sandbox)",
     "命令与文件修改前均需确认": "Minta izin sebelum menjalankan perintah atau mengedit file",
     "安全命令自动执行，其余需确认": "Jalankan perintah aman otomatis; konfirmasi lainnya",
     "在终端沙箱保护下自动推进": "Berjalan otomatis di dalam sandbox terminal",
     "关闭终端沙箱并自动放行命令与跨区写入": "Matikan sandbox; izinkan otomatis perintah & tulis eksternal",
     "跟随全局默认 (%s)": "Ikuti Global (%s)",
     " · 下轮生效": " · Giliran berikutnya",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Mengaktifkan Otomatis Penuh (Tanpa Sandbox) membuat Agent otomatis menjalankan perintah terminal dan mengakses file di luar workspace di semua chat Desktop. Tetap aktifkan?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Mengaktifkan Otomatis Penuh (Tanpa Sandbox) untuk chat ini membuat Agent otomatis menjalankan perintah terminal dan mengakses file di luar workspace hanya di chat ini. Tetap aktifkan?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Mengaktifkan Turbo (Tanpa Sandbox) membuat Agent otomatis menjalankan perintah terminal dan mengakses file di luar workspace di semua chat Desktop. Tetap aktifkan?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Mengaktifkan Turbo (Tanpa Sandbox) untuk chat ini membuat Agent otomatis menjalankan perintah terminal dan mengakses file di luar workspace hanya di chat ini. Tetap aktifkan?",
     "建议排查步骤": "Langkah pemeriksaan yang disarankan",
     "链路自检结果": "Hasil diagnostik tautan",
     "一键链路自检": "Jalankan cek tautan",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} kirim terjadwal belum terkirim. Kirim sekarang atau jadwalkan ulang.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Pengiriman terakhir gagal: {reason}. Pilih waktu baru untuk menjadwalkan ulang.",
     "{n} 字": "{n} karakter",
-    "定时 {time}": "Jadwal {time}"
+    "定时 {time}": "Jadwal {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Tanpa Sandbox)",
+    "自动判断并放行常规命令": "Putuskan otomatis apakah perintah dijalankan"
   },
   "rules": [
     [

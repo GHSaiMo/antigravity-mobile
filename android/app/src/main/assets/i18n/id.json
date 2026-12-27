@@ -1766,7 +1766,7 @@
   " · 下轮生效": " · Giliran berikutnya",
   "智能自动": "Otomatis Cerdas",
   "智能自动 (沙箱)": "Otomatis Cerdas (Sandbox)",
-  "全自动 (无沙箱)": "Otomatis Penuh (Tanpa Sandbox)",
+  "全自动 (无沙箱)": "Turbo (Tanpa Sandbox)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "Agent akan otomatis menjalankan perintah terminal dan mengakses file di luar workspace hanya untuk percakapan ini.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Atur izin default desktop, aktifkan chip izin dalam obrolan, serta periksa alat & skill MCP. Tekan lama tombol alat di kanan atas dalam obrolan mana pun untuk mengatur izin percakapan itu.",
   "无效的会话 ID": "ID percakapan tidak valid",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Otomatis Cerdas · Sandbox",
   "全自动 · 无沙箱": "Otomatis Penuh · Tanpa Sandbox",
   "开启全自动 · 无沙箱？": "Aktifkan Otomatis Penuh (Tanpa Sandbox)?",
-  "开启全自动 (无沙箱)？": "Aktifkan Otomatis Penuh (Tanpa Sandbox)?",
+  "开启全自动 (无沙箱)？": "Aktifkan Turbo (Tanpa Sandbox)?",
   "实时接管浏览器": "Kontrol Browser Langsung",
   "宿主浏览器实时画面": "Tampilan Langsung Browser Host",
   "正在连接宿主浏览器画面...": "Menghubungkan ke tampilan browser host...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Gagal mengirim sekarang: %s",
   "删除定时发送失败: %s": "Gagal menghapus pengiriman terjadwal: %s",
   "已预约定时发送": "Pengiriman dijadwalkan",
-  "已更新定时发送": "Pengiriman terjadwal diperbarui"
+  "已更新定时发送": "Pengiriman terjadwal diperbarui",
+  "Turbo 全自动 (无沙箱)": "Turbo (Tanpa Sandbox)",
+  "命令与文件修改前均需确认": "Minta izin sebelum menjalankan perintah atau mengedit file",
+  "自动判断并放行常规命令": "Putuskan otomatis apakah perintah dijalankan"
 }

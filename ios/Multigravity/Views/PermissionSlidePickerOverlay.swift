@@ -79,7 +79,7 @@ public final class PermissionSlidePickerState {
 
     public init() {}
 
-    public func open(effectiveMode: String, isOverridden: Bool, globalMode: String, consolidated: Bool = true) {
+    public func open(effectiveMode: String, isOverridden: Bool, globalMode: String, consolidated: Bool = true, showSandbox: Bool = true) {
         let normalizedGlobal = PermissionStateResponse.canonicalMode(from: globalMode)
         let globalCompact = PermissionStateResponse.compactChipLabel(forMode: normalizedGlobal, consolidated: consolidated)
         var builtOptions: [PermissionSlidePickerOption] = [
@@ -92,7 +92,7 @@ public final class PermissionSlidePickerState {
             ),
             PermissionSlidePickerOption(
                 id: "strict",
-                title: consolidated ? String(localized: "请求审批 (沙箱)") : String(localized: "严格审批"),
+                title: PermissionStateResponse.localizedLabel(forMode: "strict", consolidated: consolidated, showSandbox: showSandbox),
                 iconName: PermissionStateResponse.systemIcon(forMode: "strict"),
                 accentColor: Self.tintColor(forMode: "strict"),
                 isGroupStart: true
@@ -112,14 +112,14 @@ public final class PermissionSlidePickerState {
         builtOptions.append(contentsOf: [
             PermissionSlidePickerOption(
                 id: "auto",
-                title: String(localized: "智能自动 (沙箱)"),
+                title: PermissionStateResponse.localizedLabel(forMode: "auto", consolidated: consolidated, showSandbox: showSandbox),
                 iconName: PermissionStateResponse.systemIcon(forMode: "auto"),
                 accentColor: Self.tintColor(forMode: "auto"),
                 isGroupStart: false
             ),
             PermissionSlidePickerOption(
                 id: "turbo",
-                title: String(localized: "全自动 (无沙箱)"),
+                title: PermissionStateResponse.localizedLabel(forMode: "turbo", consolidated: consolidated, showSandbox: showSandbox),
                 iconName: PermissionStateResponse.systemIcon(forMode: "turbo"),
                 accentColor: Self.tintColor(forMode: "turbo"),
                 isGroupStart: false
@@ -429,6 +429,7 @@ public struct PermissionChipButton: View {
     let compactLabel: String
     let isOverridden: Bool
     let globalMode: String
+    let showSandbox: Bool
     @Bindable var pickerState: PermissionSlidePickerState
     let onCycleMode: () -> Void
     let onSelectMode: (String) -> Void
@@ -441,6 +442,7 @@ public struct PermissionChipButton: View {
         compactLabel: String,
         isOverridden: Bool,
         globalMode: String,
+        showSandbox: Bool = true,
         pickerState: PermissionSlidePickerState,
         onCycleMode: @escaping () -> Void,
         onSelectMode: @escaping (String) -> Void,
@@ -450,6 +452,7 @@ public struct PermissionChipButton: View {
         self.compactLabel = compactLabel
         self.isOverridden = isOverridden
         self.globalMode = globalMode
+        self.showSandbox = showSandbox
         self.pickerState = pickerState
         self.onCycleMode = onCycleMode
         self.onSelectMode = onSelectMode
@@ -529,7 +532,8 @@ public struct PermissionChipButton: View {
                         pickerState.open(
                             effectiveMode: effectiveMode,
                             isOverridden: isOverridden,
-                            globalMode: globalMode
+                            globalMode: globalMode,
+                            showSandbox: showSandbox
                         )
                     }
                     pickerState.updateDrag(at: point)

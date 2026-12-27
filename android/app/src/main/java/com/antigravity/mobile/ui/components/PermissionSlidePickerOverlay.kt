@@ -130,7 +130,13 @@ class PermissionSlidePickerState {
         val topSafeMargin = 12.dp
     }
 
-    fun open(effectiveMode: String, isOverridden: Boolean, globalMode: String, consolidated: Boolean = true) {
+    fun open(
+        effectiveMode: String,
+        isOverridden: Boolean,
+        globalMode: String,
+        consolidated: Boolean = true,
+        showSandbox: Boolean = true
+    ) {
         val normGlobal = PermissionStateResponse.canonicalMode(globalMode)
         val globalCompact = PermissionStateResponse.compactLabel(normGlobal, consolidated)
         val list = mutableListOf(
@@ -142,7 +148,7 @@ class PermissionSlidePickerState {
             ),
             PermissionSlidePickerOption(
                 id = "strict",
-                title = if (consolidated) "请求审批 (沙箱)".loc else "严格审批".loc,
+                title = PermissionStateResponse.localizedLabel("strict", consolidated, showSandbox),
                 icon = iconForMode("strict"),
                 isGroupStart = true
             )
@@ -160,7 +166,7 @@ class PermissionSlidePickerState {
         list.add(
             PermissionSlidePickerOption(
                 id = "auto",
-                title = "智能自动 (沙箱)".loc,
+                title = PermissionStateResponse.localizedLabel("auto", consolidated, showSandbox),
                 icon = iconForMode("auto"),
                 isGroupStart = false
             )
@@ -168,7 +174,7 @@ class PermissionSlidePickerState {
         list.add(
             PermissionSlidePickerOption(
                 id = "turbo",
-                title = "全自动 (无沙箱)".loc,
+                title = PermissionStateResponse.localizedLabel("turbo", consolidated, showSandbox),
                 icon = iconForMode("turbo"),
                 isGroupStart = false
             )

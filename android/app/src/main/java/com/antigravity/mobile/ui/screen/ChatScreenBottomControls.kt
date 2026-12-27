@@ -699,6 +699,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                 effectivePermissionMode = uiState.effectiveConversationPermissionMode,
                                 isPermissionOverridden = uiState.isConversationPermissionOverridden,
                                 globalPermissionMode = uiState.permissionState.effectiveGlobalMode,
+                                showPermissionSandboxLabels = uiState.permissionState.showSandboxLabels,
                                 permissionSlidePickerState = permissionSlidePickerState,
                                 onSelectPermissionMode = { chosen ->
                                     showToolsPermissionTip = false

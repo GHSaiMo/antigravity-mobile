@@ -2250,15 +2250,15 @@
     "命令": "Lệnh",
     "消息发送中": "Đang gửi tin nhắn",
     "智能自动 (沙箱)": "Tự động thông minh (Sandbox)",
-    "全自动 (无沙箱)": "Tự động hoàn toàn (Không sandbox)",
+    "全自动 (无沙箱)": "Turbo (Không sandbox)",
     "命令与文件修改前均需确认": "Hỏi trước khi chạy lệnh hoặc sửa tệp",
     "安全命令自动执行，其余需确认": "Tự chạy lệnh an toàn; xác nhận lệnh khác",
     "在终端沙箱保护下自动推进": "Tự động tiếp tục bên trong sandbox terminal",
     "关闭终端沙箱并自动放行命令与跨区写入": "Tắt sandbox; tự chạy lệnh & ghi tệp bên ngoài",
     "跟随全局默认 (%s)": "Theo toàn cục (%s)",
     " · 下轮生效": " · Lượt sau",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Bật Tự động hoàn toàn (Không sandbox) cho phép Agent tự chạy lệnh terminal và truy cập tệp ngoài Workspace trên mọi cuộc trò chuyện Desktop. Vẫn bật?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Bật Tự động hoàn toàn (Không sandbox) cho cuộc trò chuyện này cho phép Agent chạy lệnh terminal và truy cập tệp ngoài Workspace chỉ trong cuộc trò chuyện này. Vẫn bật?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Bật Turbo (Không sandbox) cho phép Agent tự chạy lệnh terminal và truy cập tệp ngoài Workspace trên mọi cuộc trò chuyện Desktop. Vẫn bật?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Bật Turbo (Không sandbox) cho cuộc trò chuyện này cho phép Agent chạy lệnh terminal và truy cập tệp ngoài Workspace chỉ trong cuộc trò chuyện này. Vẫn bật?",
     "建议排查步骤": "Bước kiểm tra gợi ý",
     "链路自检结果": "Kết quả chẩn đoán liên kết",
     "一键链路自检": "Chạy kiểm tra liên kết",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "Có {n} tin nhắn hẹn giờ chưa được gửi. Hãy gửi ngay hoặc đổi lịch.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Lần trước chưa gửi được: {reason}. Chọn thời gian mới để đặt lịch lại.",
     "{n} 字": "{n} ký tự",
-    "定时 {time}": "Hẹn {time}"
+    "定时 {time}": "Hẹn {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Không sandbox)",
+    "自动判断并放行常规命令": "Tự động quyết định có chạy lệnh hay không"
   },
   "rules": [
     [

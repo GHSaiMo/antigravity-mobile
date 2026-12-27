@@ -186,6 +186,7 @@ fun ChatActivityFloatingHub(
     effectivePermissionMode: String,
     isPermissionOverridden: Boolean,
     globalPermissionMode: String,
+    showPermissionSandboxLabels: Boolean = true,
     cachedChangesData: CascadeChangesResponse?,
     messageCount: Int,
     canStopSubagents: Boolean,
@@ -579,9 +580,9 @@ fun ChatActivityFloatingHub(
                                     )
                                     val normalizedEffectiveMode = if (effectivePermissionMode == "default") "strict" else effectivePermissionMode
                                     listOf(
-                                        "strict" to "请求审批 (沙箱)".loc,
-                                        "auto" to "智能自动 (沙箱)".loc,
-                                        "turbo" to "全自动 (无沙箱)".loc
+                                        "strict" to PermissionStateResponse.localizedLabel("strict", showSandbox = showPermissionSandboxLabels),
+                                        "auto" to PermissionStateResponse.localizedLabel("auto", showSandbox = showPermissionSandboxLabels),
+                                        "turbo" to PermissionStateResponse.localizedLabel("turbo", showSandbox = showPermissionSandboxLabels)
                                     ).forEach { (mode, label) ->
                                         val selected = isPermissionOverridden && normalizedEffectiveMode == mode
                                         val selectedTint = when (mode) {

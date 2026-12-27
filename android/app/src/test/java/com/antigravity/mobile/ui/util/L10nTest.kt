@@ -2058,7 +2058,8 @@ class L10nTest {
             assertEquals("Wyślij test push", "发送测试推送".loc)
             assertEquals("Szukaj czatów i projektów...", "搜索会话或工作区...".loc)
             assertEquals("Wymagaj akceptacji (sandbox)", "请求审批 (沙箱)".loc)
-            assertEquals("Pełny auto (bez sandboxa)", "全自动 (无沙箱)".loc)
+            assertEquals("Turbo (bez sandboxa)", "全自动 (无沙箱)".loc)
+            assertEquals("Turbo (bez sandboxa)", "Turbo 全自动 (无沙箱)".loc)
             assertEquals("3 min temu", "3 分钟前".loc)
             assertEquals("1 plik", "1 个文件".loc)
             assertEquals("2 pliki", "2 个文件".loc)
@@ -3153,6 +3154,35 @@ class L10nTest {
 
             L10n.setLanguagePreference("it")
             assertEquals("Senza finestra 5h", "无 5h 窗口".loc)
+
+            // 4. Issue #270: 20-locale permission labels (Follow Global cue, Turbo anchor, CLI unsandboxed helper)
+            val bareGlobal = Regex("^(Global|Globale|Globalny|Глобально)\\s*\\(Turbo\\)$", RegexOption.IGNORE_CASE)
+            for (pref in listOf("en", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms")) {
+                L10n.setLanguagePreference(pref)
+                val follow = "跟随全局默认 (%s)".loc("Turbo")
+                assertFalse("$pref must include Follow cue, got $follow", bareGlobal.matches(follow.trim()))
+                val turbo = "Turbo 全自动 (无沙箱)".loc
+                assertTrue("$pref Turbo label must contain Turbo, got $turbo", turbo.contains("Turbo"))
+                assertTrue("$pref strict plain subtitle must be translated", "命令与文件修改前均需确认".loc.isNotBlank())
+            }
+            L10n.setLanguagePreference("de")
+            assertEquals("Global folgen (Turbo)", "跟随全局默认 (%s)".loc("Turbo"))
+            assertEquals("Smart Auto (Sandbox)", "智能自动 (沙箱)".loc)
+            assertEquals("Turbo (ohne Sandbox)", "Turbo 全自动 (无沙箱)".loc)
+            val cliUnsandboxed = com.antigravity.mobile.data.model.PermissionStateResponse(
+                mode = "auto",
+                source = "cli-settings",
+                enableTerminalSandbox = false
+            )
+            assertFalse(cliUnsandboxed.showSandboxLabels)
+            assertEquals("Smart Auto", cliUnsandboxed.localizedEffectiveLabel)
+            assertEquals("Prüfung anfordern", com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("strict", showSandbox = false))
+            val desktopTurbo = com.antigravity.mobile.data.model.PermissionStateResponse(
+                mode = "turbo",
+                source = "local",
+                enableTerminalSandbox = false
+            )
+            assertTrue(desktopTurbo.showSandboxLabels)
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

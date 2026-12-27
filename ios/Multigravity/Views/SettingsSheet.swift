@@ -47,6 +47,7 @@ public struct SettingsSheet: View {
     @State private var gatewayUpdateStatus: GatewaySelfUpdateStatus? = nil
     @State private var permissionPreset: String
     @State private var confirmedPermissionPreset: String
+    @State private var showPermissionSandboxLabels: Bool = true
     @State private var showAutoPermissionConfirm: Bool = false
     @State private var permissionErrorMessage: String? = nil
     @State private var probeTask: Task<Void, Never>? = nil
@@ -491,6 +492,7 @@ public struct SettingsSheet: View {
                     NavigationLink {
                         AgentPermissionSettingsView(
                             confirmedPermissionPreset: $confirmedPermissionPreset,
+                            showSandboxLabels: showPermissionSandboxLabels,
                             onApplyPreset: { next in
                                 applyPermissionPreset(next)
                             }
@@ -1150,6 +1152,9 @@ public struct SettingsSheet: View {
                     if permissionPreset != state.effectiveMode {
                         permissionPreset = state.effectiveMode
                     }
+                    if showPermissionSandboxLabels != state.showSandboxLabels {
+                        showPermissionSandboxLabels = state.showSandboxLabels
+                    }
                 }
                 if !settings.isDemoMode {
                     async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl, context: taskContext)
@@ -1215,6 +1220,7 @@ public struct SettingsSheet: View {
                 settings.cachedPermissionPreset = state.effectiveMode
                 confirmedPermissionPreset = state.effectiveMode
                 permissionPreset = state.effectiveMode
+                showPermissionSandboxLabels = state.showSandboxLabels
             }
         }
         .alert("开启全自动 (无沙箱)？", isPresented: $showAutoPermissionConfirm) {
@@ -1428,6 +1434,7 @@ public struct SettingsSheet: View {
                 settings.cachedPermissionPreset = state.effectiveMode
                 confirmedPermissionPreset = state.effectiveMode
                 permissionPreset = state.effectiveMode
+                showPermissionSandboxLabels = state.showSandboxLabels
                 NotificationCenter.default.post(name: .permissionPresetDidChange, object: state)
             } catch {
                 permissionPreset = confirmedPermissionPreset
@@ -1758,6 +1765,7 @@ extension SettingsSheet {
                         NavigationLink(item.title) {
                             AgentPermissionSettingsView(
                                 confirmedPermissionPreset: $confirmedPermissionPreset,
+                                showSandboxLabels: showPermissionSandboxLabels,
                                 onApplyPreset: { applyPermissionPreset($0) }
                             )
                         }
