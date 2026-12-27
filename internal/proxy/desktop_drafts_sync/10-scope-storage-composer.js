@@ -217,16 +217,47 @@
   let lastLiveEditorSnap = null; // { scopeKey, text, editorStateJson, at }
   const HOME_SUBMIT_TTL_MS = 10000;
   let pendingHomeSubmit = null; // { naturalScope, resumedScope, scopeKey, cascadeId, startedAt, fromStartCascade, nativeHomeCleared }
+  let pendingResumeDraft = null; // { scopeKey, targetUrl, targetProjectId, bindResumed, bindApplied, plainText, editorStateJson, expiresAt }
   const PROJECTS_CACHE_TTL_MS = 30000;
-  const cachedProjectsByKey = new Map(); // id|uri|path|name|alias -> { workspaceUri, workspaceName }
+  const cachedProjectsByKey = new Map(); // id|uri|path|name|alias -> { id, workspaceUri, workspaceName }
+  let cachedProjectsList = []; // [{ id, workspaceUri, uriKey, workspaceName, namesLower }]
   let projectsCacheFetchedAt = 0;
   let projectsCacheLastAttemptAt = 0;
   let projectsCacheInFlight = false;
+
+  function isNavigableProjectId(pid) {
+    const clean = String(pid || "").trim();
+    return Boolean(clean && clean !== "outside-of-project" && !clean.startsWith("file://"));
+  }
+
+  function normalizeWorkspaceUriKey(uri) {
+    const clean = String(uri || "").trim();
+    if (!clean) return "";
+    let decoded = clean;
+    try { decoded = decodeURIComponent(clean); } catch (_) {}
+    return decoded.replace(/\/+$/, "").toLowerCase();
+  }
 
   function lookupProjectMetadata(pid) {
     const clean = String(pid || "").trim();
     if (!clean || clean === "outside-of-project") return null;
     return cachedProjectsByKey.get(clean) || null;
+  }
+
+  function findProjectIdForMeta(workspaceUri, workspaceName) {
+    if (!cachedProjectsList.length) return "";
+    const targetUriKey = normalizeWorkspaceUriKey(workspaceUri);
+    if (targetUriKey) {
+      const uriMatches = cachedProjectsList.filter((p) => p.uriKey && p.uriKey === targetUriKey);
+      if (uriMatches.length === 1) return uriMatches[0].id;
+      if (uriMatches.length > 1) return "";
+    }
+    const targetName = String(workspaceName || "").trim().toLowerCase();
+    if (targetName && targetName !== "chat" && targetName !== "outside-of-project") {
+      const nameMatches = cachedProjectsList.filter((p) => p.namesLower.has(targetName));
+      if (nameMatches.length === 1) return nameMatches[0].id;
+    }
+    return "";
   }
 
   async function refreshProjectsCacheIfNeeded(force, opts) {
@@ -249,19 +280,38 @@
       const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.projects) ? raw.projects : null);
       if (!arr) return;
       cachedProjectsByKey.clear();
+      const nextList = [];
       for (const item of arr) {
         if (!item || typeof item !== "object") continue;
+        const id = String(item.id || "").trim();
         const uri = String(item.uri || "").trim();
         const name = String(item.alias || item.name || "").trim();
         if (!uri && !name) continue;
-        const meta = { workspaceUri: uri, workspaceName: name };
+        const meta = { id: isNavigableProjectId(id) ? id : "", workspaceUri: uri, workspaceName: name };
         for (const k of [item.id, item.uri, item.path, item.name, item.alias]) {
           const clean = String(k || "").trim();
           if (clean && clean !== "outside-of-project" && !cachedProjectsByKey.has(clean)) {
             cachedProjectsByKey.set(clean, meta);
           }
         }
+        if (meta.id) {
+          const namesLower = new Set();
+          for (const nm of [item.alias, item.name, uri ? uriBasename(uri) : ""]) {
+            const cleanNm = String(nm || "").trim().toLowerCase();
+            if (cleanNm && cleanNm !== "chat" && cleanNm !== "outside-of-project") {
+              namesLower.add(cleanNm);
+            }
+          }
+          nextList.push({
+            id: meta.id,
+            workspaceUri: uri,
+            uriKey: normalizeWorkspaceUriKey(uri),
+            workspaceName: name,
+            namesLower,
+          });
+        }
       }
+      cachedProjectsList = nextList;
       projectsCacheFetchedAt = Date.now();
       if (inboxPopoverOpen) {
         renderInboxBadgeAndPopover();

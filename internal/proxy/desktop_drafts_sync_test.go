@@ -1084,6 +1084,290 @@ function makeSandbox(opts = {}) {
   assert.strictEqual(zhMeta.isIndividual, true);
   assert.strictEqual(zhMeta.workspaceLabel, "独立对话");
 
+  // 15. Issue #258 follow-up: Clicking "Load into Composer" (resumeDraft) must automatically switch
+  //     to the draft's originating project (/?project=<pid>) or Individual Chat (/) before loading,
+  //     without leaking unsaved text from the previous project into the target scope or session draft.
+  const makeSwitchTab = (opts = {}) => {
+    const pushCalls = [];
+    const popEvents = [];
+    let hardAssigns = 0;
+    const timers = [];
+    let nextTimerId = 1;
+    const hist = {
+      pushState(_st, _t, url) {
+        pushCalls.push(String(url));
+        const parsed = new URL(String(url), "http://127.0.0.1:58900");
+        tab.sandbox.location.pathname = parsed.pathname;
+        tab.sandbox.location.search = parsed.search;
+        tab.sandbox.location.href = parsed.href;
+      },
+      replaceState(_st, _t, url) {
+        const parsed = new URL(String(url), "http://127.0.0.1:58900");
+        tab.sandbox.location.pathname = parsed.pathname;
+        tab.sandbox.location.search = parsed.search;
+        tab.sandbox.location.href = parsed.href;
+      },
+    };
+    const projects = opts.projects || [
+      { id: "proj-alpha", name: "alpha-raw", alias: "Alpha Workspace", uri: "file:///Users/dev/alpha-raw", path: "/Users/dev/alpha-raw" },
+      { id: "proj-beta", name: "beta", alias: "Beta", uri: "file:///Users/dev/beta", path: "/Users/dev/beta" },
+      { id: "proj-dup-1", name: "app", alias: "app", uri: "file:///Users/dev/one/app", path: "/Users/dev/one/app" },
+      { id: "proj-dup-2", name: "app", alias: "app", uri: "file:///Users/dev/two/app", path: "/Users/dev/two/app" },
+    ];
+    const tab = makeSandbox({
+      lang: "en",
+      pathname: opts.pathname || "/",
+      search: opts.search || "",
+      history: hist,
+      fetchHandler: async (url) => {
+        if (url === "/gateway/projects") {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => projects,
+          };
+        }
+        return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ status: "ok", globalRev: 1, drafts: {} }) };
+      },
+    });
+    tab.sandbox.location.assign = () => { hardAssigns++; };
+    tab.sandbox.setTimeout = (fn, delay) => {
+      const id = nextTimerId++;
+      timers.push({ id, fn, delay: Number(delay || 0), cancelled: false });
+      return id;
+    };
+    tab.sandbox.clearTimeout = (id) => {
+      const t = timers.find((x) => x.id === id);
+      if (t) t.cancelled = true;
+    };
+    const flushTimers = (maxDelayMs) => {
+      const pending = timers.filter((t) => !t.cancelled && t.delay <= maxDelayMs);
+      for (const t of pending) {
+        t.cancelled = true;
+        t.fn();
+      }
+    };
+    tab.sandbox.dispatchEvent = (ev) => {
+      if (ev && ev.type === "popstate") popEvents.push(ev.type);
+      return true;
+    };
+    vm.runInNewContext(draftsSrc, tab.sandbox);
+    const api = tab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+    const getText = () => api.extractPlainTextFromLexical(tab.mockLexical.getEditorState().toJSON());
+    return { tab, api, getText, flushTimers, pushCalls, popEvents, getHardAssigns: () => hardAssigns };
+  };
+
+  // 15a) Project A -> Project B (new:project:proj-beta) flushes A cleanly, switches URL, loads B into composer & localStorage
+  const swAB = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  await swAB.api.refreshProjectsCache(true);
+  swAB.tab.mockLexical._emitUserEdit("Unsaved edit in Alpha");
+  swAB.api.applyRemoteDraft({
+    scopeKey: "new:project:proj-beta",
+    rev: 2,
+    text: "Draft inside Beta",
+    workspaceName: "Beta",
+    workspaceUri: "file:///Users/dev/beta",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now() - 10000,
+    deleted: false,
+  }, { silent: true });
+  swAB.api.resumeDraft("new:project:proj-beta");
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(swAB.getHardAssigns(), 0, "resumeDraft must use SPA pushState, never location.assign");
+  assert.deepStrictEqual(swAB.pushCalls, ["/?project=proj-beta"], "resumeDraft for new:project:proj-beta must switch to /?project=proj-beta");
+  assert.strictEqual(swAB.popEvents.length, 1, "resumeDraft project switch must dispatch popstate for TanStack Router");
+  assert.strictEqual(swAB.getText(), "Draft inside Beta", "Target Beta draft text must load into composer");
+  const alphaFlushed = swAB.tab.fetchCalls.find((c) => {
+    if (c.url !== "/gateway/drafts" || !c.init || c.init.method !== "PUT") return false;
+    const body = JSON.parse(c.init.body);
+    return body.scopeKey === "new:project:proj-alpha" && body.text === "Unsaved edit in Alpha";
+  });
+  assert.ok(alphaFlushed, "Unsaved Alpha edit must flush strictly to new:project:proj-alpha before switching");
+  const betaCorrupted = swAB.tab.fetchCalls.find((c) => {
+    if (c.url !== "/gateway/drafts" || !c.init || c.init.method !== "PUT") return false;
+    const body = JSON.parse(c.init.body);
+    return body.scopeKey === "new:project:proj-beta" && String(body.text || "").includes("Unsaved edit in Alpha");
+  });
+  assert.strictEqual(betaCorrupted, undefined, "Alpha unsaved text must NEVER leak into Beta scope");
+  const betaLS = JSON.parse(swAB.tab.sandbox.localStorage.getItem("conversation-input-drafts") || "{}");
+  assert.ok(betaLS.__home__, "conversation-input-drafts.__home__ must be hydrated with Beta draft after route switch");
+  assert.strictEqual(swAB.api.extractPlainTextFromLexical(betaLS.__home__.editorStateJson), "Draft inside Beta");
+
+  // 15b) Inside /c/<cid>?lang=de -> new:project:proj-alpha preserves unrelated ?lang=de and switches to /?lang=de&project=proj-alpha
+  const swConv = makeSwitchTab({ pathname: "/c/55555555-6666-4777-8888-999999999999", search: "?lang=de&tab=files&projectId=stale-proj" });
+  await new Promise((r) => setImmediate(r));
+  swConv.api.applyRemoteDraft({
+    scopeKey: "new:project:proj-alpha",
+    rev: 1,
+    text: "Alpha draft from chat",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swConv.api.resumeDraft("new:project:proj-alpha");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swConv.pushCalls, ["/?lang=de&project=proj-alpha"], "Should switch from /c/<cid> to /?lang=de&project=proj-alpha and drop stale tab/projectId params");
+  assert.strictEqual(swConv.getText(), "Alpha draft from chat");
+
+  // 15c) Project Alpha -> Individual Chat (new:home) clears ?project= and navigates to /
+  const swHome = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  swHome.api.applyRemoteDraft({
+    scopeKey: "new:home",
+    rev: 1,
+    text: "Solo individual draft",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swHome.api.resumeDraft("new:home");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swHome.pushCalls, ["/"], "Resuming new:home from inside a project must navigate to /");
+  assert.strictEqual(swHome.getText(), "Solo individual draft");
+
+  // 15d) session:* with unique URI (trailing slash), unique alias, ambiguous name, and Individual Chat
+  const swSess = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  await swSess.api.refreshProjectsCache(true);
+  assert.strictEqual(swSess.api.findProjectIdForMeta("file:///Users/dev/beta/", ""), "proj-beta", "Trailing slash URI must match uniquely");
+  assert.strictEqual(swSess.api.findProjectIdForMeta("", "Alpha Workspace"), "proj-alpha", "Unique alias must match");
+  assert.strictEqual(swSess.api.findProjectIdForMeta("", "app"), "", "Ambiguous duplicate workspace name must fail safe and return empty");
+
+  swSess.tab.mockLexical._emitUserEdit("Alpha WIP before session resume");
+  swSess.api.applyRemoteDraft({
+    scopeKey: "session:mob-beta-1",
+    rev: 1,
+    text: "Mobile draft for Beta",
+    workspaceUri: "file:///Users/dev/beta/",
+    workspaceName: "Beta",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swSess.api.resumeDraft("session:mob-beta-1");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swSess.pushCalls, ["/?project=proj-beta"], "session:* draft with unique project URI must switch to that project");
+  assert.strictEqual(swSess.getText(), "Mobile draft for Beta");
+  const sessCorrupted = swSess.tab.fetchCalls.find((c) => {
+    if (c.url !== "/gateway/drafts" || !c.init || c.init.method !== "PUT") return false;
+    const body = JSON.parse(c.init.body);
+    return body.scopeKey === "session:mob-beta-1" && String(body.text || "").includes("Alpha WIP");
+  });
+  assert.strictEqual(sessCorrupted, undefined, "Alpha unsaved text must NEVER be captured into session:mob-beta-1 during pushState");
+  // Verify sending while on Beta still targets session:mob-beta-1 via draftScopeKey
+  const sessWs = new swSess.tab.sandbox.WebSocket("ws://127.0.0.1:58900/connect-websocket");
+  sessWs.send(JSON.stringify({ streamId: "start-sess", type: "start", procedure: "/exa.language_server_pb.LanguageServerService/StartCascade", payload: {} }));
+  const sessCid = "10101010-2020-4303-8404-505050505050";
+  sessWs._emitMessage(JSON.stringify({ streamId: "start-sess", type: "data", payload: { cascadeId: sessCid } }));
+  sessWs.send(JSON.stringify({ streamId: "send-sess", type: "start", procedure: "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", payload: { cascadeId: sessCid, items: [{ text: "Mobile draft for Beta" }] } }));
+  sessWs._emitMessage(JSON.stringify({ streamId: "send-sess", type: "end", statusCode: 200 }));
+  const sessDel = swSess.tab.fetchCalls.find((c) => c.init && c.init.method === "DELETE" && String(c.url).includes("session%3Amob-beta-1") && String(c.url).includes("reason=sent"));
+  assert.ok(sessDel, "Sending resumed session:* draft after auto-switching project must tombstone session:mob-beta-1");
+
+  // 15e) Ambiguous session:* draft must NOT jump projects
+  const swAmb = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  await swAmb.api.refreshProjectsCache(true);
+  swAmb.api.applyRemoteDraft({
+    scopeKey: "session:mob-amb-1",
+    rev: 1,
+    text: "Ambiguous app draft",
+    workspaceName: "app",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swAmb.api.resumeDraft("session:mob-amb-1");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swAmb.pushCalls, [], "Ambiguous workspace name must NOT navigate to a guessed project");
+  assert.strictEqual(swAmb.getText(), "Ambiguous app draft");
+
+  // 15f) Individual Chat session:* (workspaceName='Chat') while inside Project Alpha switches to /
+  const swSessSolo = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  swSessSolo.api.applyRemoteDraft({
+    scopeKey: "session:mob-solo-1",
+    rev: 1,
+    text: "Pure chat draft",
+    workspaceName: "Chat",
+    updatedByDeviceId: "android-other",
+    updatedByDeviceLabel: "Android",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swSessSolo.api.resumeDraft("session:mob-solo-1");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swSessSolo.pushCalls, ["/"], "Individual Chat session:* draft must navigate out of Project Alpha to /");
+  assert.strictEqual(swSessSolo.getText(), "Pure chat draft");
+
+  // 15g) conv:* draft resumed via Load into Composer still copies into current composer without navigating
+  const swConvCopy = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  swConvCopy.api.applyRemoteDraft({
+    scopeKey: "conv:12121212-aaaa-4bbb-8ccc-121212121212",
+    rev: 1,
+    text: "Copy me across chats",
+    updatedByDeviceId: "android-other",
+    updatedByDeviceLabel: "Android",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swConvCopy.api.resumeDraft("conv:12121212-aaaa-4bbb-8ccc-121212121212");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swConvCopy.pushCalls, [], "conv:* Load into Composer must preserve copy-into-current behavior without navigating");
+  assert.strictEqual(swConvCopy.getText(), "Copy me across chats");
+
+  // 15h) Route drift before delayed composer mount cancels pendingResumeDraft so it never leaks into another project
+  const swDrift = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  const origQS = swDrift.tab.sandbox.document.querySelector.bind(swDrift.tab.sandbox.document);
+  const origGetById = swDrift.tab.sandbox.document.getElementById.bind(swDrift.tab.sandbox.document);
+  let hideComposer = true;
+  swDrift.tab.sandbox.document.getElementById = (id) => (hideComposer && id === "antigravity.agentSidePanelInputBox" ? null : origGetById(id));
+  swDrift.tab.sandbox.document.querySelector = (sel) => (hideComposer && (sel.includes("agent-input-box") || sel.includes("chat-composer")) ? null : origQS(sel));
+  swDrift.api.applyRemoteDraft({
+    scopeKey: "new:project:proj-beta",
+    rev: 1,
+    text: "Beta pending draft",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swDrift.api.resumeDraft("new:project:proj-beta");
+  assert.deepStrictEqual(swDrift.pushCalls, ["/?project=proj-beta"]);
+  // User immediately jumps to a third project before composer mounts:
+  swDrift.tab.sandbox.history.pushState(null, "", "/?project=proj-gamma");
+  hideComposer = false;
+  swDrift.flushTimers(600);
+  await new Promise((r) => setImmediate(r));
+  assert.notStrictEqual(swDrift.getText(), "Beta pending draft", "Pending Beta draft must be cancelled on route drift and never leak into Gamma");
+
+  // 15i) Delayed composer mount hydrates pending unsaved local dirty draft after route switch completes
+  const swDelay = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
+  await new Promise((r) => setImmediate(r));
+  const dOrigQS = swDelay.tab.sandbox.document.querySelector.bind(swDelay.tab.sandbox.document);
+  const dOrigGetById = swDelay.tab.sandbox.document.getElementById.bind(swDelay.tab.sandbox.document);
+  let dHideComposer = true;
+  swDelay.tab.sandbox.document.getElementById = (id) => (dHideComposer && id === "antigravity.agentSidePanelInputBox" ? null : dOrigGetById(id));
+  swDelay.tab.sandbox.document.querySelector = (sel) => (dHideComposer && (sel.includes("agent-input-box") || sel.includes("chat-composer")) ? null : dOrigQS(sel));
+  const betaDirtySt = swDelay.api.getScopeState("new:project:proj-beta");
+  betaDirtySt.text = "Dirty local Beta draft";
+  betaDirtySt.dirty = true;
+  swDelay.api.resumeDraft("new:project:proj-beta");
+  assert.deepStrictEqual(swDelay.pushCalls, ["/?project=proj-beta"]);
+  dHideComposer = false;
+  swDelay.flushTimers(60);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(swDelay.getText(), "Dirty local Beta draft", "Delayed composer mount must hydrate pending local dirty Beta draft via route timer");
+
   process.stdout.write("OK");
 })().catch((err) => {
   console.error(err);

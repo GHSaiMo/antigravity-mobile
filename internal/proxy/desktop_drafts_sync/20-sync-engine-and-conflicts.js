@@ -642,7 +642,108 @@
     renderAllUI();
   }
 
-  // ---- Resume Remote Draft into Current Composer ----
+  // ---- Resume Remote Draft into Originating Project / Composer ----
+
+  function resolveDraftNavigationTarget(scopeKey, st, draftObj) {
+    const sk = String(scopeKey || "").trim();
+    const onHomePath = (location.pathname || "/") === "/";
+    const activePid = getActiveProjectId();
+    const hasActiveConv = Boolean(getActiveCascadeId());
+    const hasStrayQueryProject = (() => {
+      try {
+        const sp = new URLSearchParams(location.search || "");
+        return sp.has("project") || sp.has("projectId") || sp.has("section");
+      } catch (_) {
+        return Boolean(activePid);
+      }
+    })();
+
+    if (sk === "new:home" || sk === "new:project:outside-of-project") {
+      const targetUrl = buildHomeRouteUrl("");
+      return {
+        shouldNavigate: !onHomePath || hasActiveConv || Boolean(activePid) || hasStrayQueryProject,
+        projectId: "",
+        targetUrl,
+        bindResumed: false,
+      };
+    }
+
+    if (sk.startsWith("new:project:") && sk.length > 12) {
+      const pid = sk.slice(12).trim();
+      if (!isNavigableProjectId(pid)) {
+        return { shouldNavigate: false, projectId: "", targetUrl: "", bindResumed: false };
+      }
+      const targetUrl = buildHomeRouteUrl(pid);
+      return {
+        shouldNavigate: !onHomePath || hasActiveConv || activePid !== pid,
+        projectId: pid,
+        targetUrl,
+        bindResumed: false,
+      };
+    }
+
+    if (sk.startsWith("session:")) {
+      const meta = resolveDraftCardMeta(st, draftObj, (draftObj && draftObj.text) || "");
+      if (meta.isIndividual) {
+        const targetUrl = buildHomeRouteUrl("");
+        return {
+          shouldNavigate: !onHomePath || hasActiveConv || Boolean(activePid) || hasStrayQueryProject,
+          projectId: "",
+          targetUrl,
+          bindResumed: true,
+        };
+      }
+      const resolvedPid = findProjectIdForMeta(meta.workspaceUri, meta.workspaceName);
+      if (resolvedPid) {
+        const targetUrl = buildHomeRouteUrl(resolvedPid);
+        return {
+          shouldNavigate: !onHomePath || hasActiveConv || activePid !== resolvedPid,
+          projectId: resolvedPid,
+          targetUrl,
+          bindResumed: true,
+        };
+      }
+    }
+
+    return { shouldNavigate: false, projectId: "", targetUrl: "", bindResumed: false };
+  }
+
+  function applyPendingResumeDraftIfReady() {
+    const pending = pendingResumeDraft;
+    if (!pending) return false;
+    if (Date.now() > pending.expiresAt) {
+      pendingResumeDraft = null;
+      return false;
+    }
+    const currentUrl = (location.pathname || "/") + (location.search || "");
+    if (currentUrl !== pending.targetUrl) {
+      return false;
+    }
+    if (getActiveEffectiveScopeKey() !== pending.scopeKey) {
+      return false;
+    }
+    if (userEditedCurrentRoute) {
+      pendingResumeDraft = null;
+      return false;
+    }
+    writeLocalDraftEntry("__home__", { editorStateJson: pending.editorStateJson, media: [] });
+    const ed = findComposerEditable();
+    if (!ed || (ed.tagName !== "TEXTAREA" && !ed.__lexicalEditor)) {
+      return false;
+    }
+    const applied = applyTextToLiveEditor(pending.plainText, {
+      editorStateJson: pending.editorStateJson,
+      userInitiated: true,
+      keepFocus: true,
+    });
+    if (applied) {
+      const live = readLiveEditorSnapshot();
+      if (!pending.plainText.trim() || (live && live.text === pending.plainText)) {
+        pendingResumeDraft = null;
+      }
+    }
+    return applied;
+  }
 
   function resumeRemoteDraftIntoComposer(scopeKey) {
     const st = scopeStates.get(scopeKey);
@@ -658,14 +759,6 @@
       }
     }
 
-    // Bind draftScopeKey when resuming a session:* or different new:* scope
-    const naturalScope = mapLocalKeyToScopeKey(activeLk);
-    if (scopeKey !== naturalScope && (scopeKey.startsWith("session:") || scopeKey.startsWith("new:"))) {
-      resumedScopeByLocalKey.set(activeLk, scopeKey);
-    } else if (scopeKey === naturalScope) {
-      resumedScopeByLocalKey.delete(activeLk);
-    }
-
     const draftObj = st.serverDraft || {
       scopeKey,
       text: st.text,
@@ -675,6 +768,41 @@
     };
     const editorStateJson = resolveEditorStateFromDraft(draftObj);
     const plainText = String(draftObj.text || "");
+
+    const navTarget = resolveDraftNavigationTarget(scopeKey, st, draftObj);
+    if (navTarget.shouldNavigate) {
+      pendingResumeDraft = {
+        scopeKey,
+        targetUrl: navTarget.targetUrl,
+        targetProjectId: navTarget.projectId,
+        bindResumed: navTarget.bindResumed,
+        bindApplied: false,
+        plainText,
+        editorStateJson,
+        expiresAt: Date.now() + 2500,
+      };
+      nativeDisplayedIdsByScope.delete(scopeKey);
+      inboxPopoverOpen = false;
+      const didNavigate = navigateToHomeRoute(navTarget.projectId);
+      if (!didNavigate) {
+        if (navTarget.bindResumed) resumedScopeByLocalKey.set("__home__", scopeKey);
+        else resumedScopeByLocalKey.delete("__home__");
+        pendingResumeDraft.bindApplied = true;
+      }
+      applyPendingResumeDraftIfReady();
+      renderAllUI();
+      return;
+    }
+
+    pendingResumeDraft = null;
+
+    // Bind draftScopeKey when resuming a session:* or different new:* scope
+    const naturalScope = mapLocalKeyToScopeKey(activeLk);
+    if (scopeKey !== naturalScope && (scopeKey.startsWith("session:") || scopeKey.startsWith("new:"))) {
+      resumedScopeByLocalKey.set(activeLk, scopeKey);
+    } else if (scopeKey === naturalScope) {
+      resumedScopeByLocalKey.delete(activeLk);
+    }
 
     // If resuming a conv:* draft into a DIFFERENT conversation, copy its text + attachments into current scope
     if (scopeKey.startsWith("conv:") && scopeKey !== naturalScope) {

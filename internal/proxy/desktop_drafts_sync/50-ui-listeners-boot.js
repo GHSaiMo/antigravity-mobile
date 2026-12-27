@@ -249,6 +249,58 @@
     }
   }
 
+  function buildHomeRouteUrl(projectId) {
+    const pid = String(projectId || "").trim();
+    const sp = new URLSearchParams(location.search || "");
+    for (const k of [
+      "cascadeId",
+      "focused",
+      "tab",
+      "q",
+      "ws",
+      "message",
+      "sideThread",
+      "panel",
+      "customizationsLocationId",
+      "template",
+      "section",
+      "projectId",
+    ]) {
+      sp.delete(k);
+    }
+    if (isNavigableProjectId(pid)) {
+      sp.set("project", pid);
+    } else {
+      sp.delete("project");
+    }
+    const qs = sp.toString();
+    return qs ? ("/?" + qs) : "/";
+  }
+
+  function navigateToHomeRoute(projectId) {
+    const targetUrl = buildHomeRouteUrl(projectId);
+    const currentUrl = (location.pathname || "/") + (location.search || "");
+    if (currentUrl === targetUrl) return false;
+    try {
+      if (typeof history !== "undefined" && typeof history.pushState === "function") {
+        history.pushState(null, "", targetUrl);
+        const popEv = (typeof PopStateEvent === "function")
+          ? new PopStateEvent("popstate")
+          : (typeof Event === "function" ? new Event("popstate") : null);
+        if (popEv && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(popEv);
+        }
+        return true;
+      }
+    } catch (_) {}
+    if (typeof location.assign === "function") {
+      location.assign(targetUrl);
+      return true;
+    }
+    location.href = targetUrl;
+    return true;
+  }
+
   function navigateToConversation(cid) {
     const cleanCid = String(cid || "").trim();
     if (!cleanCid) return;
@@ -1397,6 +1449,9 @@
       resumeDraft: resumeRemoteDraftIntoComposer,
       deleteDraft: deleteRemoteDraft,
       navigateToConversation,
+      navigateToHomeRoute,
+      buildHomeRouteUrl,
+      findProjectIdForMeta,
       canOpenConversation,
       refreshReachableConversations,
       refreshProjectsCache: (force) => refreshProjectsCacheIfNeeded(Boolean(force), { allowWithoutActiveProject: true }),
