@@ -4,7 +4,7 @@
 > - **独立版网关** · `mgy update --beta` 选择测试版。等更新的正式版发布后再用 `mgy update`，不会自动降级。Homebrew 用户用 `brew upgrade mgy` 获取正式版。
 > - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.5`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
 > - **Android Direct** · `Multigravity-v1.4.0-beta.5.apk`（`versionCode=114`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
-> - **iOS / watchOS（`1.4.0 Build 147`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
+> - **iOS / watchOS（`1.4.0 Build 148`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
 
 ---
 
@@ -43,7 +43,7 @@
 - **桌面/服务端网关 `mgy`**：`1.4.0-beta.5`
 - **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.5`（`linux/amd64` + `linux/arm64`）
 - **Android**：`1.4.0-beta.5`（`versionCode 114`）
-- **iOS / watchOS**：`1.4.0`（Build `147`，`MGYReleaseVersion = 1.4.0-beta.5`，最低支持 iOS 17.0 / watchOS 11.0）
+- **iOS / watchOS**：`1.4.0`（Build `148`，`MGYReleaseVersion = 1.4.0-beta.5`，最低支持 iOS 17.0 / watchOS 11.0）
 - **Web / PWA**：Service Worker `v255`
 
 ---
@@ -54,7 +54,7 @@
 > - **Standalone gateway** · `mgy update --beta` selects Beta. Run `mgy update` once a newer stable build ships. It will not downgrade. Homebrew users get Stable with `brew upgrade mgy`.
 > - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.5`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
 > - **Android Direct** · `Multigravity-v1.4.0-beta.5.apk` (`versionCode=114`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
-> - **iOS / watchOS (`1.4.0 Build 147`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
+> - **iOS / watchOS (`1.4.0 Build 148`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
 
 ### 🔥 What's New & Fixed in `v1.4.0-beta.5` (since `v1.4.0-beta.4`)
 
@@ -89,5 +89,5 @@
 - **Gateway `mgy`**: `1.4.0-beta.5`
 - **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.5` (`linux/amd64` + `linux/arm64`)
 - **Android**: `1.4.0-beta.5` (`versionCode 114`)
-- **iOS / watchOS**: `1.4.0` (Build `147`, `MGYReleaseVersion = 1.4.0-beta.5`, iOS 17.0+ / watchOS 11.0+)
+- **iOS / watchOS**: `1.4.0` (Build `148`, `MGYReleaseVersion = 1.4.0-beta.5`, iOS 17.0+ / watchOS 11.0+)
 - **Web / PWA**: Service Worker `v255`
