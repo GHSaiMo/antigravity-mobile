@@ -1915,6 +1915,49 @@ func (p *Proxy) collectMergedParentSideQuestions(ctx context.Context, parentID, 
 	return ids, titles
 }
 
+// collectDescendantSideQuestionIDs returns all active direct and nested /btw side-question cascade IDs
+// attached to parentID (from both the in-memory tracker and cached upstream parent annotations),
+// excluding any known standalone or non-side-question cascades.
+func (p *Proxy) collectDescendantSideQuestionIDs(parentID string) []string {
+	root := strings.TrimSpace(parentID)
+	if root == "" {
+		return nil
+	}
+	visited := map[string]bool{root: true}
+	queue := []string{root}
+	var out []string
+
+	tryAdd := func(rawID string) {
+		sid := strings.TrimSpace(rawID)
+		if sid == "" || visited[sid] || !cascadeIDRe.MatchString(sid) {
+			return
+		}
+		if isKnownStandaloneCascade(sid) {
+			return
+		}
+		if rawChild, ok := p.lookupCachedSummaryRaw(sid); ok && len(rawChild) > 0 && !isSideQuestionRawSummary(sid, rawChild) {
+			return
+		}
+		visited[sid] = true
+		out = append(out, sid)
+		queue = append(queue, sid)
+	}
+
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, entry := range defaultBtwTracker.listForParent(cur) {
+			tryAdd(entry.CascadeID)
+		}
+		if rawParent, ok := p.lookupCachedSummaryRaw(cur); ok && len(rawParent) > 0 {
+			for _, sid := range extractSideQuestionIDsFromRawSummary(rawParent) {
+				tryAdd(sid)
+			}
+		}
+	}
+	return out
+}
+
 // notifySideQuestionDeleted cleans up tracker state and refreshes the parent's stream when a side question is deleted.
 func (p *Proxy) notifySideQuestionDeleted(sideID string) {
 	if sideID == "" {

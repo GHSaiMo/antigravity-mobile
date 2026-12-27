@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Error al cerrar el terminal",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 rama lateral /btw de esta conversación también se eliminará permanentemente y no se podrá deshacer.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 rama lateral /btw en ejecución de esta conversación también se eliminará permanentemente y no se podrá deshacer."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1h $2m"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "$1 ramas laterales /btw de esta conversación también se eliminarán permanentemente y no se podrán deshacer."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "$1 ramas laterales /btw ($2 en ejecución) de esta conversación también se eliminarán permanentemente y no se podrán deshacer."
     ]
   ]
 }

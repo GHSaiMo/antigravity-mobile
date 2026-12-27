@@ -158,14 +158,18 @@ private fun ConversationListViewModel.pruneArchivedStateForDeletedConversation(c
     }
 }
 
+internal fun ConversationListViewModel.deleteCascadeImpactImpl(cascadeId: String): ConversationDeleteCascadeImpact {
+    return computeConversationDeleteCascadeImpactForItems(cascadeId, rawConversations)
+}
+
 internal fun ConversationListViewModel.deleteConversationImpl(cascadeId: String) {
-    onConversationDeletedFromList?.invoke(cascadeId)
-    clearReturnedConversation(cascadeId)
-    liveActivityManager?.cancelActivity(cascadeId)
-    deletedCascadeIds.add(cascadeId)
-    prefs.recordDeletedConversation(cascadeId)
-    cacheManager?.deleteSession(cascadeId)
     if (cascadeId.startsWith("local_draft_")) {
+        onConversationDeletedFromList?.invoke(cascadeId)
+        clearReturnedConversation(cascadeId)
+        liveActivityManager?.cancelActivity(cascadeId)
+        deletedCascadeIds.add(cascadeId)
+        prefs.recordDeletedConversation(cascadeId)
+        cacheManager?.deleteSession(cascadeId)
         draftSyncManager?.deleteDraftRemotely(cascadeId, reason = "deleted", force = true)
         prefs.deleteLocalDraftSession(cascadeId)
         rawConversations = rawConversations.filter { it.id != cascadeId }
@@ -173,8 +177,22 @@ internal fun ConversationListViewModel.deleteConversationImpl(cascadeId: String)
         applyFilter()
         return
     }
+    val descendantIds = deleteCascadeImpactImpl(cascadeId).descendantIds
+    val removedIds = buildList(1 + descendantIds.size) {
+        add(cascadeId)
+        addAll(descendantIds)
+    }
+    val removedSet = removedIds.toSet()
+    for (id in removedIds) {
+        onConversationDeletedFromList?.invoke(id)
+        clearReturnedConversation(id)
+        liveActivityManager?.cancelActivity(id)
+        deletedCascadeIds.add(id)
+        prefs.recordDeletedConversation(id)
+        cacheManager?.deleteSession(id)
+    }
     pruneArchivedStateForDeletedConversation(cascadeId)
-    rawConversations = rawConversations.filter { it.id != cascadeId }
+    rawConversations = rawConversations.filter { it.id !in removedSet }
     persistConversationsToCache(rawConversations)
     applyFilter()
 

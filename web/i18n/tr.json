@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Terminal kapatılamadı",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "Bu sohbete bağlı 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "Bu sohbete bağlı çalışan 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1sa $2dk"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "Bu sohbete bağlı $1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "Bu sohbete bağlı $1 /btw yan soru dalı ($2 tanesi çalışıyor) da kalıcı olarak silinecek ve geri alınamayacaktır."
     ]
   ]
 }

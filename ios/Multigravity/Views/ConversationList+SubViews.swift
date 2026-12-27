@@ -1072,7 +1072,7 @@ struct ArchivedConversationsModalSheet: View {
                 viewModel.clearArchivedError()
             }
             .confirmationDialog(
-                String(localized: "确定永久删除此归档会话吗？"),
+                archivedDeleteConfirmationTitle,
                 isPresented: Binding(
                     get: { pendingDeleteItem != nil },
                     set: { if !$0 { pendingDeleteItem = nil } }
@@ -1089,6 +1089,19 @@ struct ArchivedConversationsModalSheet: View {
                 }
             }
         }
+    }
+
+    private var archivedDeleteConfirmationTitle: String {
+        let baseTitle = String(localized: "确定永久删除此归档会话吗？")
+        guard let item = pendingDeleteItem else { return baseTitle }
+        let impact = viewModel.deleteCascadeImpact(for: item)
+        if let warning = sideBranchCascadeDeleteWarning(
+            sideBranchCount: impact.totalCount,
+            runningSideBranchCount: impact.runningCount
+        ) {
+            return "\(baseTitle)\n\(warning)"
+        }
+        return baseTitle
     }
 }
 
@@ -1315,14 +1328,29 @@ private struct ArchivedConversationSwipeRow: View {
     }
 }
 
+func sideBranchCascadeDeleteWarning(sideBranchCount: Int, runningSideBranchCount: Int) -> String? {
+    guard sideBranchCount > 0 else { return nil }
+    let loc = AppUILanguage.westernDigitLocale
+    if runningSideBranchCount > 0 {
+        if sideBranchCount == 1 {
+            return String(localized: "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。")
+        }
+        return String(localized: "该会话下有 \(sideBranchCount) 个 /btw 旁路分支（含 \(runningSideBranchCount) 个运行中）将被一并永久删除，且无法撤销。", locale: loc)
+    }
+    if sideBranchCount == 1 {
+        return String(localized: "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。")
+    }
+    return String(localized: "该会话下有 \(sideBranchCount) 个 /btw 旁路分支将被一并永久删除，且无法撤销。", locale: loc)
+}
+
 enum ConversationRowConfirmation: Equatable {
     case pin(ConversationItem)
     case archive(ConversationItem)
-    case delete(ConversationItem)
+    case delete(ConversationItem, sideBranchCount: Int = 0, runningSideBranchCount: Int = 0)
 
     var item: ConversationItem {
         switch self {
-        case .pin(let item), .archive(let item), .delete(let item):
+        case .pin(let item), .archive(let item), .delete(let item, _, _):
             return item
         }
     }
@@ -1339,10 +1367,17 @@ enum ConversationRowConfirmation: Equatable {
             return item.isArchived
                 ? String(localized: "确定取消归档此会话吗？")
                 : String(localized: "确定归档此会话吗？\n归档后该会话将移入「已归档」，随时可查看或恢复。")
-        case .delete(let item):
-            return item.isDraft
-                ? String(localized: "确定删除此草稿会话吗？\n此操作将删除本地临时会话且无法撤销。")
-                : String(localized: "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。")
+        case .delete(let item, let sideBranchCount, let runningSideBranchCount):
+            if item.isDraft {
+                return String(localized: "确定删除此草稿会话吗？\n此操作将删除本地临时会话且无法撤销。")
+            }
+            if let warning = sideBranchCascadeDeleteWarning(
+                sideBranchCount: sideBranchCount,
+                runningSideBranchCount: runningSideBranchCount
+            ) {
+                return "\(String(localized: "确定删除此会话吗？"))\n\(warning)"
+            }
+            return String(localized: "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。")
         }
     }
 
@@ -1352,8 +1387,8 @@ enum ConversationRowConfirmation: Equatable {
             return a.id == b.id && a.isPinned == b.isPinned
         case (.archive(let a), .archive(let b)):
             return a.id == b.id && a.isArchived == b.isArchived
-        case (.delete(let a), .delete(let b)):
-            return a.id == b.id && a.isDraft == b.isDraft
+        case (.delete(let a, let aSide, let aRun), .delete(let b, let bSide, let bRun)):
+            return a.id == b.id && a.isDraft == b.isDraft && aSide == bSide && aRun == bRun
         default:
             return false
         }
@@ -1396,7 +1431,7 @@ struct ConversationRowConfirmationDialogModifier: ViewModifier {
                         onDismiss()
                         onToggleArchive(target)
                     }
-                case .delete(let target):
+                case .delete(let target, _, _):
                     Button("删除", role: .destructive) {
                         onDismiss()
                         onDelete(target)

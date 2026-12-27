@@ -3814,5 +3814,9 @@
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Cân bằng số ký tự mỗi dòng và độ thoáng khi đọc, đồng thời thu phóng văn bản và khối mã theo tỷ lệ.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Bước mịn**: Điều chỉnh mượt mà giữa `100%` và `115%`, tránh xuống dòng dày đặc.",
   "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ.",
-  "冷却中": "Đang chờ"
+  "冷却中": "Đang chờ",
+  "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 nhánh phụ /btw thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác.",
+  "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 nhánh phụ /btw đang chạy thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác.",
+  "该会话下有 %d 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "%d nhánh phụ /btw thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác.",
+  "该会话下有 %1$d 个 /btw 旁路分支（含 %2$d 个运行中）将被一并永久删除，且无法撤销。": "%1$d nhánh phụ /btw (%2$d đang chạy) thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác."
 }

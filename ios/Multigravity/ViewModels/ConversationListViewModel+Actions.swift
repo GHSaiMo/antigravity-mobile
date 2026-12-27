@@ -333,6 +333,20 @@ extension ConversationListViewModel {
     }
     
     @MainActor
+    public func deleteCascadeImpact(for item: ConversationItem) -> ConversationDeleteCascadeImpact {
+        guard !item.isDraft else { return .none }
+        let nodes = self.conversations.map {
+            ConversationDeleteCascadeNode(
+                id: $0.id,
+                isSideQuestion: $0.isSideQuestion,
+                branchParentId: $0.branchParentId,
+                isWorking: $0.isWorking
+            )
+        }
+        return ConversationDeleteCascadePolicy.impact(for: item.id, in: nodes)
+    }
+
+    @MainActor
     public func deleteConversation(item: ConversationItem) async {
         if item.isDraft {
             RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
@@ -342,24 +356,38 @@ extension ConversationListViewModel {
             NotificationCenter.default.post(name: .conversationDraftDeleted, object: item.id)
             return
         }
-        let hadConversationDraft = cacheManager.hasDraft(for: item.id)
+        let descendantIds = deleteCascadeImpact(for: item).descendantIds
+        let removedIDs = [item.id] + descendantIds
+        let removedSet = Set(removedIDs)
+        let hadConversationDraftByID = Dictionary(
+            uniqueKeysWithValues: removedIDs.map { ($0, cacheManager.hasDraft(for: $0)) }
+        )
         
         guard let url = settings.serverURL else {
             self.errorMessage = String(localized: "请在设置中配置有效的服务器地址")
             return
         }
         
-        // Immediately record tombstone to prevent polling/concurrent responses from reviving it
-        pendingDeleteCascadeIDs.insert(item.id)
-        recentlyDeletedIDs[item.id] = Date()
+        // Immediately record tombstones for the target and its cascade-deleted /btw side branches
+        // to prevent polling/concurrent responses from reviving them during the RPC.
+        let now = Date()
+        let prevRecentlyDeleted = Dictionary(
+            uniqueKeysWithValues: removedIDs.compactMap { id in
+                recentlyDeletedIDs[id].map { (id, $0) }
+            }
+        )
+        for id in removedIDs {
+            pendingDeleteCascadeIDs.insert(id)
+            recentlyDeletedIDs[id] = now
+        }
         
         let originalConversations = self.conversations
         let originalArchivedPageItems = self.archivedPageItems
         let originalServerArchivedCount = self.serverArchivedCount
         // Optimistic UI removal
-        self.conversations.removeAll(where: { $0.id == item.id })
+        self.conversations.removeAll(where: { removedSet.contains($0.id) })
         if item.isArchived {
-            self.archivedPageItems.removeAll(where: { $0.id == item.id })
+            self.archivedPageItems.removeAll(where: { removedSet.contains($0.id) })
             if let cnt = self.serverArchivedCount {
                 self.serverArchivedCount = max(0, cnt - 1)
             }
@@ -370,19 +398,27 @@ extension ConversationListViewModel {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Succeeded: commit local tombstone/cache cleanup only after remote deletion succeeds
             // so failed deletes don't hide the conversation for deletedTombstoneTTL or wipe local draft/pin.
-            self.pendingDeleteCascadeIDs.remove(item.id)
-            self.cacheManager.deleteConversation(cascadeId: item.id)
-            if ActivityManager.shared.hasActiveActivity(for: item.id) {
-                ActivityManager.shared.endActivity(for: item.id, finalStatus: "CANCELLED")
-            }
-            if hadConversationDraft {
-                RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
+            for id in removedIDs {
+                self.pendingDeleteCascadeIDs.remove(id)
+                self.cacheManager.deleteConversation(cascadeId: id)
+                if ActivityManager.shared.hasActiveActivity(for: id) {
+                    ActivityManager.shared.endActivity(for: id, finalStatus: "CANCELLED")
+                }
+                if hadConversationDraftByID[id] == true {
+                    RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: id, reason: "deleted")
+                }
             }
         } catch {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             // Revert on failure
-            self.pendingDeleteCascadeIDs.remove(item.id)
-            self.recentlyDeletedIDs.removeValue(forKey: item.id)
+            for id in removedIDs {
+                self.pendingDeleteCascadeIDs.remove(id)
+                if let prev = prevRecentlyDeleted[id] {
+                    self.recentlyDeletedIDs[id] = prev
+                } else {
+                    self.recentlyDeletedIDs.removeValue(forKey: id)
+                }
+            }
             let restored = sortItems(originalConversations)
             self.conversations = restored
             self.archivedPageItems = originalArchivedPageItems

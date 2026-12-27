@@ -121,6 +121,7 @@ import com.antigravity.mobile.ui.viewmodel.StatusQuickFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilterOption
 import com.antigravity.mobile.ui.viewmodel.WorkspaceSection
+import com.antigravity.mobile.ui.viewmodel.formatConversationDeleteConfirmBody
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
@@ -434,10 +435,17 @@ internal fun ArchivedConversationsModalDialog(
     )
 
     pendingDeleteItem?.let { target ->
+        val deleteImpact = viewModel.deleteCascadeImpact(target.id)
+        val deleteMessage = formatConversationDeleteConfirmBody(deleteImpact)
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
             title = { Text("确认删除此会话吗？".loc, color = colors.textPrimary, fontWeight = FontWeight.Bold) },
-            text = { Text("此操作将永久删除会话记录且无法撤销。".loc, color = colors.textSecondary) },
+            text = {
+                Text(
+                    deleteMessage,
+                    color = if (deleteImpact.hasSideBranches) colors.textPrimary else colors.textSecondary
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {

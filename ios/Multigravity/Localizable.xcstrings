@@ -498933,6 +498933,626 @@
           }
         }
       }
+    },
+    "确定删除此会话吗？": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد حذف هذه المحادثة؟"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Chat löschen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this conversation?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar esta conversación?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer cette conversation ?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "למחוק שיחה זו?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus percakapan ini?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare questa conversazione?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화를 삭제할까요?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padam sembang ini?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usunąć tę rozmowę?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir esta conversa?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить этот чат?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลบแชทนี้หรือไม่?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbet silinsin mi?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видалити цю розмову?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa cuộc trò chuyện này?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定删除此会话吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定刪除此對話嗎？"
+          }
+        }
+      }
+    },
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم أيضاً حذف فرع جانبي واحد (/btw) تابع لهذه المحادثة نهائياً ولا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 /btw-Nebenzweig dieses Chats wird ebenfalls dauerhaft gelöscht und kann nicht wiederhergestellt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 /btw side branch under this conversation will also be permanently deleted and cannot be undone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 rama lateral /btw de esta conversación también se eliminará permanentemente y no se podrá deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 branche annexe /btw de cette conversation sera également supprimée définitivement et de manière irréversible."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ענף צדדי אחד (/btw) של שיחה זו יימחק גם הוא לצמיתות ללא אפשרות ביטול."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 cabang samping /btw di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche 1 ramo laterale /btw di questa conversazione verrà eliminato definitivamente senza possibilità di annullamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話に紐づく 1 件の /btw サイド質問もあわせて完全に削除され、元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에 연결된 /btw 사이드 분기 1개도 함께 영구 삭제되며 되돌릴 수 없습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 cabang sisi /btw di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 wątek poboczny /btw tej rozmowy również zostanie trwale usunięty bez możliwości cofnięcia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ramificação paralela /btw desta conversa também será excluída permanentemente e não poderá ser desfeita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 побочная ветка /btw этого чата также будет удалена навсегда без возможности восстановления."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทแยก /btw 1 รายการภายใต้แชทนี้จะถูกลบอย่างถาวรไปด้วยและไม่สามารถกู้คืนได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbete bağlı 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 побічну гілку /btw цієї розмови також буде назавжди видалено без можливості відновлення."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 nhánh phụ /btw thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此對話下有 1 個 /btw 旁路分支將一併永久刪除，且無法復原。"
+          }
+        }
+      }
+    },
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم أيضاً حذف فرع جانبي واحد (/btw) قيد التشغيل تابع لهذه المحادثة نهائياً ولا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 laufender /btw-Nebenzweig dieses Chats wird ebenfalls dauerhaft gelöscht und kann nicht wiederhergestellt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 running /btw side branch under this conversation will also be permanently deleted and cannot be undone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 rama lateral /btw en ejecución de esta conversación también se eliminará permanentemente y no se podrá deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 branche annexe /btw en cours de cette conversation sera également supprimée définitivement et de manière irréversible."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ענף צדדי פעיל אחד (/btw) של שיחה זו יימחק גם הוא לצמיתות ללא אפשרות ביטול."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 cabang samping /btw yang sedang berjalan di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche 1 ramo laterale /btw in esecuzione di questa conversazione verrà eliminato definitivamente senza possibilità di annullamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話に紐づく実行中の /btw サイド質問 1 件もあわせて完全に削除され、元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에 연결된 실행 중인 /btw 사이드 분기 1개도 함께 영구 삭제되며 되돌릴 수 없습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 cabang sisi /btw yang sedang berjalan di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 aktywny wątek poboczny /btw tej rozmowy również zostanie trwale usunięty bez możliwości cofnięcia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ramificação paralela /btw em execução desta conversa também será excluída permanentemente e não poderá ser desfeita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 активная побочная ветка /btw этого чата также будет удалена навсегда без возможности восстановления."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทแยก /btw ที่กำลังทำงานอยู่ 1 รายการภายใต้แชทนี้จะถูกลบอย่างถาวรไปด้วยและไม่สามารถกู้คืนได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbete bağlı çalışan 1 /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 активну побічну гілку /btw цієї розмови також буде назавжди видалено без можливості відновлення."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 nhánh phụ /btw đang chạy thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此對話下有 1 個執行中的 /btw 旁路分支將一併永久刪除，且無法復原。"
+          }
+        }
+      }
+    },
+    "该会话下有 %lld 个 /btw 旁路分支将被一并永久删除，且无法撤销。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم أيضاً حذف %lld فروع جانبية (/btw) تابعة لهذه المحادثة نهائياً ولا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld /btw-Nebenzweige dieses Chats werden ebenfalls dauerhaft gelöscht und können nicht wiederhergestellt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld /btw side branches under this conversation will also be permanently deleted and cannot be undone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ramas laterales /btw de esta conversación también se eliminarán permanentemente y no se podrán deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld branches annexes /btw de cette conversation seront également supprimées définitivement et de manière irréversible."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ענפי צד (/btw) של שיחה זו יימחקו גם הם לצמיתות ללא אפשרות ביטול."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cabang samping /btw di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche %lld rami laterali /btw di questa conversazione verranno eliminati definitivamente senza possibilità di annullamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話に紐づく %lld 件の /btw サイド質問もあわせて完全に削除され、元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에 연결된 /btw 사이드 분기 %lld개도 함께 영구 삭제되며 되돌릴 수 없습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cabang sisi /btw di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wątki poboczne /btw (%lld) tej rozmowy również zostaną trwale usunięte bez możliwości cofnięcia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ramificações paralelas /btw desta conversa também serão excluídas permanentemente e não poderão ser desfeitas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Побочные ветки /btw (%lld) этого чата также будут удалены навсегда без возможности восстановления."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทแยก /btw %lld รายการภายใต้แชทนี้จะถูกลบอย่างถาวรไปด้วยและไม่สามารถกู้คืนได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbete bağlı %lld /btw yan soru dalı da kalıcı olarak silinecek ve geri alınamayacaktır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Побічні гілки /btw (%lld) цієї розмови також буде назавжди видалено без можливості відновлення."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld nhánh phụ /btw thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该会话下有 %lld 个 /btw 旁路分支将被一并永久删除，且无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此對話下有 %lld 個 /btw 旁路分支將一併永久刪除，且無法復原。"
+          }
+        }
+      }
+    },
+    "该会话下有 %lld 个 /btw 旁路分支（含 %lld 个运行中）将被一并永久删除，且无法撤销。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم أيضاً حذف %1$lld فروع جانبية (/btw) (منها %2$lld قيد التشغيل) تابعة لهذه المحادثة نهائياً ولا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld /btw-Nebenzweige (%2$lld aktiv) dieses Chats werden ebenfalls dauerhaft gelöscht und können nicht wiederhergestellt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld /btw side branches (%2$lld running) under this conversation will also be permanently deleted and cannot be undone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld ramas laterales /btw (%2$lld en ejecución) de esta conversación también se eliminarán permanentemente y no se podrán deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld branches annexes /btw (%2$lld en cours) de cette conversation seront également supprimées définitivement et de manière irréversible."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld ענפי צד (/btw) (%2$lld פעילים) של שיחה זו יימחקו גם הם לצמיתות ללא אפשרות ביטול."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cabang samping /btw (%2$lld sedang berjalan) di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche %1$lld rami laterali /btw (%2$lld in esecuzione) di questa conversazione verranno eliminati definitivamente senza possibilità di annullamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話に紐づく %1$lld 件の /btw サイド質問（うち %2$lld 件実行中）もあわせて完全に削除され、元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에 연결된 /btw 사이드 분기 %1$lld개(실행 중 %2$lld개)도 함께 영구 삭제되며 되돌릴 수 없습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cabang sisi /btw (%2$lld sedang berjalan) di bawah sembang ini juga akan dipadam secara kekal dan tidak boleh dibuat asal."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wątki poboczne /btw (%1$lld, w toku: %2$lld) tej rozmowy również zostaną trwale usunięte bez możliwości cofnięcia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld ramificações paralelas /btw (%2$lld em execução) desta conversa também serão excluídas permanentemente e não poderão ser desfeitas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Побочные ветки /btw (%1$lld, выполняется: %2$lld) этого чата также будут удалены навсегда без возможности восстановления."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทแยก /btw %1$lld รายการ (กำลังทำงาน %2$lld รายการ) ภายใต้แชทนี้จะถูกลบอย่างถาวรไปด้วยและไม่สามารถกู้คืนได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbete bağlı %1$lld /btw yan soru dalı (%2$lld tanesi çalışıyor) da kalıcı olarak silinecek ve geri alınamayacaktır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Побічні гілки /btw (%1$lld, виконується: %2$lld) цієї розмови також буде назавжди видалено без можливості відновлення."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld nhánh phụ /btw (%2$lld đang chạy) thuộc cuộc trò chuyện này cũng sẽ bị xóa vĩnh viễn và không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该会话下有 %1$lld 个 /btw 旁路分支（含 %2$lld 个运行中）将被一并永久删除，且无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此對話下有 %1$lld 個 /btw 旁路分支（含 %2$lld 個執行中）將一併永久刪除，且無法復原。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

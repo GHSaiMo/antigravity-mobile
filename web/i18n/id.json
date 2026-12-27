@@ -3640,7 +3640,9 @@
     "关闭终端失败": "Gagal menutup terminal",
     "1 次": "1×",
     "2 次": "2×",
-    "3 次": "3×"
+    "3 次": "3×",
+    "该会话下有 1 个 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 cabang samping /btw di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan.",
+    "该会话下有 1 个正在运行的 /btw 旁路分支将被一并永久删除，且无法撤销。": "1 cabang samping /btw yang sedang berjalan di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
   },
   "rules": [
     [
@@ -4514,6 +4516,14 @@
     [
       "^(\\d+)小时(\\d+)分$",
       "$1j $2m"
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支将被一并永久删除，且无法撤销。$",
+      "$1 cabang samping /btw di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
+    ],
+    [
+      "^该会话下有\\s*(\\d+)\\s*个\\s*/btw\\s*旁路分支（含\\s*(\\d+)\\s*个运行中）将被一并永久删除，且无法撤销。$",
+      "$1 cabang samping /btw ($2 sedang berjalan) di bawah percakapan ini juga akan dihapus permanen dan tidak dapat dibatalkan."
     ]
   ]
 }

@@ -595,7 +595,11 @@ extension ConversationListView {
                             },
                             onDelete: {
                                 branchSwipeCoordinator.closeAll()
-                                presentRowConfirmation(.delete(child), delay: 0.08)
+                                let impact = viewModel.deleteCascadeImpact(for: child)
+                                presentRowConfirmation(
+                                    .delete(child, sideBranchCount: impact.totalCount, runningSideBranchCount: impact.runningCount),
+                                    delay: 0.08
+                                )
                             },
                             isSplit: usesSplitLayout,
                             statusBadge: {

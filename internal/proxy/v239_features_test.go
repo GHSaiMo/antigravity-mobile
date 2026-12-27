@@ -1696,6 +1696,133 @@ func TestSummaryEnrichmentDiskMigrationInvalidatesStaleV2StandaloneWithoutLineag
 	}
 }
 
+func TestDeleteParentCascadeCleansDescendantSideQuestions(t *testing.T) {
+	home := testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+	defaultSummaryEnrichment.ResetForTest("")
+
+	const parentID = "parent-del-cascade-1"
+	const sideID = "side-del-cascade-1"
+	const nestedSideID = "nested-side-del-cascade-1"
+	const promotedID = "promoted-standalone-del-1"
+
+	t.Cleanup(func() {
+		for _, id := range []string{parentID, sideID, nestedSideID, promotedID} {
+			defaultBtwTracker.remove(id)
+			RemoveDeletedCascadeTombstone(id)
+			ClearTrajectoryCache(id)
+		}
+		defaultSummaryEnrichment.ResetForTest("")
+	})
+
+	recordPromotedForkLineage(promotedID, "old-side-gone", parentID, "Parent", false)
+	defaultBtwTracker.record(BtwSideQuestionEntry{
+		CascadeID:       sideID,
+		ParentCascadeID: parentID,
+		Title:           "Side 1",
+		Status:          "CASCADE_RUN_STATUS_RUNNING",
+	})
+	defaultBtwTracker.record(BtwSideQuestionEntry{
+		CascadeID:       nestedSideID,
+		ParentCascadeID: sideID,
+		Title:           "Nested Side 2",
+	})
+	defaultSummaryEnrichment.RecordFromDetails(sideID, 5, "2026-12-27T02:00:00Z", "CASCADE_RUN_STATUS_RUNNING", TrajectoryDetails{
+		TotalSteps: 5,
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		BranchOrigin: &SideQuestionOrigin{
+			ParentCascadeID: parentID,
+			ForkStepIndex:   2,
+			IsSideQuestion:  true,
+		},
+	}, false)
+
+	// Stage local files for sideID and promotedID to verify only sideID is cleaned on parent delete.
+	agConvDir := filepath.Join(home, ".gemini", "antigravity", "conversations")
+	if err := os.MkdirAll(agConvDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sideDB := filepath.Join(agConvDir, sideID+".db")
+	promotedDB := filepath.Join(agConvDir, promotedID+".db")
+	if err := os.WriteFile(sideDB, []byte("side"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(promotedDB, []byte("promoted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	failUpstream := true
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{
+				"` + parentID + `":{"status":"CASCADE_RUN_STATUS_IDLE","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","annotations":{"title":"Parent","sideQuestionCascadeIds":["` + sideID + `","` + promotedID + `"]}},
+				"` + sideID + `":{"status":"CASCADE_RUN_STATUS_RUNNING","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","annotations":{"title":"Side 1","sideQuestionCascadeIds":["` + nestedSideID + `"]}},
+				"` + nestedSideID + `":{"status":"CASCADE_RUN_STATUS_IDLE","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","annotations":{"title":"Nested Side 2"}},
+				"` + promotedID + `":{"status":"CASCADE_RUN_STATUS_IDLE","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","annotations":{"title":"Promoted"}}
+			}}`))
+		case strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory"):
+			if failUpstream {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":"boom"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// Warm summary cache so lookupCachedSummaryRaw knows parent annotations.
+	listRec := httptest.NewRecorder()
+	p.ServeHTTP(listRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`)))
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("warm list failed: %d", listRec.Code)
+	}
+
+	// 1. Failed upstream DeleteCascadeTrajectory must NOT tombstone or remove side descendants.
+	failRec := httptest.NewRecorder()
+	p.ServeHTTP(failRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+parentID+`"}`)))
+	if failRec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on failed delete, got %d", failRec.Code)
+	}
+	if IsDeletedCascade(sideID) || IsDeletedCascade(nestedSideID) || !defaultBtwTracker.isSideQuestion(sideID) {
+		t.Fatalf("failed parent delete must not tombstone or untrack descendant side questions")
+	}
+	if _, err := os.Stat(sideDB); err != nil {
+		t.Fatalf("failed parent delete must not remove side local db: %v", err)
+	}
+
+	// 2. Successful upstream DeleteCascadeTrajectory cleans direct + nested side questions,
+	//    while leaving promoted standalone conversations untouched.
+	failUpstream = false
+	okRec := httptest.NewRecorder()
+	p.ServeHTTP(okRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory", strings.NewReader(`{"cascadeId":"`+parentID+`"}`)))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on delete, got %d %s", okRec.Code, okRec.Body.String())
+	}
+	if !IsDeletedCascade(parentID) || !IsDeletedCascade(sideID) || !IsDeletedCascade(nestedSideID) {
+		t.Fatalf("expected parent + direct + nested side questions tombstoned, got parent=%v side=%v nested=%v",
+			IsDeletedCascade(parentID), IsDeletedCascade(sideID), IsDeletedCascade(nestedSideID))
+	}
+	if defaultBtwTracker.isSideQuestion(sideID) || defaultBtwTracker.isSideQuestion(nestedSideID) {
+		t.Fatalf("expected descendant side questions removed from btwTracker")
+	}
+	if _, err := os.Stat(sideDB); !os.IsNotExist(err) {
+		t.Fatalf("expected sideDB removed after parent delete, err=%v", err)
+	}
+	if IsDeletedCascade(promotedID) {
+		t.Fatalf("promoted standalone cascade must NOT be tombstoned when parent is deleted")
+	}
+	if _, err := os.Stat(promotedDB); err != nil {
+		t.Fatalf("promoted standalone cascade local db must remain intact: %v", err)
+	}
+}
+
 func TestMoveProject_AGY242LocalStandaloneSilentNoOp(t *testing.T) {
 	testutil.TempHome(t)
 	const cid = "local-standalone-242"

@@ -62,7 +62,10 @@ extension ConversationListView {
                     copyConversationId(item.id)
                 },
                 onDelete: {
-                    presentRowConfirmation(.delete(item))
+                    let impact = viewModel.deleteCascadeImpact(for: item)
+                    presentRowConfirmation(
+                        .delete(item, sideBranchCount: impact.totalCount, runningSideBranchCount: impact.runningCount)
+                    )
                 }
             ))
         let canDrag = viewModel.canDragReorderConversations && !item.isDraft && peerCount >= 2
