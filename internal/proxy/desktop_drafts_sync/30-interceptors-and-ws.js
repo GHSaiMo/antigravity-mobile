@@ -826,6 +826,9 @@
     if (isProgrammaticHydrating || applyingRemoteStorage) return;
     const sk = getActiveEffectiveScopeKey();
     if (!sk) return;
+    if (pendingResumeDraft && pendingResumeDraft.scopeKey === sk && !pendingResumeDraft.bindApplied) {
+      return;
+    }
     if (isHomeOrProjectScope(sk) && isPendingHomeSubmitActive() && pendingHomeSubmit.fromStartCascade) {
       cancelPushScope(sk);
       return;
