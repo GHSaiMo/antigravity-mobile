@@ -263,6 +263,7 @@ type AutoCompactEvalInput struct {
 	HasQueuedMessages   bool
 	HasActiveBgWork     bool
 	HasActiveError      bool
+	IsLatestTurnCompact bool
 	IsArchived          bool
 	IsChildSubagent     bool
 	IsSideQuestion      bool
@@ -324,6 +325,13 @@ func EvaluateAutoCompactCandidate(cfg AutoCompactConfig, in AutoCompactEvalInput
 	// never re-broadcast stale compaction suggestions for 1-2 week old conversations.
 	if cfg.Mode == AutoCompactModeNotify && !activityAt.IsZero() && now.Sub(activityAt) > AutoCompactNotifyMaxIdleAge {
 		return AutoCompactDecision{SkipReason: "stale_session"}
+	}
+
+	// Never re-compact an already-compacted idle session: either a successful CHECKPOINT
+	// already dropped the active context with no subsequent model turn, or the latest turn
+	// in the trajectory is already a compact-only (/compact or standalone CHECKPOINT) turn.
+	if in.IsLatestTurnCompact || in.ContextMeter.Compacted {
+		return AutoCompactDecision{SkipReason: "already_compacted"}
 	}
 
 	// Minimum new steps since last checkpoint (or session start) to avoid redundant compactions.
@@ -1182,16 +1190,19 @@ func (p *Proxy) CompleteAutoCompactInFlight(cascadeID string, details *Trajector
 	if p == nil || strings.TrimSpace(cascadeID) == "" {
 		return false, false
 	}
+	effectiveMeter := meter
+	if details != nil && details.ContextMeter != nil && details.ContextMeter.UsedTokens > 0 {
+		effectiveMeter = details.ContextMeter
+	} else if details != nil && len(details.Steps) > 0 {
+		effectiveMeter = EnrichContextMeterWithTrajectory(meter, details)
+	}
 	var postTokens int64
 	var postSteps int
 	if details != nil {
 		postSteps = details.TotalSteps
-		if details.ContextMeter != nil {
-			postTokens = details.ContextMeter.UsedTokens
-		}
 	}
-	if meter != nil && meter.UsedTokens > 0 {
-		postTokens = meter.UsedTokens
+	if effectiveMeter != nil && effectiveMeter.UsedTokens > 0 {
+		postTokens = effectiveMeter.UsedTokens
 	}
 	if now.IsZero() {
 		now = time.Now()
@@ -1450,13 +1461,17 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	meter := details.ContextMeter
+	if meter == nil {
+		meter = EnrichContextMeterWithTrajectory(p.FetchContextMeter(cascadeID), details)
+	}
 	var preTokens int64
 	var preCheckpoints int
 	var modelHint string
-	if details.ContextMeter != nil {
-		preTokens = details.ContextMeter.UsedTokens
-		preCheckpoints = details.ContextMeter.CheckpointCount
-		modelHint = details.ContextMeter.ModelName
+	if meter != nil {
+		preTokens = meter.UsedTokens
+		preCheckpoints = meter.CheckpointCount
+		modelHint = meter.ModelName
 	}
 	res, trigErr := p.TriggerAutoCompact(r.Context(), cascadeID, AutoCompactTriggerOpts{
 		Manual:             true,

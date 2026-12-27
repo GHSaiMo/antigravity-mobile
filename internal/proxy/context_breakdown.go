@@ -387,6 +387,22 @@ func applyTrajectoryContextEnrichment(base *ContextMeterItem, steps []Trajectory
 	return applyTrajectoryContextEnrichmentForLang(base, steps, messages, i18n.GetLang())
 }
 
+// EnrichContextMeterWithTrajectory enriches a raw generator-metadata ContextMeterItem with
+// activity timestamps, checkpoint tracking (CheckpointCount / LastCheckpointStep), and the
+// immediate post-compact watermark drop (Compacted / UsedTokens / Percentage) derived from
+// details.Steps without mutating base.
+func EnrichContextMeterWithTrajectory(base *ContextMeterItem, details *TrajectoryDetails) *ContextMeterItem {
+	if details == nil || len(details.Steps) == 0 {
+		return base
+	}
+	enrichedBase := withActivityTimestamps(
+		base,
+		extractLastActivityAt(details.Steps),
+		extractLastModelCallAt(details.Steps),
+	)
+	return applyTrajectoryContextEnrichment(enrichedBase, details.Steps, details.AllMessages)
+}
+
 func applyTrajectoryContextEnrichmentForLang(base *ContextMeterItem, steps []TrajectoryStep, messages []CascadeMessageItem, lang string) *ContextMeterItem {
 	resolvedLang := i18n.ResolveLang(lang)
 	if base == nil && len(steps) == 0 {

@@ -735,3 +735,265 @@ func TestWatcherCompactCleansUpPreExistingZombieLiveActivity(t *testing.T) {
 		t.Fatalf("expected pre-existing Live Activity to be cleanly ended on compact completion, got ends=%v", gotEnds)
 	}
 }
+
+func TestWatcherAutoCompactDoesNotLoopOnCompactedIdleSessionAcrossRestarts(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	prefsPath := filepath.Join(t.TempDir(), "ai_assist_prefs.json")
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", prefsPath)
+
+	type sessionData struct {
+		status  string
+		modTime time.Time
+		steps   []interface{}
+	}
+	baseNow := time.Now().UTC().Add(10 * time.Minute)
+	makeNormalWorkSteps := func(count int) []interface{} {
+		out := make([]interface{}, 0, count)
+		for i := 0; i < count; i++ {
+			if i%2 == 0 {
+				out = append(out, map[string]interface{}{
+					"type":      "CORTEX_STEP_TYPE_USER_INPUT",
+					"status":    "CORTEX_STEP_STATUS_DONE",
+					"userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "Implement Issue 202"}}},
+				})
+			} else {
+				out = append(out, map[string]interface{}{
+					"type":            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+					"status":          "CORTEX_STEP_STATUS_DONE",
+					"plannerResponse": map[string]interface{}{"response": "Implemented and verified clean."},
+				})
+			}
+		}
+		return out
+	}
+
+	compactUserStep := map[string]interface{}{
+		"type":   "CORTEX_STEP_TYPE_USER_INPUT",
+		"status": "CORTEX_STEP_STATUS_DONE",
+		"userInput": map[string]interface{}{
+			"items": []interface{}{
+				map[string]interface{}{"item": map[string]interface{}{"slashCommand": map[string]interface{}{"info": map[string]interface{}{"name": "compact"}}}},
+			},
+		},
+	}
+	cpDoneStep := map[string]interface{}{
+		"type":       "CORTEX_STEP_TYPE_CHECKPOINT",
+		"status":     "CORTEX_STEP_STATUS_DONE",
+		"checkpoint": map[string]interface{}{"sessionSummary": "Issue 202 completed cleanly."},
+	}
+	cpFailedStep := map[string]interface{}{
+		"type":       "CORTEX_STEP_TYPE_CHECKPOINT",
+		"status":     "CORTEX_STEP_STATUS_DONE",
+		"checkpoint": map[string]interface{}{"modelSummarizationFailed": true},
+	}
+
+	var mu sync.Mutex
+	sessions := map[string]*sessionData{
+		"cid-issue-271": {
+			status:  "CASCADE_RUN_STATUS_IDLE",
+			modTime: baseNow,
+			steps:   makeNormalWorkSteps(8),
+		},
+		"cid-failed-compact": {
+			status:  "CASCADE_RUN_STATUS_IDLE",
+			modTime: baseNow,
+			steps:   append(makeNormalWorkSteps(8), compactUserStep, cpFailedStep),
+		},
+	}
+	sendCounts := make(map[string]int)
+	trajFetchCounts := make(map[string]int)
+	var sendCh = make(chan string, 16)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			mu.Lock()
+			summaries := make(map[string]interface{}, len(sessions))
+			for cid, s := range sessions {
+				summaries[cid] = map[string]interface{}{
+					"status":           s.status,
+					"stepCount":        len(s.steps),
+					"summary":          "Session " + cid,
+					"lastModifiedTime": s.modTime.Format(time.RFC3339Nano),
+				}
+			}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": summaries})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			trajFetchCounts[body.CascadeID]++
+			s := sessions[body.CascadeID]
+			st := s.status
+			stepsCopy := append([]interface{}(nil), s.steps...)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status":        st,
+				"numTotalSteps": len(stepsCopy),
+				"trajectory": map[string]interface{}{
+					"trajectoryId": "traj-" + body.CascadeID,
+					"steps":        stepsCopy,
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectoryGeneratorMetadata"):
+			// Mirrors upstream Antigravity: continues reporting the pre-compact 220K token count
+			// on a 1M window until a brand-new real PlannerResponse runs.
+			_, _ = w.Write([]byte(`{"generatorMetadata":[{"chatModel":{"model":"MODEL_PLACEHOLDER_M318","chatStartMetadata":{"contextWindowMetadata":{"maxContextTokens":"1000000"}},"usage":{"inputTokens":"218000","outputTokens":"2000"}}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/GetSlashCommands"):
+			_, _ = w.Write([]byte(`{"commands":[{"title":"Compact","info":{"name":"compact","type":"SLASH_COMMAND_TYPE_SYSTEM","modelFacingText":"COMPACT_SYS"}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			sendCounts[body.CascadeID]++
+			mu.Unlock()
+			select {
+			case sendCh <- body.CascadeID:
+			default:
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	newWatcherPair := func(curTime *time.Time) (*proxy.Proxy, *Watcher) {
+		p := newTestProxyForNotifier(t, srv)
+		n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, &capturePushSender{})
+		w := NewWatcher(p, n)
+		w.nowFunc = func() time.Time { return *curTime }
+		w.autoCompactEvalInterval = 15 * time.Second
+		return p, w
+	}
+
+	curTime := baseNow.Add(-2 * time.Minute)
+	p1, w1 := newWatcherPair(&curTime)
+	w1.scanOnce() // initial sync
+
+	// Enable auto mode (75% / 200K + cold-cache idle pre-compact enabled).
+	patchReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"autoCompactMode":"auto","autoCompactThresholdPercent":75,"autoCompactThresholdTokens":200000,"autoCompactSettleSec":90,"autoCompactIdleEnabled":true,"autoCompactIdleMinutes":15,"autoCompactIdleMinTokens":120000}`))
+	patchRec := httptest.NewRecorder()
+	p1.HandleAIAssistPrefs(patchRec, patchReq)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("patch prefs failed: %d %s", patchRec.Code, patchRec.Body.String())
+	}
+
+	// Phase 1: Advance past settle duration; cid-issue-271 triggers once while cid-failed-compact (already ends in /compact) must NOT trigger.
+	curTime = baseNow.Add(1 * time.Minute)
+	w1.scanOnce() // records idleSince for post-initial-sync tick
+	curTime = baseNow.Add(3 * time.Minute)
+	w1.scanOnce()
+	select {
+	case gotCID := <-sendCh:
+		if gotCID != "cid-issue-271" {
+			t.Fatalf("expected cid-issue-271 to trigger, got %q", gotCID)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for initial auto-compact dispatch on cid-issue-271")
+	}
+
+	// Wait briefly for TriggerAutoCompact commit and simulate upstream RUNNING -> IDLE with /compact + CHECKPOINT.
+	deadline := time.Now().Add(2 * time.Second)
+	for !p1.IsAutoCompactInFlight("cid-issue-271") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	sessions["cid-issue-271"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-issue-271"].modTime = curTime.Add(2 * time.Second)
+	sessions["cid-issue-271"].steps = append(sessions["cid-issue-271"].steps, compactUserStep)
+	mu.Unlock()
+	proxy.ClearTrajectoryCache("cid-issue-271")
+	curTime = curTime.Add(2 * time.Second)
+	w1.scanOnce()
+
+	mu.Lock()
+	sessions["cid-issue-271"].status = "CASCADE_RUN_STATUS_IDLE"
+	sessions["cid-issue-271"].modTime = curTime.Add(3 * time.Second)
+	sessions["cid-issue-271"].steps = append(sessions["cid-issue-271"].steps, cpDoneStep)
+	mu.Unlock()
+	proxy.ClearTrajectoryCache("cid-issue-271")
+	curTime = curTime.Add(3 * time.Second)
+	w1.scanOnce()
+
+	// Phase 2: Post-compact completion must NOT falsely trip the circuit breaker even though raw meter still says 220K.
+	if p1.AutoCompactSessionState("cid-issue-271").CircuitTripped {
+		t.Fatalf("expected successful compaction NOT to falsely trip circuit breaker")
+	}
+
+	// Phase 3: Advance past 15m cooldown and run multiple evaluation passes -> ZERO re-triggers AND zero repeated detail fetches.
+	curTime = curTime.Add(20 * time.Minute)
+	w1.scanOnce() // enriches and caches post-compact meter + latestTurnCompact
+	mu.Lock()
+	fetchesAfterWarm := trajFetchCounts["cid-issue-271"]
+	failedFetchesAfterWarm := trajFetchCounts["cid-failed-compact"]
+	mu.Unlock()
+
+	for i := 0; i < 4; i++ {
+		curTime = curTime.Add(20 * time.Second)
+		w1.scanOnce()
+	}
+	mu.Lock()
+	if trajFetchCounts["cid-issue-271"] != fetchesAfterWarm {
+		t.Fatalf("already-compacted idle session kept refetching trajectory details: before=%d after=%d", fetchesAfterWarm, trajFetchCounts["cid-issue-271"])
+	}
+	if trajFetchCounts["cid-failed-compact"] != failedFetchesAfterWarm {
+		t.Fatalf("failed-compact idle session kept refetching trajectory details: before=%d after=%d", failedFetchesAfterWarm, trajFetchCounts["cid-failed-compact"])
+	}
+	if sendCounts["cid-issue-271"] != 1 || sendCounts["cid-failed-compact"] != 0 {
+		t.Fatalf("unexpected sendCounts before restart: %+v", sendCounts)
+	}
+	mu.Unlock()
+
+	// Phase 4: Simulate two gateway restarts hours later (mirroring Yesterday 09:24 -> Today 19:55 -> Today 22:18),
+	// advancing past both settle (90s) and cold-cache idle (15m) windows.
+	for _, gap := range []time.Duration{24 * time.Hour, 3 * time.Hour} {
+		curTime = curTime.Add(gap)
+		_, wRestart := newWatcherPair(&curTime)
+		wRestart.scanOnce() // initial sync
+		curTime = curTime.Add(20 * time.Second)
+		wRestart.scanOnce() // establishes post-restart idleSince
+		curTime = curTime.Add(2 * time.Minute)
+		wRestart.scanOnce() // past 90s settle
+		curTime = curTime.Add(20 * time.Minute)
+		wRestart.scanOnce() // past 15m cold-cache idle
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	if sendCounts["cid-issue-271"] != 1 {
+		t.Fatalf("already-compacted idle session re-triggered after gateway restarts: sendCounts=%+v", sendCounts)
+	}
+	if sendCounts["cid-failed-compact"] != 0 {
+		t.Fatalf("failed-compact idle session re-triggered after gateway restarts: sendCounts=%+v", sendCounts)
+	}
+	mu.Unlock()
+
+	// Phase 5: Recovery check — once the user adds a substantive new turn (>=6 steps) and context stays >=200K,
+	// Auto-Compact triggers cleanly again.
+	curTime = curTime.Add(5 * time.Minute)
+	_, wAfterWork := newWatcherPair(&curTime)
+	wAfterWork.scanOnce()
+	mu.Lock()
+	sessions["cid-issue-271"].steps = append(sessions["cid-issue-271"].steps, makeNormalWorkSteps(6)...)
+	sessions["cid-issue-271"].modTime = curTime.Add(10 * time.Second)
+	mu.Unlock()
+	proxy.ClearTrajectoryCache("cid-issue-271")
+	curTime = curTime.Add(20 * time.Second)
+	wAfterWork.scanOnce() // observes step progression and starts settle timer
+	curTime = curTime.Add(2 * time.Minute)
+	wAfterWork.scanOnce()
+	select {
+	case gotCID := <-sendCh:
+		if gotCID != "cid-issue-271" {
+			t.Fatalf("expected cid-issue-271 to trigger after new work, got %q", gotCID)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for auto-compact trigger after new user progress")
+	}
+}
