@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
-	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/proxy"
 )
 
@@ -2285,54 +2284,23 @@ func (n *Notifier) OnScheduledPromptError(cascadeID, title, itemID, errorKind, e
 	}
 
 	redacted := n.Redacted()
-	clock := ""
-	if deliverAtMs > 0 {
-		clock = time.UnixMilli(deliverAtMs).Local().Format("15:04")
-	}
 	buildCopy := func(lang string) (string, string) {
 		if redacted {
 			return msgTitleFailedFor(lang), msgRedactedFailedBodyFor(lang)
 		}
-		norm := i18n.ResolveLang(lang)
 		displayTitle := strings.TrimSpace(title)
 		if displayTitle == "" || displayTitle == MsgUntitledSession {
 			displayTitle = msgDefaultTaskFor(lang)
 		}
 		var heading string
 		if errorKind == proxy.ScheduledStatusMissed {
-			switch norm {
-			case i18n.LangZh:
-				heading = "定时发送已错过"
-			case i18n.LangZhHant:
-				heading = "定時發送已錯過"
-			case i18n.LangJa:
-				heading = "予約送信が未実行です"
-			case i18n.LangKo:
-				heading = "예약 전송을 놓쳤습니다"
-			default:
-				heading = "Scheduled Prompt Missed"
-			}
+			heading = msgTitleScheduledMissedFor(lang)
 		} else {
-			switch norm {
-			case i18n.LangZh:
-				heading = "定时发送失败"
-			case i18n.LangZhHant:
-				heading = "定時發送失敗"
-			case i18n.LangJa:
-				heading = "予約送信に失敗しました"
-			case i18n.LangKo:
-				heading = "예약 전송 실패"
-			default:
-				heading = "Scheduled Prompt Failed"
-			}
+			heading = msgTitleScheduledFailedFor(lang)
 		}
-		body := strings.TrimSpace(errorMessage)
+		body := strings.TrimSpace(proxy.FormatScheduledErrorSummary(lang, errorKind, errorCode, errorMessage, deliverAtMs))
 		if body == "" {
-			if clock != "" {
-				body = fmt.Sprintf("%s (%s)", displayTitle, clock)
-			} else {
-				body = displayTitle
-			}
+			body = displayTitle
 		} else if !strings.Contains(body, displayTitle) {
 			body = fmt.Sprintf("%s · %s", displayTitle, body)
 		}

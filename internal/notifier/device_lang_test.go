@@ -684,3 +684,163 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		t.Errorf("en LiveActivity MCP approval LatestAction = %q", stEn.LatestAction)
 	}
 }
+
+func TestOnScheduledPromptError_PerDevice20LocaleRouting(t *testing.T) {
+	prevLang := i18n.GetLang()
+	i18n.SetLang(i18n.LangZh)
+	defer i18n.SetLang(prevLang)
+
+	// 1. All 20 locales must have distinct non-English headings with zero CJK/guillemet leaks.
+	cjkAllowed := map[string]bool{i18n.LangZh: true, i18n.LangZhHant: true, i18n.LangJa: true}
+	enMissed := msgTitleScheduledMissedFor(i18n.LangEn)
+	enFailed := msgTitleScheduledFailedFor(i18n.LangEn)
+	for _, loc := range i18n.AllLocales() {
+		mt := msgTitleScheduledMissedFor(loc)
+		ft := msgTitleScheduledFailedFor(loc)
+		if mt == "" || strings.HasPrefix(mt, "notifier.messages.") {
+			t.Fatalf("loc=%s missed title unresolved: %q", loc, mt)
+		}
+		if ft == "" || strings.HasPrefix(ft, "notifier.messages.") {
+			t.Fatalf("loc=%s failed title unresolved: %q", loc, ft)
+		}
+		if loc != i18n.LangEn && (mt == enMissed || ft == enFailed) {
+			t.Fatalf("loc=%s fell back to English heading: missed=%q failed=%q", loc, mt, ft)
+		}
+		if !cjkAllowed[loc] && (hasHanRune(mt) || hasHanRune(ft)) {
+			t.Fatalf("loc=%s leaked Han rune: missed=%q failed=%q", loc, mt, ft)
+		}
+		if loc == i18n.LangHe && (strings.Contains(mt, "«") || strings.Contains(ft, "«")) {
+			t.Fatalf("he leaked French guillemet: missed=%q failed=%q", mt, ft)
+		}
+	}
+
+	// 2. Multi-device APNs delivery must localize BOTH title and body per recipient device language.
+	var (
+		mu      sync.Mutex
+		byToken = make(map[string]APNsRelayAlertRequest)
+	)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsRelayAlertRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		byToken[req.DeviceToken] = req
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{OK: true, Status: 200})
+	}))
+	defer relay.Close()
+
+	store, _ := NewPushDeviceStore("")
+	devices := []struct {
+		id   string
+		tok  string
+		lang string
+	}{
+		{"dev-de", sampleHexToken("aa01"), "de-DE"},
+		{"dev-fr", sampleHexToken("aa02"), "fr-FR"},
+		{"dev-ar", sampleHexToken("aa03"), "ar-SA"},
+		{"dev-he", sampleHexToken("aa04"), "he-IL"},
+		{"dev-ja", sampleHexToken("aa05"), "ja-JP"},
+		{"dev-en", sampleHexToken("aa06"), "en-US"},
+		{"dev-legacy", sampleHexToken("aa07"), ""},
+	}
+	for _, d := range devices {
+		_ = store.UpsertAlertToken(d.id, "ios", d.tok, "production", nil, nil)
+		if d.lang != "" {
+			_ = store.UpdateLanguage(d.id, d.lang)
+		}
+	}
+
+	apns := NewAPNsRelayClient(relay.URL, store)
+	notif := NewNotifier(config.NotificationConfig{Enabled: false})
+	notif.AttachAPNsClient(apns, true)
+
+	deliverAtMs := time.Date(2026, 12, 27, 14, 1, 0, 0, time.Local).UnixMilli()
+
+	// Case A: Missed scheduled prompt.
+	notif.OnScheduledPromptError("cid-sched-missed", "Nightly Build", "sched-1", proxy.ScheduledStatusMissed, proxy.ScheduledErrCodeMissed, "", deliverAtMs)
+	mu.Lock()
+	missedReqs := make(map[string]APNsRelayAlertRequest, len(byToken))
+	for k, v := range byToken {
+		missedReqs[k] = v
+	}
+	byToken = make(map[string]APNsRelayAlertRequest)
+	mu.Unlock()
+
+	if len(missedReqs) != len(devices) {
+		t.Fatalf("expected %d APNs missed deliveries, got %d", len(devices), len(missedReqs))
+	}
+	for _, tc := range []struct {
+		tok       string
+		wantTitle string
+		wantBody  string
+		forbidHan bool
+	}{
+		{devices[0].tok, "Geplanter Versand verpasst", "Nightly Build · Geplanter Versand verpasst (14:01)", true},
+		{devices[1].tok, "Envoi programmé manqué", "Nightly Build · Envoi programmé manqué (14:01)", true},
+		{devices[2].tok, "فات موعد الإرسال المجدول", "Nightly Build · فات موعد الإرسال المجدول (14:01)", true},
+		{devices[3].tok, "שליחה מתוזמנת הוחמצה", "Nightly Build · שליחה מתוזמנת הוחמצה (14:01)", true},
+		{devices[4].tok, "予約送信が未実行です", "Nightly Build · 予約送信が未実行（14:01 予定）", false},
+		{devices[5].tok, "Scheduled Prompt Missed", "Nightly Build · Missed scheduled prompt (14:01)", true},
+		{devices[6].tok, "定时发送已错过", "Nightly Build · 定时发送已错过（原定 14:01）", false},
+	} {
+		req := missedReqs[tc.tok]
+		if req.Title != tc.wantTitle || req.Body != tc.wantBody {
+			t.Errorf("missed tok=%s got (%q, %q), want (%q, %q)", tc.tok[:6], req.Title, req.Body, tc.wantTitle, tc.wantBody)
+		}
+		if tc.forbidHan && (hasHanRune(req.Title) || hasHanRune(req.Body)) {
+			t.Errorf("missed tok=%s leaked Han rune: (%q, %q)", tc.tok[:6], req.Title, req.Body)
+		}
+	}
+
+	// Case B: Failed scheduled prompt (5h quota limit).
+	notif.OnScheduledPromptError("cid-sched-failed", "Nightly Build", "sched-2", proxy.ScheduledStatusFailed, proxy.ErrCodeUpstreamFiveHourLimit, "quota exceeded", deliverAtMs)
+	mu.Lock()
+	failedReqs := make(map[string]APNsRelayAlertRequest, len(byToken))
+	for k, v := range byToken {
+		failedReqs[k] = v
+	}
+	byToken = make(map[string]APNsRelayAlertRequest)
+	mu.Unlock()
+
+	if req := failedReqs[devices[0].tok]; req.Title != "Geplanter Versand fehlgeschlagen" ||
+		req.Body != "Nightly Build · Geplanter Versand fehlgeschlagen: 5h-Kontingent weiterhin begrenzt" {
+		t.Errorf("de failed got (%q, %q)", req.Title, req.Body)
+	}
+	if req := failedReqs[devices[6].tok]; req.Title != "定时发送失败" ||
+		req.Body != "Nightly Build · 定时发送失败：5h 额度仍未恢复" {
+		t.Errorf("legacy zh failed got (%q, %q)", req.Title, req.Body)
+	}
+
+	// Case C: Custom non-structured error detail preserves detail cleanly without double-prefixing.
+	notif.OnScheduledPromptError("cid-sched-custom", "Nightly Build", "sched-3", proxy.ScheduledStatusFailed, proxy.ErrCodeInvalidAttachments, "missing file.png", deliverAtMs)
+	mu.Lock()
+	customReqs := make(map[string]APNsRelayAlertRequest, len(byToken))
+	for k, v := range byToken {
+		customReqs[k] = v
+	}
+	byToken = make(map[string]APNsRelayAlertRequest)
+	mu.Unlock()
+
+	if req := customReqs[devices[0].tok]; req.Body != "Nightly Build · Geplanter Versand fehlgeschlagen: missing file.png" {
+		t.Errorf("de custom failed body = %q", req.Body)
+	}
+
+	// Case D: Redacted mode must hide session title and error details while still localizing per device.
+	redactNotif := NewNotifier(config.NotificationConfig{Enabled: false, PushRedact: true})
+	redactNotif.AttachAPNsClient(apns, true)
+	redactNotif.OnScheduledPromptError("cid-sched-redact", "Top Secret Repo", "sched-4", proxy.ScheduledStatusFailed, proxy.ErrCodeInvalidAttachments, "secret.env missing", deliverAtMs)
+	mu.Lock()
+	redactReqs := make(map[string]APNsRelayAlertRequest, len(byToken))
+	for k, v := range byToken {
+		redactReqs[k] = v
+	}
+	mu.Unlock()
+
+	if req := redactReqs[devices[0].tok]; strings.Contains(req.Body, "Top Secret Repo") || strings.Contains(req.Body, "secret.env") || req.Title != msgTitleFailedFor(i18n.LangDe) {
+		t.Errorf("de redacted scheduled error leaked or wrong title: (%q, %q)", req.Title, req.Body)
+	}
+}

@@ -96,6 +96,7 @@ type scheduledPromptEntry struct {
 	MissedAtMs         int64                  `json:"missedAtMs,omitempty"`
 	ErrorCode          string                 `json:"errorCode,omitempty"`
 	LastError          string                 `json:"lastError,omitempty"`
+	RawLastError       string                 `json:"rawLastError,omitempty"`
 	TargetModel        string                 `json:"targetModel,omitempty"`
 	TargetModelName    string                 `json:"targetModelName,omitempty"`
 	UILang             string                 `json:"uiLang,omitempty"`
@@ -267,9 +268,21 @@ func sortScheduledEntries(list []scheduledPromptEntry) {
 }
 
 func scheduledEntryToWire(e scheduledPromptEntry) ScheduledPromptItem {
+	return scheduledEntryToWireForLang(e, "")
+}
+
+func scheduledEntryToWireForLang(e scheduledPromptEntry, uiLang string) ScheduledPromptItem {
 	attCount := e.AttachmentCount
 	if attCount == 0 {
 		attCount = len(e.MediaAttachmentIDs) + len(e.FileAttachmentIDs)
+	}
+	lastErr := e.LastError
+	if isScheduledEntryErrorStatus(e.Status) {
+		lang := strings.TrimSpace(uiLang)
+		if lang == "" {
+			lang = e.UILang
+		}
+		lastErr = FormatScheduledErrorSummary(lang, e.Status, e.ErrorCode, e.rawErrorForFormat(), e.DeliverAtMs)
 	}
 	return ScheduledPromptItem{
 		ID:              e.ID,
@@ -283,7 +296,7 @@ func scheduledEntryToWire(e scheduledPromptEntry) ScheduledPromptItem {
 		Status:          e.Status,
 		MissedAtMs:      e.MissedAtMs,
 		ErrorCode:       e.ErrorCode,
-		LastError:       e.LastError,
+		LastError:       lastErr,
 		TargetModel:     e.TargetModel,
 		TargetModelName: e.TargetModelName,
 		Media:           append([]string(nil), e.Media...),
@@ -370,6 +383,12 @@ func ActiveScheduledAttachmentIDs() map[string]struct{} {
 
 // GetScheduledPrompts returns the sorted wire list for cascadeID (or all cascades when empty).
 func (p *Proxy) GetScheduledPrompts(cascadeID string) []ScheduledPromptItem {
+	return p.GetScheduledPromptsForLang(cascadeID, "")
+}
+
+// GetScheduledPromptsForLang returns the sorted wire list for cascadeID (or all cascades when empty),
+// dynamically localizing any missed/failed error summaries into uiLang across all 20 gateway locales.
+func (p *Proxy) GetScheduledPromptsForLang(cascadeID, uiLang string) []ScheduledPromptItem {
 	cid := strings.TrimSpace(cascadeID)
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
@@ -382,7 +401,7 @@ func (p *Proxy) GetScheduledPrompts(cascadeID string) []ScheduledPromptItem {
 			sortScheduledEntries(cp)
 			out = make([]ScheduledPromptItem, 0, len(cp))
 			for _, e := range cp {
-				out = append(out, scheduledEntryToWire(e))
+				out = append(out, scheduledEntryToWireForLang(e, uiLang))
 			}
 		}
 	} else {
@@ -393,7 +412,7 @@ func (p *Proxy) GetScheduledPrompts(cascadeID string) []ScheduledPromptItem {
 		sortScheduledEntries(all)
 		out = make([]ScheduledPromptItem, 0, len(all))
 		for _, e := range all {
-			out = append(out, scheduledEntryToWire(e))
+			out = append(out, scheduledEntryToWireForLang(e, uiLang))
 		}
 	}
 	schedPromptMu.Unlock()
@@ -446,6 +465,7 @@ func (p *Proxy) ScheduledSummarySignature(cascadeID string) uint64 {
 		h.i64(e.DeliverAtMs)
 		h.str(e.ErrorCode)
 		h.str(e.LastError)
+		h.str(e.RawLastError)
 	}
 	schedPromptMu.Unlock()
 	return uint64(h)
@@ -458,118 +478,61 @@ func formatScheduledClockHHMM(ms int64) string {
 	return time.UnixMilli(ms).Local().Format("15:04")
 }
 
-func formatScheduledErrorSummary(lang, status, errorCode, lastError string, deliverAtMs int64) string {
+func isStructuredScheduledError(status, errorCode string) bool {
+	if status == ScheduledStatusMissed {
+		return true
+	}
+	switch errorCode {
+	case ErrCodeUpstreamFiveHourLimit, ErrCodeUpstreamRateLimited,
+		ErrCodeUpstreamAuthExpired, ErrCodeGeminiAPIKeyError,
+		ErrCodeUpstreamContextOverflow, ErrCodePayloadTooLarge,
+		ErrCodeUpstreamUnavailable, ErrCodeUpstreamProxyError:
+		return true
+	default:
+		return false
+	}
+}
+
+func (e scheduledPromptEntry) rawErrorForFormat() string {
+	if raw := strings.TrimSpace(e.RawLastError); raw != "" {
+		return raw
+	}
+	if isStructuredScheduledError(e.Status, e.ErrorCode) {
+		return ""
+	}
+	return strings.TrimSpace(e.LastError)
+}
+
+// FormatScheduledErrorSummary renders a concise, 20-locale error or missed summary for
+// conversation cards, scheduled-prompt lists, and per-device push alerts.
+func FormatScheduledErrorSummary(lang, status, errorCode, lastError string, deliverAtMs int64) string {
 	clock := formatScheduledClockHHMM(deliverAtMs)
 	norm := i18n.ResolveLang(lang)
-	isZH := norm == i18n.LangZh
-	isZHT := norm == i18n.LangZhHant
-	isJA := norm == i18n.LangJa
-	isKO := norm == i18n.LangKo
 
 	if status == ScheduledStatusMissed {
 		if errorCode == ScheduledErrCodeConversationBusy {
-			switch {
-			case isZH:
-				return fmt.Sprintf("定时发送已暂停（原定 %s，对话持续忙碌/待审批）", clock)
-			case isZHT:
-				return fmt.Sprintf("定時發送已暫停（原定 %s，對話持續忙碌/待審批）", clock)
-			case isJA:
-				return fmt.Sprintf("予約送信を一時停止（%s 予定・会話がビジー中）", clock)
-			case isKO:
-				return fmt.Sprintf("예약 전송 일시 중지(%s 예정 · 대화 진행 중)", clock)
-			default:
-				return fmt.Sprintf("Scheduled prompt paused (%s · chat stayed busy/waiting)", clock)
-			}
+			return i18n.CatKVFor(norm, "proxy.scheduled.error.missed_busy", "clock", clock)
 		}
-		switch {
-		case isZH:
-			return fmt.Sprintf("定时发送已错过（原定 %s）", clock)
-		case isZHT:
-			return fmt.Sprintf("定時發送已錯過（原定 %s）", clock)
-		case isJA:
-			return fmt.Sprintf("予約送信が未実行（%s 予定）", clock)
-		case isKO:
-			return fmt.Sprintf("예약 전송 놓침(%s 예정)", clock)
-		default:
-			return fmt.Sprintf("Missed scheduled prompt (%s)", clock)
-		}
+		return i18n.CatKVFor(norm, "proxy.scheduled.error.missed", "clock", clock)
 	}
 
 	switch errorCode {
 	case ErrCodeUpstreamFiveHourLimit, ErrCodeUpstreamRateLimited:
-		switch {
-		case isZH:
-			return "定时发送失败：5h 额度仍未恢复"
-		case isZHT:
-			return "定時發送失敗：5h 額度仍未恢復"
-		case isJA:
-			return "予約送信失敗：5時間枠の上限に達しています"
-		case isKO:
-			return "예약 전송 실패: 5시간 할당량이 아직 초기화되지 않음"
-		default:
-			return "Scheduled send failed: 5h quota still limited"
-		}
+		return i18n.CatFor(norm, "proxy.scheduled.error.five_hour_limit")
 	case ErrCodeUpstreamAuthExpired, ErrCodeGeminiAPIKeyError:
-		switch {
-		case isZH:
-			return "定时发送失败：账号登录或凭据已失效"
-		case isZHT:
-			return "定時發送失敗：帳號登入或憑證已失效"
-		case isJA:
-			return "予約送信失敗：認証の有効期限切れ"
-		case isKO:
-			return "예약 전송 실패: 계정 인증 만료"
-		default:
-			return "Scheduled send failed: authentication expired"
-		}
+		return i18n.CatFor(norm, "proxy.scheduled.error.auth_expired")
 	case ErrCodeUpstreamContextOverflow, ErrCodePayloadTooLarge:
-		switch {
-		case isZH:
-			return "定时发送失败：上下文或附件超限"
-		case isZHT:
-			return "定時發送失敗：上下文或附件超限"
-		case isJA:
-			return "予約送信失敗：コンテキストまたは添付サイズが上限超過"
-		case isKO:
-			return "예약 전송 실패: 컨텍스트 또는 첨부 크기 초과"
-		default:
-			return "Scheduled send failed: context or payload limit exceeded"
-		}
+		return i18n.CatFor(norm, "proxy.scheduled.error.context_overflow")
 	case ErrCodeUpstreamUnavailable, ErrCodeUpstreamProxyError:
-		switch {
-		case isZH:
-			return "定时发送失败：电脑端 Antigravity 未响应"
-		case isZHT:
-			return "定時發送失敗：電腦端 Antigravity 未回應"
-		case isJA:
-			return "予約送信失敗：デスクトップ Antigravity が応答しません"
-		case isKO:
-			return "예약 전송 실패: 데스크톱 Antigravity 응답 없음"
-		default:
-			return "Scheduled send failed: desktop Antigravity unavailable"
-		}
+		return i18n.CatFor(norm, "proxy.scheduled.error.upstream_unavailable")
 	default:
 		if trimmed := strings.TrimSpace(lastError); trimmed != "" {
 			if runes := []rune(trimmed); len(runes) > 64 {
 				trimmed = string(runes[:61]) + "..."
 			}
-			switch {
-			case isZH:
-				return "定时发送失败：" + trimmed
-			case isZHT:
-				return "定時發送失敗：" + trimmed
-			default:
-				return "Scheduled send failed: " + trimmed
-			}
+			return i18n.CatKVFor(norm, "proxy.scheduled.error.failed_detail", "detail", trimmed)
 		}
-		switch {
-		case isZH:
-			return "定时发送失败，请检查后重试"
-		case isZHT:
-			return "定時發送失敗，請檢查後重試"
-		default:
-			return "Scheduled send failed; tap to review"
-		}
+		return i18n.CatFor(norm, "proxy.scheduled.error.failed_generic")
 	}
 }
 
@@ -633,7 +596,7 @@ func (p *Proxy) ApplyScheduledSummaryFields(cascadeID string, s map[string]inter
 		}
 		s["scheduledErrorCount"] = errCount
 		s["scheduledErrorKind"] = primaryErr.Status
-		s["scheduledErrorMessage"] = formatScheduledErrorSummary(lang, primaryErr.Status, primaryErr.ErrorCode, primaryErr.LastError, primaryErr.DeliverAtMs)
+		s["scheduledErrorMessage"] = FormatScheduledErrorSummary(lang, primaryErr.Status, primaryErr.ErrorCode, primaryErr.rawErrorForFormat(), primaryErr.DeliverAtMs)
 	} else {
 		delete(s, "scheduledErrorCount")
 		delete(s, "scheduledErrorKind")
@@ -685,12 +648,13 @@ func (p *Proxy) emitScheduledPromptErrorOnce(entry scheduledPromptEntry) {
 	if title == "" {
 		title = "Multigravity"
 	}
-	msg := formatScheduledErrorSummary(entry.UILang, entry.Status, entry.ErrorCode, entry.LastError, entry.DeliverAtMs)
+	rawErr := entry.rawErrorForFormat()
+	msg := FormatScheduledErrorSummary(entry.UILang, entry.Status, entry.ErrorCode, rawErr, entry.DeliverAtMs)
 	p.BroadcastAlertEvent("error", entry.CascadeID, title, msg)
 
 	if sink := p.NotificationSink(); sink != nil {
 		if schedSink, ok := sink.(ScheduledPromptErrorSink); ok {
-			schedSink.OnScheduledPromptError(entry.CascadeID, title, entry.ID, entry.Status, entry.ErrorCode, msg, entry.DeliverAtMs)
+			schedSink.OnScheduledPromptError(entry.CascadeID, title, entry.ID, entry.Status, entry.ErrorCode, rawErr, entry.DeliverAtMs)
 		}
 	}
 }
@@ -778,7 +742,7 @@ func (p *Proxy) handleListScheduledPrompts(w http.ResponseWriter, r *http.Reques
 	if cid == "" {
 		cid = strings.TrimSpace(r.URL.Query().Get("cascade_id"))
 	}
-	items := p.GetScheduledPrompts(cid)
+	items := p.GetScheduledPromptsForLang(cid, resolveRequestUILang(r))
 	writeJSONStatus(w, http.StatusOK, ScheduledPromptsResponse{
 		Items:          items,
 		GraceWindowSec: int(scheduledPromptGraceWindow / time.Second),
@@ -1102,6 +1066,7 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		e.MissedAtMs = 0
 		e.ErrorCode = ""
 		e.LastError = ""
+		e.RawLastError = ""
 		e.Attempts = 0
 		e.RateLimitAttempts = 0
 		e.NextRetryAtMs = 0
@@ -1222,6 +1187,9 @@ func (p *Proxy) handleSendScheduledPromptNow(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, "scheduled prompt not found", http.StatusNotFound)
 		return
 	}
+	if reqLang := resolveRequestUILang(r); reqLang != "" {
+		entry.UILang = reqLang
+	}
 
 	errCode, errMsg, statusCode := p.dispatchScheduledPromptEntry(r.Context(), entry, true)
 	if errCode == "" {
@@ -1335,7 +1303,8 @@ func (p *Proxy) tickScheduledPrompts() {
 				} else if e.ErrorCode == "" {
 					e.ErrorCode = ScheduledErrCodeMissed
 				}
-				e.LastError = formatScheduledErrorSummary(e.UILang, e.Status, e.ErrorCode, e.LastError, e.DeliverAtMs)
+				e.RawLastError = ""
+				e.LastError = FormatScheduledErrorSummary(e.UILang, e.Status, e.ErrorCode, "", e.DeliverAtMs)
 				toMarkMissed = append(toMarkMissed, *e)
 				changedInCascade = true
 				dirty = true
@@ -1422,7 +1391,8 @@ func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError strin
 		if list[i].ID == itemID {
 			list[i].Status = ScheduledStatusFailed
 			list[i].ErrorCode = errorCode
-			list[i].LastError = formatScheduledErrorSummary(list[i].UILang, ScheduledStatusFailed, errorCode, lastError, list[i].DeliverAtMs)
+			list[i].RawLastError = strings.TrimSpace(lastError)
+			list[i].LastError = FormatScheduledErrorSummary(list[i].UILang, ScheduledStatusFailed, errorCode, lastError, list[i].DeliverAtMs)
 			list[i].UpdatedAtMs = nowMs
 			list[i].NextRetryAtMs = 0
 			updated = list[i]
@@ -1473,12 +1443,13 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 			e.ErrorCode = errorCode
 		}
 		if lastError != "" {
+			e.RawLastError = strings.TrimSpace(lastError)
 			e.LastError = lastError
 		}
 		// If rate-limit retries exhausted or past grace window, settle deterministically into failed/missed.
 		if isRateLimit && e.RateLimitAttempts >= scheduledPromptRateLimitMaxRetries {
 			e.Status = ScheduledStatusFailed
-			e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, lastError, e.DeliverAtMs)
+			e.LastError = FormatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, e.RawLastError, e.DeliverAtMs)
 			e.NextRetryAtMs = 0
 			cp := *e
 			becameError = &cp
@@ -1487,13 +1458,14 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 				e.Status = ScheduledStatusMissed
 				e.MissedAtMs = nowMs
 				e.ErrorCode = ScheduledErrCodeConversationBusy
-				e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusMissed, e.ErrorCode, "", e.DeliverAtMs)
+				e.RawLastError = ""
+				e.LastError = FormatScheduledErrorSummary(e.UILang, ScheduledStatusMissed, e.ErrorCode, "", e.DeliverAtMs)
 			} else {
 				e.Status = ScheduledStatusFailed
 				if e.ErrorCode == "" {
 					e.ErrorCode = ErrCodeUpstreamUnavailable
 				}
-				e.LastError = formatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, lastError, e.DeliverAtMs)
+				e.LastError = FormatScheduledErrorSummary(e.UILang, ScheduledStatusFailed, e.ErrorCode, e.RawLastError, e.DeliverAtMs)
 			}
 			e.NextRetryAtMs = 0
 			cp := *e
@@ -1530,7 +1502,7 @@ func (p *Proxy) dispatchScheduledPromptEntry(parentCtx context.Context, entry sc
 	if port <= 0 || token == "" {
 		if manualSendNow {
 			p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamUnavailable, "desktop Antigravity unavailable")
-			return ErrCodeUpstreamUnavailable, formatScheduledErrorSummary(entry.UILang, ScheduledStatusFailed, ErrCodeUpstreamUnavailable, "", entry.DeliverAtMs), http.StatusServiceUnavailable
+			return ErrCodeUpstreamUnavailable, FormatScheduledErrorSummary(entry.UILang, ScheduledStatusFailed, ErrCodeUpstreamUnavailable, "", entry.DeliverAtMs), http.StatusServiceUnavailable
 		}
 		idx := entry.Attempts
 		if idx >= len(scheduledPromptTransBackoffs) {

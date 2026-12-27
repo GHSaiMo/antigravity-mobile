@@ -94,6 +94,14 @@ func msgTitleFailedFor(lang string) string {
 
 func msgTitleFailed() string { return msgTitleFailedFor("") }
 
+func msgTitleScheduledMissedFor(lang string) string {
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.messages.scheduled_missed_title")
+}
+
+func msgTitleScheduledFailedFor(lang string) string {
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.messages.scheduled_failed_title")
+}
+
 func msgTitleCockpitOfflineFor(lang string) string {
 	return i18n.CatFor(i18n.ResolveLang(lang), "cockpit.scheduler.cockpit_tools_offline")
 }

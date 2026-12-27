@@ -12,7 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/testutil"
 )
 
@@ -379,5 +381,126 @@ func TestScheduledPrompts_RateLimitBoundedRetriesThenFailed(t *testing.T) {
 	}
 	if sink.count() != 1 {
 		t.Fatalf("expected 1 error notification after exhausting retries, got %d", sink.count())
+	}
+}
+
+func TestScheduledPrompts_FormatScheduledErrorSummaryAll20Locales(t *testing.T) {
+	deliverAtMs := time.Date(2026, 12, 27, 14, 1, 0, 0, time.Local).UnixMilli()
+	cases := []struct {
+		name      string
+		status    string
+		errorCode string
+		lastError string
+		wantSub   string
+	}{
+		{"missed_busy", ScheduledStatusMissed, ScheduledErrCodeConversationBusy, "", "14:01"},
+		{"missed", ScheduledStatusMissed, ScheduledErrCodeMissed, "", "14:01"},
+		{"five_hour_limit", ScheduledStatusFailed, ErrCodeUpstreamFiveHourLimit, "", ""},
+		{"auth_expired", ScheduledStatusFailed, ErrCodeUpstreamAuthExpired, "", ""},
+		{"context_overflow", ScheduledStatusFailed, ErrCodeUpstreamContextOverflow, "", ""},
+		{"upstream_unavailable", ScheduledStatusFailed, ErrCodeUpstreamUnavailable, "", ""},
+		{"failed_detail", ScheduledStatusFailed, ErrCodeInvalidAttachments, "attachment missing", "attachment missing"},
+		{"failed_generic", ScheduledStatusFailed, "", "", ""},
+	}
+
+	cjkAllowed := map[string]bool{i18n.LangZh: true, i18n.LangZhHant: true, i18n.LangJa: true}
+	hasHan := func(s string) bool {
+		for _, r := range s {
+			if unicode.Is(unicode.Han, r) {
+				return true
+			}
+		}
+		return false
+	}
+
+	enByCase := make(map[string]string, len(cases))
+	for _, tc := range cases {
+		enByCase[tc.name] = FormatScheduledErrorSummary(i18n.LangEn, tc.status, tc.errorCode, tc.lastError, deliverAtMs)
+	}
+
+	locales := i18n.AllLocales()
+	if len(locales) != 20 {
+		t.Fatalf("expected 20 locales, got %d", len(locales))
+	}
+	for _, loc := range locales {
+		for _, tc := range cases {
+			got := FormatScheduledErrorSummary(loc, tc.status, tc.errorCode, tc.lastError, deliverAtMs)
+			if strings.TrimSpace(got) == "" || strings.Contains(got, "proxy.scheduled.error.") {
+				t.Fatalf("loc=%s case=%s returned unresolved/empty string: %q", loc, tc.name, got)
+			}
+			if strings.Contains(got, "{clock}") || strings.Contains(got, "{detail}") {
+				t.Fatalf("loc=%s case=%s left unexpanded placeholder: %q", loc, tc.name, got)
+			}
+			if tc.wantSub != "" && !strings.Contains(got, tc.wantSub) {
+				t.Fatalf("loc=%s case=%s = %q, want substring %q", loc, tc.name, got, tc.wantSub)
+			}
+			if loc != i18n.LangEn && got == enByCase[tc.name] {
+				t.Fatalf("loc=%s case=%s fell back to English: %q", loc, tc.name, got)
+			}
+			if !cjkAllowed[loc] && hasHan(got) {
+				t.Fatalf("loc=%s case=%s leaked Han character: %q", loc, tc.name, got)
+			}
+			if loc == i18n.LangHe && (strings.Contains(got, "«") || strings.Contains(got, "»")) {
+				t.Fatalf("he case=%s leaked French guillemet: %q", tc.name, got)
+			}
+		}
+	}
+
+	// Verify GET /gateway/scheduled-prompts dynamically localizes errors per request language
+	// without double-prefixing raw custom errors when entry was originally created in another language.
+	p, _ := newScheduledTestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	baseNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local)
+	scheduledPromptNow = func() time.Time { return baseNow }
+	cid := "11111111-2222-3333-4444-555555555559"
+
+	createRaw, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":   cid,
+		"deliverAtMs": baseNow.Add(1 * time.Hour).UnixMilli(),
+		"text":        "Multi-device locale check",
+	})
+	reqCreate := httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(createRaw))
+	reqCreate.Header.Set("X-Mgy-Lang", "zh")
+	recCreate := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("create failed: %d %s", recCreate.Code, recCreate.Body.String())
+	}
+	var created struct {
+		Item ScheduledPromptItem `json:"item"`
+	}
+	_ = json.Unmarshal(recCreate.Body.Bytes(), &created)
+
+	p.failScheduledEntry(cid, created.Item.ID, ErrCodeInvalidAttachments, "missing report.pdf")
+
+	for _, check := range []struct {
+		lang     string
+		wantSub  string
+		forbidZh bool
+	}{
+		{"de", "Geplanter Versand fehlgeschlagen: missing report.pdf", true},
+		{"fr", "Échec de l'envoi programmé : missing report.pdf", true},
+		{"zh", "定时发送失败：missing report.pdf", false},
+	} {
+		reqList := httptest.NewRequest(http.MethodGet, "/gateway/scheduled-prompts?cascadeId="+cid, nil)
+		reqList.Header.Set("X-Mgy-Lang", check.lang)
+		recList := httptest.NewRecorder()
+		p.HandleScheduledPrompts(recList, reqList)
+		if recList.Code != http.StatusOK {
+			t.Fatalf("list(%s) status=%d", check.lang, recList.Code)
+		}
+		var listResp ScheduledPromptsResponse
+		if err := json.Unmarshal(recList.Body.Bytes(), &listResp); err != nil || len(listResp.Items) != 1 {
+			t.Fatalf("list(%s) unexpected resp: %s", check.lang, recList.Body.String())
+		}
+		gotErr := listResp.Items[0].LastError
+		if gotErr != check.wantSub {
+			t.Fatalf("list(%s) lastError = %q, want %q", check.lang, gotErr, check.wantSub)
+		}
+		if check.forbidZh && hasHan(gotErr) {
+			t.Fatalf("list(%s) leaked Chinese prefix into localized error: %q", check.lang, gotErr)
+		}
 	}
 }
