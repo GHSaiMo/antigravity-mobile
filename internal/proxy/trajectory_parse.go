@@ -1217,7 +1217,7 @@ func buildTrajectoryMessagesIncremental(
 			})
 			preventToolMerge = false
 		} else if stepType == "CORTEX_STEP_TYPE_SYSTEM_MESSAGE" {
-			if isSideQuestionBoundaryStep(s) {
+			if isSideQuestionBoundaryStep(s) || isForkNoticeStep(s) {
 				flushTools()
 				insertTurnPlan()
 				pendingFocus = ""
