@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"antigravity-mobile/internal/service"
 )
 
 const (
@@ -104,13 +106,13 @@ func spawnSelfGatewayDirect(selfExe string, gatewayArgs []string, workDir, logPa
 
 func restartWindowsScheduledTaskFromHelper(taskName, selfExe string, gatewayArgs []string, workDir, logPath string) {
 	// 1. Wait up to 10s for Task Scheduler to transition task out of Running (4).
-	state, stErr := windowsTaskCOMGetState(taskName)
+	state, stErr := service.WindowsTaskCOMGetState(taskName)
 	if stErr != nil {
 		appendSelfRestartHelperLog(logPath, fmt.Sprintf("COM GetTask(%s) failed: %v", taskName, stErr))
 	} else {
 		for i := 0; i < 40 && state == winTaskStateRunning; i++ {
 			time.Sleep(250 * time.Millisecond)
-			if next, err := windowsTaskCOMGetState(taskName); err == nil {
+			if next, err := service.WindowsTaskCOMGetState(taskName); err == nil {
 				state = next
 			} else {
 				break
@@ -118,12 +120,12 @@ func restartWindowsScheduledTaskFromHelper(taskName, selfExe string, gatewayArgs
 		}
 		if state == winTaskStateRunning {
 			appendSelfRestartHelperLog(logPath, "Task still Running after old PID exit; calling Stop(0)")
-			if err := windowsTaskCOMStop(taskName); err != nil {
+			if err := service.WindowsTaskCOMStop(taskName); err != nil {
 				_, _ = runHiddenSchtasks(8*time.Second, "/end", "/tn", taskName)
 			}
 			for j := 0; j < 20; j++ {
 				time.Sleep(250 * time.Millisecond)
-				if next, err := windowsTaskCOMGetState(taskName); err == nil && next != winTaskStateRunning {
+				if next, err := service.WindowsTaskCOMGetState(taskName); err == nil && next != winTaskStateRunning {
 					state = next
 					break
 				}
@@ -135,18 +137,18 @@ func restartWindowsScheduledTaskFromHelper(taskName, selfExe string, gatewayArgs
 
 	restarted := false
 	for attempt := 0; attempt < 4 && !restarted; attempt++ {
-		if curState, err := windowsTaskCOMGetState(taskName); err == nil && curState == winTaskStateRunning {
-			if stopErr := windowsTaskCOMStop(taskName); stopErr != nil {
+		if curState, err := service.WindowsTaskCOMGetState(taskName); err == nil && curState == winTaskStateRunning {
+			if stopErr := service.WindowsTaskCOMStop(taskName); stopErr != nil {
 				_, _ = runHiddenSchtasks(8*time.Second, "/end", "/tn", taskName)
 			}
 			time.Sleep(500 * time.Millisecond)
 		}
 
 		// Try COM task.Run($null) first (locale-independent, zero subprocesses).
-		if err := windowsTaskCOMRun(taskName); err == nil {
+		if err := service.WindowsTaskCOMRun(taskName); err == nil {
 			for w := 0; w < 5; w++ {
 				time.Sleep(300 * time.Millisecond)
-				if st, sErr := windowsTaskCOMGetState(taskName); sErr == nil && st == winTaskStateRunning {
+				if st, sErr := service.WindowsTaskCOMGetState(taskName); sErr == nil && st == winTaskStateRunning {
 					appendSelfRestartHelperLog(logPath, fmt.Sprintf("Task restarted via COM (try=%d)", attempt))
 					restarted = true
 					break
@@ -164,14 +166,14 @@ func restartWindowsScheduledTaskFromHelper(taskName, selfExe string, gatewayArgs
 		out, err := runHiddenSchtasks(10*time.Second, "/run", "/tn", taskName)
 		if err == nil {
 			// Verify state via COM when readable; if COM GetTask was denied, trust schtasks rc=0.
-			if _, checkErr := windowsTaskCOMGetState(taskName); checkErr != nil {
+			if _, checkErr := service.WindowsTaskCOMGetState(taskName); checkErr != nil {
 				appendSelfRestartHelperLog(logPath, fmt.Sprintf("Task restarted via schtasks without COM (try=%d)", attempt))
 				restarted = true
 				break
 			}
 			for w := 0; w < 5; w++ {
 				time.Sleep(300 * time.Millisecond)
-				if st, sErr := windowsTaskCOMGetState(taskName); sErr == nil && st == winTaskStateRunning {
+				if st, sErr := service.WindowsTaskCOMGetState(taskName); sErr == nil && st == winTaskStateRunning {
 					appendSelfRestartHelperLog(logPath, fmt.Sprintf("Task restarted via schtasks (try=%d)", attempt))
 					restarted = true
 					break
@@ -239,7 +241,7 @@ func runSelfRestartHelperCmd(args []string) int {
 
 	// Clean up any temporary one-shot task that launched this helper.
 	if once := strings.TrimSpace(cfg.OnceTaskName); once != "" {
-		if err := windowsTaskCOMDelete(once); err != nil {
+		if err := service.WindowsTaskCOMDelete(once); err != nil {
 			_, _ = runHiddenSchtasks(8*time.Second, "/delete", "/tn", once, "/f")
 		}
 	}

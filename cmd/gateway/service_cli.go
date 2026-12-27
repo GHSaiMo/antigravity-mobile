@@ -285,13 +285,20 @@ func executeServiceUninstall(args []string, opts globalCLIOptions, deps serviceU
 	return 0
 }
 
+func serviceActionTimeout(action string) time.Duration {
+	if strings.EqualFold(strings.TrimSpace(action), "restart") {
+		return 35 * time.Second
+	}
+	return 20 * time.Second
+}
+
 func runServiceAction(action string, args []string) {
 	if hasHelpArg(args) {
 		runServiceHelp()
 		return
 	}
 	mgr := newServiceManagerOrExit()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), serviceActionTimeout(action))
 	defer cancel()
 
 	var err error

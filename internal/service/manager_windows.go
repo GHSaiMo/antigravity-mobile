@@ -203,6 +203,8 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			// refuse to add a second HKCU Run entry that would race on login.
 			if _, qErr := m.queryTaskXML(ctx); qErr == nil || errors.Is(qErr, ErrElevationRequired) {
 				return InstallResult{}, fmt.Errorf("%w: existing elevated scheduled task cannot be updated without Administrator rights (%v)", ErrElevationRequired, taskErr)
+			} else if isContextErr(ctx, qErr) {
+				return InstallResult{}, fmt.Errorf("check existing scheduled task failed: %w", qErr)
 			}
 
 			cmdLine, _, cErr := BuildWindowsRunCommandLine(norm, conhostPath)
@@ -254,14 +256,12 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			// to InteractiveToken Session 1) and wait briefly for it to exit so the fresh
 			// session does not collide with IgnoreNew or the listening port.
 			_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-			stopDeadline := time.Now().Add(4 * time.Second)
-			for time.Now().Before(stopDeadline) {
-				if state := m.queryTaskState(ctx); !strings.EqualFold(state, "Running") {
-					break
-				}
-				time.Sleep(250 * time.Millisecond)
+			if err := waitWindowsTaskNotRunning(ctx, windowsStopWaitTimeout, windowsStopPollInterval, m.queryTaskStateDetailed); err != nil {
+				return InstallResult{}, err
 			}
-			time.Sleep(300 * time.Millisecond)
+			if err := sleepWithContext(ctx, windowsRestartPauseDuration); err != nil {
+				return InstallResult{}, err
+			}
 			if err := m.Start(ctx); err != nil {
 				return InstallResult{}, err
 			}
@@ -330,201 +330,153 @@ func (m *windowsManager) grantTaskUserExecuteACL(ctx context.Context, userID str
 	}
 }
 
+func (m *windowsManager) ops() *windowsServiceOps {
+	return &windowsServiceOps{
+		taskName:   m.taskName,
+		configPath: m.ConfigPath(),
+		logPath:    m.logPath,
+		onBackend: func(b string) {
+			m.activeBackend = b
+		},
+		queryTaskXML:        m.queryTaskXML,
+		queryTaskState:      m.queryTaskStateDetailed,
+		runScheduledTask:    m.runScheduledTask,
+		endScheduledTask:    m.endScheduledTask,
+		deleteScheduledTask: m.deleteScheduledTask,
+		hasHKCURun:          m.hasHKCURunFallback,
+		loadUserSpec: func() (WindowsUserServiceSpec, error) {
+			return LoadWindowsUserServiceSpec(m.dataDir)
+		},
+		deleteHKCURun: func() (bool, error) {
+			return deleteHKCURunValue(m.taskName)
+		},
+		removeUserSpec: func() error {
+			return RemoveWindowsUserServiceSpec(m.dataDir)
+		},
+		startDetachedUser: m.startDetachedUserService,
+		stopDetachedUser:  m.stopDetachedUserService,
+		findOtherPID:      findOtherMgyPID,
+	}
+}
+
 func (m *windowsManager) Uninstall(ctx context.Context) (bool, error) {
-	_, taskErr := m.queryTaskXML(ctx)
-	if errors.Is(taskErr, ErrElevationRequired) {
-		return false, fmt.Errorf("%w: existing elevated scheduled task cannot be uninstalled without Administrator rights", ErrElevationRequired)
-	}
-	hasTask := taskErr == nil
-	hasHKCU, _ := m.hasHKCURunFallback()
-	_, specErr := LoadWindowsUserServiceSpec(m.dataDir)
-	hasSpec := specErr == nil
-
-	if !hasTask && !hasHKCU && !hasSpec {
-		return false, nil
-	}
-
-	removedAny := false
-	if hasHKCU || hasSpec {
-		m.activeBackend = windowsBackendHKCURun
-		if !hasTask {
-			_ = m.stopDetachedUserService(ctx)
-		}
-		if deleted, err := deleteHKCURunValue(m.taskName); err != nil {
-			return false, fmt.Errorf("remove HKCU Run entry failed: %w", err)
-		} else if deleted {
-			removedAny = true
-		}
-		if err := RemoveWindowsUserServiceSpec(m.dataDir); err == nil && hasSpec {
-			removedAny = true
-		}
-	}
-
-	if hasTask {
-		m.activeBackend = windowsBackendTaskScheduler
-		_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-		time.Sleep(300 * time.Millisecond)
-
-		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/delete", "/tn", m.taskName, "/f")
-		if err != nil {
-			if !isWindowsElevated() {
-				return removedAny, fmt.Errorf("%w: schtasks /delete failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
-			}
-			return removedAny, fmt.Errorf("schtasks /delete failed: %w (%s)", err, strings.TrimSpace(out))
-		}
-		removedAny = true
-	}
-	return removedAny, nil
+	return m.ops().Uninstall(ctx)
 }
 
 func (m *windowsManager) Start(ctx context.Context) error {
-	if _, err := m.queryTaskXML(ctx); err == nil {
-		m.activeBackend = windowsBackendTaskScheduler
-		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/run", "/tn", m.taskName)
-		if err != nil {
-			if !isWindowsElevated() {
-				return fmt.Errorf("%w: schtasks /run failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
-			}
-			return fmt.Errorf("schtasks /run failed: %w (%s)", err, strings.TrimSpace(out))
-		}
-		return nil
-	} else if errors.Is(err, ErrElevationRequired) {
-		return fmt.Errorf("%w: existing elevated scheduled task cannot be started without Administrator rights", ErrElevationRequired)
-	}
-	if ok, _ := m.hasHKCURunFallback(); ok {
-		m.activeBackend = windowsBackendHKCURun
-		return m.startDetachedUserService(ctx)
-	}
-	return ErrNotInstalled
+	return m.ops().Start(ctx)
 }
 
 func (m *windowsManager) Stop(ctx context.Context) error {
-	if _, err := m.queryTaskXML(ctx); err == nil {
-		m.activeBackend = windowsBackendTaskScheduler
-		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-		if err != nil {
-			// schtasks /end returns non-zero when task is already stopped; verify current state before failing.
-			if state := m.queryTaskState(ctx); state != "" && !strings.EqualFold(state, "Running") {
-				return nil
-			}
-			if !isWindowsElevated() {
-				return fmt.Errorf("%w: schtasks /end failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
-			}
-			return fmt.Errorf("schtasks /end failed: %w (%s)", err, strings.TrimSpace(out))
-		}
-		// Wait briefly for Task Scheduler to terminate the job object cleanly.
-		deadline := time.Now().Add(4 * time.Second)
-		for time.Now().Before(deadline) {
-			if state := m.queryTaskState(ctx); !strings.EqualFold(state, "Running") {
-				break
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-		return nil
-	} else if errors.Is(err, ErrElevationRequired) {
-		return fmt.Errorf("%w: existing elevated scheduled task cannot be stopped without Administrator rights", ErrElevationRequired)
-	}
-	if ok, _ := m.hasHKCURunFallback(); ok {
-		m.activeBackend = windowsBackendHKCURun
-		return m.stopDetachedUserService(ctx)
-	}
-	return ErrNotInstalled
+	return m.ops().Stop(ctx)
 }
 
 func (m *windowsManager) Restart(ctx context.Context) error {
-	_, taskErr := m.queryTaskXML(ctx)
-	if errors.Is(taskErr, ErrElevationRequired) {
-		return fmt.Errorf("%w: existing elevated scheduled task cannot be restarted without Administrator rights", ErrElevationRequired)
-	}
-	hasHKCU, _ := m.hasHKCURunFallback()
-	if taskErr != nil && !hasHKCU {
-		return ErrNotInstalled
-	}
-	if err := m.Stop(ctx); err != nil {
-		return err
-	}
-	time.Sleep(300 * time.Millisecond)
-	return m.Start(ctx)
+	return m.ops().Restart(ctx)
 }
 
 func (m *windowsManager) Status(ctx context.Context) (Status, error) {
-	st := Status{
-		Backend:    windowsBackendTaskScheduler,
-		Name:       m.ServiceName(),
-		ConfigPath: m.ConfigPath(),
-		LogPath:    m.logPath,
-		State:      "not installed",
-	}
+	return m.ops().Status(ctx)
+}
 
-	rawXML, err := m.queryTaskXML(ctx)
-	if errors.Is(err, ErrElevationRequired) {
-		return Status{}, fmt.Errorf("%w: existing elevated scheduled task cannot be inspected without Administrator rights", ErrElevationRequired)
+func (m *windowsManager) runScheduledTask(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("start scheduled task %s: %w", m.taskName, err)
 	}
+	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/run", "/tn", m.taskName)
 	if err == nil {
-		m.activeBackend = windowsBackendTaskScheduler
-		st.Installed = true
-		st.State = "Ready"
-
-		if meta, pErr := ParseWindowsTaskXMLMetadata(rawXML); pErr == nil {
-			st.BinaryPath = meta.Command
-			st.Session0DesktopBlocked = IsWindowsNonHeadlessS4UTask(meta)
-			var parts []string
-			if meta.LogonType != "" {
-				parts = append(parts, meta.LogonType)
-			}
-			if meta.RunLevel != "" {
-				parts = append(parts, meta.RunLevel)
-			}
-			switch {
-			case meta.HasBootTrigger && meta.HasLogonTrigger:
-				parts = append(parts, "Boot+Logon")
-			case meta.HasBootTrigger:
-				parts = append(parts, "Boot")
-			case meta.HasLogonTrigger:
-				parts = append(parts, "Logon")
-			}
-			st.Detail = strings.Join(parts, " · ")
-		}
-
-		if state := m.queryTaskState(ctx); state != "" {
-			st.State = state
-			st.Running = strings.EqualFold(state, "Running")
-		}
-
-		if st.Running {
-			st.PID = findOtherMgyPID(ctx)
-		}
-		return st, nil
+		return nil
 	}
-
-	if ok, cmdLine := m.hasHKCURunFallback(); ok {
-		m.activeBackend = windowsBackendHKCURun
-		st.Backend = windowsBackendHKCURun
-		st.ConfigPath = DefaultWindowsRunRegKey + `\` + m.taskName
-		st.Installed = true
-		st.State = "Ready"
-		st.Detail = "CurrentUser · Zero-Admin · AtLogOn (headless)"
-
-		if spec, sErr := LoadWindowsUserServiceSpec(m.dataDir); sErr == nil {
-			if spec.BinaryPath != "" {
-				st.BinaryPath = spec.BinaryPath
-			}
-			if spec.LogPath != "" {
-				st.LogPath = spec.LogPath
-			}
-		} else if cmdLine != "" {
-			st.BinaryPath = cmdLine
-		}
-
-		if pid := findOtherMgyPID(ctx); pid > 0 {
-			st.Running = true
-			st.PID = pid
-			st.State = "Running"
-		}
-		return st, nil
+	if isContextErr(ctx, err) {
+		return fmt.Errorf("schtasks /run failed: %w (%s)", err, strings.TrimSpace(out))
 	}
+	if IsWindowsTaskAccessDenied(out) {
+		return fmt.Errorf("%w: schtasks /run failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+	}
+	// Fallback to in-process Schedule.Service COM task.Run (zero PowerShell, locale-independent HRESULT).
+	comCtx, comCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer comCancel()
+	comErr := WindowsTaskCOMRunContext(comCtx, m.taskName)
+	if comErr == nil {
+		return nil
+	}
+	if isContextErr(comCtx, comErr) {
+		return fmt.Errorf("start scheduled task %s via COM: %w", m.taskName, comErr)
+	}
+	if classifyWindowsTaskCOMError(comErr) == windowsTaskErrAccessDenied {
+		return fmt.Errorf("%w: Task Scheduler COM Run denied (%v)", ErrElevationRequired, comErr)
+	}
+	return fmt.Errorf("schtasks /run failed: %w (%s); COM Run failed: %v", err, strings.TrimSpace(out), comErr)
+}
 
-	return st, nil
+func (m *windowsManager) endScheduledTask(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("stop scheduled task %s: %w", m.taskName, err)
+	}
+	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
+	if err == nil {
+		return nil
+	}
+	if isContextErr(ctx, err) {
+		return fmt.Errorf("schtasks /end failed: %w (%s)", err, strings.TrimSpace(out))
+	}
+	// schtasks /end returns non-zero when task is already stopped; verify current state via COM first.
+	if state, stErr := m.queryTaskStateDetailed(ctx); stErr == nil && state != "" && !strings.EqualFold(state, "Running") {
+		return nil
+	} else if stErr != nil && isContextErr(ctx, stErr) {
+		return fmt.Errorf("verify scheduled task %s state after /end: %w", m.taskName, stErr)
+	}
+	if IsWindowsTaskAccessDenied(out) {
+		return fmt.Errorf("%w: schtasks /end failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+	}
+	comCtx, comCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer comCancel()
+	comErr := WindowsTaskCOMStopContext(comCtx, m.taskName)
+	if comErr == nil {
+		return nil
+	}
+	if isContextErr(comCtx, comErr) {
+		return fmt.Errorf("stop scheduled task %s via COM: %w", m.taskName, comErr)
+	}
+	if classifyWindowsTaskCOMError(comErr) == windowsTaskErrAccessDenied {
+		return fmt.Errorf("%w: Task Scheduler COM Stop denied (%v)", ErrElevationRequired, comErr)
+	}
+	if state, stErr := m.queryTaskStateDetailed(ctx); stErr == nil && state != "" && !strings.EqualFold(state, "Running") {
+		return nil
+	}
+	return fmt.Errorf("schtasks /end failed: %w (%s); COM Stop failed: %v", err, strings.TrimSpace(out), comErr)
+}
+
+func (m *windowsManager) deleteScheduledTask(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("delete scheduled task %s: %w", m.taskName, err)
+	}
+	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/delete", "/tn", m.taskName, "/f")
+	if err == nil {
+		return nil
+	}
+	if isContextErr(ctx, err) {
+		return fmt.Errorf("schtasks /delete failed: %w (%s)", err, strings.TrimSpace(out))
+	}
+	if IsWindowsTaskAccessDenied(out) {
+		return fmt.Errorf("%w: schtasks /delete failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+	}
+	comCtx, comCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer comCancel()
+	comErr := WindowsTaskCOMDeleteContext(comCtx, m.taskName)
+	if comErr == nil {
+		return nil
+	}
+	if isContextErr(comCtx, comErr) {
+		return fmt.Errorf("delete scheduled task %s via COM: %w", m.taskName, comErr)
+	}
+	switch classifyWindowsTaskCOMError(comErr) {
+	case windowsTaskErrAccessDenied:
+		return fmt.Errorf("%w: Task Scheduler COM DeleteTask denied (%v)", ErrElevationRequired, comErr)
+	case windowsTaskErrNotFound:
+		return nil
+	}
+	return fmt.Errorf("schtasks /delete failed: %w (%s); COM DeleteTask failed: %v", err, strings.TrimSpace(out), comErr)
 }
 
 func (m *windowsManager) hasHKCURunFallback() (bool, string) {
@@ -722,6 +674,9 @@ func deleteHKCURunValue(valueName string) (bool, error) {
 }
 
 func (m *windowsManager) queryTaskXML(ctx context.Context) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("query scheduled task %s: %w", m.taskName, err)
+	}
 	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(cctx, "schtasks.exe", "/query", "/tn", m.taskName, "/xml"))
@@ -729,27 +684,53 @@ func (m *windowsManager) queryTaskXML(ctx context.Context) ([]byte, error) {
 	if err == nil {
 		return out, nil
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && IsWindowsTaskAccessDenied(string(exitErr.Stderr)) {
-		return nil, fmt.Errorf("%w: schtasks /query denied: %s", ErrElevationRequired, strings.TrimSpace(string(exitErr.Stderr)))
+	if cctx.Err() != nil {
+		return nil, fmt.Errorf("query scheduled task %s XML: %w", m.taskName, cctx.Err())
 	}
-	// Fallback COM check: localized Windows error messages may not match English/CJK strings,
-	// while Schedule.Service HRESULT 0x80070005 unambiguously reports ACCESS_DENIED.
-	if !isWindowsElevated() {
-		encoded := EncodePowerShellCommand(BuildWindowsTaskStateCOMScript(m.taskName))
-		if comOut, comErr := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded); comErr == nil {
-			if IsWindowsTaskAccessDenied(comOut) {
-				return nil, fmt.Errorf("%w: Task Scheduler COM reported ACCESS_DENIED", ErrElevationRequired)
-			}
+	var stderr string
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		stderr = strings.TrimSpace(string(exitErr.Stderr))
+		if IsWindowsTaskAccessDenied(stderr) {
+			return nil, fmt.Errorf("%w: schtasks /query denied: %s", ErrElevationRequired, stderr)
 		}
 	}
-	return nil, err
+
+	// Fallback to in-process Schedule.Service COM (zero PowerShell, locale-independent HRESULTs):
+	// unambiguously distinguishes missing task (0x80070002/0x80070003) from ACCESS_DENIED (0x80070005),
+	// and can return the XML directly when schtasks.exe failed or was blocked.
+	comCtx, comCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer comCancel()
+	xmlBytes, comErr := WindowsTaskCOMGetXMLContext(comCtx, m.taskName)
+	if comErr == nil {
+		if len(xmlBytes) > 0 {
+			return xmlBytes, nil
+		}
+		return nil, fmt.Errorf("scheduled task %s exists in COM but returned empty XML (schtasks: %w)", m.taskName, err)
+	}
+	if isContextErr(comCtx, comErr) {
+		return nil, fmt.Errorf("query scheduled task %s via COM: %w", m.taskName, comErr)
+	}
+	switch classifyWindowsTaskCOMError(comErr) {
+	case windowsTaskErrNotFound:
+		return nil, errWindowsTaskNotFound
+	case windowsTaskErrAccessDenied:
+		return nil, fmt.Errorf("%w: Task Scheduler COM reported ACCESS_DENIED (%v)", ErrElevationRequired, comErr)
+	}
+
+	if stderr != "" && IsWindowsTaskNotFound(stderr) {
+		return nil, errWindowsTaskNotFound
+	}
+	if stderr != "" {
+		return nil, fmt.Errorf("schtasks /query failed: %w (%s)", err, stderr)
+	}
+	return nil, fmt.Errorf("schtasks /query failed: %w", err)
 }
 
 // IsWindowsScheduledTaskRunning reports whether the named Windows Task Scheduler task
 // exists and is currently in the Running (TASK_STATE_RUNNING = 4) state.
-// Unlike Manager.Status, it performs a single lightweight Schedule.Service COM lookup
-// without invoking schtasks /xml or enumerating processes.
+// Unlike Manager.Status, it performs a single lightweight in-process Schedule.Service COM
+// lookup (~40ms, zero PowerShell) without invoking schtasks /xml or enumerating processes.
 func IsWindowsScheduledTaskRunning(ctx context.Context, taskName string) bool {
 	name := strings.TrimSpace(taskName)
 	if name == "" {
@@ -758,33 +739,57 @@ func IsWindowsScheduledTaskRunning(ctx context.Context, taskName string) bool {
 	return strings.EqualFold(queryTaskStateByName(ctx, name), "Running")
 }
 
-func (m *windowsManager) queryTaskState(ctx context.Context) string {
-	return queryTaskStateByName(ctx, m.taskName)
+func (m *windowsManager) queryTaskStateDetailed(ctx context.Context) (string, error) {
+	return queryTaskStateDetailed(ctx, m.taskName)
 }
 
 func queryTaskStateByName(ctx context.Context, taskName string) string {
-	name := strings.TrimSpace(taskName)
-	if name == "" {
-		return ""
-	}
-	encoded := EncodePowerShellCommand(BuildWindowsTaskStateCOMScript(name))
-	if out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded); err == nil {
-		if state, _, ok := ParseWindowsTaskStateOutput(out); ok {
-			return state
-		}
-	}
-
-	// Fallback to the ScheduledTasks cmdlet if COM activation fails in an unusual host environment.
-	escaped := escapePowerShellSingleQuoteContent(name)
-	script := fmt.Sprintf("$ProgressPreference = 'SilentlyContinue'; (Get-ScheduledTask -TaskName '%s' -ErrorAction Stop).State.ToString()", escaped)
-	out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", EncodePowerShellCommand(script))
+	state, err := queryTaskStateDetailed(ctx, taskName)
 	if err != nil {
 		return ""
 	}
-	if state, _, ok := ParseWindowsTaskStateOutput(out); ok {
-		return state
+	return state
+}
+
+func queryTaskStateDetailed(ctx context.Context, taskName string) (string, error) {
+	name := strings.TrimSpace(taskName)
+	if name == "" {
+		return "", errWindowsTaskNotFound
 	}
-	return strings.TrimSpace(out)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	comCtx, comCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer comCancel()
+	code, comErr := WindowsTaskCOMGetStateContext(comCtx, name)
+	if comErr == nil {
+		if state, _, ok := FormatWindowsTaskStateCode(code); ok {
+			return state, nil
+		}
+		return "", fmt.Errorf("unexpected Windows task state code %d", code)
+	}
+	if isContextErr(comCtx, comErr) {
+		return "", comErr
+	}
+	switch classifyWindowsTaskCOMError(comErr) {
+	case windowsTaskErrNotFound:
+		return "", errWindowsTaskNotFound
+	case windowsTaskErrAccessDenied:
+		return "", fmt.Errorf("%w: Task Scheduler COM GetTask(%s) denied (%v)", ErrElevationRequired, name, comErr)
+	}
+
+	// Non-PowerShell fallback if COM activation itself failed in an unusual environment:
+	// parse `schtasks.exe /query /tn <name> /fo csv /nh` (zero powershell.exe).
+	out, err := runHiddenStdout(ctx, 5*time.Second, "schtasks.exe", "/query", "/tn", name, "/fo", "csv", "/nh")
+	if err == nil {
+		if state, _, ok := ParseWindowsSchtasksCSVState(out); ok {
+			return state, nil
+		}
+	} else if isContextErr(ctx, err) {
+		return "", err
+	}
+	return "", comErr
 }
 
 func findOtherMgyPID(ctx context.Context) int {
@@ -800,21 +805,16 @@ func findOtherMgyPIDs(ctx context.Context) []int {
 	if pids, err := findOtherMgyPIDsNative(selfPID); err == nil {
 		return pids
 	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil
+	}
 
-	// Fallback to PowerShell CIM query if CreateToolhelp32Snapshot fails.
-	script := fmt.Sprintf("$ProgressPreference = 'SilentlyContinue'; (Get-CimInstance Win32_Process -Filter \"Name='mgy.exe'\" | Where-Object { $_.ProcessId -ne %d } | Select-Object -ExpandProperty ProcessId)", selfPID)
-	out, err := runHiddenStdout(ctx, 5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	// Non-PowerShell fallback if CreateToolhelp32Snapshot fails.
+	out, err := runHiddenStdout(ctx, 5*time.Second, "tasklist.exe", "/fi", "IMAGENAME eq mgy.exe", "/fo", "csv", "/nh")
 	if err != nil {
 		return nil
 	}
-	var pids []int
-	for _, field := range strings.Fields(out) {
-		n, err := strconv.Atoi(strings.TrimSpace(field))
-		if err == nil && n > 0 && n != selfPID {
-			pids = append(pids, n)
-		}
-	}
-	return pids
+	return ParseWindowsTasklistPIDs(out, selfPID)
 }
 
 func findOtherMgyPIDsNative(selfPID int) ([]int, error) {
@@ -845,17 +845,29 @@ func findOtherMgyPIDsNative(selfPID int) ([]int, error) {
 }
 
 func runHiddenCmd(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(cctx, name, args...))
 	out, err := cmd.CombinedOutput()
+	if err != nil && cctx.Err() != nil {
+		return string(out), fmt.Errorf("%s %w: %v", name, cctx.Err(), err)
+	}
 	return string(out), err
 }
 
 func runHiddenStdout(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(cctx, name, args...))
 	out, err := cmd.Output()
+	if err != nil && cctx.Err() != nil {
+		return string(out), fmt.Errorf("%s %w: %v", name, cctx.Err(), err)
+	}
 	return string(out), err
 }
