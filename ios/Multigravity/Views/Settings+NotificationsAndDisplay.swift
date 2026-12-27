@@ -1912,7 +1912,7 @@ struct InputInteractionSettingsView: View {
                 if settings.enableVoiceMode {
                     settingsDisplayToggle(
                         title: "独立语音输入按钮",
-                        subtitle: "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。",
+                        subtitle: "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。",
                         isOn: $settings.enableWeChatHoldToTalk
                     )
                     if settings.enableWeChatHoldToTalk {

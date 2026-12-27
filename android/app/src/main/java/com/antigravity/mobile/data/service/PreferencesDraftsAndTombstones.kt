@@ -924,7 +924,7 @@ internal fun PreferencesManager.clearImpl() {
     _userBubbleStyleFlow.value = "indigo"
     _fontSizeScaleFlow.value = "standard"
     _enableVoiceModeFlow.value = false
-    _enableWeChatHoldToTalkFlow.value = false
+    _enableWeChatHoldToTalkFlow.value = true
     _dictationHoldToTalkAutoSendFlow.value = false
     _wechatVoiceBarActiveFlow.value = false
     _showToolDetailsFlow.value = true

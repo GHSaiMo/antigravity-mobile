@@ -554,7 +554,7 @@ class PreferencesManager internal constructor(
     internal val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
     val enableVoiceModeFlow: StateFlow<Boolean> = _enableVoiceModeFlow.asStateFlow()
 
-    internal val _enableWeChatHoldToTalkFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, false))
+    internal val _enableWeChatHoldToTalkFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, true))
     val enableWeChatHoldToTalkFlow: StateFlow<Boolean> = _enableWeChatHoldToTalkFlow.asStateFlow()
 
     internal val _dictationHoldToTalkAutoSendFlow = MutableStateFlow(prefs.getBoolean(KEY_DICTATION_HOLD_TO_TALK_AUTO_SEND, false))
@@ -1398,7 +1398,7 @@ class PreferencesManager internal constructor(
         }
 
     var enableWeChatHoldToTalk: Boolean
-        get() = prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, false)
+        get() = prefs.getBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, true)
         set(value) {
             prefs.edit().putBoolean(KEY_ENABLE_WECHAT_HOLD_TO_TALK, value).apply()
             _enableWeChatHoldToTalkFlow.value = value

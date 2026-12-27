@@ -168,6 +168,12 @@ class StartupInitializationTest {
         assertFalse(prefs.confirmBeforeStop)
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChipFlow.value)
+        assertFalse(prefs.enableVoiceMode)
+        assertFalse(prefs.enableVoiceModeFlow.value)
+        assertTrue(prefs.enableWeChatHoldToTalk)
+        assertTrue(prefs.enableWeChatHoldToTalkFlow.value)
+        assertFalse(prefs.wechatVoiceBarActive)
+        assertFalse(prefs.wechatVoiceBarActiveFlow.value)
 
         prefs.useFloatingOverviewHub = false
         prefs.groupConversationsByWorkspace = true
@@ -185,6 +191,19 @@ class StartupInitializationTest {
         prefs.weeklyPaceCursorEnabled = false
         prefs.modelPickerQuotaEnabled = false
         prefs.cockpitEmailMasked = true
+        prefs.enableVoiceMode = true
+        prefs.enableWeChatHoldToTalk = false
+        prefs.wechatVoiceBarActive = true
+
+        assertTrue(prefs.enableVoiceModeFlow.value)
+        assertFalse(prefs.enableWeChatHoldToTalkFlow.value)
+        assertTrue(prefs.wechatVoiceBarActiveFlow.value)
+
+        // Explicit opt-out persists across restarts
+        val restartedVoicePrefs = PreferencesManager(fakeCtx)
+        assertTrue(restartedVoicePrefs.enableVoiceMode)
+        assertFalse(restartedVoicePrefs.enableWeChatHoldToTalk)
+        assertTrue(restartedVoicePrefs.wechatVoiceBarActive)
 
         assertFalse(prefs.useFloatingOverviewHubFlow.value)
         assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
@@ -209,6 +228,12 @@ class StartupInitializationTest {
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChip)
         assertFalse(prefs.showInputBarPermissionChipFlow.value)
+        assertFalse(prefs.enableVoiceMode)
+        assertFalse(prefs.enableVoiceModeFlow.value)
+        assertTrue(prefs.enableWeChatHoldToTalk)
+        assertTrue(prefs.enableWeChatHoldToTalkFlow.value)
+        assertFalse(prefs.wechatVoiceBarActive)
+        assertFalse(prefs.wechatVoiceBarActiveFlow.value)
         assertTrue(prefs.showToolDetailsFlow.value)
         assertTrue(prefs.showRunningTasksExpandedFlow.value)
         assertTrue(prefs.showAlwaysContextMeterFlow.value)
@@ -217,6 +242,12 @@ class StartupInitializationTest {
         assertTrue(prefs.weeklyPaceCursorFlow.value)
         assertTrue(prefs.modelPickerQuotaEnabledFlow.value)
         assertFalse(prefs.cockpitEmailMaskedFlow.value)
+        assertFalse(prefs.enableVoiceMode)
+        assertFalse(prefs.enableVoiceModeFlow.value)
+        assertTrue(prefs.enableWeChatHoldToTalk)
+        assertTrue(prefs.enableWeChatHoldToTalkFlow.value)
+        assertFalse(prefs.wechatVoiceBarActive)
+        assertFalse(prefs.wechatVoiceBarActiveFlow.value)
     }
 
     @Test

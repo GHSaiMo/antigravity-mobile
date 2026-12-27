@@ -2953,12 +2953,17 @@ class L10nTest {
             val countdown = state.formattedCountdown(state.receivedAtMs)
             assertEquals("1:01", countdown)
 
-            // RTL directional phrasing checks
+            // RTL directional phrasing checks & brand-neutral voice toggle copy
+            val holdToTalkSubtitle = "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。"
             L10n.setLanguagePreference("ar")
-            assertFalse("ar hold-to-talk hint must not say 'left' (يسار)", "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。".loc.contains("يسار"))
+            assertFalse("ar hold-to-talk hint must not say 'left' (يسار)", holdToTalkSubtitle.loc.contains("يسار"))
             assertFalse("ar floating hub hint must not say 'top-right'", "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。".loc.contains("العلوية اليمنى"))
             L10n.setLanguagePreference("he")
-            assertFalse("he hold-to-talk hint must not say 'left' (משמאל)", "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。".loc.contains("משמאל"))
+            assertFalse("he hold-to-talk hint must not say 'left' (משמאל)", holdToTalkSubtitle.loc.contains("משמאל"))
+            L10n.setLanguagePreference("en")
+            assertFalse("en hold-to-talk hint must not mention WeChat", holdToTalkSubtitle.loc.contains("WeChat", ignoreCase = true))
+            L10n.setLanguagePreference("zh-Hant")
+            assertFalse("zh-Hant hold-to-talk hint must not mention 微信", holdToTalkSubtitle.loc.contains("微信"))
 
             // Malay terminology check (no Pengemaskinian / Runtuhkan)
             L10n.setLanguagePreference("ms")

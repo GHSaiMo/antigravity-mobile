@@ -379,7 +379,7 @@ public struct ChatView: View {
         self.onRequestBack = nil
         self.onStartNewConversationInCurrentWorkspace = nil
         self.shouldAutoFocus = true
-        _initialKeyboardLatch = State(initialValue: !AppSettings.shared.wechatVoiceBarActive)
+        _initialKeyboardLatch = State(initialValue: !(AppSettings.shared.isWeChatHoldToTalkEnabled && AppSettings.shared.wechatVoiceBarActive))
         let initialHUD = ChatScrollHUDState()
         initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
         _hasMountedScrollSession = State(initialValue: true)

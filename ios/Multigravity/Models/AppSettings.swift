@@ -1095,7 +1095,7 @@ public final class AppSettings {
         }
     }
 
-    /// 是否开启渐进式独立语音输入按钮（微信按住说话模式，挂载于「实时语音对话」下方，默认关闭）
+    /// 是否开启独立语音输入按钮（按住说话长条模式，挂载于「实时语音对话」下方，默认开启；严格受父开关 `enableVoiceMode` 约束）
     public var enableWeChatHoldToTalk: Bool {
         didSet {
             UserDefaults.standard.set(enableWeChatHoldToTalk, forKey: enableWeChatHoldToTalkKey)
@@ -2565,7 +2565,11 @@ public final class AppSettings {
         self.activeModel = savedModel
         
         self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
-        self.enableWeChatHoldToTalk = UserDefaults.standard.bool(forKey: enableWeChatHoldToTalkKey)
+        if UserDefaults.standard.object(forKey: enableWeChatHoldToTalkKey) == nil {
+            self.enableWeChatHoldToTalk = true
+        } else {
+            self.enableWeChatHoldToTalk = UserDefaults.standard.bool(forKey: enableWeChatHoldToTalkKey)
+        }
         self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
         self.dictationHoldToTalkAutoSend = UserDefaults.standard.bool(forKey: dictationHoldToTalkAutoSendKey)
         self.wechatVoiceBarActive = UserDefaults.standard.bool(forKey: wechatVoiceBarActiveKey)

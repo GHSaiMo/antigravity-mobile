@@ -1833,7 +1833,12 @@ fun ChatScreen(
     // In tablet split root mode, do not hijack root back to pop the detail pane; instead, restore a
     // collapsed sidebar on Back before falling through to normal Activity back behavior.
     val hasAutoFocusedForSessionState = remember(cascadeId) { mutableStateOf(false) }
-    val initialKeyboardLatchState = remember(cascadeId) { mutableStateOf(effectiveIsNewConversation && initialLaunchAction == null) }
+    val initialKeyboardLatchState = remember(cascadeId) {
+        val suppressForVoiceBar = voicePrefs.enableVoiceMode &&
+            voicePrefs.enableWeChatHoldToTalk &&
+            voicePrefs.wechatVoiceBarActive
+        mutableStateOf(effectiveIsNewConversation && initialLaunchAction == null && !suppressForVoiceBar)
+    }
 
     val effectsHost = ChatScreenEffectsHost(
         cascadeId = cascadeId,

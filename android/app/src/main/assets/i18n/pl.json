@@ -3428,7 +3428,7 @@
   "支持随时插话打断，兼容所有设备": "Pełny dupleks przerywania, zgodny ze wszystkimi urządzeniami",
   "扬声器更清晰，播报时自动防回声；蓝牙耳机自动回退": "Wyraźniejszy głośnik z bramką echa; zestawy Bluetooth automatycznie wracają do trybu rozmowy",
   "独立语音输入按钮": "Osobny przycisk dyktowania",
-  "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。": "Pokazuje przycisk głosowy po lewej stronie pola wpisywania do natychmiastowego mówienia po przytrzymaniu; w trybie klawiatury ukrywa dublujące się przyciski mikrofonu.",
+  "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。": "Pokazuje przycisk głosowy po lewej stronie pola wpisywania do natychmiastowego mówienia po przytrzymaniu i zapamiętuje ostatni tryb głosowy lub klawiatury; w trybie klawiatury ukrywa dublujące się przyciski mikrofonu.",
   "松手后直接发送": "Wyślij od razu po puszczeniu",
   "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。": "Domyślnie wyłączone: rozpoznany tekst trafia do pola do sprawdzenia. Po włączeniu wiadomość wysyła się automatycznie po puszczeniu.",
   "切换为键盘输入": "Przełącz na klawiaturę",

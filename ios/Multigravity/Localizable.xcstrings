@@ -149966,126 +149966,126 @@
         }
       }
     },
-    "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。": {
+    "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。"
+            "value": "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在輸入框左側顯示微信式語音切換鍵，切換後按住長條零延遲說話；鍵盤態自動隱藏框內重疊語音入口。"
+            "value": "在輸入框左側顯示語音切換鍵，切換後按住長條零延遲說話，並記住上次的語音/鍵盤狀態；鍵盤態自動隱藏框內重疊語音入口。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show a WeChat-style voice toggle on the left of the composer for instant hold-to-talk. While typing, overlapping in-box mic controls are hidden."
+            "value": "Show a dedicated voice toggle on the left of the composer for instant hold-to-talk, remembering your last voice or keyboard mode. Overlapping in-box mic controls are hidden while typing."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "入力欄の左側に音声切替ボタンを表示し、長押しで即座に話せます。キーボード入力時は入力欄内の重複する音声ボタンを自動で非表示にします。"
+            "value": "入力欄の左側に音声切替ボタンを表示し、長押しで即座に話せます。前回の音声・キーボード状態を記憶し、キーボード入力時は欄内の重複する音声ボタンを自動で非表示にします。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yazma çubuğunun solunda anında bas-konuş için ayrı bir ses geçiş düğmesi gösterir; klavye modunda kutu içindeki çakışan ses girişlerini gizler."
+            "value": "Yazma çubuğunun solunda anında bas-konuş için ayrı bir ses geçiş düğmesi gösterir ve son ses/klavye modunu hatırlar; klavye modunda kutu içindeki çakışan ses girişlerini gizler."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị nút chuyển giọng nói ở bên trái ô nhập để nhấn giữ nói tức thì; tự động ẩn nút micro trùng lặp trong ô khi ở chế độ bàn phím."
+            "value": "Hiển thị nút chuyển giọng nói ở bên trái ô nhập để nhấn giữ nói tức thì và ghi nhớ trạng thái giọng nói hoặc bàn phím gần nhất; tự động ẩn nút micro trùng lặp trong ô khi ở chế độ bàn phím."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "입력창 왼쪽에 음성 전환 버튼을 표시해 길게 눌러 바로 말할 수 있습니다. 키보드 모드에서는 입력창 내부의 중복 음성 입력 버튼을 자동으로 숨깁니다."
+            "value": "입력창 왼쪽에 음성 전환 버튼을 표시해 길게 눌러 바로 말할 수 있으며, 마지막 음성/키보드 상태를 기억합니다. 키보드 모드에서는 입력창 내부의 중복 음성 입력 버튼을 자동으로 숨깁니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra um botão de voz à esquerda do campo de texto para segurar e falar sem atraso; oculta os controles de voz sobrepostos no modo teclado."
+            "value": "Mostra um botão de voz à esquerda do campo de texto para segurar e falar sem atraso, lembrando o último modo de voz ou teclado; oculta os controles de voz sobrepostos no modo teclado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показывает кнопку переключения на голосовой ввод слева от поля: удерживайте полосу для мгновенной записи. В режиме клавиатуры дублирующие кнопки микрофона скрываются."
+            "value": "Показывает кнопку переключения на голосовой ввод слева от поля: удерживайте полосу для мгновенной записи, а последний режим голоса или клавиатуры запоминается. В режиме клавиатуры дублирующие кнопки микрофона скрываются."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra un botón de voz a la izquierda del campo para mantener pulsado y hablar al instante; oculta los botones de voz duplicados en modo teclado."
+            "value": "Muestra un botón de voz a la izquierda del campo para mantener pulsado y hablar al instante, recordando el último modo de voz o teclado; oculta los botones de voz duplicados en modo teclado."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt links neben dem Eingabefeld eine Sprachumschalt-Taste für direktes Gedrückthalten zum Sprechen; im Tastaturmodus werden doppelte Mikrofon-Buttons ausgeblendet."
+            "value": "Zeigt links neben dem Eingabefeld eine Sprachumschalt-Taste für direktes Gedrückthalten zum Sprechen und merkt sich den letzten Sprach- oder Tastaturmodus; im Tastaturmodus werden doppelte Mikrofon-Buttons ausgeblendet."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche un bouton vocal à gauche du champ pour maintenir et parler sans délai ; masque les boutons micro en double en mode clavier."
+            "value": "Affiche un bouton vocal à gauche du champ pour maintenir et parler sans délai, en mémorisant le dernier mode vocal ou clavier ; masque les boutons micro en double en mode clavier."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tampilkan tombol alih suara di kiri kolom ketik untuk tahan-bicara tanpa jeda; sembunyikan tombol mikrofon duplikat saat mode papan ketik."
+            "value": "Tampilkan tombol alih suara di kiri kolom ketik untuk tahan-bicara tanpa jeda dan mengingat mode suara atau papan ketik terakhir; sembunyikan tombol mikrofon duplikat saat mode papan ketik."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แสดงปุ่มสลับเสียงด้านซ้ายช่องพิมพ์เพื่อกดค้างพูดได้ทันที โดยซ่อนปุ่มไมค์ที่ซ้ำซ้อนในช่องพิมพ์เมื่ออยู่ในโหมดแป้นพิมพ์"
+            "value": "แสดงปุ่มสลับเสียงด้านซ้ายช่องพิมพ์เพื่อกดค้างพูดได้ทันที พร้อมจำโหมดเสียงหรือแป้นพิมพ์ล่าสุด และซ่อนปุ่มไมค์ที่ซ้ำซ้อนในช่องพิมพ์เมื่ออยู่ในโหมดแป้นพิมพ์"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra un pulsante vocale a sinistra del campo per tenere premuto e parlare all'istante; nasconde i pulsanti microfono duplicati in modalità tastiera."
+            "value": "Mostra un pulsante vocale a sinistra del campo per tenere premuto e parlare all'istante, ricordando l'ultima modalità voce o tastiera; nasconde i pulsanti microfono duplicati in modalità tastiera."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pokazuje przycisk głosowy po lewej stronie pola wpisywania do natychmiastowego mówienia po przytrzymaniu; w trybie klawiatury ukrywa dublujące się przyciski mikrofonu."
+            "value": "Pokazuje przycisk głosowy po lewej stronie pola wpisywania do natychmiastowego mówienia po przytrzymaniu i zapamiętuje ostatni tryb głosowy lub klawiatury; w trybie klawiatury ukrywa dublujące się przyciski mikrofonu."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يعرض زر تبديل صوتي بجانب حقل الإدخال للتحدث الفوري بالضغط المطوّل، ويخفي أزرار الميكروفون المتكررة داخل الحقل في وضع لوحة المفاتيح."
+            "value": "يعرض زر تبديل صوتي بجانب حقل الإدخال للتحدث الفوري بالضغط المطوّل مع تذكّر آخر وضع للصوت أو لوحة المفاتيح، ويخفي أزرار الميكروفون المتكررة داخل الحقل في وضع لوحة المفاتيح."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показує кнопку голосового вводу ліворуч від поля для миттєвого запису при утриманні; у режимі клавіатури приховує дубльовані кнопки мікрофона."
+            "value": "Показує кнопку голосового вводу ліворуч від поля для миттєвого запису при утриманні та запам'ятовує останній режим голосу або клавіатури; у режимі клавіатури приховує дубльовані кнопки мікрофона."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מציג כפתור מעבר לקול לצד שדה הקלט לדיבור מיידי בלחיצה ממושכת; במצב מקלדת מסתיר כפתורי מיקרופון כפולים בתוך השדה."
+            "value": "מציג כפתור מעבר לקול לצד שדה הקלט לדיבור מיידי בלחיצה ממושכת ושומר את מצב הקול או המקלדת האחרון; במצב מקלדת מסתיר כפתורי מיקרופון כפולים בתוך השדה."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paparkan butang tukar suara di kiri kotak teks untuk tahan-dan-cakap serta-merta; sembunyikan butang mikrofon bertindih dalam mod papan kekunci."
+            "value": "Paparkan butang tukar suara di kiri kotak teks untuk tahan-dan-cakap serta-merta dan mengingati mod suara atau papan kekunci terakhir; sembunyikan butang mikrofon bertindih dalam mod papan kekunci."
           }
         }
       }
