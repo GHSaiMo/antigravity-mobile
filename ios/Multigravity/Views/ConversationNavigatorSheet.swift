@@ -706,8 +706,7 @@ public struct ConversationNavigatorSheet: View {
             content
                 .onScrollPhaseChange { _, newPhase in
                     if newPhase == .interacting || newPhase == .tracking {
-                        hasUserNavigated = true
-                        cancelPendingScrolls()
+                        markUserScrollInteraction()
                     }
                 }
         } else {
@@ -715,10 +714,18 @@ public struct ConversationNavigatorSheet: View {
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { _ in
-                            hasUserNavigated = true
-                            cancelPendingScrolls()
+                            markUserScrollInteraction()
                         }
                 )
+        }
+    }
+
+    private func markUserScrollInteraction() {
+        if !hasUserNavigated {
+            hasUserNavigated = true
+        }
+        if initialScrollTask != nil || scrollTarget != nil {
+            cancelPendingScrolls()
         }
     }
 
@@ -739,7 +746,6 @@ public struct ConversationNavigatorSheet: View {
         guard !passDelaysMs.isEmpty else { return }
 
         var remaining = passDelaysMs[...]
-        var elapsedMs = 0
         if let first = remaining.first, first <= 0 {
             proxy.scrollTo(anchorId, anchor: anchor)
             remaining = remaining.dropFirst()
@@ -748,6 +754,7 @@ public struct ConversationNavigatorSheet: View {
 
         let deferredDelays = Array(remaining)
         initialScrollTask = Task { @MainActor in
+            var elapsedMs = 0
             for delayMs in deferredDelays {
                 let deltaMs = max(0, delayMs - elapsedMs)
                 if deltaMs > 0 {
@@ -1019,6 +1026,9 @@ public struct ConversationNavigatorSheet: View {
             // 右侧内容卡片
             turnCard(turn: turn, isCurrent: isCurrent)
         }
+        // Prevent eager VStack finite-height redistribution from compressing 2-line prompts
+        // or dumping surplus height into shorter chapters via timelineNode's maxHeight(.infinity).
+        .fixedSize(horizontal: false, vertical: true)
     }
     
     // MARK: - Timeline Node & Track
