@@ -833,10 +833,11 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                 }
                             )
                             val normalizedSessionMode = if (curSessionMode == "default") "strict" else curSessionMode
+                            val showSandbox = uiState.permissionState.showSandboxLabels
                             listOf(
-                                "strict" to "请求审批 (沙箱)".loc,
-                                "auto" to "智能自动 (沙箱)".loc,
-                                "turbo" to "全自动 (无沙箱)".loc
+                                "strict" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("strict", showSandbox = showSandbox),
+                                "auto" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("auto", showSandbox = showSandbox),
+                                "turbo" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("turbo", showSandbox = showSandbox)
                             ).forEach { (mode, label) ->
                                 val selected = hasSessionOverride && normalizedSessionMode == mode
                                 val selectedTint = when (mode) {

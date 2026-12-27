@@ -94,6 +94,7 @@ fun GuestShareControlBar(
     modifier: Modifier = Modifier,
     effectiveGlobalPermissionMode: String = "strict",
     isPermissionOverridden: Boolean = false,
+    showPermissionSandboxLabels: Boolean = true,
     isTurnRunning: Boolean = false,
     onSelectPermissionMode: ((String) -> Unit)? = null
 ) {
@@ -406,9 +407,9 @@ fun GuestShareControlBar(
                                             }
                                         )
                                         listOf(
-                                            "strict" to "请求审批 (沙箱)".loc,
-                                            "auto" to "智能自动 (沙箱)".loc,
-                                            "turbo" to "全自动 (无沙箱)".loc
+                                            "strict" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("strict", showSandbox = showPermissionSandboxLabels),
+                                            "auto" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("auto", showSandbox = showPermissionSandboxLabels),
+                                            "turbo" to com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("turbo", showSandbox = showPermissionSandboxLabels)
                                         ).forEach { (mode, label) ->
                                             val selected = isPermissionOverridden && perm == mode
                                             val selectedTint = when (mode) {

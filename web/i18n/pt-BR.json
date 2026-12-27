@@ -2250,15 +2250,15 @@
     "命令": "Comando",
     "消息发送中": "Enviando mensagem",
     "智能自动 (沙箱)": "Auto inteligente (Sandbox)",
-    "全自动 (无沙箱)": "Automático Total (Sem Sandbox)",
+    "全自动 (无沙箱)": "Turbo (Sem Sandbox)",
     "命令与文件修改前均需确认": "Perguntar antes de executar comandos ou editar arquivos",
     "安全命令自动执行，其余需确认": "Executar comandos seguros automaticamente; confirmar os demais",
     "在终端沙箱保护下自动推进": "Prosseguir automaticamente dentro do sandbox do terminal",
     "关闭终端沙箱并自动放行命令与跨区写入": "Desativar sandbox; executar comandos e gravações externas automaticamente",
     "跟随全局默认 (%s)": "Seguir global (%s)",
     " · 下轮生效": " · Próximo turno",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Ativar Automático Total (Sem Sandbox) permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace em todas as conversas do Desktop. Ativar mesmo assim?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Ativar Automático Total (Sem Sandbox) nesta conversa permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace apenas nesta conversa. Ativar mesmo assim?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Ativar Turbo (Sem Sandbox) permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace em todas as conversas do Desktop. Ativar mesmo assim?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Ativar Turbo (Sem Sandbox) nesta conversa permite que o Agent execute comandos no terminal e acesse arquivos fora do workspace apenas nesta conversa. Ativar mesmo assim?",
     "建议排查步骤": "Verificações sugeridas",
     "链路自检结果": "Resultados do diagnóstico de conexão",
     "一键链路自检": "Diagnosticar conexão",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} envio(s) agendado(s) não foram entregues. Envie agora ou reagende.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Última tentativa falhou: {reason}. Escolha um novo horário para reagendar.",
     "{n} 字": "{n} caracteres",
-    "定时 {time}": "Agend. {time}"
+    "定时 {time}": "Agend. {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Sem Sandbox)",
+    "自动判断并放行常规命令": "Decide automaticamente se executa comandos"
   },
   "rules": [
     [

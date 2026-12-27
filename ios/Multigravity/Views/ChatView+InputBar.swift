@@ -461,6 +461,7 @@ extension ChatView {
                             compactLabel: viewModel.conversationPermissionCompactLabel,
                             isOverridden: viewModel.isConversationPermissionOverridden,
                             globalMode: viewModel.permissionState.effectiveGlobalMode,
+                            showSandbox: viewModel.permissionState.showSandboxLabels,
                             pickerState: permissionPickerState,
                             onCycleMode: {
                                 markChatToolsPermissionTipSeen()
@@ -952,6 +953,7 @@ extension ChatView {
                                     compactLabel: viewModel.conversationPermissionCompactLabel,
                                     isOverridden: viewModel.isConversationPermissionOverridden,
                                     globalMode: viewModel.permissionState.effectiveGlobalMode,
+                                    showSandbox: viewModel.permissionState.showSandboxLabels,
                                     pickerState: permissionPickerState,
                                     onCycleMode: {
                                         markChatToolsPermissionTipSeen()

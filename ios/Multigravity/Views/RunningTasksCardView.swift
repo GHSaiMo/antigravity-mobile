@@ -745,6 +745,7 @@ public struct ChatActivityFloatingHubView: View {
     public let effectivePermissionMode: String
     public let isPermissionOverridden: Bool
     public let globalPermissionMode: String
+    public let showSandboxLabels: Bool
     public let cachedChangesData: CascadeChangesResponse?
     public let messageCount: Int
     public let canStopSubagents: Bool
@@ -802,6 +803,7 @@ public struct ChatActivityFloatingHubView: View {
         effectivePermissionMode: String = "auto",
         isPermissionOverridden: Bool = false,
         globalPermissionMode: String = "auto",
+        showSandboxLabels: Bool = true,
         cachedChangesData: CascadeChangesResponse? = nil,
         messageCount: Int = 0,
         canStopSubagents: Bool = true,
@@ -840,6 +842,7 @@ public struct ChatActivityFloatingHubView: View {
         self.effectivePermissionMode = effectivePermissionMode
         self.isPermissionOverridden = isPermissionOverridden
         self.globalPermissionMode = globalPermissionMode
+        self.showSandboxLabels = showSandboxLabels
         self.cachedChangesData = cachedChangesData
         self.messageCount = messageCount
         self.canStopSubagents = canStopSubagents
@@ -1576,17 +1579,26 @@ public struct ChatActivityFloatingHubView: View {
             Button {
                 onSelectPermissionMode("strict")
             } label: {
-                Label("请求审批 (沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "strict") ? "checkmark" : "lock.shield")
+                Label(
+                    PermissionStateResponse.localizedLabel(forMode: "strict", showSandbox: showSandboxLabels),
+                    systemImage: (isPermissionOverridden && normalizedEffectiveMode == "strict") ? "checkmark" : "lock.shield"
+                )
             }
             Button {
                 onSelectPermissionMode("auto")
             } label: {
-                Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "auto") ? "checkmark" : "sparkles")
+                Label(
+                    PermissionStateResponse.localizedLabel(forMode: "auto", showSandbox: showSandboxLabels),
+                    systemImage: (isPermissionOverridden && normalizedEffectiveMode == "auto") ? "checkmark" : "sparkles"
+                )
             }
             Button {
                 onSelectPermissionMode("turbo")
             } label: {
-                Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "turbo") ? "checkmark" : "bolt.shield")
+                Label(
+                    PermissionStateResponse.localizedLabel(forMode: "turbo", showSandbox: showSandboxLabels),
+                    systemImage: (isPermissionOverridden && normalizedEffectiveMode == "turbo") ? "checkmark" : "bolt.shield"
+                )
             }
         } label: {
             HStack(spacing: 4) {

@@ -273,6 +273,7 @@ fun SettingsSheet(
         val saved = permPrefs.getString("cached_permission_preset", "strict") ?: "strict"
         mutableStateOf(com.antigravity.mobile.data.model.PermissionStateResponse.canonicalMode(saved))
     }
+    var permShowSandboxLabels by remember { mutableStateOf(true) }
     var permSyncError by remember { mutableStateOf<String?>(null) }
 
     fun applyGlobalPermissionMode(key: String) {
@@ -283,8 +284,10 @@ fun SettingsSheet(
         sheetScope.launch {
             val res = ApiClient.defaultInstance?.updatePermissionPreset(key)
             if (res != null && res.isSuccess) {
-                val resolved = res.getOrThrow().effectiveGlobalMode
+                val state = res.getOrThrow()
+                val resolved = state.effectiveGlobalMode
                 permMode = resolved
+                permShowSandboxLabels = state.showSandboxLabels
                 permPrefs.edit().putString("cached_permission_preset", resolved).apply()
             } else if (res != null) {
                 permMode = prev
@@ -375,6 +378,7 @@ fun SettingsSheet(
                 ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != taskEpoch) return@onSuccess
                     permMode = it.effectiveGlobalMode
+                    permShowSandboxLabels = it.showSandboxLabels
                     permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
                 }
             }
@@ -867,6 +871,7 @@ fun SettingsSheet(
                                                     sheetScope.launch {
                                                         ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
                                                             permMode = it.effectiveGlobalMode
+                                                            permShowSandboxLabels = it.showSandboxLabels
                                                             permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
                                                         }
                                                     }
@@ -1196,6 +1201,7 @@ fun SettingsSheet(
                                         SettingsSubpage.AGENT_PERMISSIONS -> AgentPermissionsSubpageContent(
                                             prefs = prefs,
                                             globalPermMode = permMode,
+                                            showSandboxLabels = permShowSandboxLabels,
                                             syncError = permSyncError,
                                             onApplyGlobalMode = { applyGlobalPermissionMode(it) }
                                         )

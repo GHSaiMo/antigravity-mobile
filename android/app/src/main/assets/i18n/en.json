@@ -1766,7 +1766,7 @@
   " · 下轮生效": " · Next turn",
   "智能自动": "Smart Auto",
   "智能自动 (沙箱)": "Smart Auto (Sandbox)",
-  "全自动 (无沙箱)": "Full Auto (No Sandbox)",
+  "全自动 (无沙箱)": "Turbo (No Sandbox)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "Agent will automatically run terminal commands and access files outside the workspace in this conversation only.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Configure default desktop permissions, toggle the in-chat permission chip, and inspect MCP tools & skills. Long-press the top-right tools button inside any chat to adjust that conversation's permission.",
   "无效的会话 ID": "Invalid conversation ID",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Smart Auto · Sandbox",
   "全自动 · 无沙箱": "Full Auto · No Sandbox",
   "开启全自动 · 无沙箱？": "Enable Full Auto (No Sandbox)?",
-  "开启全自动 (无沙箱)？": "Enable Full Auto (No Sandbox)?",
+  "开启全自动 (无沙箱)？": "Enable Turbo (No Sandbox)?",
   "实时接管浏览器": "Live Browser Control",
   "宿主浏览器实时画面": "Host Browser Live View",
   "正在连接宿主浏览器画面...": "Connecting to host browser view...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Send now failed: %s",
   "删除定时发送失败: %s": "Failed to delete scheduled prompt: %s",
   "已预约定时发送": "Prompt scheduled",
-  "已更新定时发送": "Scheduled prompt updated"
+  "已更新定时发送": "Scheduled prompt updated",
+  "Turbo 全自动 (无沙箱)": "Turbo (No Sandbox)",
+  "命令与文件修改前均需确认": "Ask before running commands or editing files",
+  "自动判断并放行常规命令": "Automatically decide if commands run"
 }

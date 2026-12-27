@@ -2249,16 +2249,16 @@
     "引用": "Mention",
     "命令": "Commande",
     "消息发送中": "Envoi du message",
-    "智能自动 (沙箱)": "Auto (Bac à sable)",
-    "全自动 (无沙箱)": "Auto complet (Sans bac à sable)",
+    "智能自动 (沙箱)": "Auto intelligent (Bac à sable)",
+    "全自动 (无沙箱)": "Turbo (Sans bac à sable)",
     "命令与文件修改前均需确认": "Demander avant toute commande ou édition de fichier",
     "安全命令自动执行，其余需确认": "Auto-exécuter les commandes sûres ; confirmer le reste",
     "在终端沙箱保护下自动推进": "Avancer automatiquement dans le bac à sable terminal",
     "关闭终端沙箱并自动放行命令与跨区写入": "Désactiver le bac à sable ; auto-exécuter commandes et écritures externes",
     "跟随全局默认 (%s)": "Suivre le global (%s)",
     " · 下轮生效": " · Au prochain tour",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Activer Auto complet (Sans bac à sable) permet à l'agent d'exécuter des commandes terminal et d'accéder aux fichiers hors Workspace dans tous les chats Desktop. Activer quand même ?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Activer Auto complet (Sans bac à sable) pour ce chat permet à l'agent d'exécuter des commandes terminal et d'accéder aux fichiers hors Workspace uniquement dans ce chat. Activer quand même ?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Activer Turbo (Sans bac à sable) permet à l'agent d'exécuter des commandes terminal et d'accéder aux fichiers hors Workspace dans tous les chats Desktop. Activer quand même ?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Activer Turbo (Sans bac à sable) pour ce chat permet à l'agent d'exécuter des commandes terminal et d'accéder aux fichiers hors Workspace uniquement dans ce chat. Activer quand même ?",
     "建议排查步骤": "Vérifications suggérées",
     "链路自检结果": "Résultats du diagnostic de liaison",
     "一键链路自检": "Vérifier la liaison",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} envoi(s) programmé(s) non distribué(s). Envoyez maintenant ou reprogrammez.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Dernière tentative échouée : {reason}. Choisissez une nouvelle heure.",
     "{n} 字": "{n} car.",
-    "定时 {time}": "Prog. {time}"
+    "定时 {time}": "Prog. {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Sans bac à sable)",
+    "自动判断并放行常规命令": "Décide automatiquement d’exécuter les commandes"
   },
   "rules": [
     [

@@ -112,6 +112,7 @@ extension ChatView {
                 effectivePermissionMode: viewModel.effectiveConversationPermissionMode,
                 isPermissionOverridden: viewModel.isConversationPermissionOverridden,
                 globalPermissionMode: viewModel.permissionState.effectiveGlobalMode,
+                showSandboxLabels: viewModel.permissionState.showSandboxLabels,
                 cachedChangesData: viewModel.changesSheet?.data,
                 messageCount: viewModel.messages.count,
                 canStopSubagents: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),

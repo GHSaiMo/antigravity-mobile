@@ -2034,6 +2034,7 @@ internal fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
 internal fun AgentPermissionsSubpageContent(
     prefs: PreferencesManager,
     globalPermMode: String,
+    showSandboxLabels: Boolean = true,
     syncError: String?,
     onApplyGlobalMode: (String) -> Unit
 ) {
@@ -2097,22 +2098,30 @@ internal fun AgentPermissionsSubpageContent(
     val options = listOf(
         PermOpt(
             id = "strict",
-            title = "请求审批 (沙箱)".loc,
-            subtitle = t20Perm("命令与关键写入前请求审批（沙箱保护）", "指令與關鍵寫入前請求審批（沙盒保護）", "Request review before running commands or key edits (sandboxed)", "コマンド実行や主要な編集の前に承認を求める（サンドボックス保護）", "Komut çalıştırmadan veya önemli düzenlemelerden önce onay iste (sanal alan)", "Yêu cầu duyệt trước khi chạy lệnh hoặc chỉnh sửa quan trọng (Sandbox)", "명령 실행 또는 주요 편집 전 승인 요청 (샌드박스)", "Solicitar revisão antes de executar comandos ou edições principais (sandbox)", "Запрашивать проверку перед командами и важными правками (песочница)", "Solicitar revisión antes de ejecutar comandos o cambios clave (sandbox)", "Vor Befehlen oder wichtigen Änderungen Prüfung anfordern (Sandbox)", "Demander une validation avant les commandes ou modifications clés (bac à sable)", "Minta persetujuan sebelum menjalankan perintah atau edit penting (sandbox)", "ขออนุมัติก่อนรันคำสั่งหรือแก้ไขสำคัญ (แซนด์บ็อกซ์)", "Richiedi revisione prima di eseguire comandi o modifiche chiave (sandbox)", "Wymagaj zatwierdzenia przed poleceniami lub kluczowymi zmianami (sandbox)", "طلب مراجعة قبل تشغيل الأوامر أو التعديلات المهمة (Sandbox)", "Запитувати схвалення перед командами й важливими правками (пісочниця)", "בקשת אישור לפני הרצת פקודות או עריכות מפתח (Sandbox)", "Minta semakan sebelum menjalankan perintah atau suntingan penting (kotak pasir)"),
+            title = com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("strict", showSandbox = showSandboxLabels),
+            subtitle = if (showSandboxLabels) {
+                t20Perm("命令与关键写入前请求审批（沙箱保护）", "指令與關鍵寫入前請求審批（沙盒保護）", "Request review before running commands or key edits (sandboxed)", "コマンド実行や主要な編集の前に承認を求める（サンドボックス保護）", "Komut çalıştırmadan veya önemli düzenlemelerden önce onay iste (sanal alan)", "Yêu cầu duyệt trước khi chạy lệnh hoặc chỉnh sửa quan trọng (Sandbox)", "명령 실행 또는 주요 편집 전 승인 요청 (샌드박스)", "Solicitar revisão antes de executar comandos ou edições principais (sandbox)", "Запрашивать проверку перед командами и важными правками (песочница)", "Solicitar revisión antes de ejecutar comandos o cambios clave (sandbox)", "Vor Befehlen oder wichtigen Änderungen Prüfung anfordern (Sandbox)", "Demander une validation avant les commandes ou modifications clés (bac à sable)", "Minta persetujuan sebelum menjalankan perintah atau edit penting (sandbox)", "ขออนุมัติก่อนรันคำสั่งหรือแก้ไขสำคัญ (แซนด์บ็อกซ์)", "Richiedi revisione prima di eseguire comandi o modifiche chiave (sandbox)", "Wymagaj akceptacji przed poleceniami lub kluczowymi zmianami (sandbox)", "طلب مراجعة قبل تشغيل الأوامر أو التعديلات المهمة (معزول)", "Запит перевірки перед командами й важливими правками (пісочниця)", "בקשת אישור לפני הרצת פקודות או עריכות מפתח (ארגז חול)", "Minta semakan sebelum menjalankan perintah atau suntingan penting (kotak pasir)")
+            } else {
+                "命令与文件修改前均需确认".loc
+            },
             icon = Icons.Default.Shield,
             tint = colors.accentBlue
         ),
         PermOpt(
             id = "auto",
-            title = "智能自动 (沙箱)".loc,
-            subtitle = t20Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائيًا داخل Sandbox الطرفية", "Автоматичне виконання всередині пісочниці термінала", "המשך אוטומטי בתוך ה-Sandbox של הטרמינל", "Teruskan secara automatik dalam kotak pasir terminal"),
+            title = com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("auto", showSandbox = showSandboxLabels),
+            subtitle = if (showSandboxLabels) {
+                t20Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائيًا داخل البيئة المعزولة للطرفية", "Автоматичне виконання всередині пісочниці термінала", "המשך אוטומטי בתוך ארגז החול של הטרמינל", "Teruskan secara automatik dalam kotak pasir terminal")
+            } else {
+                "自动判断并放行常规命令".loc
+            },
             icon = Icons.Default.AutoAwesome,
             tint = colors.accentIndigo
         ),
         PermOpt(
             id = "turbo",
-            title = "全自动 (无沙箱)".loc,
-            subtitle = t20Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل Sandbox؛ تشغيل الأوامر والكتابة الخارجية تلقائيًا", "Без пісочниці; автозапуск команд і зовнішній запис", "השבתת Sandbox; הרצה אוטומטית של פקודות וכתיבה חיצונית", "Nyahaktifkan kotak pasir; jalankan perintah & tulisan luaran secara automatik"),
+            title = com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel("turbo", showSandbox = showSandboxLabels),
+            subtitle = t20Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل العزل؛ تشغيل الأوامر والكتابة الخارجية تلقائيًا", "Без пісочниці; автозапуск команд і зовнішній запис", "השבתת ארגז החול; הרצה אוטומטית של פקודות וכתיבה חיצונית", "Nyahaktifkan kotak pasir; jalankan perintah & tulisan luaran secara automatik"),
             icon = Icons.Default.Bolt,
             tint = colors.accentOrange
         )

@@ -126,15 +126,29 @@
       return true;
     },
 
+    showSandboxInPermissionLabels() {
+      for (const st of [this.conversationPermissionState, this.globalPermissionState, this.permissionState]) {
+        if (!st) continue;
+        if (String(st.source || "").trim().toLowerCase() === "cli-settings") {
+          return st.enableTerminalSandbox !== false;
+        }
+        if (typeof st.source === "string" && st.source.trim() !== "") {
+          return true;
+        }
+      }
+      return true;
+    },
+
     permissionModeLabel(mode) {
       const m = this.canonicalPermissionMode(mode);
+      const showSandbox = this.showSandboxInPermissionLabels();
       if (this.isConsolidatedPermissions() && (m === "strict" || m === "default")) {
-        return tr("请求审批 (沙箱)");
+        return showSandbox ? tr("请求审批 (沙箱)") : tr("请求审批");
       }
       switch (m) {
         case "default": return tr("默认沙箱");
-        case "auto": return tr("智能自动 (沙箱)");
-        case "turbo": return tr("全自动 (无沙箱)");
+        case "auto": return showSandbox ? tr("智能自动 (沙箱)") : tr("智能自动");
+        case "turbo": return tr("Turbo 全自动 (无沙箱)");
         default: return tr("严格审批");
       }
     },
@@ -231,6 +245,8 @@
             label: st.globalLabel || this.permissionModeLabel(gMode),
             isUnlocked: gMode !== "strict",
             consolidatedPresets: typeof st.consolidatedPresets === "boolean" ? st.consolidatedPresets : this.isConsolidatedPermissions(),
+            source: st.source || this.globalPermissionState?.source || "",
+            enableTerminalSandbox: typeof st.enableTerminalSandbox === "boolean" ? st.enableTerminalSandbox : this.globalPermissionState?.enableTerminalSandbox,
           };
         }
         this.renderPermissionUI();
@@ -354,6 +370,8 @@
             label: st.globalLabel || this.permissionModeLabel(gMode),
             isUnlocked: gMode !== "strict",
             consolidatedPresets: typeof st.consolidatedPresets === "boolean" ? st.consolidatedPresets : this.isConsolidatedPermissions(),
+            source: st.source || this.globalPermissionState?.source || "",
+            enableTerminalSandbox: typeof st.enableTerminalSandbox === "boolean" ? st.enableTerminalSandbox : this.globalPermissionState?.enableTerminalSandbox,
           };
         }
         this.renderPermissionUI();
@@ -410,6 +428,7 @@
 
       // 2. Settings subpage radio rows + chip toggle (Antigravity 2.39.0: hide legacy default row when consolidated)
       const consolidated = this.isConsolidatedPermissions();
+      const showSandbox = this.showSandboxInPermissionLabels();
       const effectiveGlobal = consolidated && globalMode === "default" ? "strict" : globalMode;
       document.querySelectorAll("#settings-perm-options-list .perm-option-row").forEach((row) => {
         const permId = row.getAttribute("data-global-perm");
@@ -419,8 +438,18 @@
         if (permId === "strict") {
           const lbl = row.querySelector(".cell-label");
           const desc = row.querySelector(".compact-subdesc");
-          if (lbl) lbl.textContent = consolidated ? tr("请求审批 (沙箱)") : tr("严格审批");
-          if (desc) desc.textContent = consolidated ? tr("沙箱内自动运行命令，敏感操作前询问") : tr("命令与文件修改前均需确认");
+          if (lbl) lbl.textContent = consolidated ? (showSandbox ? tr("请求审批 (沙箱)") : tr("请求审批")) : tr("严格审批");
+          if (desc) desc.textContent = (consolidated && showSandbox) ? tr("沙箱内自动运行命令，敏感操作前询问") : tr("命令与文件修改前均需确认");
+        }
+        if (permId === "auto") {
+          const lbl = row.querySelector(".cell-label");
+          const desc = row.querySelector(".compact-subdesc");
+          if (lbl) lbl.textContent = showSandbox ? tr("智能自动 (沙箱)") : tr("智能自动");
+          if (desc) desc.textContent = showSandbox ? tr("在终端沙箱保护下自动推进") : tr("自动判断并放行常规命令");
+        }
+        if (permId === "turbo") {
+          const lbl = row.querySelector(".cell-label");
+          if (lbl) lbl.textContent = tr("Turbo 全自动 (无沙箱)");
         }
         const active = permId === effectiveGlobal;
         row.classList.toggle("active", active);
@@ -477,17 +506,22 @@
       const globalCompact = this.permissionCompactLabel(globalMode);
 
       const consolidated = this.isConsolidatedPermissions();
+      const showSandbox = this.showSandboxInPermissionLabels();
+      const strictTitle = showSandbox ? tr("请求审批 (沙箱)") : tr("请求审批");
+      const strictSub = showSandbox ? tr("沙箱内自动运行命令，敏感操作前询问") : tr("命令与文件修改前均需确认");
+      const autoTitle = showSandbox ? tr("智能自动 (沙箱)") : tr("智能自动");
+      const autoSub = showSandbox ? tr("在终端沙箱保护下自动推进") : tr("自动判断并放行常规命令");
       const presets = consolidated
         ? [
-            { id: "strict", title: tr("请求审批 (沙箱)"), sub: tr("沙箱内自动运行命令，敏感操作前询问") },
-            { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
-            { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
+            { id: "strict", title: strictTitle, sub: strictSub },
+            { id: "auto", title: autoTitle, sub: autoSub },
+            { id: "turbo", title: tr("Turbo 全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
           ]
         : [
             { id: "strict", title: tr("严格审批"), sub: tr("命令与文件修改前均需确认") },
             { id: "default", title: tr("默认沙箱"), sub: tr("安全命令自动执行，其余需确认") },
-            { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
-            { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
+            { id: "auto", title: autoTitle, sub: autoSub },
+            { id: "turbo", title: tr("Turbo 全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
           ];
       const isTurnRunning = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId);
       const runningHint = isTurnRunning ? `<div style="font-size:11px;color:#f59e0b;margin-top:2px;font-weight:500;">${escapeHtml(tr("运行中 · 切换下轮生效"))}</div>` : "";

@@ -1766,7 +1766,7 @@
   " · 下轮生效": " · Lượt sau",
   "智能自动": "Tự động thông minh",
   "智能自动 (沙箱)": "Tự động thông minh (Sandbox)",
-  "全自动 (无沙箱)": "Tự động hoàn toàn (Không sandbox)",
+  "全自动 (无沙箱)": "Turbo (Không sandbox)",
   "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": "Agent sẽ tự động chạy lệnh terminal và truy cập tệp ngoài Workspace chỉ trong cuộc trò chuyện này.",
   "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": "Cấu hình quyền mặc định trên máy tính, bật/tắt thẻ quyền trong khung chat và xem công cụ MCP & kỹ năng. Nhấn giữ nút công cụ ở góc trên bên phải trong cuộc trò chuyện để chỉnh quyền riêng cho phiên đó.",
   "无效的会话 ID": "ID cuộc trò chuyện không hợp lệ",
@@ -2152,7 +2152,7 @@
   "智能自动 · 沙箱": "Tự động thông minh · Sandbox",
   "全自动 · 无沙箱": "Tự động hoàn toàn · Không Sandbox",
   "开启全自动 · 无沙箱？": "Bật Tự động hoàn toàn (Không Sandbox)?",
-  "开启全自动 (无沙箱)？": "Bật Tự động hoàn toàn (Không Sandbox)?",
+  "开启全自动 (无沙箱)？": "Bật Turbo (Không sandbox)?",
   "实时接管浏览器": "Điều khiển trình duyệt trực tiếp",
   "宿主浏览器实时画面": "Màn hình trực tiếp trình duyệt máy chủ",
   "正在连接宿主浏览器画面...": "Đang kết nối trình duyệt máy chủ...",
@@ -3879,5 +3879,8 @@
   "立即发送失败: %s": "Gửi ngay thất bại: %s",
   "删除定时发送失败: %s": "Xóa hẹn giờ gửi thất bại: %s",
   "已预约定时发送": "Đã hẹn giờ gửi",
-  "已更新定时发送": "Đã cập nhật hẹn giờ gửi"
+  "已更新定时发送": "Đã cập nhật hẹn giờ gửi",
+  "Turbo 全自动 (无沙箱)": "Turbo (Không sandbox)",
+  "命令与文件修改前均需确认": "Hỏi trước khi chạy lệnh hoặc sửa tệp",
+  "自动判断并放行常规命令": "Tự động quyết định có chạy lệnh hay không"
 }

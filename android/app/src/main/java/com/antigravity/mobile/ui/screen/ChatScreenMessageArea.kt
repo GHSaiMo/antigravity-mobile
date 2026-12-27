@@ -271,6 +271,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     effectiveGlobalPermissionMode = uiState.permissionState.effectiveGlobalMode,
                     isPermissionOverridden = uiState.isConversationPermissionOverridden,
+                    showPermissionSandboxLabels = uiState.permissionState.showSandboxLabels,
                     isTurnRunning = uiState.isRunning,
                     onSelectPermissionMode = { mode ->
                         haptic.light()
@@ -1788,6 +1789,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                         effectivePermissionMode = uiState.effectiveConversationPermissionMode,
                         isPermissionOverridden = uiState.isConversationPermissionOverridden,
                         globalPermissionMode = uiState.permissionState.effectiveGlobalMode,
+                        showPermissionSandboxLabels = uiState.permissionState.showSandboxLabels,
                         cachedChangesData = uiState.changesSheet?.data,
                         messageCount = uiState.messages.size,
                         canStopSubagents = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SUBAGENTS),

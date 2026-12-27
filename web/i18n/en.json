@@ -2250,15 +2250,15 @@
     "命令": "Command",
     "消息发送中": "Sending message",
     "智能自动 (沙箱)": "Smart Auto (Sandbox)",
-    "全自动 (无沙箱)": "Full Auto (No Sandbox)",
+    "全自动 (无沙箱)": "Turbo (No Sandbox)",
     "命令与文件修改前均需确认": "Ask before running commands or editing files",
     "安全命令自动执行，其余需确认": "Auto-run safe commands; confirm others",
     "在终端沙箱保护下自动推进": "Proceed automatically inside terminal sandbox",
     "关闭终端沙箱并自动放行命令与跨区写入": "Disable sandbox; auto-run commands & external writes",
     "跟随全局默认 (%s)": "Follow Global (%s)",
     " · 下轮生效": " · Next turn",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Enabling Full Auto (No Sandbox) lets the Agent auto-run terminal commands and access files outside the workspace across all Desktop chats. Enable anyway?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Enabling Full Auto (No Sandbox) for this chat lets the Agent run terminal commands and access files outside the workspace in this chat only. Enable anyway?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "Enabling Turbo (No Sandbox) lets the Agent auto-run terminal commands and access files outside the workspace across all Desktop chats. Enable anyway?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Enabling Turbo (No Sandbox) for this chat lets the Agent run terminal commands and access files outside the workspace in this chat only. Enable anyway?",
     "建议排查步骤": "Suggested checks",
     "链路自检结果": "Link diagnostic results",
     "一键链路自检": "Run link check",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} scheduled prompt(s) did not deliver. Send now or reschedule.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Last attempt did not deliver: {reason}. Pick a new time to reschedule.",
     "{n} 字": "{n} chars",
-    "定时 {time}": "Sched {time}"
+    "定时 {time}": "Sched {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (No Sandbox)",
+    "自动判断并放行常规命令": "Automatically decide if commands run"
   },
   "rules": [
     [

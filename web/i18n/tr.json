@@ -2249,16 +2249,16 @@
     "引用": "Bahset",
     "命令": "Komut",
     "消息发送中": "Mesaj gönderiliyor",
-    "智能自动 (沙箱)": "Akıllı Otomatik (Sandbox)",
-    "全自动 (无沙箱)": "Tam Otomatik (Sandbox Yok)",
+    "智能自动 (沙箱)": "Akıllı Otomatik (Sanal Alan)",
+    "全自动 (无沙箱)": "Turbo (Sanal Alan Yok)",
     "命令与文件修改前均需确认": "Komut çalıştırmadan ve dosya düzenlemeden önce sor",
     "安全命令自动执行，其余需确认": "Güvenli komutları otomatik çalıştır; diğerlerini onayla",
     "在终端沙箱保护下自动推进": "Terminal Sandbox koruması içinde otomatik ilerle",
     "关闭终端沙箱并自动放行命令与跨区写入": "Sandbox'ı kapat; komutları ve harici yazmaları otomatik onayla",
-    "跟随全局默认 (%s)": "Geneli İzle (%s)",
+    "跟随全局默认 (%s)": "Genel Ayarı İzle (%s)",
     " · 下轮生效": " · Sonraki tur",
-    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "\"Tam Otomatik (Sandbox Yok)\" etkinleştirildiğinde Agent, tüm Masaüstü sohbetlerinde terminal komutlarını otomatik çalıştırabilir ve çalışma alanı dışındaki dosyalara erişebilir. Yine de etkinleştirilsin mi?",
-    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Bu sohbet için \"Tam Otomatik (Sandbox Yok)\" etkinleştirildiğinde Agent, yalnızca bu sohbette terminal komutlarını otomatik çalıştırabilir ve çalışma alanı dışındaki dosyalara erişebilir. Yine de etkinleştirilsin mi?",
+    "开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？": "\"Turbo (Sanal Alan Yok)\" etkinleştirildiğinde Agent, tüm Masaüstü sohbetlerinde terminal komutlarını otomatik çalıştırabilir ve çalışma alanı dışındaki dosyalara erişebilir. Yine de etkinleştirilsin mi?",
+    "开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？": "Bu sohbet için \"Turbo (Sanal Alan Yok)\" etkinleştirildiğinde Agent, yalnızca bu sohbette terminal komutlarını otomatik çalıştırabilir ve çalışma alanı dışındaki dosyalara erişebilir. Yine de etkinleştirilsin mi?",
     "建议排查步骤": "Önerilen kontroller",
     "链路自检结果": "Bağlantı kontrolü sonuçları",
     "一键链路自检": "Bağlantıyı Kontrol Et",
@@ -3707,7 +3707,9 @@
     "有 {n} 条定时发送未成功送达，可立即发送或编辑改期": "{n} zamanlı gönderim iletilemedi. Hemen gönderin veya yeniden planlayın.",
     "上次未送达：{reason}，选择新时间即可重新预约": "Son deneme iletilemedi: {reason}. Yeniden planlamak için yeni bir saat seçin.",
     "{n} 字": "{n} karakter",
-    "定时 {time}": "Zamanlı {time}"
+    "定时 {time}": "Zamanlı {time}",
+    "Turbo 全自动 (无沙箱)": "Turbo (Sanal Alan Yok)",
+    "自动判断并放行常规命令": "Komutların çalıştırılmasına otomatik karar verir"
   },
   "rules": [
     [
