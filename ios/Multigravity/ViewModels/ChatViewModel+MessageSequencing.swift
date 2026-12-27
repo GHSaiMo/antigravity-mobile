@@ -6,17 +6,20 @@ import SwiftUI
 extension ChatViewModel {
     // MARK: - Message Sequencing and Self-Healing
     
-    /// Extracts a numeric step index from a message (priority: effectiveStepIndex, then ID string prefix).
+    /// Extracts a monotonic numeric step index from a message (priority: effectiveStepIndex, then ID string prefix).
+    /// Deliberately excludes non-monotonic `step_plan` cards (`step-plan-<anchor>`), whose anchor is the turn's
+    /// first `update_steps` step even though the gateway renders the card at the end of the turn.
     func extractStepIndex(from message: ChatMessage) -> Int? {
-        message.effectiveStepIndex ?? extractStepIndex(from: message.id)
+        if message.isStepPlan {
+            return nil
+        }
+        return message.effectiveStepIndex ?? extractStepIndex(from: message.id)
     }
     
-    /// Extracts a numeric step index from a message ID (e.g. "step-12" -> 12, "step-plan-8" -> 8).
+    /// Extracts a monotonic numeric step index from a message ID (e.g. "step-12" -> 12, "workflow-step-8" -> 8).
+    /// Deliberately excludes non-monotonic `step-plan-<anchor>` and positional `tools-<pos>` IDs.
     func extractStepIndex(from id: String) -> Int? {
         if id.hasPrefix("step-"), let val = Int(id.dropFirst(5)) {
-            return val
-        }
-        if id.hasPrefix("step-plan-"), let val = Int(id.dropFirst(10)) {
             return val
         }
         if id.hasPrefix("workflow-step-"), let val = Int(id.dropFirst(14)) {
@@ -42,8 +45,8 @@ extension ChatViewModel {
             case .subagent, .workflow, .answeredQuestion: return .other
             }
         }()
-        let step = extractStepIndex(from: msg) ?? msg.stepPlan?.anchorStepIndex
-        let floorStep = step ?? msg.toolDetails?.compactMap(\.stepIndex).min()
+        let step = (kind == .stepPlan) ? nil : extractStepIndex(from: msg)
+        let floorStep = (kind == .stepPlan) ? nil : (step ?? msg.toolDetails?.compactMap(\.stepIndex).min())
         return ChatMessageMergePolicy.MessageDescriptor(
             id: msg.id,
             stepIndex: step,
@@ -53,27 +56,13 @@ extension ChatViewModel {
         )
     }
     
-    /// Detects and self-heals inversion anomalies (e.g. latest turn appearing before earliest turn).
+    /// Detects and self-heals whole-segment cyclic inversion anomalies (e.g. latest turn placed before earliest turn).
     func sanitizeMessageOrder(_ list: [ChatMessage]) -> [ChatMessage] {
         guard list.count >= 2 else { return list }
         
-        // Find if there is a severe step drop point (e.g. index 10 has step-25 and index 11 has step-0)
-        var dropIndex: Int? = nil
-        var prevStep = -1
-        
-        for (i, msg) in list.enumerated() {
-            if let step = extractStepIndex(from: msg) {
-                if prevStep != -1 && step < prevStep && (prevStep - step) >= 2 {
-                    // Sudden backwards jump in step index detected!
-                    dropIndex = i
-                    break
-                }
-                prevStep = step
-            }
-        }
-        
+        let stepIndices = list.map { extractStepIndex(from: $0) }
         let ordered: [ChatMessage]
-        if let drop = dropIndex {
+        if let drop = ChatMessageMergePolicy.findInversionRotationIndex(stepIndices: stepIndices) {
             // Segment 1 (0..<drop) was placed at top (latest messages)
             // Segment 2 (drop..<count) was appended at bottom (earliest messages)
             let head = Array(list[0..<drop])
@@ -341,7 +330,19 @@ extension ChatViewModel {
             )
             switch resolution {
             case .splice(let keptPrefixCount):
-                base = Array(base[0..<keptPrefixCount]) + incoming
+                // If an active turn's `step-plan-<anchor>` moved forward into `incoming`, drop its
+                // stale earlier copy from `base[0..<keptPrefixCount]` so deduplication preserves the
+                // authoritative newer position & progress in `incoming`.
+                let incomingStepPlanIds = Set(incoming.lazy.filter(\.isStepPlan).map(\.id))
+                let keptPrefix: [ChatMessage]
+                if incomingStepPlanIds.isEmpty {
+                    keptPrefix = Array(base[0..<keptPrefixCount])
+                } else {
+                    keptPrefix = base[0..<keptPrefixCount].filter { msg in
+                        !(msg.isStepPlan && incomingStepPlanIds.contains(msg.id))
+                    }
+                }
+                base = keptPrefix + incoming
             case .prependIncoming:
                 base = incoming + base
             case .replaceWithIncoming(let disjointGapDetected):

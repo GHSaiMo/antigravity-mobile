@@ -150,7 +150,7 @@ extension ChatViewModel {
                 }
             }
         }
-        if healed.count != cached.messages.count {
+        if healed.count != cached.messages.count || healed.map(\.id) != cached.messages.map(\.id) {
             resolvedCacheManager.saveSession(CachedChatSession(
                 cascadeId: cached.cascadeId,
                 status: cached.status,
@@ -338,7 +338,7 @@ extension ChatViewModel {
             self.runningTasks = cached.runningTasks ?? []
             self.historyEpoch = cached.historyEpoch
             self.knownServerMessageIds = Set(healed.map(\.id))
-            if healed.count != cached.messages.count {
+            if healed.count != cached.messages.count || healed.map(\.id) != cached.messages.map(\.id) {
                 self.cacheManager.saveSession(CachedChatSession(
                     cascadeId: cached.cascadeId,
                     status: cached.status,

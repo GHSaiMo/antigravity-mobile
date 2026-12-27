@@ -17,11 +17,84 @@ internal fun ChatViewModel.filterRunningTasks(tasks: List<RunningTaskItem>?): Li
     }
 }
 
-internal fun ChatViewModel.extractStepIndex(id: String): Int? {
+internal fun ChatViewModel.extractStepIndex(id: String): Int? = extractMonotonicStepIndexFromId(id)
+
+internal fun extractMonotonicStepIndexFromId(id: String): Int? {
+    if (id.startsWith("step-plan-")) return null
     if (id.startsWith("step-")) {
         return id.removePrefix("step-").toIntOrNull()
     }
+    if (id.startsWith("workflow-step-")) {
+        return id.removePrefix("workflow-step-").toIntOrNull()
+    }
+    if (id.startsWith("ask-question-")) {
+        return id.removePrefix("ask-question-").toIntOrNull()
+    }
+    if (id.startsWith("mcp-app-step-")) {
+        return id.removePrefix("mcp-app-step-").toIntOrNull()
+    }
     return null
+}
+
+internal fun extractMonotonicStepIndex(msg: GatewayMessageItem): Int? {
+    // End-of-turn step-plan cards keep the turn's first update_steps index as anchorStepIndex
+    // even when rendered after later intermediate agent replies, so they are non-monotonic.
+    if (msg.type.equals("step_plan", ignoreCase = true) || msg.stepPlan != null || msg.id.startsWith("step-plan-")) {
+        return null
+    }
+    return msg.stepIndex ?: extractMonotonicStepIndexFromId(msg.id)
+}
+
+/**
+ * Returns the rotation index `drop` for `tail + head` self-healing ONLY when [stepIndices]
+ * represents a genuine whole-segment cyclic inversion (every monotonic step in `drop..<size`
+ * is monotonically non-decreasing AND strictly earlier than the first monotonic step in `0..<drop`).
+ */
+internal fun findMessageInversionRotationIndex(stepIndices: List<Int?>): Int? {
+    if (stepIndices.size < 2) return null
+
+    var dropIndex: Int? = null
+    var firstHeadStep: Int? = null
+    var prevStep: Int? = null
+
+    for (i in stepIndices.indices) {
+        val step = stepIndices[i] ?: continue
+        if (firstHeadStep == null) {
+            firstHeadStep = step
+        }
+        if (prevStep != null && step < prevStep && (prevStep - step) >= 2) {
+            dropIndex = i
+            break
+        }
+        prevStep = step
+    }
+
+    val drop = dropIndex ?: return null
+    val headMinStep = firstHeadStep ?: return null
+
+    var tailPrevStep: Int? = null
+    var tailMaxStep: Int? = null
+    for (i in drop until stepIndices.size) {
+        val step = stepIndices[i] ?: continue
+        if (tailPrevStep != null && step < tailPrevStep) {
+            return null
+        }
+        tailPrevStep = step
+        tailMaxStep = step
+    }
+
+    val tailMax = tailMaxStep ?: return null
+    return if (tailMax < headMinStep) drop else null
+}
+
+internal fun sanitizeChronologicalMessageOrder(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
+    if (list.size < 2) return list
+    val drop = findMessageInversionRotationIndex(list.map(::extractMonotonicStepIndex))
+    return if (drop != null) {
+        list.subList(drop, list.size) + list.subList(0, drop)
+    } else {
+        list
+    }
 }
 
 internal fun ChatViewModel.isStatusRunning(status: String?): Boolean {
@@ -31,30 +104,7 @@ internal fun ChatViewModel.isStatusRunning(status: String?): Boolean {
 internal fun ChatViewModel.sanitizeMessageOrder(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
     val guarded = filterActiveRevertFloor(list)
     if (guarded.size < 2) return guarded
-
-    var dropIndex: Int? = null
-    var prevStep = -1
-
-    for (i in guarded.indices) {
-        val msg = guarded[i]
-        val step = msg.stepIndex ?: extractStepIndex(msg.id)
-        if (step != null) {
-            if (prevStep != -1 && step < prevStep && (prevStep - step) >= 2) {
-                dropIndex = i
-                break
-            }
-            prevStep = step
-        }
-    }
-
-    val ordered = if (dropIndex != null) {
-        val head = guarded.subList(0, dropIndex)
-        val tail = guarded.subList(dropIndex, guarded.size)
-        tail + head
-    } else {
-        guarded
-    }
-    return collapseAttemptErrors(ordered)
+    return collapseAttemptErrors(sanitizeChronologicalMessageOrder(guarded))
 }
 
 data class ParsedAttemptError(

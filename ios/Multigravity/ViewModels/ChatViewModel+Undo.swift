@@ -231,7 +231,7 @@ extension ChatViewModel {
                             if msg.id == message.id || msg.id.hasPrefix("optimistic-") {
                                 return true
                             }
-                            if let idx = msg.effectiveStepIndex ?? self.extractStepIndex(from: msg.id) {
+                            if let idx = msg.effectiveStepIndex ?? self.extractStepIndex(from: msg.id) ?? msg.stepPlan?.anchorStepIndex {
                                 return idx >= stepIndex
                             }
                             return false

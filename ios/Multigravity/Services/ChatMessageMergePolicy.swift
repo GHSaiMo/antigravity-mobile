@@ -45,6 +45,65 @@ public nonisolated enum ChatMessageMergePolicy {
         public var isTurnBoundary: Bool {
             kind == .user || kind == .agent
         }
+
+        /// Monotonic timeline step index used for ordering/anchoring.
+        /// Deliberately `nil` for `.stepPlan` cards because `insertTurnPlan()` places a turn's
+        /// `step-plan-<firstUpdateStepsIdx>` at the end of the turn (after later intermediate agent replies).
+        public var monotonicStepIndex: Int? {
+            kind == .stepPlan ? nil : stepIndex
+        }
+
+        /// Monotonic lower-bound step index used for stage-card trimming.
+        public var monotonicFloorStepIndex: Int? {
+            kind == .stepPlan ? nil : floorStepIndex
+        }
+    }
+
+    /// Returns the rotation index `drop` for `tail + head` self-healing ONLY when `stepIndices`
+    /// represents a genuine whole-segment cyclic inversion (every monotonic step in `drop..<count`
+    /// is monotonically non-decreasing AND strictly earlier than the first monotonic step in `0..<drop`).
+    ///
+    /// A single non-monotonic card in the middle of a healthy timeline never satisfies this invariant
+    /// and therefore can never flip the conversation upside down.
+    public static func findInversionRotationIndex(stepIndices: [Int?]) -> Int? {
+        guard stepIndices.count >= 2 else { return nil }
+
+        var dropIndex: Int? = nil
+        var firstHeadStep: Int? = nil
+        var prevStep: Int? = nil
+
+        for (i, stepOpt) in stepIndices.enumerated() {
+            guard let step = stepOpt else { continue }
+            if firstHeadStep == nil {
+                firstHeadStep = step
+            }
+            if let prev = prevStep, step < prev, (prev - step) >= 2 {
+                dropIndex = i
+                break
+            }
+            prevStep = step
+        }
+
+        guard let drop = dropIndex, let headMinStep = firstHeadStep else {
+            return nil
+        }
+
+        var tailPrevStep: Int? = nil
+        var tailMaxStep: Int? = nil
+        for stepOpt in stepIndices[drop...] {
+            guard let step = stepOpt else { continue }
+            if let prev = tailPrevStep, step < prev {
+                // Tail segment itself is not monotonically ordered; do not rotate.
+                return nil
+            }
+            tailPrevStep = step
+            tailMaxStep = step
+        }
+
+        guard let tailMax = tailMaxStep, tailMax < headMinStep else {
+            return nil
+        }
+        return drop
     }
 
     public nonisolated enum MergeResolution: Equatable, Sendable {
@@ -83,14 +142,15 @@ public nonisolated enum ChatMessageMergePolicy {
             return .replaceWithIncoming(disjointGapDetected: false)
         }
 
-        // Pass 1: Match on immutable stepped messages first (immune to positional tools-<idx> drift).
+        // Pass 1: Match on immutable monotonic stepped messages first (immune to positional
+        // tools-<idx> drift and non-monotonic end-of-turn step-plan-<anchor> placement).
         var incomingSteppedById: [String: Int] = [:]
         incomingSteppedById.reserveCapacity(incoming.count)
         var incomingByStepKind: [StepKindKey: Int] = [:]
         incomingByStepKind.reserveCapacity(incoming.count)
 
         for (incIdx, inc) in incoming.enumerated() {
-            if let step = inc.stepIndex {
+            if let step = inc.monotonicStepIndex {
                 if !inc.isPositionalToolId && incomingSteppedById[inc.id] == nil {
                     incomingSteppedById[inc.id] = incIdx
                 }
@@ -105,7 +165,7 @@ public nonisolated enum ChatMessageMergePolicy {
         var incomingMatchIdx: Int? = nil
 
         for (baseIdx, baseMsg) in base.enumerated() {
-            guard let bs = baseMsg.stepIndex else { continue }
+            guard let bs = baseMsg.monotonicStepIndex else { continue }
             var bestIncIdx: Int? = baseMsg.isPositionalToolId ? nil : incomingSteppedById[baseMsg.id]
             if let stepMatch = incomingByStepKind[StepKindKey(step: bs, kind: baseMsg.kind)] {
                 bestIncIdx = bestIncIdx.map { min($0, stepMatch) } ?? stepMatch
@@ -119,8 +179,8 @@ public nonisolated enum ChatMessageMergePolicy {
 
         // Pass 2: Fall back to unstepped anchors only when no stepped anchor overlapped.
         if firstBaseMatchIdx == nil {
-            let lastBaseSteppedIdx = base.lastIndex(where: { $0.stepIndex != nil })
-            let firstIncomingSteppedIdx = incoming.firstIndex(where: { $0.stepIndex != nil })
+            let lastBaseSteppedIdx = base.lastIndex(where: { $0.monotonicStepIndex != nil })
+            let firstIncomingSteppedIdx = incoming.firstIndex(where: { $0.monotonicStepIndex != nil })
 
             var incomingUnsteppedById: [String: Int] = [:]
             var incomingByUnsteppedUserContent: [String: Int] = [:]
@@ -128,7 +188,7 @@ public nonisolated enum ChatMessageMergePolicy {
                 if incomingUnsteppedById[inc.id] == nil {
                     incomingUnsteppedById[inc.id] = incIdx
                 }
-                if inc.stepIndex == nil && inc.kind == .user && !inc.userContent.isEmpty {
+                if inc.monotonicStepIndex == nil && inc.kind == .user && !inc.userContent.isEmpty {
                     if incomingByUnsteppedUserContent[inc.userContent] == nil {
                         incomingByUnsteppedUserContent[inc.userContent] = incIdx
                     }
@@ -137,24 +197,26 @@ public nonisolated enum ChatMessageMergePolicy {
 
             for (baseIdx, baseMsg) in base.enumerated() {
                 var bestIncIdx: Int? = incomingUnsteppedById[baseMsg.id]
-                if baseMsg.stepIndex == nil && baseMsg.kind == .user && !baseMsg.userContent.isEmpty,
+                if baseMsg.monotonicStepIndex == nil && baseMsg.kind == .user && !baseMsg.userContent.isEmpty,
                    let contentMatch = incomingByUnsteppedUserContent[baseMsg.userContent] {
                     bestIncIdx = bestIncIdx.map { min($0, contentMatch) } ?? contentMatch
                 }
                 guard let incIdx = bestIncIdx else { continue }
 
-                // Positional `tools-<idx>` fallback is only safe when it sits in the trailing
-                // unstepped tail of `base` and the leading unstepped head of `incoming` (e.g. an
-                // active turn whose prompt just rolled off the 15-message WS tail window). Never
-                // match an older turn's `tools-<idx>` across stepped boundaries.
-                if baseMsg.isPositionalToolId {
+                // Stage cards (`tools-<idx>` and movable `step-plan-<anchor>`) may only anchor
+                // Pass 2 when they sit in the trailing unstepped tail of `base` and leading
+                // unstepped head of `incoming`. Never anchor across stepped turn boundaries
+                // (otherwise a turn-end step-plan that moved forward would silently drop the
+                // intermediate agent messages between its old and new positions).
+                if baseMsg.isStageCard {
                     let isAfterLastBaseStep = lastBaseSteppedIdx.map { baseIdx > $0 } ?? true
                     let isBeforeFirstIncomingStep = firstIncomingSteppedIdx.map { incIdx < $0 } ?? true
                     if !isAfterLastBaseStep || !isBeforeFirstIncomingStep {
                         continue
                     }
-                    if let bFloor = baseMsg.floorStepIndex,
-                       let iFloor = incoming[incIdx].floorStepIndex,
+                    if baseMsg.isPositionalToolId,
+                       let bFloor = baseMsg.monotonicFloorStepIndex,
+                       let iFloor = incoming[incIdx].monotonicFloorStepIndex,
                        bFloor != iFloor {
                         continue
                     }
@@ -177,15 +239,15 @@ public nonisolated enum ChatMessageMergePolicy {
         }
 
         // Zero overlap between `base` and `incoming`.
-        let baseHasStart = base.contains(where: { $0.stepIndex == 0 })
-        let incomingHasStart = incoming.contains(where: { $0.stepIndex == 0 })
+        let baseHasStart = base.contains(where: { $0.monotonicStepIndex == 0 })
+        let incomingHasStart = incoming.contains(where: { $0.monotonicStepIndex == 0 })
         if baseHasStart && incomingHasStart {
             return .replaceWithIncoming(disjointGapDetected: false)
         }
 
-        let baseFirstStep = base.compactMap(\.stepIndex).first
-        let incomingFirstStep = incoming.compactMap(\.stepIndex).first
-        let incomingMaxStep = incoming.compactMap(\.stepIndex).max()
+        let baseFirstStep = base.compactMap(\.monotonicStepIndex).first
+        let incomingFirstStep = incoming.compactMap(\.monotonicStepIndex).first
+        let incomingMaxStep = incoming.compactMap(\.monotonicStepIndex).max()
 
         // Allow prepend only when `incoming` is strictly earlier than `base`.
         if let bFirst = baseFirstStep, let iMax = incomingMaxStep, iMax < bFirst {
@@ -210,19 +272,21 @@ public nonisolated enum ChatMessageMergePolicy {
         guard kept > 0 else { return 0 }
 
         let incomingPrefix = incoming[0..<incomingMatchIdx]
-        let incomingMinFloorStep = incoming.compactMap(\.floorStepIndex).min()
+        let incomingMinFloorStep = incoming.compactMap(\.monotonicFloorStepIndex).min()
         let incomingPrefixHasStageCards = incomingPrefix.contains(where: \.isStageCard)
         let incomingPrefixHasTurnBoundary = incomingPrefix.contains(where: \.isTurnBoundary)
 
         while kept > 0 {
             let tail = base[kept - 1]
+            // Never trim real turn-boundary or non-stage messages from the retained prefix.
+            guard tail.isStageCard else { break }
             if let minStep = incomingMinFloorStep,
-               let tailStep = tail.floorStepIndex,
+               let tailStep = tail.monotonicFloorStepIndex,
                tailStep >= minStep {
                 kept -= 1
                 continue
             }
-            if tail.isStageCard && incomingPrefixHasStageCards && !incomingPrefixHasTurnBoundary {
+            if incomingPrefixHasStageCards && !incomingPrefixHasTurnBoundary {
                 kept -= 1
                 continue
             }

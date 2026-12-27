@@ -453,7 +453,7 @@ public final class ChatViewModel {
             return incoming
         }
         return incoming.filter { msg in
-            if let idx = msg.effectiveStepIndex ?? extractStepIndex(from: msg.id) {
+            if let idx = msg.effectiveStepIndex ?? extractStepIndex(from: msg.id) ?? msg.stepPlan?.anchorStepIndex {
                 return idx < floor
             }
             return true
