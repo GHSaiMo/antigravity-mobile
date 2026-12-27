@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "Konfiguration des Remote-Hosts fehlt",
   "proxy.phase4_browser_remote.missing_remoteid": "remoteId fehlt",
   "proxy.phase4_browser_remote.missing_sessionid": "sessionId fehlt",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Diese Antigravity-Version stellt die integrierte SSH-Remoting-API nicht mehr bereit; starte mgy auf dem entfernten Linux-Host und verbinde dich über mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "SSH-Verbindung fehlgeschlagen",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "Autorisierungslink nicht verfügbar. Bitte versuche es erneut.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "Autorisierungslink nicht verfügbar. Bitte versuche es erneut.",

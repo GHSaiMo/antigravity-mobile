@@ -33,6 +33,7 @@ import (
 const (
 	FeatureVoiceCall    = "voice_call"
 	FeatureEnvironments = "environments"
+	FeatureRemotes      = "remotes"
 )
 
 type voiceRelayProbeResult int
@@ -41,6 +42,14 @@ const (
 	voiceRelayUnknown voiceRelayProbeResult = iota
 	voiceRelayEnabled
 	voiceRelayDisabled
+)
+
+type remotesServiceProbeResult int
+
+const (
+	remotesServiceUnknown remotesServiceProbeResult = iota
+	remotesServiceAvailable
+	remotesServiceUnavailable
 )
 
 // Feature groups the language_server RPCs one user-visible capability depends on.
@@ -162,7 +171,11 @@ func evaluateCompatibility(methods map[string]bool, version string) Compatibilit
 // reading the binary
 // ---------------------------------------------------------------------------
 
-var handlerMarker = []byte("LanguageServerServiceHandler.")
+var (
+	handlerMarker         = []byte("LanguageServerServiceHandler.")
+	remotingServiceMarker = []byte("exa.remoting.RemotingService")
+	remotingHandlerMarker = []byte("RemotingServiceHandler.")
+)
 
 const (
 	scanChunkSize = 8 << 20 // 8 MiB
@@ -176,7 +189,15 @@ func isMethodNameByte(b byte) bool {
 // scanMethodNames reads r in chunks and collects every `LanguageServerServiceHandler.<Method>` it finds.
 // The Go binary embeds these names as plain strings (connect-go handler symbols).
 func scanMethodNames(r io.Reader, chunkSize int) (map[string]bool, error) {
+	methods, _, err := scanMethodNamesWithRemoting(r, chunkSize)
+	return methods, err
+}
+
+// scanMethodNamesWithRemoting performs a single-pass scan collecting all LanguageServerServiceHandler
+// methods and checking whether the sibling exa.remoting.RemotingService is linked into the binary.
+func scanMethodNamesWithRemoting(r io.Reader, chunkSize int) (map[string]bool, bool, error) {
 	methods := map[string]bool{}
+	hasRemoting := false
 	buf := make([]byte, 0, chunkSize+scanOverlap)
 	tmp := make([]byte, chunkSize)
 	eof := false
@@ -185,9 +206,13 @@ func scanMethodNames(r io.Reader, chunkSize int) (map[string]bool, error) {
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			eof = true
 		} else if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		buf = append(buf, tmp[:n]...)
+
+		if !hasRemoting && (bytes.Contains(buf, remotingServiceMarker) || bytes.Contains(buf, remotingHandlerMarker)) {
+			hasRemoting = true
+		}
 
 		// 只接受「起点落在本块安全区内」的匹配，尾部 scanOverlap 字节留到下一块（拼上后再完整匹配）
 		safeEnd := len(buf)
@@ -226,24 +251,34 @@ func scanMethodNames(r io.Reader, chunkSize int) (map[string]bool, error) {
 			buf = append(buf[:0], keep...)
 		}
 	}
-	return methods, nil
+	return methods, hasRemoting, nil
+}
+
+// scanBinaryCapabilities reads the language_server binary at path in a single pass, returning both
+// LanguageServerService methods and whether exa.remoting.RemotingService is present.
+func scanBinaryCapabilities(path string) (map[string]bool, remotesServiceProbeResult, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, remotesServiceUnknown, err
+	}
+	defer f.Close()
+	methods, hasRemoting, err := scanMethodNamesWithRemoting(f, scanChunkSize)
+	if err != nil {
+		return nil, remotesServiceUnknown, err
+	}
+	if len(methods) == 0 {
+		return nil, remotesServiceUnknown, fmt.Errorf("no LanguageServerService methods found in %s", path)
+	}
+	if hasRemoting {
+		return methods, remotesServiceAvailable, nil
+	}
+	return methods, remotesServiceUnavailable, nil
 }
 
 // scanBinaryMethods reads the language_server binary at path.
 func scanBinaryMethods(path string) (map[string]bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	methods, err := scanMethodNames(f, scanChunkSize)
-	if err != nil {
-		return nil, err
-	}
-	if len(methods) == 0 {
-		return nil, fmt.Errorf("no LanguageServerService methods found in %s", path)
-	}
-	return methods, nil
+	methods, _, err := scanBinaryCapabilities(path)
+	return methods, err
 }
 
 // ---------------------------------------------------------------------------
@@ -253,8 +288,12 @@ func scanBinaryMethods(path string) (map[string]bool, error) {
 // lookupProcessDetails is a seam for tests.
 var lookupProcessDetails = inspector.LookupProcessDetails
 
-// scanMethods is a seam for tests.
-var scanMethods = scanBinaryMethods
+// scanMethods is a legacy seam for tests returning only LanguageServerService methods.
+// When non-nil, refreshCompatibility uses it (with remotes availability left permissive/unknown).
+var scanMethods func(path string) (map[string]bool, error)
+
+// scanBinary is the default single-pass binary scanner seam (methods + RemotingService probe).
+var scanBinary = scanBinaryCapabilities
 
 // probeVoiceRelay is a seam for tests.
 var probeVoiceRelay = defaultProbeVoiceRelay
@@ -306,6 +345,21 @@ func applyVoiceRelayProbe(c *Compatibility, probe voiceRelayProbeResult) {
 		}
 	}
 	c.Unavailable = append(append([]string(nil), c.Unavailable...), FeatureVoiceCall)
+}
+
+func applyRemotesProbe(c *Compatibility, probe remotesServiceProbeResult) {
+	if probe != remotesServiceUnavailable {
+		return
+	}
+	// Absence of exa.remoting.RemotingService in the inspected language_server binary proves
+	// SSH Remoting RPCs were removed/moved (e.g. Antigravity 2.43+ Electron-only SSH & agy CLI).
+	c.Checked = true
+	for _, id := range c.Unavailable {
+		if id == FeatureRemotes {
+			return
+		}
+	}
+	c.Unavailable = append(append([]string(nil), c.Unavailable...), FeatureRemotes)
 }
 
 type compatState struct {
@@ -454,6 +508,24 @@ func (p *Proxy) isEnvironmentsUnavailable() bool {
 	return p.compat.isFeatureUnavailable(FeatureEnvironments)
 }
 
+// markRemotesUnavailable records that the active backend does not expose exa.remoting.RemotingService
+// (e.g. Antigravity 2.43+ moved SSH management to Electron main process; agy CLI omits RemotingService).
+func (p *Proxy) markRemotesUnavailable() {
+	p.compat.setFeatureUnavailable(FeatureRemotes, true)
+}
+
+// markRemotesAvailable clears any cached remotes unavailability after a successful RemotingService call.
+func (p *Proxy) markRemotesAvailable() {
+	p.compat.setFeatureUnavailable(FeatureRemotes, false)
+}
+
+func (p *Proxy) isRemotesUnavailable() bool {
+	if p == nil {
+		return false
+	}
+	return p.compat.isFeatureUnavailable(FeatureRemotes)
+}
+
 // refreshCompatibility inspects the instance (once per PID/version/binary) and stores the verdict.
 // It is cheap to call repeatedly and never blocks request handling.
 func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
@@ -492,7 +564,16 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	}
 
 	start := time.Now()
-	methods, err := scanMethods(details.ExecutablePath)
+	var (
+		methods      map[string]bool
+		remotesProbe remotesServiceProbeResult
+		err          error
+	)
+	if scanMethods != nil {
+		methods, err = scanMethods(details.ExecutablePath)
+	} else {
+		methods, remotesProbe, err = scanBinary(details.ExecutablePath)
+	}
 	if err != nil {
 		result := unknownCompatibility(version)
 		applyVoiceRelayProbe(&result, voiceProbe)
@@ -502,6 +583,7 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	}
 	result := evaluateCompatibility(methods, version)
 	applyVoiceRelayProbe(&result, voiceProbe)
+	applyRemotesProbe(&result, remotesProbe)
 	p.compat.setWithMethods(key, result, methods)
 
 	label := version
@@ -511,9 +593,14 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	switch {
 	case !result.CoreOK:
 		slog.Error(fmt.Sprintf("[Compat] ❌ Antigravity %s 缺少核心接口，网关与它不兼容: %s（需要升级 mgy）", label, strings.Join(result.MissingRPCs, ", ")))
-	case len(result.MissingRPCs) == 0 && voiceProbe == voiceRelayDisabled:
-		slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个 RPC 接口均存在，但上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI 模式）；移动端仍可使用长按语音听写（扫描耗时 %s）",
-			label, countFeatureRPCs(), time.Since(start).Round(time.Millisecond)))
+	case len(result.MissingRPCs) == 0 && len(result.Unavailable) > 0:
+		if voiceProbe == voiceRelayDisabled && len(result.Unavailable) == 1 {
+			slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个 RPC 接口均存在，但上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI 模式）；移动端仍可使用长按语音听写（扫描耗时 %s）",
+				label, countFeatureRPCs(), time.Since(start).Round(time.Millisecond)))
+		} else {
+			slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个核心/扩展 LS 接口均存在，可选附属能力不可用并已自动降级: %s（扫描耗时 %s）",
+				label, countFeatureRPCs(), strings.Join(result.Unavailable, ", "), time.Since(start).Round(time.Millisecond)))
+		}
 	case len(result.Unavailable) > 0:
 		slog.Warn(fmt.Sprintf("[Compat] ⚠️ Antigravity %s 缺少部分接口，相关功能已在客户端隐藏: %s（缺少 %s）",
 			label, strings.Join(result.Unavailable, ", "), strings.Join(result.MissingRPCs, ", ")))

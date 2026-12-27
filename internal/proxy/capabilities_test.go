@@ -421,6 +421,107 @@ func TestMarkVoiceRelayDisabledAndEnabled(t *testing.T) {
 	}
 }
 
+func TestScanMethodNamesWithRemotingAcrossChunkBoundaries(t *testing.T) {
+	baseWithout := fakeBinary("SendUserCascadeMessage", "GetStatus")
+	for _, chunk := range []int{1, 7, 64, 512} {
+		got, hasRemoting, err := scanMethodNamesWithRemoting(bytes.NewReader(baseWithout), chunk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasRemoting {
+			t.Fatalf("chunk=%d: expected hasRemoting=false for binary without RemotingService", chunk)
+		}
+		if !got["SendUserCascadeMessage"] || !got["GetStatus"] {
+			t.Fatalf("chunk=%d: missing expected LS methods: %v", chunk, got)
+		}
+	}
+
+	for _, marker := range []string{"exa.remoting.RemotingService/ListRemotes", "connect.RemotingServiceHandler.ListRemotes"} {
+		for pad := 0; pad < 200; pad += 37 {
+			data := append(append(bytes.Repeat([]byte{'a'}, pad), baseWithout...), []byte("\x00"+marker+"\x00")...)
+			for _, chunk := range []int{1, 7, 64, 512} {
+				got, hasRemoting, err := scanMethodNamesWithRemoting(bytes.NewReader(data), chunk)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !hasRemoting {
+					t.Fatalf("marker=%s pad=%d chunk=%d: expected hasRemoting=true", marker, pad, chunk)
+				}
+				if len(got) != 2 {
+					t.Fatalf("marker=%s pad=%d chunk=%d: unexpected methods %v", marker, pad, chunk, got)
+				}
+			}
+		}
+	}
+}
+
+func TestRefreshCompatibilityMarksRemotesUnavailableWhenAbsentFromBinary(t *testing.T) {
+	origLookup, origScanMethods, origScanBinary, origProbe := lookupProcessDetails, scanMethods, scanBinary, probeVoiceRelay
+	t.Cleanup(func() {
+		lookupProcessDetails, scanMethods, scanBinary, probeVoiceRelay = origLookup, origScanMethods, origScanBinary, origProbe
+	})
+	scanMethods = nil
+	probeVoiceRelay = func(_ *http.Client, _ int, _ string) voiceRelayProbeResult { return voiceRelayUnknown }
+
+	bin := tempBinary(t)
+	lookupProcessDetails = func(pid int) inspector.ProcessDetails {
+		return inspector.ProcessDetails{ExecutablePath: bin, Version: "2.43.1"}
+	}
+
+	// 1. Binary without RemotingService -> compat marks FeatureRemotes unavailable with CoreOK=true.
+	scanBinary = func(path string) (map[string]bool, remotesServiceProbeResult, error) {
+		return allMethods(), remotesServiceUnavailable, nil
+	}
+	p := &Proxy{}
+	p.refreshCompatibility(inspector.InstanceInfo{PID: 7070})
+	c, ready := p.compat.get()
+	if !ready || !c.Checked || !c.CoreOK || len(c.MissingRPCs) != 0 {
+		t.Fatalf("unexpected compat: %+v ready=%v", c, ready)
+	}
+	if strings.Join(c.Unavailable, ",") != FeatureRemotes {
+		t.Fatalf("expected unavailable=[%s], got %v", FeatureRemotes, c.Unavailable)
+	}
+	if !p.isRemotesUnavailable() {
+		t.Fatalf("expected isRemotesUnavailable()=true")
+	}
+
+	// 2. Binary with RemotingService -> FeatureRemotes stays available.
+	scanBinary = func(path string) (map[string]bool, remotesServiceProbeResult, error) {
+		return allMethods(), remotesServiceAvailable, nil
+	}
+	p.refreshCompatibility(inspector.InstanceInfo{PID: 7071})
+	c, _ = p.compat.get()
+	if len(c.Unavailable) != 0 {
+		t.Fatalf("expected no unavailable features when RemotingService is present, got %v", c.Unavailable)
+	}
+	if p.isRemotesUnavailable() {
+		t.Fatalf("expected isRemotesUnavailable()=false")
+	}
+}
+
+func TestMarkRemotesUnavailableAndAvailable(t *testing.T) {
+	p := &Proxy{}
+	p.markRemotesUnavailable()
+	p.markRemotesUnavailable() // idempotent
+
+	c, ready := p.compat.get()
+	if !ready || !c.Checked || !c.CoreOK || strings.Join(c.Unavailable, ",") != FeatureRemotes {
+		t.Fatalf("after markRemotesUnavailable: %+v ready=%v", c, ready)
+	}
+	p.compat.set("k", Compatibility{Checked: true, CoreOK: true, Unavailable: []string{"search"}})
+	p.markRemotesUnavailable()
+	c, _ = p.compat.get()
+	sort.Strings(c.Unavailable)
+	if strings.Join(c.Unavailable, ",") != FeatureRemotes+",search" {
+		t.Fatalf("expected remotes + search, got %v", c.Unavailable)
+	}
+	p.markRemotesAvailable()
+	c, _ = p.compat.get()
+	if strings.Join(c.Unavailable, ",") != "search" {
+		t.Fatalf("expected only search after markRemotesAvailable, got %v", c.Unavailable)
+	}
+}
+
 // 真实二进制：本机装了 Antigravity 才跑，用来确认扫描器对真实的 150MB 文件有效，且当前 2.22.0 满足全部依赖。
 func TestScanRealLanguageServerWhenInstalled(t *testing.T) {
 	var candidates = []string{

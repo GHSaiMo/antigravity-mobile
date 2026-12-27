@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "Отсутствует конфигурация удалённого хоста",
   "proxy.phase4_browser_remote.missing_remoteid": "Отсутствует remoteId",
   "proxy.phase4_browser_remote.missing_sessionid": "Отсутствует sessionId",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Эта версия Antigravity больше не предоставляет встроенный API SSH Remoting; для доступа к удалённому хосту Linux запустите mgy на удалённой машине и подключитесь через mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "Ошибка SSH-соединения",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "Ссылка авторизации недоступна. Повторите попытку.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "Ссылка авторизации недоступна. Повторите попытку.",

@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "Uzak ana bilgisayar yapılandırması eksik",
   "proxy.phase4_browser_remote.missing_remoteid": "remoteId eksik",
   "proxy.phase4_browser_remote.missing_sessionid": "sessionId eksik",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Bu Antigravity sürümü artık yerleşik SSH Remoting API sunmuyor; uzak Linux ana bilgisayarına erişmek için uzak makinede mgy çalıştırıp mgy hub ile bağlanın",
   "proxy.phase4_browser_remote.ssh_connection_failed": "SSH bağlantısı başarısız",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "Yetkilendirme bağlantısı kullanılamıyor. Lütfen tekrar deneyin.",

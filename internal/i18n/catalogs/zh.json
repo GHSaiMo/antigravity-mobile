@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "缺少远端主机配置",
   "proxy.phase4_browser_remote.missing_remoteid": "缺少 remoteId",
   "proxy.phase4_browser_remote.missing_sessionid": "缺少 sessionId",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "当前 Antigravity 版本已移除内置 SSH 远端接口；如需连接远端 Linux 主机，请在远端运行 mgy 并使用 mgy hub 多机模式",
   "proxy.phase4_browser_remote.ssh_connection_failed": "SSH 连接失败",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "未获取到插件授权链接，请点击重试",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "未获取到 MCP 授权链接，请点击重试",

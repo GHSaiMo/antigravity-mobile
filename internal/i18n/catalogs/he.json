@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "חסרה תצורת מארח מרוחק",
   "proxy.phase4_browser_remote.missing_remoteid": "חסר פרמטר remoteId",
   "proxy.phase4_browser_remote.missing_sessionid": "חסר פרמטר sessionId",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "גרסה זו של Antigravity כבר אינה חושפת את ממשק ה-SSH Remoting המובנה; כדי להתחבר למארח Linux מרוחק, הפעילו את mgy במכונה המרוחקת והתחברו דרך mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "חיבור ה-SSH נכשל",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "קישור ההרשאה אינו זמין. נא לנסות שוב.",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "קישור ההרשאה אינו זמין. נא לנסות שוב.",

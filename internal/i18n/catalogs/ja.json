@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "リモートホスト設定が不足しています",
   "proxy.phase4_browser_remote.missing_remoteid": "remoteId が指定されていません",
   "proxy.phase4_browser_remote.missing_sessionid": "sessionId が指定されていません",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "この Antigravity バージョンでは組み込み SSH リモート API が削除されています。リモート Linux ホストを使うにはリモート側で mgy を起動し mgy hub で接続してください",
   "proxy.phase4_browser_remote.ssh_connection_failed": "SSH 接続に失敗しました",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "プラグインの認証リンクを取得できませんでした。再試行してください。",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "MCP の認証リンクを取得できませんでした。再試行してください。",

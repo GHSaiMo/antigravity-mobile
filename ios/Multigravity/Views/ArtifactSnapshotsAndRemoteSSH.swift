@@ -123,6 +123,7 @@ public struct RemoteSSHSectionView: View {
     @State private var newUser: String = ""
     @State private var newPort: String = "22"
     @State private var isLoading: Bool = false
+    @State private var sshRemotesSupported: Bool = GatewayCompatStore.shared.isAvailable(GatewayFeature.remotes)
     @State private var feedbackError: String? = nil
     @State private var remoteSkills: [RemoteSkillCandidate] = []
     @State private var remoteSkillsSupported: Bool = false
@@ -135,23 +136,28 @@ public struct RemoteSSHSectionView: View {
     }
 
     private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
+    private var shouldShowSSHRemotes: Bool {
+        sshRemotesSupported && GatewayCompatStore.shared.isAvailable(GatewayFeature.remotes)
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("SSH 远端主机", systemImage: "server.rack")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.secondary)
-                Spacer()
-                Button {
-                    showAddRemoteSheet = true
-                } label: {
-                    Label("添加", systemImage: "plus")
-                        .font(.system(size: 12, weight: .medium))
+            if shouldShowSSHRemotes {
+                HStack {
+                    Label("SSH 远端主机", systemImage: "server.rack")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Button {
+                        showAddRemoteSheet = true
+                    } label: {
+                        Label("添加", systemImage: "plus")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
 
             if let err = feedbackError {
                 Text(err)
@@ -159,67 +165,69 @@ public struct RemoteSSHSectionView: View {
                     .foregroundColor(.orange)
             }
 
-            if let job = activeJob, job.done != true {
-                HStack(spacing: 8) {
-                    ProgressView().scaleEffect(0.8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(job.name ?? "SSH").font(.system(size: 13, weight: .semibold))
-                        Text(job.message ?? String(localized: "正在连接..."))
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(10)
-                .background(Color.indigo.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-
-            if remotes.isEmpty && !isLoading {
-                Text("未发现 ~/.ssh/config 或已保存的远端主机，点击右上角「添加」即可配置。")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 4)
-            } else {
-                ForEach(remotes) { remote in
-                    let isConn = isRemoteConnected(remote)
-                    HStack(spacing: 10) {
-                        Image(systemName: isConn ? "checkmark.circle.fill" : "terminal")
-                            .foregroundColor(isConn ? .green : .indigo)
-                            .font(.system(size: 15))
+            if shouldShowSSHRemotes {
+                if let job = activeJob, job.done != true {
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.8)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(remote.displayName)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                            if !remote.hostSummary.isEmpty {
-                                Text(remote.hostSummary)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
+                            Text(job.name ?? "SSH").font(.system(size: 13, weight: .semibold))
+                            Text(job.message ?? String(localized: "正在连接..."))
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
                         }
                         Spacer()
-                        if isConn {
-                            Button("断开") {
-                                disconnect(remote)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .tint(.orange)
-                        } else {
-                            Button("连接") {
-                                connect(remote)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-                            .tint(.indigo)
-                            .disabled(activeJob?.done == false)
-                        }
                     }
                     .padding(10)
-                    .background(Color(uiColor: .secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(Color.indigo.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+
+                if remotes.isEmpty && !isLoading {
+                    Text("未发现 ~/.ssh/config 或已保存的远端主机，点击右上角「添加」即可配置。")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 4)
+                } else {
+                    ForEach(remotes) { remote in
+                        let isConn = isRemoteConnected(remote)
+                        HStack(spacing: 10) {
+                            Image(systemName: isConn ? "checkmark.circle.fill" : "terminal")
+                                .foregroundColor(isConn ? .green : .indigo)
+                                .font(.system(size: 15))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(remote.displayName)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                if !remote.hostSummary.isEmpty {
+                                    Text(remote.hostSummary)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            if isConn {
+                                Button("断开") {
+                                    disconnect(remote)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .tint(.orange)
+                            } else {
+                                Button("连接") {
+                                    connect(remote)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.mini)
+                                .tint(.indigo)
+                                .disabled(activeJob?.done == false)
+                            }
+                        }
+                        .padding(10)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
                 }
             }
 
@@ -294,7 +302,9 @@ public struct RemoteSSHSectionView: View {
             }
         }
         .task {
-            await loadRemotes()
+            if shouldShowSSHRemotes {
+                await loadRemotes()
+            }
             await loadCloudExtras()
         }
         .onDisappear { pollTask?.cancel() }
@@ -368,6 +378,14 @@ public struct RemoteSSHSectionView: View {
         defer { isLoading = false }
         do {
             let resp = try await APIClient.shared.fetchRemotes(baseURL: gw)
+            if resp.unsupported == true || resp.supported == false {
+                sshRemotesSupported = false
+                remotes = []
+                connectedIds = []
+                feedbackError = nil
+                GatewayCompatStore.shared.markUnavailable(GatewayFeature.remotes)
+                return
+            }
             remotes = resp.remotes ?? []
             var set: Set<String> = []
             for c in resp.connected ?? [] {

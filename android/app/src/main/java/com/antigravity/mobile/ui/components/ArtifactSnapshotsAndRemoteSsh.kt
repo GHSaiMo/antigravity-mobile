@@ -145,10 +145,13 @@ fun RemoteSshSection(
     val colors = AntigravityTheme.colors
     val scope = rememberCoroutineScope()
     val api = ApiClient.defaultInstance
+    val compat by GatewayCompatStore.state.collectAsState()
 
     var remotes by remember { mutableStateOf<List<RemoteHostDescriptor>>(emptyList()) }
     var connectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isLoading by remember { mutableStateOf(false) }
+    var sshRemotesSupported by remember { mutableStateOf(GatewayCompatStore.isAvailable(GatewayFeature.REMOTES)) }
+    val showSshRemotes = sshRemotesSupported && compat.isAvailable(GatewayFeature.REMOTES)
     var activeJob by remember { mutableStateOf<RemoteConnectJob?>(null) }
     var promptInput by remember { mutableStateOf("") }
     var showAddHostDialog by remember { mutableStateOf(false) }
@@ -179,6 +182,17 @@ fun RemoteSshSection(
         scope.launch {
             isLoading = true
             api?.fetchRemotes()?.onSuccess { resp ->
+                if (resp.unsupported == true || resp.supported == false) {
+                    sshRemotesSupported = false
+                    remotes = emptyList()
+                    connectedIds = emptySet()
+                    if (statusIsError) {
+                        statusNotice = null
+                        statusIsError = false
+                    }
+                    GatewayCompatStore.markUnavailable(GatewayFeature.REMOTES)
+                    return@onSuccess
+                }
                 remotes = resp.remotes
                 val ids = HashSet<String>()
                 resp.connected.forEach { c ->
@@ -211,7 +225,9 @@ fun RemoteSshSection(
     }
 
     LaunchedEffect(Unit) {
-        refreshRemotes()
+        if (showSshRemotes) {
+            refreshRemotes()
+        }
         refreshCloudExtras()
     }
 
@@ -236,12 +252,16 @@ fun RemoteSshSection(
         }
     }
 
+    val cloudSkillsReady = remoteSkills != null
+    val cloudPluginsReady = remotePlugins != null
+    if (showSshRemotes || cloudSkillsReady || cloudPluginsReady || statusNotice != null) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (showSshRemotes) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -260,6 +280,7 @@ fun RemoteSshSection(
                 Text("+ 添加主机".loc, fontSize = 12.sp, color = colors.accentIndigo)
             }
         }
+        }
 
         statusNotice?.let {
             Text(
@@ -270,6 +291,7 @@ fun RemoteSshSection(
             )
         }
 
+        if (showSshRemotes) {
         if (isLoading && remotes.isEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -295,7 +317,7 @@ fun RemoteSshSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surfaceVariant)
-                        .clickable {
+                        .clickable(enabled = !isConnected) {
                             val hop = remote.remoteMultiHop?.hops?.firstOrNull()
                             scope.launch {
                                 api?.connectRemoteHost(
@@ -369,9 +391,8 @@ fun RemoteSshSection(
                 }
             }
         }
+        }
 
-        val cloudSkillsReady = remoteSkills != null
-        val cloudPluginsReady = remotePlugins != null
         if (cloudSkillsReady || cloudPluginsReady) {
             Row(
                 modifier = Modifier
@@ -407,6 +428,7 @@ fun RemoteSshSection(
                 }
             }
         }
+    }
     }
 
     if (showCloudSkillsDialog) {

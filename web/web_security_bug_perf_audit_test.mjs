@@ -790,6 +790,30 @@ test("AUDIT-2026-BUG-05: phase4.js releases old browser session with previous ca
   assert.ok(elems.get("p4-ssh-list").innerHTML.includes("FreshHost"), "stale rejected SSH fetch must not overwrite fresh list");
   assert.equal(elems.get("p4-ssh-list").innerHTML.includes("stale ssh timeout"), false);
   assert.equal(cloudExtrasCalls, 1, "stale rejected SSH render must not invoke renderCloudRemoteExtras");
+
+  // 4. When /gateway/remotes returns unsupported:true, hide SSH section, mark remotes unavailable, and still render cloud extras
+  let markedUnavail = [];
+  ctx.GATEWAY_FEATURE = { REMOTES: "remotes" };
+  ctx.isFeatureAvailable = (id) => !markedUnavail.includes(id);
+  ctx.markFeatureUnavailable = (id) => { markedUnavail.push(id); };
+  let remoteFetchCount = 0;
+  ctx.fetch = async (url) => {
+    if (url === "/gateway/remotes") {
+      remoteFetchCount++;
+      return { ok: true, status: 200, json: async () => ({ ok: true, supported: false, unsupported: true, remotes: [], connected: [] }) };
+    }
+    return origFetch(url);
+  };
+  await p4.renderRemoteSshSection(sshContainer);
+  assert.equal(remoteFetchCount, 1);
+  assert.deepEqual(markedUnavail, ["remotes"]);
+  assert.equal(sshContainer.innerHTML, "");
+  assert.equal(cloudExtrasCalls, 2, "unsupported SSH response must still render cloud extras");
+
+  // Subsequent render must skip /gateway/remotes completely while still rendering cloud extras
+  await p4.renderRemoteSshSection(sshContainer);
+  assert.equal(remoteFetchCount, 1, "cached unavailable remotes must skip /gateway/remotes fetch");
+  assert.equal(cloudExtrasCalls, 3);
 });
 
 test("AUDIT-2026-BUG-06: fnv1aHash uses exact 32-bit Math.imul, changes.js guards stale loadingMore, and git.js guards worktree actions", async () => {

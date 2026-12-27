@@ -1210,6 +1210,7 @@
   "proxy.phase4_browser_remote.missing_remote_host_configuration": "ขาดการตั้งค่าโฮสต์ระยะไกล",
   "proxy.phase4_browser_remote.missing_remoteid": "ขาด remoteId",
   "proxy.phase4_browser_remote.missing_sessionid": "ขาด sessionId",
+  "proxy.phase4_browser_remote.remoting_service_unsupported": "Antigravity เวอร์ชันนี้ไม่ได้เปิดใช้ API SSH Remoting ในตัวแล้ว หากต้องการใช้งานโฮสต์ Linux ระยะไกล ให้รัน mgy บนเครื่องปลายทางแล้วเชื่อมต่อผ่าน mgy hub",
   "proxy.phase4_browser_remote.ssh_connection_failed": "การเชื่อมต่อ SSH ล้มเหลว",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl": "ลิงก์การอนุญาตไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง",
   "proxy.phase4_marketplace_oauth.authorization_link_is_unavailable_pl_b4b8c6": "ลิงก์การอนุญาตไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง",
