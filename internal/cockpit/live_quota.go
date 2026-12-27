@@ -26,7 +26,220 @@ const CockpitInstallHint = "请安装 Cockpit Tools,并在网关里用 mgy cockp
 // but reports no signed-in user email (explicit sign-out state).
 var ErrNoSignedInUser = errors.New("language server has no signed-in user")
 
-const lsServicePath = "/exa.language_server_pb.LanguageServerService/"
+const (
+	lsServicePath       = "/exa.language_server_pb.LanguageServerService/"
+	maxRecentLiveQuotas = 64
+)
+
+var (
+	recentLiveQuotasMu sync.RWMutex
+	recentLiveQuotas   = make(map[string]AccountQuota)
+)
+
+// ResetRecentLiveQuotasForTest clears in-memory per-account live quota snapshots for isolated unit tests.
+func ResetRecentLiveQuotasForTest() {
+	recentLiveQuotasMu.Lock()
+	clear(recentLiveQuotas)
+	recentLiveQuotasMu.Unlock()
+}
+
+func cloneQuotaMetric(m *QuotaMetric) *QuotaMetric {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	return &cp
+}
+
+func cloneRealLiveMetric(m *QuotaMetric) *QuotaMetric {
+	if m == nil || m.IsPlaceholder || m.IsCachedFallback || m.IsStale {
+		return nil
+	}
+	return cloneQuotaMetric(m)
+}
+
+func hasRealLiveBucket(live *AccountQuota) bool {
+	if live == nil {
+		return false
+	}
+	for _, m := range []*QuotaMetric{live.Claude5h, live.ClaudeWeekly, live.Gemini5h, live.GeminiWeekly, live.Gemini4Argon} {
+		if m != nil && !m.IsPlaceholder && !m.IsCachedFallback && !m.IsStale {
+			return true
+		}
+	}
+	return false
+}
+
+func cloneBankedResets(src []BankedQuotaReset) []BankedQuotaReset {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]BankedQuotaReset, len(src))
+	for i, br := range src {
+		if len(br.BucketIDs) > 0 {
+			br.BucketIDs = append([]string(nil), br.BucketIDs...)
+		}
+		out[i] = br
+	}
+	return out
+}
+
+func recentLiveQuotaScope(backend AccountBackend) string {
+	if backend == nil {
+		return ""
+	}
+	kind := backend.Kind()
+	switch kind {
+	case BackendCockpit:
+		if dir, err := GetCockpitDataDir(); err == nil && strings.TrimSpace(dir) != "" {
+			return string(kind) + ":" + filepath.Clean(dir)
+		}
+	case BackendPowerTools:
+		if dir, err := GetPowerToolsDataDir(); err == nil && strings.TrimSpace(dir) != "" {
+			return string(kind) + ":" + filepath.Clean(dir)
+		}
+	}
+	return string(kind)
+}
+
+func recentLiveQuotaKey(scope, email string) string {
+	emailNorm := strings.ToLower(strings.TrimSpace(email))
+	if scope == "" || emailNorm == "" {
+		return ""
+	}
+	return scope + "\x00" + emailNorm
+}
+
+// recordRecentLiveQuota retains the latest authoritative live language-server quota for an
+// active account in memory so that immediately after switching away to another account, the
+// newly inactive account does not briefly revert to a stale on-disk snapshot (for example an
+// hours-old "100% Ready" backup file) before background backup refresh completes.
+func recordRecentLiveQuota(scope string, live *AccountQuota) {
+	if live == nil || live.UpdatedAt <= 0 || config.StrictAntigravityDataDirEnabled() || IsAccountBackendDisabled() {
+		return
+	}
+	if !hasRealLiveBucket(live) {
+		return
+	}
+	key := recentLiveQuotaKey(scope, live.Email)
+	if key == "" {
+		return
+	}
+	snap := AccountQuota{
+		Email:               strings.TrimSpace(live.Email),
+		Name:                live.Name,
+		SubscriptionTier:    live.SubscriptionTier,
+		OrganizationName:    live.OrganizationName,
+		LicenseType:         live.LicenseType,
+		Claude5h:            cloneRealLiveMetric(live.Claude5h),
+		ClaudeWeekly:        cloneRealLiveMetric(live.ClaudeWeekly),
+		Gemini5h:            cloneRealLiveMetric(live.Gemini5h),
+		GeminiWeekly:        cloneRealLiveMetric(live.GeminiWeekly),
+		Gemini4Argon:        cloneRealLiveMetric(live.Gemini4Argon),
+		BankedResets:        cloneBankedResets(live.BankedResets),
+		hasLiveBankedResets: live.hasLiveBankedResets,
+		UpdatedAt:           live.UpdatedAt,
+	}
+
+	recentLiveQuotasMu.Lock()
+	defer recentLiveQuotasMu.Unlock()
+	if existing, ok := recentLiveQuotas[key]; ok && existing.UpdatedAt > snap.UpdatedAt {
+		return
+	}
+	if _, exists := recentLiveQuotas[key]; !exists && len(recentLiveQuotas) >= maxRecentLiveQuotas {
+		var oldestKey string
+		var oldestTS int64
+		for k, v := range recentLiveQuotas {
+			if oldestKey == "" || v.UpdatedAt < oldestTS {
+				oldestKey = k
+				oldestTS = v.UpdatedAt
+			}
+		}
+		if oldestKey != "" {
+			delete(recentLiveQuotas, oldestKey)
+		}
+	}
+	recentLiveQuotas[key] = snap
+}
+
+func lookupRecentLiveQuota(scope, email string) (AccountQuota, bool) {
+	key := recentLiveQuotaKey(scope, email)
+	if key == "" {
+		return AccountQuota{}, false
+	}
+	recentLiveQuotasMu.RLock()
+	snap, ok := recentLiveQuotas[key]
+	recentLiveQuotasMu.RUnlock()
+	if !ok {
+		return AccountQuota{}, false
+	}
+	snap.Claude5h = cloneQuotaMetric(snap.Claude5h)
+	snap.ClaudeWeekly = cloneQuotaMetric(snap.ClaudeWeekly)
+	snap.Gemini5h = cloneQuotaMetric(snap.Gemini5h)
+	snap.GeminiWeekly = cloneQuotaMetric(snap.GeminiWeekly)
+	snap.Gemini4Argon = cloneQuotaMetric(snap.Gemini4Argon)
+	snap.BankedResets = cloneBankedResets(snap.BankedResets)
+	return snap, true
+}
+
+func overlayRecentLiveMetric(dst **QuotaMetric, src *QuotaMetric, snapTime, now time.Time) {
+	if src == nil || src.IsPlaceholder || src.IsCachedFallback || src.IsStale {
+		return
+	}
+	cp := cloneQuotaMetric(src)
+	cp = reconcileExpiredBackupMetric(cp, snapTime, now)
+	if cp != nil {
+		if cp.ResetTime != "" {
+			cp.ResetFriendly = formatResetFriendlyAt(cp.ResetTime, now)
+		} else if cp.RemainingFraction >= 1.0 {
+			cp.ResetFriendly = "已就绪"
+		}
+	}
+	*dst = cp
+}
+
+// overlayRecentLiveQuotaOnBackup upgrades an inactive backup account's stale on-disk snapshot
+// when we observed a strictly newer live language-server snapshot for the same account before
+// switching away. Once Cockpit/Power Tools writes a newer on-disk refresh, disk takes over.
+func overlayRecentLiveQuotaOnBackup(acc *AccountQuota, liveSnap AccountQuota, now time.Time) bool {
+	if acc == nil || acc.IsCurrent || liveSnap.UpdatedAt <= 0 || liveSnap.UpdatedAt <= acc.UpdatedAt {
+		return false
+	}
+	if liveSnap.SubscriptionTier != "" {
+		acc.SubscriptionTier = liveSnap.SubscriptionTier
+	}
+	if liveSnap.OrganizationName != "" {
+		acc.OrganizationName = liveSnap.OrganizationName
+	}
+	if liveSnap.LicenseType != "" {
+		acc.LicenseType = liveSnap.LicenseType
+	}
+	snapTime := parseCacheUpdatedAt(liveSnap.UpdatedAt)
+	if acc.SubscriptionTier == "FREE" {
+		acc.Claude5h = nil
+		acc.Gemini5h = nil
+		overlayRecentLiveMetric(&acc.ClaudeWeekly, liveSnap.ClaudeWeekly, snapTime, now)
+		overlayRecentLiveMetric(&acc.GeminiWeekly, liveSnap.GeminiWeekly, snapTime, now)
+	} else {
+		overlayRecentLiveMetric(&acc.Claude5h, liveSnap.Claude5h, snapTime, now)
+		overlayRecentLiveMetric(&acc.ClaudeWeekly, liveSnap.ClaudeWeekly, snapTime, now)
+		overlayRecentLiveMetric(&acc.Gemini5h, liveSnap.Gemini5h, snapTime, now)
+		overlayRecentLiveMetric(&acc.GeminiWeekly, liveSnap.GeminiWeekly, snapTime, now)
+	}
+	if liveSnap.Gemini4Argon != nil {
+		overlayRecentLiveMetric(&acc.Gemini4Argon, liveSnap.Gemini4Argon, snapTime, now)
+	} else if liveSnap.Gemini5h != nil || liveSnap.GeminiWeekly != nil {
+		acc.Gemini4Argon = nil
+	}
+	if isArgonMergedIntoGemini(acc, false, false) {
+		acc.Gemini4Argon = nil
+	}
+	if liveSnap.hasLiveBankedResets || len(liveSnap.BankedResets) > 0 {
+		acc.BankedResets = cloneBankedResets(liveSnap.BankedResets)
+	}
+	acc.UpdatedAt = liveSnap.UpdatedAt
+	return true
+}
 
 // BankedResetClaimError represents an upstream error returned by
 // LanguageServerService/ClaimBankedQuotaReset.
@@ -639,6 +852,10 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 	}
 	backend := ActiveAccountBackend()
 	if backend != nil {
+		liveScope := recentLiveQuotaScope(backend)
+		if live != nil && strings.TrimSpace(live.Email) != "" {
+			recordRecentLiveQuota(liveScope, live)
+		}
 		resp, err := backend.GetQuotas(liveEmail)
 		if err != nil {
 			return nil, err
@@ -735,6 +952,17 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			}
 			out.CurrentAccount = &liveCopy
 			liveMerged = true
+		}
+		now := cockpitNowFunc()
+		for i := range out.Accounts {
+			if out.Accounts[i].IsCurrent {
+				continue
+			}
+			if snap, ok := lookupRecentLiveQuota(liveScope, out.Accounts[i].Email); ok {
+				if overlayRecentLiveQuotaOnBackup(&out.Accounts[i], snap, now) && out.Accounts[i].UpdatedAt > out.UpdatedAt {
+					out.UpdatedAt = out.Accounts[i].UpdatedAt
+				}
+			}
 		}
 		if liveMerged {
 			ApplyQuotaTokenEstimates(&out, time.Now())
