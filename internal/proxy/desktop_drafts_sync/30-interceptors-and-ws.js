@@ -735,6 +735,18 @@
     if (nextRoute === lastRouteKey) return;
     const prevScope = lastActiveScopeKey;
     lastRouteKey = nextRoute;
+    if (pendingResumeDraft) {
+      if (Date.now() > pendingResumeDraft.expiresAt || nextRoute !== pendingResumeDraft.targetUrl) {
+        pendingResumeDraft = null;
+      } else if (!pendingResumeDraft.bindApplied) {
+        if (pendingResumeDraft.bindResumed) {
+          resumedScopeByLocalKey.set("__home__", pendingResumeDraft.scopeKey);
+        } else {
+          resumedScopeByLocalKey.delete("__home__");
+        }
+        pendingResumeDraft.bindApplied = true;
+      }
+    }
     const nextScope = getActiveEffectiveScopeKey();
     lastActiveScopeKey = nextScope;
 
@@ -802,7 +814,9 @@
       const tid = setTimeout(() => {
         attachLexicalUpdateListenerIfNeeded();
         renderAllUI();
-        hydrateActiveRouteIfClean(nextScope);
+        if (!applyPendingResumeDraftIfReady()) {
+          hydrateActiveRouteIfClean(nextScope);
+        }
       }, delayMs);
       routeHydrationTimers.push(tid);
     }
