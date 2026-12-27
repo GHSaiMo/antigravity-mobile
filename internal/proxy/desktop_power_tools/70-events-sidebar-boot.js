@@ -363,30 +363,67 @@
     return { list, byCascade: map };
   }
 
+  function extractWorkspaceUris(item) {
+    if (!item || typeof item !== "object") return [];
+    const out = [];
+    const seen = new Set();
+    const pushUri = (val) => {
+      const s = String(val || "").trim();
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      out.push(s);
+    };
+    if (Array.isArray(item.workspaceUris)) {
+      for (const u of item.workspaceUris) pushUri(u);
+    }
+    const wss = Array.isArray(item.workspaces) ? item.workspaces : [];
+    for (const w of wss) {
+      pushUri(w?.workspaceFolderAbsoluteUri);
+      pushUri(w?.gitRootAbsoluteUri);
+    }
+    return out;
+  }
+
   function buildSidebarTrajectoryRecord(cid, item) {
     if (!item || typeof item !== "object" || item.isSideQuestion === true) return null;
     const ann = item.annotations && typeof item.annotations === "object" ? item.annotations : {};
     if (ann.archived) return null;
     const title = String(ann.title || item.summary || "").trim() || T.sbUntitled;
     const statusKind = classifyTrajectoryStatus(item);
+    const resolvedUpper = String(item.resolvedStatus || "").toUpperCase();
+    const rawUpper = String(item.status || "").toUpperCase();
+    const termUpper = String(item.latestExecutorTerminationReason || "").toUpperCase();
+    const isCancelled =
+      resolvedUpper === "CANCELLED" ||
+      rawUpper === "CASCADE_RUN_STATUS_CANCELLED" ||
+      rawUpper === "CASCADE_RUN_STATUS_CANCELED" ||
+      rawUpper === "CANCELLED" ||
+      rawUpper === "CANCELED" ||
+      termUpper === "EXECUTOR_TERMINATION_REASON_CANCELLED" ||
+      termUpper === "EXECUTOR_TERMINATION_REASON_CANCELED";
     const updatedAtMs = parseIsoOrProtoMs(item.lastModifiedTime) || parseIsoOrProtoMs(item.createdTime);
     const lastViewMs = parseIsoOrProtoMs(ann.lastUserViewTime);
     const attentionDismissed = Boolean(item.attentionDismissed || item.errorDismissed || item.interactionDismissed || item.proceedDismissed);
     const stepCount = Number(item.stepCount || 0) || 0;
-    const isUnread = statusKind !== "running" && statusKind !== "waiting" && statusKind !== "error" && (
+    const isUnread = statusKind !== "running" && statusKind !== "waiting" && statusKind !== "error" && !isCancelled && (
       typeof item.isUnread === "boolean"
         ? item.isUnread
         : (Boolean(ann.markedAsUnread) ||
           (updatedAtMs > 0 && lastViewMs > 0 && updatedAtMs > lastViewMs) ||
           (updatedAtMs > 0 && lastViewMs === 0 && stepCount > 0 && (Date.now() - updatedAtMs) <= SB_UNREAD_COLD_START_MS))
     );
+    const projectId = String(item.trajectoryMetadata?.projectId || "").trim();
+    const workspaceUris = extractWorkspaceUris(item);
     return {
       cascadeId: cid,
       title,
+      projectId,
+      workspaceUris,
       workspace: extractWorkspaceLabel(item) || T.sbStandaloneWs,
       statusKind,
+      isCancelled,
       rawStatus: String(item.status || ""),
-      stepCount: Number(item.stepCount || 0) || 0,
+      stepCount,
       updatedAtMs,
       pinned: Boolean(ann.pinned),
       isUnread,
@@ -617,6 +654,248 @@
     }
   }
 
+  function getDesktopPinnedProjectIdSet() {
+    const out = new Set();
+    try {
+      const raw = localStorage.getItem("pinnedProjectIds");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) {
+            const s = typeof id === "string" ? id.trim() : "";
+            if (s) out.add(s);
+          }
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function addRecordToProjectAgg(bucket, rec, hasDraft) {
+    if (!bucket || !rec) return;
+    if (rec.statusKind === "waiting") bucket.hasAction = true;
+    if (rec.statusKind === "error") bucket.hasError = true;
+    if (rec.statusKind === "running") bucket.workingCount++;
+    if (hasDraft) bucket.hasDraft = true;
+    if (rec.statusKind === "done" && !rec.isCancelled && rec.isUnread) bucket.unreadCount++;
+  }
+
+  function makeEmptyProjectAgg() {
+    return { hasAction: false, hasError: false, workingCount: 0, hasDraft: false, unreadCount: 0 };
+  }
+
+  function finalizeDesktopProjectAgg(raw) {
+    if (!raw) return { status: "none", unreadCount: 0, workingCount: 0, sig: "none:0:0" };
+    let status = "none";
+    if (raw.hasAction) status = "action";
+    else if (raw.hasError) status = "error";
+    else if (raw.workingCount > 0) status = "working";
+    else if (raw.hasDraft) status = "draft";
+    else if (raw.unreadCount > 0) status = "unread";
+    return {
+      status,
+      unreadCount: raw.unreadCount,
+      workingCount: raw.workingCount,
+      sig: `${status}:${raw.unreadCount}:${raw.workingCount}`,
+    };
+  }
+
+  function computeDesktopProjectAggregates() {
+    const { byCascade: draftsByCid } = getDraftsByCascadeMap();
+    const pinnedProjects = getDesktopPinnedProjectIdSet();
+    const byProjectId = new Map();
+    const byWorkspaceUri = new Map();
+    const byLabelRaw = new Map();
+    const labelOwners = new Map();
+    const pinnedSectionAgg = makeEmptyProjectAgg();
+
+    const bumpMap = (map, key, rec, hasDraft) => {
+      if (!key) return;
+      let bucket = map.get(key);
+      if (!bucket) {
+        bucket = makeEmptyProjectAgg();
+        map.set(key, bucket);
+      }
+      addRecordToProjectAgg(bucket, rec, hasDraft);
+    };
+
+    for (const rec of sidebarStatusState.trajectories.values()) {
+      if (!rec) continue;
+      const hasDraft = draftsByCid.has(rec.cascadeId);
+      const pid = rec.projectId || "";
+      const inPinnedProject = Boolean(pid && pid !== "outside-of-project" && pinnedProjects.has(pid));
+      const isPinnedStandalone = rec.pinned && !inPinnedProject;
+      if (isPinnedStandalone || inPinnedProject) {
+        addRecordToProjectAgg(pinnedSectionAgg, rec, hasDraft);
+      }
+      if (isPinnedStandalone) {
+        continue;
+      }
+      const primaryKey = pid || "outside-of-project";
+      bumpMap(byProjectId, primaryKey, rec, hasDraft);
+      if (Array.isArray(rec.workspaceUris)) {
+        for (const uri of rec.workspaceUris) {
+          bumpMap(byWorkspaceUri, uri, rec, hasDraft);
+        }
+      }
+      const label = String(rec.workspace || "").trim().toLowerCase();
+      if (label) {
+        const owner = pid || (rec.workspaceUris && rec.workspaceUris[0]) || "outside-of-project";
+        let owners = labelOwners.get(label);
+        if (!owners) {
+          owners = new Set();
+          labelOwners.set(label, owners);
+        }
+        owners.add(owner);
+        bumpMap(byLabelRaw, label, rec, hasDraft);
+      }
+    }
+
+    const byUniqueLabel = new Map();
+    for (const [label, owners] of labelOwners.entries()) {
+      if (owners.size === 1 && byLabelRaw.has(label)) {
+        byUniqueLabel.set(label, byLabelRaw.get(label));
+      }
+    }
+
+    return { byProjectId, byWorkspaceUri, byUniqueLabel, pinnedSectionAgg };
+  }
+
+  function applyDesktopProjectBadgeEl(hostEl, agg, keySig) {
+    if (!hostEl) return;
+    const sig = `${keySig}|${agg.sig}`;
+    if (hostEl.dataset.mgyProjBadgeSig === sig) return;
+    hostEl.dataset.mgyProjBadgeSig = sig;
+
+    let badge = hostEl.querySelector(":scope > .mgy-proj-agg-badge");
+    if (!agg || agg.status === "none") {
+      if (badge) badge.remove();
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.setAttribute("data-mgy-ai-ui", "1");
+      badge.setAttribute("data-testid", "mgy-project-agg-badge");
+      hostEl.appendChild(badge);
+    }
+
+    badge.setAttribute("data-agg-status", agg.status);
+    if (agg.status === "unread") {
+      const count = agg.unreadCount;
+      const tip = count > 1 ? `${T.sbBadgeUnread} · ${count}` : T.sbBadgeUnread;
+      badge.setAttribute("data-unread-count", String(count));
+      badge.title = tip;
+      badge.setAttribute("aria-label", tip);
+      if (count > 1) {
+        badge.className = "mgy-proj-agg-badge is-unread-pill";
+        badge.innerHTML = `<span class="mgy-proj-agg-dot" aria-hidden="true"></span><span class="mgy-proj-agg-count">${count}</span>`;
+      } else {
+        badge.className = "mgy-proj-agg-badge is-unread-dot";
+        badge.innerHTML = `<span class="mgy-proj-agg-dot" aria-hidden="true"></span>`;
+      }
+      return;
+    }
+
+    badge.removeAttribute("data-unread-count");
+    if (agg.status === "action") {
+      badge.className = "mgy-proj-agg-badge is-pill-status is-action";
+      badge.title = T.sbBadgeWaiting;
+      badge.setAttribute("aria-label", T.sbBadgeWaiting);
+      badge.textContent = T.sbBadgeWaiting;
+    } else if (agg.status === "error") {
+      badge.className = "mgy-proj-agg-badge is-pill-status is-error";
+      badge.title = T.sbBadgeError;
+      badge.setAttribute("aria-label", T.sbBadgeError);
+      badge.textContent = T.sbBadgeError;
+    } else if (agg.status === "working") {
+      const label = agg.workingCount > 1 ? String(agg.workingCount) : T.sbBadgeRunning;
+      const tip = agg.workingCount > 1 ? `${T.sbBadgeRunning} · ${agg.workingCount}` : T.sbBadgeRunning;
+      badge.className = "mgy-proj-agg-badge is-pill-status is-working";
+      badge.title = tip;
+      badge.setAttribute("aria-label", tip);
+      badge.innerHTML = `<span class="mgy-proj-agg-dot" aria-hidden="true"></span><span>${esc(label)}</span>`;
+    } else if (agg.status === "draft") {
+      badge.className = "mgy-proj-agg-badge is-pill-status is-draft";
+      badge.title = T.sbBadgeDraft;
+      badge.setAttribute("aria-label", T.sbBadgeDraft);
+      badge.textContent = T.sbBadgeDraft;
+    }
+  }
+
+  function decorateNativeProjectHeaders(isCollapsedRail) {
+    const sidebarList = document.querySelector('[data-testid="conversation-list-sidebar"]');
+    if (!sidebarList) return;
+    const emptyAgg = { status: "none", unreadCount: 0, workingCount: 0, sig: "none:0:0" };
+    const aggregates = isCollapsedRail ? null : computeDesktopProjectAggregates();
+
+    const containers = sidebarList.querySelectorAll('[data-testid="project-header-container"]');
+    for (let i = 0; i < containers.length; i++) {
+      const container = containers[i];
+      if (container.closest('[aria-hidden="true"]')) continue;
+      const headerBtn = container.querySelector('[data-testid="project-header"]');
+      if (!headerBtn) continue;
+      if (isCollapsedRail) {
+        applyDesktopProjectBadgeEl(headerBtn, emptyAgg, "rail");
+        continue;
+      }
+      const rowWrap = container.closest("[data-sidebar-section-drop-id]");
+      const dropId = rowWrap ? String(rowWrap.getAttribute("data-sidebar-section-drop-id") || "").trim() : "";
+      const isCollapsed =
+        (rowWrap && rowWrap.getAttribute("data-sidebar-section-collapsed") === "true") ||
+        headerBtn.getAttribute("aria-expanded") === "false";
+
+      let rawAgg = null;
+      if (isCollapsed) {
+        if (dropId && aggregates.byProjectId.has(dropId)) {
+          rawAgg = aggregates.byProjectId.get(dropId);
+        } else if (dropId && aggregates.byWorkspaceUri.has(dropId)) {
+          rawAgg = aggregates.byWorkspaceUri.get(dropId);
+        } else if (dropId && dropId.includes("|")) {
+          const uriPart = dropId.slice(dropId.indexOf("|") + 1);
+          if (uriPart && aggregates.byWorkspaceUri.has(uriPart)) {
+            rawAgg = aggregates.byWorkspaceUri.get(uriPart);
+          }
+        }
+        if (!rawAgg) {
+          const rawLabel =
+            headerBtn.getAttribute("data-project-label") ||
+            container.querySelector('[data-testid="project-header-name"]')?.textContent ||
+            "";
+          const normLabel = String(rawLabel).trim().toLowerCase();
+          if (normLabel && aggregates.byUniqueLabel.has(normLabel)) {
+            rawAgg = aggregates.byUniqueLabel.get(normLabel);
+          }
+        }
+      }
+
+      const agg = isCollapsed && rawAgg ? finalizeDesktopProjectAgg(rawAgg) : emptyAgg;
+      applyDesktopProjectBadgeEl(headerBtn, agg, `${dropId}|${isCollapsed ? "1" : "0"}`);
+    }
+
+    const sectionHeaders = sidebarList.querySelectorAll('[data-testid="section-header"][data-section-id]');
+    for (let i = 0; i < sectionHeaders.length; i++) {
+      const secHeader = sectionHeaders[i];
+      if (secHeader.closest('[aria-hidden="true"]')) continue;
+      const secId = String(secHeader.getAttribute("data-section-id") || "").trim();
+      if (secId !== "pinned" && secId !== "standalone") continue;
+      const secHost = secHeader.querySelector("button") || secHeader;
+      if (isCollapsedRail) {
+        applyDesktopProjectBadgeEl(secHost, emptyAgg, `sec:${secId}:rail`);
+        continue;
+      }
+      const secWrap = secHeader.closest("[data-sidebar-section-collapsed]");
+      const isSecCollapsed =
+        secHeader.getAttribute("data-collapsed") === "true" ||
+        (secWrap && secWrap.getAttribute("data-sidebar-section-collapsed") === "true") ||
+        secHost.getAttribute("aria-expanded") === "false";
+      const rawSecAgg = secId === "pinned"
+        ? aggregates.pinnedSectionAgg
+        : aggregates.byProjectId.get("outside-of-project");
+      const secAgg = isSecCollapsed && rawSecAgg ? finalizeDesktopProjectAgg(rawSecAgg) : emptyAgg;
+      applyDesktopProjectBadgeEl(secHost, secAgg, `sec:${secId}|${isSecCollapsed ? "1" : "0"}`);
+    }
+  }
+
   function renderSidebarFilteredPanel(panelEl) {
     const filter = sidebarStatusState.filter;
     if (filter === "all") {
@@ -808,7 +1087,10 @@
       if (sidebarList.style.display === "none") {
         sidebarList.style.display = "";
       }
+      const noFilterWidth = parent.getBoundingClientRect().width;
+      const noFilterCollapsedRail = noFilterWidth > 0 && noFilterWidth < 150;
       decorateNativeSidebarRows();
+      decorateNativeProjectHeaders(noFilterCollapsedRail);
       updateSidebarStickyFolderCollapse(sidebarList, parent);
       return;
     }
@@ -928,6 +1210,7 @@
       bar.style.display = "none";
       panel.classList.remove("is-visible");
       sidebarList.style.display = "";
+      decorateNativeProjectHeaders(true);
       return;
     }
     bar.style.display = "flex";
@@ -964,6 +1247,7 @@
       sidebarList.style.display = "";
       panel.classList.remove("is-visible");
       decorateNativeSidebarRows();
+      decorateNativeProjectHeaders(false);
       updateSidebarStickyFolderCollapse(sidebarList, parent);
     } else {
       sidebarList.style.display = "none";
@@ -1031,7 +1315,13 @@
       if (location.pathname !== lastPath) {
         lastPath = location.pathname;
         const activeCid = getActiveCascadeId();
-        if (activeCid) dismissNotificationsForCascade(activeCid);
+        if (activeCid) {
+          dismissNotificationsForCascade(activeCid);
+          const activeRec = sidebarStatusState.trajectories.get(activeCid);
+          if (activeRec && activeRec.statusKind === "done" && activeRec.isUnread) {
+            activeRec.isUnread = false;
+          }
+        }
         lastMetaPollAt = Date.now();
         fetchActiveSessionMeta(true);
         sidebarStatusState.lastViewSig = "";
@@ -1077,7 +1367,7 @@
         }
         return;
       }
-      if (ev && (ev.key === "inputDrafts" || ev.key === "pinnedProjectIds" || ev.key === "pinned_conversations_order")) {
+      if (ev && (ev.key === "inputDrafts" || ev.key === "pinnedProjectIds" || ev.key === "pinned_conversations_order" || ev.key === "sidebar_collapsed_sections")) {
         renderSidebarStatusUI();
       }
     });

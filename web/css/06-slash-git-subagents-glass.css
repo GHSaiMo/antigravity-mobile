@@ -1587,8 +1587,7 @@
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
   padding: 7.5px 13px;
   border: 1px solid var(--border-color, rgba(142, 142, 147, 0.18));
   border-top: 1px solid var(--border-color, rgba(142, 142, 147, 0.14));
@@ -1601,7 +1600,8 @@
   cursor: pointer;
 }
 .conv-ws-overflow-btn:hover { opacity: 1; }
-.conv-ws-overflow-chev { color: var(--ios-secondary-label, #8e8e93); font-size: 11px; }
+.conv-ws-overflow-spacer { flex: 1 1 auto; }
+.conv-ws-overflow-chev { color: var(--ios-secondary-label, #8e8e93); font-size: 11px; flex-shrink: 0; }
 .conv-ws-overflow-peek {
   width: calc(100% - 20px);
   height: 5px;

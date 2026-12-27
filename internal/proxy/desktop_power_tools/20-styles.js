@@ -1546,6 +1546,71 @@
         color: var(--mgy-ink-2);
       }
 
+      /* Native Sidebar Collapsed Project Header Aggregate Unread / Status Indicator */
+      .mgy-proj-agg-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        flex: 0 0 auto;
+        margin-inline-start: 6px;
+        border-radius: 999px;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .mgy-proj-agg-badge.is-unread-dot {
+        padding: 2px 3px;
+        background: transparent;
+      }
+      .mgy-proj-agg-badge.is-unread-pill {
+        padding: 2.5px 6px;
+        background: var(--mgy-accent-soft);
+        color: var(--mgy-accent);
+      }
+      .mgy-proj-agg-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mgy-accent);
+        flex: 0 0 auto;
+      }
+      .mgy-proj-agg-count {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--mgy-accent);
+        line-height: 1.1;
+      }
+      .mgy-proj-agg-badge.is-pill-status {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        line-height: 1.2;
+      }
+      .mgy-proj-agg-badge.is-action {
+        background: var(--mgy-accent-soft);
+        color: var(--mgy-accent);
+      }
+      .mgy-proj-agg-badge.is-error {
+        background: var(--mgy-red-soft);
+        color: var(--mgy-red-text);
+      }
+      .mgy-proj-agg-badge.is-working {
+        background: var(--mgy-green-soft);
+        color: var(--mgy-green-text);
+      }
+      .mgy-proj-agg-badge.is-working .mgy-proj-agg-dot {
+        width: 5.5px;
+        height: 5.5px;
+        background: var(--mgy-green);
+      }
+      .mgy-proj-agg-badge.is-draft {
+        background: var(--mgy-orange-soft);
+        color: var(--mgy-orange-text);
+      }
+
       /* Filtered Results Panel — Smooth Crossfade Reveal */
       #mgy-sidebar-filtered-view {
         display: none;
