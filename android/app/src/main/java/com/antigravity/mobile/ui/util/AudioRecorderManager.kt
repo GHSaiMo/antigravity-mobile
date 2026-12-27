@@ -24,8 +24,16 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 class AudioRecorderManager(private val context: Context) {
+    companion object {
+        private val activeRecordingCount = AtomicInteger(0)
+
+        /** Non-allocating process-wide recording check for `AppReviewManager` quiet-state gating. */
+        fun isAnyRecording(): Boolean = activeRecordingCount.get() > 0
+    }
+
     private val appContext = context.applicationContext
     private val stateLock = Any()
     private var mediaRecorder: MediaRecorder? = null
@@ -35,9 +43,25 @@ class AudioRecorderManager(private val context: Context) {
     @Volatile private var sessionGeneration: Long = 0L
     @Volatile private var isStarting: Boolean = false
     @Volatile private var isDisposed: Boolean = false
+    private var isCountedAsRecording: Boolean = false
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    private fun setRecordingState(active: Boolean) {
+        val delta = synchronized(stateLock) {
+            if (isCountedAsRecording == active) {
+                0
+            } else {
+                isCountedAsRecording = active
+                if (active) 1 else -1
+            }
+        }
+        if (delta != 0) {
+            activeRecordingCount.addAndGet(delta)
+        }
+        _isRecording.value = active
+    }
 
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
@@ -117,7 +141,7 @@ class AudioRecorderManager(private val context: Context) {
                 runCatching { file.delete() }
                 return false
             }
-            _isRecording.value = true
+            setRecordingState(true)
             _isPaused.value = false
             _durationSeconds.value = 0
             _soundLevels.value = List(16) { 0.12f }
@@ -169,7 +193,7 @@ class AudioRecorderManager(private val context: Context) {
             if (!stillCurrent) {
                 return false
             }
-            _isRecording.value = true
+            setRecordingState(true)
             _isPaused.value = false
             _durationSeconds.value = 0
             _soundLevels.value = List(16) { 0.12f }
@@ -280,7 +304,7 @@ class AudioRecorderManager(private val context: Context) {
             file = currentFile
             currentFile = null
         }
-        _isRecording.value = false
+        setRecordingState(false)
         _isPaused.value = false
 
         val stoppedCleanly = stopAndReleaseRecorder(recorder)
@@ -301,7 +325,7 @@ class AudioRecorderManager(private val context: Context) {
             file = currentFile
             currentFile = null
         }
-        _isRecording.value = false
+        setRecordingState(false)
         _isPaused.value = false
 
         return withContext(Dispatchers.IO) {
@@ -333,7 +357,7 @@ class AudioRecorderManager(private val context: Context) {
             file = currentFile
             currentFile = null
         }
-        _isRecording.value = false
+        setRecordingState(false)
         _isPaused.value = false
         if (recorder != null || file != null) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {

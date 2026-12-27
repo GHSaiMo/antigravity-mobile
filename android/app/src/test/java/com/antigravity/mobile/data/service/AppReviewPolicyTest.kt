@@ -114,4 +114,34 @@ class AppReviewPolicyTest {
         assertFalse(AppReviewPolicy.isWithinTtl(nowMs - 91_000L, nowMs, AppReviewPolicy.PENDING_MOMENT_TTL_MS))
         assertFalse(AppReviewPolicy.isWithinTtl(0L, nowMs, AppReviewPolicy.PENDING_MOMENT_TTL_MS))
     }
+
+    @Test
+    fun blocksDuplicateInFlightReviewRequest() {
+        val blocker = AppReviewPolicy.eligibilityBlocker(
+            eligibleSnapshot().copy(isRequestInFlight = true),
+            nowMs
+        )
+        assertEquals("review_request_in_flight", blocker)
+    }
+
+    @Test
+    fun enforcesQuietStateGuards() {
+        val quiet = ReviewQuietState(
+            isActivityResumed = true,
+            isActivityAlive = true,
+            hasWindowFocus = true,
+            isImeVisible = false,
+            isInVoiceCall = false,
+            isRecordingAudio = false,
+            extraQuietCheckPassed = true
+        )
+        assertNull(AppReviewPolicy.quietStateBlocker(quiet))
+        assertEquals("activity_not_resumed", AppReviewPolicy.quietStateBlocker(quiet.copy(isActivityResumed = false)))
+        assertEquals("no_live_activity", AppReviewPolicy.quietStateBlocker(quiet.copy(isActivityAlive = false)))
+        assertEquals("window_not_focused", AppReviewPolicy.quietStateBlocker(quiet.copy(hasWindowFocus = false)))
+        assertEquals("keyboard_visible", AppReviewPolicy.quietStateBlocker(quiet.copy(isImeVisible = true)))
+        assertEquals("in_voice_call", AppReviewPolicy.quietStateBlocker(quiet.copy(isInVoiceCall = true)))
+        assertEquals("recording_audio", AppReviewPolicy.quietStateBlocker(quiet.copy(isRecordingAudio = true)))
+        assertEquals("extra_quiet_check_false", AppReviewPolicy.quietStateBlocker(quiet.copy(extraQuietCheckPassed = false)))
+    }
 }

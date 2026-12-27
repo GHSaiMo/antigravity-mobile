@@ -4,7 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.antigravity.mobile.BuildConfig
+import com.antigravity.mobile.ui.util.AudioRecorderManager
+import com.antigravity.mobile.ui.util.VoiceCallManager
 import com.google.android.play.core.review.ReviewManagerFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +68,8 @@ object AppReviewManager {
     @Volatile
     private var hasRequestedInCurrentLaunch: Boolean = false
     @Volatile
+    private var isRequestInFlight: Boolean = false
+    @Volatile
     private var pendingMoment: PendingMoment? = null
     private var scheduledJob: Job? = null
     @Volatile
@@ -99,7 +105,11 @@ object AppReviewManager {
         return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    private fun currentSnapshot(sp: SharedPreferences, prefs: PreferencesManager?): ReviewEligibilitySnapshot {
+    private fun currentSnapshot(
+        sp: SharedPreferences,
+        prefs: PreferencesManager?,
+        ignoreInFlight: Boolean = false
+    ): ReviewEligibilitySnapshot {
         return ReviewEligibilitySnapshot(
             isRealPairedSession = isRealPairedSession(prefs),
             hasRequestedInCurrentLaunch = hasRequestedInCurrentLaunch,
@@ -110,7 +120,34 @@ object AppReviewManager {
             firstPairedUseAtMs = sp.getLong(KEY_FIRST_PAIRED_USE_AT, 0L),
             activeDaysCount = readActiveDays(sp).size,
             completedDelightLoops = sp.getInt(KEY_DELIGHT_LOOPS, 0),
-            delightScore = sp.getInt(KEY_DELIGHT_SCORE, 0)
+            delightScore = sp.getInt(KEY_DELIGHT_SCORE, 0),
+            isRequestInFlight = if (ignoreInFlight) false else isRequestInFlight
+        )
+    }
+
+    private fun currentQuietState(
+        activity: Activity?,
+        extraQuietCheckPassed: Boolean
+    ): ReviewQuietState {
+        val isAlive = activity != null && !activity.isFinishing && !activity.isDestroyed
+        val hasFocus = if (isAlive) runCatching { activity!!.hasWindowFocus() }.getOrDefault(false) else false
+        val isImeVisible = if (isAlive) {
+            runCatching {
+                activity!!.window?.decorView
+                    ?.let { ViewCompat.getRootWindowInsets(it) }
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        return ReviewQuietState(
+            isActivityResumed = isActivityResumed,
+            isActivityAlive = isAlive,
+            hasWindowFocus = hasFocus,
+            isImeVisible = isImeVisible,
+            isInVoiceCall = VoiceCallManager.isAnyActiveCall(),
+            isRecordingAudio = AudioRecorderManager.isAnyRecording(),
+            extraQuietCheckPassed = extraQuietCheckPassed
         )
     }
 
@@ -363,48 +400,80 @@ object AppReviewManager {
             debugLog("attemptPresent($reason) skipped -> $blocker")
             return
         }
-        if (!isActivityResumed) {
-            debugLog("attemptPresent($reason) skipped -> activity_not_resumed")
-            return
-        }
         val activity = activityRef?.get()
-        if (activity == null || activity.isFinishing || activity.isDestroyed) {
-            debugLog("attemptPresent($reason) skipped -> no_live_activity")
-            return
-        }
-        if (extraQuietCheck != null && !extraQuietCheck()) {
-            debugLog("attemptPresent($reason) skipped -> extra_quiet_check_false")
+        val quietBlocker = AppReviewPolicy.quietStateBlocker(
+            currentQuietState(activity, extraQuietCheck?.invoke() ?: true)
+        )
+        if (quietBlocker != null || activity == null) {
+            debugLog("attemptPresent($reason) skipped -> ${quietBlocker ?: "no_live_activity"}")
             return
         }
 
-        // Consume pending state and persist frequency-cap markers before requesting Play flow.
-        pendingMoment = null
-        clearBackgroundDelight(sp)
-        hasRequestedInCurrentLaunch = true
-        sp.edit()
-            .putLong(KEY_LAST_PROMPTED_AT, nowMs)
-            .putString(KEY_LAST_PROMPTED_VERSION, BuildConfig.VERSION_NAME)
-            .apply()
+        val acquired = synchronized(scheduleLock) {
+            if (isRequestInFlight || hasRequestedInCurrentLaunch) {
+                false
+            } else {
+                isRequestInFlight = true
+                true
+            }
+        }
+        if (!acquired) {
+            debugLog("attemptPresent($reason) skipped -> review_request_in_flight")
+            return
+        }
 
         try {
             val reviewManager = ReviewManagerFactory.create(activity)
             reviewManager.requestReviewFlow().addOnCompleteListener { task ->
-                if (!task.isSuccessful) {
-                    debugLog("requestReviewFlow unsuccessful: ${task.exception?.message}")
-                    return@addOnCompleteListener
-                }
-                val liveActivity = activityRef?.get() ?: return@addOnCompleteListener
-                if (!isActivityResumed || liveActivity.isFinishing || liveActivity.isDestroyed) {
-                    return@addOnCompleteListener
-                }
                 try {
-                    reviewManager.launchReviewFlow(liveActivity, task.result)
-                    debugLog("Launched Google Play In-App Review flow (reason=$reason)")
-                } catch (e: Throwable) {
-                    debugLog("launchReviewFlow ignored error: ${e.message}")
+                    if (!task.isSuccessful) {
+                        debugLog("requestReviewFlow unsuccessful: ${task.exception?.message}")
+                        return@addOnCompleteListener
+                    }
+                    val liveSp = reviewPrefs() ?: return@addOnCompleteListener
+                    val liveNowMs = System.currentTimeMillis()
+                    val postBlocker = AppReviewPolicy.eligibilityBlocker(
+                        currentSnapshot(liveSp, prefsManager, ignoreInFlight = true),
+                        liveNowMs
+                    )
+                    if (postBlocker != null) {
+                        debugLog("launchReviewFlow($reason) skipped after request -> $postBlocker")
+                        return@addOnCompleteListener
+                    }
+                    val liveActivity = activityRef?.get()
+                    val postQuietBlocker = AppReviewPolicy.quietStateBlocker(
+                        currentQuietState(liveActivity, extraQuietCheck?.invoke() ?: true)
+                    )
+                    if (postQuietBlocker != null || liveActivity == null) {
+                        debugLog("launchReviewFlow($reason) skipped after request -> ${postQuietBlocker ?: "no_live_activity"}")
+                        return@addOnCompleteListener
+                    }
+
+                    try {
+                        reviewManager.launchReviewFlow(liveActivity, task.result)
+                        // Persist cooldown only once Play's review flow is actually launched so
+                        // transient requestReviewFlow failures or mid-flight interruptions never burn 90d quota.
+                        pendingMoment = null
+                        clearBackgroundDelight(liveSp)
+                        hasRequestedInCurrentLaunch = true
+                        liveSp.edit()
+                            .putLong(KEY_LAST_PROMPTED_AT, liveNowMs)
+                            .putString(KEY_LAST_PROMPTED_VERSION, BuildConfig.VERSION_NAME)
+                            .apply()
+                        debugLog("Launched Google Play In-App Review flow (reason=$reason)")
+                    } catch (e: Throwable) {
+                        debugLog("launchReviewFlow ignored error: ${e.message}")
+                    }
+                } finally {
+                    synchronized(scheduleLock) {
+                        isRequestInFlight = false
+                    }
                 }
             }
         } catch (e: Throwable) {
+            synchronized(scheduleLock) {
+                isRequestInFlight = false
+            }
             debugLog("ReviewManagerFactory ignored error: ${e.message}")
         }
     }
