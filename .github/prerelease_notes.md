@@ -3,8 +3,8 @@
 > - **滚动测试通道** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 与正式版分开发布，实际下载项以当次 Assets 为准。
 > - **独立版网关** · `mgy update --beta` 选择测试版。等更新的正式版发布后再用 `mgy update`，不会自动降级。Homebrew 用户用 `brew upgrade mgy` 获取正式版。
 > - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.7`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
-> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk`（`versionCode=117`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
-> - **iOS / watchOS（`1.4.0 Build 151`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
+> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk`（`versionCode=119`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
+> - **iOS / watchOS（`1.4.0 Build 153`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
 
 ---
 
@@ -12,6 +12,9 @@
 
 ### 🔥 本次 `v1.4.0-beta.7` 核心新增与修复（较 `v1.4.0-beta.6`）
 
+- **修复 iOS 对话同步缓存缺口丢消息/残留旧阶段与截图后台重发（iOS / Go 网关）**：
+  - 网关增量拉取 `afterOffset` 新增可选 `lastMessageId` 锚点校验，遇上游轨迹索引漂移或压缩时自动触发干净截断重置；iOS 合并策略阻断不连续窗口的机械拼接、在助手收尾消息到达时清理陈旧的 `toolBatch` / `stepPlan` 阶段并防止跨轮 `tools-<idx>` 位置 ID 误覆盖，同时对已受损本地缓存自动自愈全量刷新，无需手动清空缓存；
+  - 网关 `markDraftSent` 新增内联图片 `media[]` / `images[]` 流式 SHA-256 指纹匹配，确保纯截图或内联降级发送也能正确清空云端跨端草稿并写入防回潮墓碑；iOS 端移除提交时的重复草稿清空调用并显式同步已发送删除信号，杜绝后台重发已发截图。
 - **iOS 通知中心搜索/多维筛选与第 5 个控制中心/锁屏快捷按钮（iOS，`#256`）**：
   - 通知中心新增多关键词实时搜索（`.searchable`）、**压缩/额度**分类筛选与 **项目 / 主机**多维筛选胶囊（支持一键移除活动筛选条件，主屏零新增噪音）；
   - 新增第 5 个 iOS 18+ **控制中心 / 锁屏「通知中心」快捷按钮**（支持绑定指定主机、`multigravity://notification-center` 直达与 App Group 未读计数同步），普通 iPhone / iPad 通过控制中心打开同样可接收实时提醒与跨端已读同步，全 20 语种本地化补齐。
@@ -30,8 +33,8 @@
 
 - **桌面/服务端网关 `mgy`**：`1.4.0-beta.7`
 - **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.7`（`linux/amd64` + `linux/arm64`）
-- **Android**：`1.4.0-beta.7`（`versionCode 117`）
-- **iOS / watchOS**：`1.4.0`（Build `151`，`MGYReleaseVersion = 1.4.0-beta.7`，最低支持 iOS 17.0 / watchOS 11.0）
+- **Android**：`1.4.0-beta.7`（`versionCode 119`）
+- **iOS / watchOS**：`1.4.0`（Build `153`，`MGYReleaseVersion = 1.4.0-beta.7`，最低支持 iOS 17.0 / watchOS 11.0）
 - **Web / PWA**：Service Worker `v256`
 
 ---
@@ -41,11 +44,14 @@
 > - **Rolling channel** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) is published separately from Stable. Check Assets for the files included in each build.
 > - **Standalone gateway** · `mgy update --beta` selects Beta. Run `mgy update` once a newer stable build ships. It will not downgrade. Homebrew users get Stable with `brew upgrade mgy`.
 > - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.7`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
-> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk` (`versionCode=117`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
-> - **iOS / watchOS (`1.4.0 Build 151`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
+> - **Android Direct** · `Multigravity-v1.4.0-beta.7.apk` (`versionCode=119`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
+> - **iOS / watchOS (`1.4.0 Build 153`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
 
 ### 🔥 What's New & Fixed in `v1.4.0-beta.7` (since `v1.4.0-beta.6`)
 
+- **Fix iOS Dialogue Cache Sync Gaps/Stale Stages & Background Duplicate Screenshot Resubmission (iOS / Gateway)**:
+  - Added optional `lastMessageId` anchor validation to gateway `afterOffset` incremental fetches so upstream trajectory index shifts or compactions trigger a clean tail reset; hardened iOS message merge logic to block gapped `base + incoming` concatenations, trim superseded trailing `toolBatch` / `stepPlan` stages, prevent cross-turn positional `tools-<idx>` collisions, and self-heal already-corrupted local caches automatically without manual cache clearing;
+  - Added streaming SHA-256 fingerprinting of inline `media[]` / `images[]` payloads in gateway `markDraftSent` so inline-fallback or image-only sends reliably clear cloud roaming drafts and record tombstones; removed duplicate pre-submit draft clearing on iOS and explicitly notify `DELETE /gateway/drafts?reason=sent` after inline-image sends to prevent stale screenshots from being resubmitted in the background.
 - **iOS Notification Center Search/Filters & 5th Control Center / Lock Screen Control (iOS, `#256`)**:
   - Added multi-token `.searchable` search, **Compaction / Quota** category filters, and **Project / Host** facet filters with removable active filter chips inside Notification Center (zero main-screen UI clutter);
   - Added a 5th iOS 18+ **Notification Center** Control Center / Lock Screen control with per-host pinning (`?gw=`), `multigravity://notification-center` deep-link routing, and live App Group badge syncing, enabling standard iPhone/iPad users launching via Control Center to receive live alerts and cross-device read sync across all 20 locales.
@@ -64,6 +70,6 @@
 
 - **Gateway `mgy`**: `1.4.0-beta.7`
 - **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.7` (`linux/amd64` + `linux/arm64`)
-- **Android**: `1.4.0-beta.7` (`versionCode 117`)
-- **iOS / watchOS**: `1.4.0` (Build `151`, `MGYReleaseVersion = 1.4.0-beta.7`, iOS 17.0+ / watchOS 11.0+)
+- **Android**: `1.4.0-beta.7` (`versionCode 119`)
+- **iOS / watchOS**: `1.4.0` (Build `153`, `MGYReleaseVersion = 1.4.0-beta.7`, iOS 17.0+ / watchOS 11.0+)
 - **Web / PWA**: Service Worker `v256`
