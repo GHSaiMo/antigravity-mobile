@@ -232,8 +232,8 @@ extension ConversationListView {
         dismissHomeDiscoveryTooltips()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         duoNotificationInitialFilter = filter
-        duoNotificationStore.reconcileConversations(viewModel.conversations)
-        duoNotificationStore.syncDeliveredSystemNotifications()
+        DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
+        DuoNotificationStore.shared.syncDeliveredSystemNotifications()
         if showDuoNotificationCenter {
             return
         }
@@ -313,8 +313,11 @@ extension ConversationListView {
     }
 
     func openConversation(_ item: ConversationItem, includeSideQuestionParent: Bool = false) {
-        if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-            duoNotificationStore.markCascadeRead(item.id)
+        let openedConversationId = item.id
+        DispatchQueue.main.async {
+            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
+                DuoNotificationStore.shared.markCascadeRead(openedConversationId)
+            }
         }
         if lastReturnedConversationID != nil {
             lastReturnedConversationID = nil
@@ -966,8 +969,8 @@ extension ConversationListView {
             }
             handleShareExtensionHandoff()
             if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-                duoNotificationStore.reconcileConversations(viewModel.conversations)
-                duoNotificationStore.syncDeliveredSystemNotifications()
+                DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
+                DuoNotificationStore.shared.syncDeliveredSystemNotifications()
             }
             Task {
                 await viewModel.resumeActive()
@@ -988,8 +991,8 @@ extension ConversationListView {
         handleShareExtensionHandoff()
         if AppSettings.shared.isPaired {
             if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-                duoNotificationStore.reconcileConversations(viewModel.conversations)
-                duoNotificationStore.syncDeliveredSystemNotifications()
+                DuoNotificationStore.shared.reconcileConversations(viewModel.conversations)
+                DuoNotificationStore.shared.syncDeliveredSystemNotifications()
             }
             ConnectionManager.shared.ensureStarted()
             if shouldKeepListAutoRefreshActive {
@@ -1026,7 +1029,7 @@ extension ConversationListView {
         workbenchChromePinState.reset()
         viewModel.stopAutoRefresh()
         viewModel.conversations.removeAll()
-        duoNotificationStore.clearAllForUnpair()
+        DuoNotificationStore.shared.clearAllForUnpair()
         viewModel.clearWorkspaceFolderPreferencesInMemory()
         viewModel.resetBranchExpansionState()
         viewModel.selectedWorkspaceFilter = nil

@@ -71,8 +71,6 @@ struct VerticalBarNotificationCenterToolbarContent: ToolbarContent {
     @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
 
     let isPaired: Bool
-    let unreadCount: Int
-    let activeApprovalCount: Int
     let onOpenNotificationCenter: (DuoNotificationFilter) -> Void
     let onMarkAllRead: () -> Void
     let onOpenNotificationSettings: () -> Void
@@ -82,8 +80,6 @@ struct VerticalBarNotificationCenterToolbarContent: ToolbarContent {
         if toolbarVerticalEdge != nil && isPaired {
             ToolbarItem(placement: .bottomBar) {
                 VerticalBarNotificationQuickButton(
-                    unreadCount: unreadCount,
-                    activeApprovalCount: activeApprovalCount,
                     onOpenNotificationCenter: onOpenNotificationCenter,
                     onMarkAllRead: onMarkAllRead,
                     onOpenNotificationSettings: onOpenNotificationSettings
@@ -94,13 +90,17 @@ struct VerticalBarNotificationCenterToolbarContent: ToolbarContent {
     }
 }
 
+/// Isolated observer for `DuoNotificationStore.shared` so badge/unread updates only re-render
+/// the Duo vertical-bar button and never invalidate `ConversationListView` or its `NavigationStack`.
 @available(iOS 27.1, *)
 private struct VerticalBarNotificationQuickButton: View {
-    let unreadCount: Int
-    let activeApprovalCount: Int
+    private let store = DuoNotificationStore.shared
     let onOpenNotificationCenter: (DuoNotificationFilter) -> Void
     let onMarkAllRead: () -> Void
     let onOpenNotificationSettings: () -> Void
+
+    private var unreadCount: Int { store.unreadCount }
+    private var activeApprovalCount: Int { store.activeApprovalCount }
 
     private var openMenuLabel: String {
         if unreadCount > 0 {

@@ -424,10 +424,10 @@ public enum DuoNotificationFeedEngine {
         state.entries = kept
 
         // 2. Upsert active attention items from live conversation snapshots.
-        let cutoff = now.addingTimeInterval(-ttlSeconds)
+        let cutoffRef = now.timeIntervalSinceReferenceDate - ttlSeconds
         for snap in snapshotById.values {
             guard !snap.isArchived else { continue }
-            guard snap.lastModified >= cutoff || snap.needsAction else { continue }
+            guard snap.lastModified.timeIntervalSinceReferenceDate >= cutoffRef || snap.needsAction else { continue }
 
             let derivedCategory: DuoNotificationCategory?
             let defaultSummary: String
@@ -476,7 +476,7 @@ public enum DuoNotificationFeedEngine {
                 if cur.contextSummary.isEmpty || (cur.source == .conversationState && !defaultSummary.isEmpty) {
                     cur.contextSummary = defaultSummary
                 }
-                if snap.lastModified > cur.timestamp {
+                if snap.lastModified.timeIntervalSinceReferenceDate > cur.timestamp.timeIntervalSinceReferenceDate {
                     cur.timestamp = snap.lastModified
                 }
                 cur.isActionStillActive = (category == .approval && snap.needsAction)

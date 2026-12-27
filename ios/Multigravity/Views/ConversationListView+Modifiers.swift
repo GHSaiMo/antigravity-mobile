@@ -164,7 +164,7 @@ extension ConversationListView {
         }
         .sheet(isPresented: $showDuoNotificationCenter) {
             DuoNotificationCenterSheet(
-                store: duoNotificationStore,
+                store: DuoNotificationStore.shared,
                 viewModel: viewModel,
                 initialFilter: duoNotificationInitialFilter,
                 onOpenItem: { notifItem in

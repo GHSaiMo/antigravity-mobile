@@ -13,6 +13,7 @@ enum DuoNotificationCenterPolicyTests {
         testMarkAllReadPreservesActiveApprovals()
         testToggleReadAndLocalMarkCascadeRead()
         testPruneTTLAndBoundedCapacity()
+        testNoSynchronousSafeAreaOrObservableReentrancyInListLifecycle()
         print("DuoNotificationCenterPolicyTests passed")
     }
 
@@ -422,5 +423,71 @@ enum DuoNotificationCenterPolicyTests {
         }
         precondition(state.entries.count == DuoNotificationFeedEngine.maxEntries)
         precondition(state.entries.first?.cascadeId == "cas-119", "entries must stay sorted newest-first")
+    }
+
+    /// Regression guard for the Build 147 / iOS 27.1+ AttributeGraph cycle (`Cycle detected through attribute`):
+    /// 1. `ConversationListViewModel.conversations.didSet` fires even during `init()` because `@Observable`
+    ///    expands stored properties into computed setters; it MUST NOT synchronously call
+    ///    `hasActivePortraitVerticalBarSafeAreaInset()` (`UIWindow.safeAreaInsets`) or mutate
+    ///    `DuoNotificationStore.shared` during `init()` / AttributeGraph evaluation.
+    /// 2. `ConversationListView` MUST NOT observe `DuoNotificationStore.shared` at root view level.
+    /// 3. `DuoNotificationCenterPolicy` MUST compare dates via `timeIntervalSinceReferenceDate` /
+    ///    `timeIntervalSince1970` rather than weak-linked `Date.>=` / `Date.>`.
+    private static func testNoSynchronousSafeAreaOrObservableReentrancyInListLifecycle() {
+        let fm = FileManager.default
+        let vmPath = "ios/Multigravity/ViewModels/ConversationListViewModel.swift"
+        let listPath = "ios/Multigravity/Views/ConversationListView.swift"
+        let policyPath = "ios/Multigravity/Services/DuoNotificationCenterPolicy.swift"
+        guard fm.fileExists(atPath: vmPath),
+              fm.fileExists(atPath: listPath),
+              fm.fileExists(atPath: policyPath),
+              let vmSource = try? String(contentsOfFile: vmPath, encoding: .utf8),
+              let listSource = try? String(contentsOfFile: listPath, encoding: .utf8),
+              let policySource = try? String(contentsOfFile: policyPath, encoding: .utf8) else {
+            preconditionFailure("Expected iOS source files relative to repo root")
+        }
+
+        // Extract `public var conversations: [ConversationItem] = [] { ... }` block.
+        guard let convStart = vmSource.range(of: "public var conversations: [ConversationItem] = []"),
+              let nextProp = vmSource.range(of: "private func scheduleDuoNotificationReconcile()", range: convStart.upperBound..<vmSource.endIndex) else {
+            preconditionFailure("Expected conversations property and scheduleDuoNotificationReconcile() in ConversationListViewModel.swift")
+        }
+        let convDidSetSlice = String(vmSource[convStart.lowerBound..<nextProp.lowerBound])
+        precondition(
+            !convDidSetSlice.contains("hasActivePortraitVerticalBarSafeAreaInset"),
+            "conversations.didSet must not synchronously query UIWindow.safeAreaInsets"
+        )
+        precondition(
+            !convDidSetSlice.contains("reconcileConversations"),
+            "conversations.didSet must not synchronously mutate DuoNotificationStore"
+        )
+        precondition(
+            convDidSetSlice.contains("if isInitialized") && convDidSetSlice.contains("scheduleDuoNotificationReconcile()"),
+            "conversations.didSet must gate deferred Duo reconciliation on isInitialized"
+        )
+        precondition(
+            vmSource.contains("self.isInitialized = true"),
+            "ConversationListViewModel.init must set self.isInitialized = true after initial cache restore"
+        )
+
+        // Root ConversationListView must keep DuoNotificationStore observation isolated in leaf toolbar view.
+        precondition(
+            !listSource.contains("@State var duoNotificationStore"),
+            "ConversationListView must not hold @State duoNotificationStore at root level"
+        )
+        precondition(
+            !listSource.contains("duoNotificationStore.unreadCount"),
+            "ConversationListView.body must not read duoNotificationStore.unreadCount directly"
+        )
+
+        // Avoid weak-linked Date.>= / Date.> operators on iOS 27.2.0.
+        precondition(
+            !policySource.contains("snap.lastModified >="),
+            "DuoNotificationCenterPolicy must use timeIntervalSinceReferenceDate instead of Date.>="
+        )
+        precondition(
+            !policySource.contains("snap.lastModified > cur.timestamp"),
+            "DuoNotificationCenterPolicy must use timeIntervalSinceReferenceDate instead of Date.>"
+        )
     }
 }

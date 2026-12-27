@@ -131,13 +131,38 @@ public final class ConversationListViewModel {
     @ObservationIgnored var branchExpansionRevision: UInt64 = 0
     @ObservationIgnored var manualOrderRevision: UInt64 = 0
 
+    @ObservationIgnored private var isInitialized: Bool = false
+    @ObservationIgnored private var pendingDuoReconcileWorkItem: DispatchWorkItem? = nil
+
     public var conversations: [ConversationItem] = [] {
         didSet {
             conversationsRevision &+= 1
-            if NavigationPopWorkaround.isPhoneDuoHardware || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() {
-                DuoNotificationStore.shared.reconcileConversations(conversations)
+            if isInitialized {
+                scheduleDuoNotificationReconcile()
             }
         }
+    }
+
+    /// Coalesces iPhone Duo Notification Center reconciliation onto the next main-queue turn so
+    /// `conversations.didSet` never queries `UIWindow.safeAreaInsets` or mutates another `@Observable`
+    /// store synchronously during `ConversationListViewModel.init()` / SwiftUI `AttributeGraph` passes.
+    /// Synchronous `safeAreaInsets` queries during initial `@State` evaluation trigger an iOS 27.1+
+    /// `AttributeGraph` cycle (`Cycle detected through attribute`) that breaks `NavigationStack` pushes.
+    private func scheduleDuoNotificationReconcile() {
+        guard pendingDuoReconcileWorkItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.pendingDuoReconcileWorkItem = nil
+                guard NavigationPopWorkaround.isPhoneDuoHardware
+                    || NavigationPopWorkaround.hasActivePortraitVerticalBarSafeAreaInset() else {
+                    return
+                }
+                DuoNotificationStore.shared.reconcileConversations(self.conversations)
+            }
+        }
+        pendingDuoReconcileWorkItem = work
+        DispatchQueue.main.async(execute: work)
     }
     public var archivedProjects: [ProjectItem] = []
     public var isLoadingArchivedProjects: Bool = false
@@ -505,6 +530,7 @@ public final class ConversationListViewModel {
     }
 
     deinit {
+        pendingDuoReconcileWorkItem?.cancel()
         deltaDisplayLink?.invalidate()
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)
@@ -626,6 +652,7 @@ public final class ConversationListViewModel {
                 self.reapplyCurrentSortOrder()
             }
         })
+        self.isInitialized = true
     }
 
     @MainActor

@@ -47,7 +47,6 @@ public struct ConversationListView: View {
     @State var showArchivedModalSheet = false
     @State var showDuoNotificationCenter = false
     @State var duoNotificationInitialFilter: DuoNotificationFilter = .all
-    @State var duoNotificationStore = DuoNotificationStore.shared
     @State var showSyncWarningTroubleshootSheet = false
     @State var syncWarningTroubleshootError: String? = nil
     @State var pendingOpenSettingsAfterSyncTroubleshoot = false
@@ -661,14 +660,12 @@ public struct ConversationListView: View {
                         if #available(iOS 27.1, *) {
                             VerticalBarNotificationCenterToolbarContent(
                                 isPaired: settings.isPaired,
-                                unreadCount: duoNotificationStore.unreadCount,
-                                activeApprovalCount: duoNotificationStore.activeApprovalCount,
                                 onOpenNotificationCenter: { filter in
                                     openDuoNotificationCenter(filter: filter)
                                 },
                                 onMarkAllRead: {
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    duoNotificationStore.markAllRead(syncWith: viewModel)
+                                    DuoNotificationStore.shared.markAllRead(syncWith: viewModel)
                                 },
                                 onOpenNotificationSettings: {
                                     dismissHomeDiscoveryTooltips()
