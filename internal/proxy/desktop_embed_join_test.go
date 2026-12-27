@@ -9,9 +9,10 @@ import (
 
 func TestDesktopEmbeddedScriptsSyntacticallyValid(t *testing.T) {
 	scripts := map[string]string{
-		"desktop_power_tools.js": desktopPowerToolsScriptRaw,
-		"desktop_ai_assist.js":   desktopAIAssistScriptRaw,
-		"desktop_drafts_sync.js": desktopDraftsSyncScriptRaw,
+		"desktop_power_tools.js":       desktopPowerToolsScriptRaw,
+		"desktop_ai_assist.js":         desktopAIAssistScriptRaw,
+		"desktop_drafts_sync.js":       desktopDraftsSyncScriptRaw,
+		"desktop_scheduled_prompts.js": desktopScheduledPromptsScriptRaw,
 	}
 	for name, src := range scripts {
 		if len(src) < 1000 {

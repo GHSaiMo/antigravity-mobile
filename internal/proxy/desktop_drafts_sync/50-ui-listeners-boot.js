@@ -1418,6 +1418,123 @@
     return Array.from(byScope.values()).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
   }
 
+  function hasNonAutoContextMentions(editorStateJson) {
+    if (!isValidLexicalEditorState(editorStateJson)) return false;
+    let found = false;
+    const walk = (node) => {
+      if (found || !node || typeof node !== "object") return;
+      if (isContextScopeMentionNode(node) && !isAutoContextMentionNode(node)) {
+        const rawData = isPlainObject(node.data) ? node.data.data : null;
+        let parsedScope = null;
+        if (typeof rawData === "string" && rawData.trim()) {
+          try { parsedScope = JSON.parse(rawData); } catch (_) {}
+        } else if (isPlainObject(rawData)) {
+          parsedScope = rawData;
+        }
+        const scopeObj = isPlainObject(parsedScope && parsedScope.scopeItem) ? parsedScope.scopeItem : parsedScope;
+        const isSlash = Boolean(scopeObj && (isPlainObject(scopeObj.slashCommand) || isPlainObject(scopeObj.slash_command)));
+        if (!isSlash) {
+          found = true;
+          return;
+        }
+      }
+      if (Array.isArray(node.children)) {
+        for (let i = 0; i < node.children.length; i++) {
+          walk(node.children[i]);
+          if (found) return;
+        }
+      }
+    };
+    walk(editorStateJson.root);
+    return found;
+  }
+
+  function captureComposerForSchedule(cascadeId) {
+    const cid = String(cascadeId || getActiveCascadeId() || "").trim();
+    const activeLk = cid || getActiveLocalKey();
+    const resumed = cid ? (resumedScopeByLocalKey.get(cid) || "") : "";
+    const scopeKey = resumed || (cid ? ("conv:" + cid) : getActiveEffectiveScopeKey());
+    const snap = readLiveEditorSnapshot();
+    const text = snap ? String(snap.text || "").trim() : "";
+    const hasContextMentions = Boolean(snap && hasNonAutoContextMentions(snap.editorStateJson));
+
+    const st = scopeKey ? scopeStates.get(scopeKey) : null;
+    const syncedAttachments = (st && !st.deleted && Array.isArray(st.attachments))
+      ? st.attachments.map((a) => ({
+          attachmentId: String(a.attachmentId || "").toLowerCase(),
+          kind: String(a.kind || "").toLowerCase(),
+          filename: String(a.filename || a.attachmentId || "").trim(),
+          mimeType: String(a.mimeType || "").trim(),
+          sizeBytes: Number(a.sizeBytes || 0) || 0,
+        })).filter((a) => /^[0-9a-f]{16}$/.test(a.attachmentId))
+      : [];
+
+    let hasUnsyncedNativeAttachments = false;
+    try {
+      const comp = findComposerContainer();
+      const nativeEls = (comp && typeof comp.querySelectorAll === "function")
+        ? Array.from(comp.querySelectorAll('[data-testid="input-attachment"]'))
+        : [];
+      if (nativeEls.length > 0) {
+        const reconciled = reconcileNativeDisplayedAttachments(scopeKey, syncedAttachments);
+        if (reconciled.matchedIds.size < nativeEls.length) {
+          hasUnsyncedNativeAttachments = true;
+        }
+      }
+      if (!hasUnsyncedNativeAttachments && activeLk) {
+        const localShas = collectLocalStorageMediaShas(activeLk);
+        if (localShas.size > 0) {
+          const syncedShas = new Set(
+            ((st && !st.deleted && Array.isArray(st.attachments)) ? st.attachments : [])
+              .map((a) => String(a && a.sha256 || "").toLowerCase())
+              .filter(Boolean)
+          );
+          for (const sha of localShas) {
+            if (!syncedShas.has(sha)) {
+              hasUnsyncedNativeAttachments = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    return {
+      cascadeId: cid,
+      scopeKey,
+      text,
+      syncedAttachments,
+      hasUnsyncedNativeAttachments,
+      hasContextMentions,
+    };
+  }
+
+  function clearComposerAfterScheduled(cascadeId, scopeKeyOverride) {
+    const cid = String(cascadeId || getActiveCascadeId() || "").trim();
+    const activeLk = cid || getActiveLocalKey();
+    const resumed = cid ? (resumedScopeByLocalKey.get(cid) || "") : "";
+    const candidateScopes = [];
+    const pushScope = (s) => {
+      const clean = String(s || "").trim();
+      if (clean && !candidateScopes.includes(clean)) candidateScopes.push(clean);
+    };
+    pushScope(scopeKeyOverride);
+    pushScope(resumed);
+    if (cid) pushScope("conv:" + cid);
+
+    if (candidateScopes.length > 0) {
+      markScopesSentLocally(candidateScopes, activeLk, resumed, false, false);
+    }
+    if (cid) {
+      try { writeLocalDraftEntry(cid, null); } catch (_) {}
+    }
+    if (!cid || getActiveCascadeId() === cid) {
+      applyTextToLiveEditor("", { userInitiated: true, keepFocus: false });
+    }
+    renderAllUI();
+    return true;
+  }
+
   // Expose testable helpers on window.__MGY_DESKTOP_DRAFTS__
   try {
     window.__MGY_DESKTOP_DRAFTS__ = {
@@ -1442,6 +1559,8 @@
       reconcileNativeDisplayedAttachments,
       removeAttachmentFromScope,
       getScopeState,
+      captureComposerForSchedule,
+      clearComposerAfterScheduled,
       refresh: () => pullDraftsFromGateway({ initial: false }),
       flush: () => flushAllDirtyScopes(false),
       getScopes: () => Array.from(scopeStates.values()),
