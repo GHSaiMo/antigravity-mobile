@@ -543,6 +543,32 @@ object ModelDefaults {
         "MODEL_PLACEHOLDER_M532" to "gemini-4-neon-high",
         "MODEL_PLACEHOLDER_M533" to "gemini-4-neon-medium",
         "MODEL_PLACEHOLDER_M534" to "gemini-4-neon-low",
+        "MODEL_PLACEHOLDER_M427" to "gemini-4-carbon-high",
+        "MODEL_PLACEHOLDER_M437" to "gemini-4-carbon-medium",
+        "MODEL_PLACEHOLDER_M438" to "gemini-4-carbon-low",
+        "MODEL_PLACEHOLDER_M420" to "gemini-4-carbon-high",
+        "MODEL_PLACEHOLDER_M421" to "gemini-4-carbon-medium",
+        "MODEL_PLACEHOLDER_M422" to "gemini-4-carbon-low",
+        "MODEL_PLACEHOLDER_M528" to "gemini-4-hydrogen-xhigh",
+        "MODEL_PLACEHOLDER_M525" to "gemini-4-hydrogen-high",
+        "MODEL_PLACEHOLDER_M526" to "gemini-4-hydrogen-medium",
+        "MODEL_PLACEHOLDER_M527" to "gemini-4-hydrogen-low",
+        "MODEL_PLACEHOLDER_M531" to "gemini-4-hydrogen-xhigh",
+        "MODEL_PLACEHOLDER_M530" to "gemini-4-hydrogen-high",
+        "MODEL_PLACEHOLDER_M417" to "gemini-4-argon-high",
+        "MODEL_PLACEHOLDER_M418" to "gemini-4-argon-medium",
+        "MODEL_PLACEHOLDER_M419" to "gemini-4-argon-low",
+        "MODEL_PLACEHOLDER_M318" to "gemini-3.8-flash-high",
+        "MODEL_PLACEHOLDER_M319" to "gemini-3.8-flash-medium",
+        "MODEL_PLACEHOLDER_M320" to "gemini-3.8-flash-low",
+        "MODEL_PLACEHOLDER_M37" to "gemini-3.1-pro-high",
+        "MODEL_PLACEHOLDER_M36" to "gemini-3.1-pro-low",
+        "MODEL_PLACEHOLDER_M402" to "claude-opus-5-5-high",
+        "MODEL_PLACEHOLDER_M401" to "claude-opus-5-5-medium",
+        "MODEL_PLACEHOLDER_M400" to "claude-opus-5-5-low",
+        "MODEL_PLACEHOLDER_M405" to "claude-sonnet-5-5-high",
+        "MODEL_PLACEHOLDER_M404" to "claude-sonnet-5-5-medium",
+        "MODEL_PLACEHOLDER_M403" to "claude-sonnet-5-5-low",
         "MODEL_PLACEHOLDER_M537" to "gemini-pro-orchestrator-neon",
         "MODEL_PLACEHOLDER_M667" to "gemini-pro-orchestrator",
         "MODEL_PLACEHOLDER_M681" to "gemini-pro-orchestrator-argon",
@@ -1267,7 +1293,12 @@ object ModelDefaults {
     }
 
     private fun splitModelBaseAndEffort(id: String): Pair<String, String> {
-        val lower = id.trim().lowercase()
+        val rawLower = id.trim().lowercase()
+        val lower = if (rawLower.endsWith("-effort") && rawLower.length > "-effort".length) {
+            rawLower.removeSuffix("-effort")
+        } else {
+            rawLower
+        }
         val suffixes = listOf(
             "-ultra" to "ultra",
             "-max" to "max",
@@ -1323,6 +1354,12 @@ object ModelDefaults {
 
         val (base, effort) = splitModelBaseAndEffort(candidateHint)
         if (base.isNotEmpty()) {
+            if (effort.isNotEmpty()) {
+                selectable.firstOrNull { opt ->
+                    val (oBase, oEff) = splitModelBaseAndEffort(opt.id)
+                    oBase == base && oEff == effort
+                }?.let { return it.id }
+            }
             for (wantEffort in effortFallbackOrder(effort)) {
                 selectable.firstOrNull { opt ->
                     val (oBase, oEff) = splitModelBaseAndEffort(opt.id)
@@ -1333,7 +1370,14 @@ object ModelDefaults {
         }
 
         val targetProvider = providerKind(candidateHint)
+        val fav1 = favorite1.trim()
         if (targetProvider != "orchestrator" && targetProvider != "other") {
+            if (fav1.isNotEmpty()) {
+                selectable.firstOrNull { opt ->
+                    opt.id.equals(fav1, ignoreCase = true) &&
+                        (opt.provider.equals(targetProvider, ignoreCase = true) || providerKind(opt.id) == targetProvider)
+                }?.let { return it.id }
+            }
             catalog.defaults[targetProvider]?.let { def ->
                 selectable.firstOrNull { it.id.equals(def, ignoreCase = true) }?.let { return it.id }
             }
@@ -1343,7 +1387,6 @@ object ModelDefaults {
             }?.let { return it.id }
         }
 
-        val fav1 = favorite1.trim()
         if (fav1.isNotEmpty()) {
             selectable.firstOrNull { it.id.equals(fav1, ignoreCase = true) }?.let { return it.id }
         }

@@ -386,6 +386,7 @@ internal fun ChatViewModel.resetSession() {
     currentDraftProject = null
     currentLastModifiedTime = null
     hasUserManuallySelectedModel = false
+    hasResolvedSessionModel = false
     draftSyncManager?.setActiveComposer(null)
     _inputText.value = ""
     _uiState.value = ChatUiState(activeModel = favoriteModel1)
@@ -564,6 +565,7 @@ internal fun ChatViewModel.prepareSession(
     inFlightDeletingQueueIds.clear()
     stoppedTaskKeys.clear()
     hasUserManuallySelectedModel = false
+    hasResolvedSessionModel = false
 
     val isDraft = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
     val localDraftSession = if (isDraft) prefs?.getLocalDraftSession(cascadeId) else null
@@ -594,6 +596,9 @@ internal fun ChatViewModel.prepareSession(
     val hasPendingSendOnPrepare = !isDraft && (PendingOptimisticSendStore.activeRecord(cascadeId) != null)
     val memCached = if (!isDraft) cacheManager?.getMemoryCachedSession(cascadeId) else null
     if (memCached != null) {
+        if (!memCached.activeModel.isNullOrBlank()) {
+            hasResolvedSessionModel = true
+        }
         val staleCache = !hasPendingSendOnPrepare && memCached.messages.isNotEmpty() &&
             com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
                 expectedStepCount = expectedStepCount,
@@ -674,6 +679,9 @@ internal fun ChatViewModel.prepareSession(
                 _uiState.value.selectedImages
             }
             if (coldSession != null && _uiState.value.messages.all { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }) {
+                if (!coldSession.activeModel.isNullOrBlank()) {
+                    hasResolvedSessionModel = true
+                }
                 val cur = _uiState.value
                 val coldStale = !hasDeliveredFirstLiveSyncTick &&
                     !hasPendingSendOnPrepare &&
@@ -781,6 +789,7 @@ internal fun ChatViewModel.initSession(
         inFlightDeletingQueueIds.clear()
         stoppedTaskKeys.clear()
         hasUserManuallySelectedModel = false
+        hasResolvedSessionModel = false
 
         val savedDraftText = prefs?.getDraftText(cascadeId).orEmpty()
         _inputText.value = savedDraftText
@@ -794,6 +803,9 @@ internal fun ChatViewModel.initSession(
         val hasPendingSend = !isDraft && (PendingOptimisticSendStore.activeRecord(cascadeId) != null || _uiState.value.hasActiveSendDelivery)
         val memCached = if (!isDraft) cacheManager?.getMemoryCachedSession(cascadeId) else null
         if (memCached != null) {
+            if (!memCached.activeModel.isNullOrBlank()) {
+                hasResolvedSessionModel = true
+            }
             val staleCache = !hasPendingSend && memCached.messages.isNotEmpty() &&
                 com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
                     expectedStepCount = expectedStepCountOnEntry,
@@ -857,13 +869,14 @@ internal fun ChatViewModel.initSession(
     } else {
         val catalog = currentModelCatalog
         val desktop = if (!isDraft) catalog?.desktopActiveModel?.takeIf { it.isNotBlank() } else null
-        val syncedModel = if (!hasUserManuallySelectedModel && desktop != null) {
+        val shouldAdoptDesktop = !hasUserManuallySelectedModel && !hasResolvedSessionModel && desktop != null
+        val syncedModel = if (shouldAdoptDesktop) {
             ModelDefaults.resolveActive(desktop, _uiState.value.activeModel, favoriteModel1, favoriteModel2, catalog = catalog)
         } else {
             ModelDefaults.validatedActive(_uiState.value.activeModel, favoriteModel1, catalog)
         }
-        val desktopDowngraded = desktop != null && !syncedModel.equals(desktop, ignoreCase = true)
-        val syncedName = if (!hasUserManuallySelectedModel && desktop != null) {
+        val desktopDowngraded = shouldAdoptDesktop && !syncedModel.equals(desktop, ignoreCase = true)
+        val syncedName = if (shouldAdoptDesktop) {
             if (desktopDowngraded) null else (catalog?.desktopActiveModelName ?: _uiState.value.activeModelName)
         } else if (!syncedModel.equals(_uiState.value.activeModel, ignoreCase = true)) {
             null
@@ -942,6 +955,9 @@ internal fun ChatViewModel.initSession(
                 _uiState.value.cascadeId == cascadeId &&
                 _uiState.value.messages.isEmpty()
             ) {
+                if (!coldCached.activeModel.isNullOrBlank()) {
+                    hasResolvedSessionModel = true
+                }
                 val coldPendingSend = PendingOptimisticSendStore.activeRecord(cascadeId) != null || _uiState.value.hasActiveSendDelivery
                 val coldStale = !hasDeliveredFirstLiveSyncTick &&
                     !coldPendingSend &&
@@ -1088,11 +1104,15 @@ internal fun ChatViewModel.initSession(
                         pendingInteraction = effectiveInteraction,
                         activeModel = run {
                             val catalog = currentModelCatalog
+                            val sessionModel = payload.activeModel?.takeIf { it.isNotBlank() }
+                            if (sessionModel != null) {
+                                hasResolvedSessionModel = true
+                            }
                             if (hasUserManuallySelectedModel) {
                                 ModelDefaults.validatedActive(_uiState.value.activeModel, favoriteModel1, catalog)
                             } else {
-                                val serverModel = payload.activeModel?.takeIf { it.isNotBlank() }
-                                    ?: (if (!isDraft) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
+                                val serverModel = sessionModel
+                                    ?: (if (!isDraft && !hasResolvedSessionModel) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
                                 ModelDefaults.resolveActive(serverModel, _uiState.value.activeModel, favoriteModel1, favoriteModel2, catalog = catalog)
                             }
                         },
@@ -1102,18 +1122,20 @@ internal fun ChatViewModel.initSession(
                                 val validated = ModelDefaults.validatedActive(_uiState.value.activeModel, favoriteModel1, catalog)
                                 if (validated.equals(_uiState.value.activeModel, ignoreCase = true)) _uiState.value.activeModelName else null
                             } else {
-                                val serverModel = payload.activeModel?.takeIf { it.isNotBlank() }
-                                    ?: (if (!isDraft) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
+                                val sessionModel = payload.activeModel?.takeIf { it.isNotBlank() }
+                                val useDesktopFallback = sessionModel == null && !isDraft && !hasResolvedSessionModel
+                                val serverModel = sessionModel
+                                    ?: (if (useDesktopFallback) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
                                 val resolved = ModelDefaults.resolveActive(serverModel, _uiState.value.activeModel, favoriteModel1, favoriteModel2, catalog = catalog)
                                 if (serverModel != null && !resolved.equals(serverModel, ignoreCase = true)) {
                                     null
                                 } else {
-                                    val serverName = if (!payload.activeModel.isNullOrBlank()) {
+                                    val serverName = if (sessionModel != null) {
                                         payload.activeModelName
-                                    } else if (!isDraft) {
+                                    } else if (useDesktopFallback) {
                                         payload.desktopActiveModelName
                                     } else {
-                                        payload.activeModelName
+                                        null
                                     }
                                     serverName ?: _uiState.value.activeModelName
                                 }
@@ -1699,11 +1721,15 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     pendingInteraction = effectiveInteraction,
                     activeModel = run {
                         val catalog = currentModelCatalog
+                        val sessionModel = payload.activeModel?.takeIf { it.isNotBlank() }
+                        if (sessionModel != null) {
+                            hasResolvedSessionModel = true
+                        }
                         if (hasUserManuallySelectedModel) {
                             ModelDefaults.validatedActive(_uiState.value.activeModel, favoriteModel1, catalog)
                         } else {
-                            val serverModel = payload.activeModel?.takeIf { it.isNotBlank() }
-                                ?: (if (!isCurrentDraft) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
+                            val serverModel = sessionModel
+                                ?: (if (!isCurrentDraft && !hasResolvedSessionModel) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
                             ModelDefaults.resolveActive(serverModel, _uiState.value.activeModel, favoriteModel1, favoriteModel2, catalog = catalog)
                         }
                     },
@@ -1713,18 +1739,20 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                             val validated = ModelDefaults.validatedActive(_uiState.value.activeModel, favoriteModel1, catalog)
                             if (validated.equals(_uiState.value.activeModel, ignoreCase = true)) _uiState.value.activeModelName else null
                         } else {
-                            val serverModel = payload.activeModel?.takeIf { it.isNotBlank() }
-                                ?: (if (!isCurrentDraft) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
+                            val sessionModel = payload.activeModel?.takeIf { it.isNotBlank() }
+                            val useDesktopFallback = sessionModel == null && !isCurrentDraft && !hasResolvedSessionModel
+                            val serverModel = sessionModel
+                                ?: (if (useDesktopFallback) payload.desktopActiveModel?.takeIf { it.isNotBlank() } else null)
                             val resolved = ModelDefaults.resolveActive(serverModel, _uiState.value.activeModel, favoriteModel1, favoriteModel2, catalog = catalog)
                             if (serverModel != null && !resolved.equals(serverModel, ignoreCase = true)) {
                                 null
                             } else {
-                                val serverName = if (!payload.activeModel.isNullOrBlank()) {
+                                val serverName = if (sessionModel != null) {
                                     payload.activeModelName
-                                } else if (!isCurrentDraft) {
+                                } else if (useDesktopFallback) {
                                     payload.desktopActiveModelName
                                 } else {
-                                    payload.activeModelName
+                                    null
                                 }
                                 serverName ?: _uiState.value.activeModelName
                             }

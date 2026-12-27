@@ -554,7 +554,8 @@ func trajectoryDuration(steps []TrajectoryStep) string {
 }
 
 // resolveActiveModel determines the active model name and cascade config. An explicitly
-// recorded model (SetCascadeModel) wins; otherwise the newest valid executor config is used.
+// recorded model (SetCascadeModel) wins unless a later completed regular turn supersedes it;
+// otherwise the newest valid executor config is used.
 // Side effect: remembers the newest valid config via SetLastKnownCascadeConfig.
 func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessage) {
 	return resolveActiveModelForMode(rawResp, liveModels.allowsSyntheticOrchestrator())
@@ -581,6 +582,7 @@ func resolveActiveModelForMode(rawResp *upstreamTrajectoryResp, allowSyntheticOr
 		return ""
 	}
 	if cid := rawResp.Trajectory.CascadeID; cid != "" {
+		reconcileRegularModel(rawResp)
 		if recModel, recCfg := GetCascadeModel(cid); recModel != "" {
 			recordedModel = true
 			if isBareOrchestratorAnchor(recModel) {

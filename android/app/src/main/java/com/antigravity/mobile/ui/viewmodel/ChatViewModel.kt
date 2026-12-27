@@ -770,6 +770,9 @@ class ChatViewModel(
     var hasUserManuallySelectedModel: Boolean = false
         internal set
 
+    var hasResolvedSessionModel: Boolean = false
+        internal set
+
     init {
         // 新会话首选「设置 › 常用模型」中的常用模型 1
         val defaultModel = prefs?.favoriteModel1 ?: favoriteModel1

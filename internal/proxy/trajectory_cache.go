@@ -149,7 +149,7 @@ type TrajectoryCache struct {
 	cascadeConfigs   map[string]json.RawMessage
 	cascadeConfigsMu sync.RWMutex
 
-	cascadeModels            map[string]string
+	cascadeModels            map[string]cascadeModelSelection
 	cascadePlanExecute       map[string]bool
 	cascadePlanExecuteSynced map[string]bool
 	cascadeModelsMu          sync.RWMutex
@@ -191,7 +191,7 @@ func NewTrajectoryCache() *TrajectoryCache {
 		cascadeTitleFallback:  make(map[string]bool),
 		cascadeScheduled:      make(map[string]bool),
 		cascadeConfigs:        make(map[string]json.RawMessage),
-		cascadeModels:         make(map[string]string),
+		cascadeModels:         make(map[string]cascadeModelSelection),
 		loadedCascades:        make(map[string]bool),
 		deletedCascades:       make(map[string]time.Time),
 		externallyEvicted:     make(map[string]time.Time),

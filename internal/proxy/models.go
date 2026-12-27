@@ -893,6 +893,33 @@ func (r *modelRegistry) idForEnum(enum string) string {
 	return r.byEnum[enum].ID
 }
 
+// selectableIDForEnum returns the live selectable model ID matching enum when present in
+// r.options / r.rawOptions (and not marked unavailable). This lets live catalog IDs take
+// precedence over static enumToCanonicalMap aliases without colliding with disabled/internal byEnum rows.
+func (r *modelRegistry) selectableIDForEnum(enum string) string {
+	norm := normalizeLegacyEnum(strings.TrimSpace(enum))
+	if norm == "" {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, list := range [][]ModelOption{r.options, r.rawOptions} {
+		for _, opt := range list {
+			if opt.ID == "" || opt.Enum == "" {
+				continue
+			}
+			if normalizeLegacyEnum(strings.TrimSpace(opt.Enum)) != norm {
+				continue
+			}
+			if r.unavailableIDs[strings.ToLower(strings.TrimSpace(opt.ID))] || isUnavailableModelTag(opt.Tag) {
+				continue
+			}
+			return opt.ID
+		}
+	}
+	return ""
+}
+
 // displayName resolves an id or enum to its human-readable name ("" when unknown).
 func (r *modelRegistry) displayName(idOrEnum string) string {
 	r.mu.RLock()

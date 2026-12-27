@@ -1077,10 +1077,16 @@ func SetCascadeModel(cascadeID, modelName string, cfg json.RawMessage) {
 	if cascadeID == "" {
 		return
 	}
+	var cleanedCfg json.RawMessage
+	if len(cfg) > 0 && string(cfg) != "null" && string(cfg) != "{}" {
+		cleanedCfg = stripPermissionFieldsFromCascadeConfigBytes(cfg)
+	}
+	// Hold cascadeModelsMu across both map updates (consistent order: cascadeModelsMu -> cascadeConfigsMu)
+	// so concurrent refreshes always observe a matching model + cascadeConfig pair.
+	defaultTrajCache.cascadeModelsMu.Lock()
 	if modelName != "" {
-		defaultTrajCache.cascadeModelsMu.Lock()
 		if defaultTrajCache.cascadeModels == nil {
-			defaultTrajCache.cascadeModels = make(map[string]string)
+			defaultTrajCache.cascadeModels = make(map[string]cascadeModelSelection)
 		}
 		if len(defaultTrajCache.cascadeModels) > maxMetadataMapSize {
 			// Trim half of entries when bound is reached
@@ -1093,11 +1099,12 @@ func SetCascadeModel(cascadeID, modelName string, cfg json.RawMessage) {
 				}
 			}
 		}
-		defaultTrajCache.cascadeModels[cascadeID] = modelName
-		defaultTrajCache.cascadeModelsMu.Unlock()
+		defaultTrajCache.cascadeModels[cascadeID] = cascadeModelSelection{
+			model: modelName,
+			at:    time.Now(),
+		}
 	}
-	if len(cfg) > 0 && string(cfg) != "null" && string(cfg) != "{}" {
-		cleanedCfg := stripPermissionFieldsFromCascadeConfigBytes(cfg)
+	if len(cleanedCfg) != 0 {
 		defaultTrajCache.cascadeConfigsMu.Lock()
 		if defaultTrajCache.cascadeConfigs == nil {
 			defaultTrajCache.cascadeConfigs = make(map[string]json.RawMessage)
@@ -1114,6 +1121,9 @@ func SetCascadeModel(cascadeID, modelName string, cfg json.RawMessage) {
 		}
 		defaultTrajCache.cascadeConfigs[cascadeID] = cleanedCfg
 		defaultTrajCache.cascadeConfigsMu.Unlock()
+	}
+	defaultTrajCache.cascadeModelsMu.Unlock()
+	if len(cleanedCfg) != 0 {
 		SetLastKnownCascadeConfig(cleanedCfg)
 	}
 }
@@ -1124,11 +1134,8 @@ func GetCascadeModel(cascadeID string) (string, json.RawMessage) {
 		return "", nil
 	}
 	defaultTrajCache.cascadeModelsMu.RLock()
-	model := ""
-	if defaultTrajCache.cascadeModels != nil {
-		model = defaultTrajCache.cascadeModels[cascadeID]
-	}
-	defaultTrajCache.cascadeModelsMu.RUnlock()
+	defer defaultTrajCache.cascadeModelsMu.RUnlock()
+	model := defaultTrajCache.cascadeModels[cascadeID].model
 
 	defaultTrajCache.cascadeConfigsMu.RLock()
 	var cfg json.RawMessage

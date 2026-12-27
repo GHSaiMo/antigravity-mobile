@@ -767,10 +767,18 @@ func canonicalModelName(model string) string {
 	if spec, ok := resolveSyntheticOrchestratorSpec(model); ok {
 		return spec.ID
 	}
+	// Prefer active live selectable model IDs so live variants (e.g. -effort / -tiered IDs
+	// sharing an enum) round-trip cleanly instead of being overwritten by static aliases.
+	if id := liveModels.selectableIDForEnum(model); id != "" {
+		return id
+	}
 	if name, ok := enumToCanonicalMap[model]; ok {
 		return name
 	}
 	enum := resolveModelEnum(model)
+	if id := liveModels.selectableIDForEnum(enum); id != "" {
+		return id
+	}
 	if name, ok := enumToCanonicalMap[enum]; ok {
 		return name
 	}

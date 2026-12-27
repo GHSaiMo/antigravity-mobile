@@ -540,8 +540,19 @@ func (r *modelRegistry) fallbackRegularModelLocked(hintID, hintEnum, hintProvide
 		}
 	}
 
-	// 1. Same model family (nearest effort tier among live selectable options).
+	// 1. Same model family (exact normalized effort first, then nearest effort tier among live selectable options).
 	if base, eff := splitModelBaseAndEffort(canon); base != "" {
+		if normEff := normalizeEffortToken(eff); normEff != "" {
+			for _, opt := range r.options {
+				if opt.Provider == "orchestrator" || opt.Enum == "" || r.unavailableIDs[strings.ToLower(opt.ID)] {
+					continue
+				}
+				oBase, oEff := splitModelBaseAndEffort(opt.ID)
+				if oBase == base && normalizeEffortToken(oEff) == normEff {
+					return opt.ID, opt.Enum
+				}
+			}
+		}
 		for _, wantEff := range effortFallbackOrder(eff) {
 			for _, opt := range r.options {
 				if opt.Provider == "orchestrator" || opt.Enum == "" || r.unavailableIDs[strings.ToLower(opt.ID)] {

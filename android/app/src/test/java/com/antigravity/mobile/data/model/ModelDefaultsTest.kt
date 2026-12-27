@@ -635,4 +635,54 @@ class ModelDefaultsTest {
         assertEquals("Gemini 4 Neon (XHigh)", ModelDefaults.formatPickerLabel("Gemini 4 Neon (XHigh)", null))
         assertEquals("Thinking", thinkingVariant.effortDisplayLabel)
     }
+
+    @Test
+    fun carbonStaticEnumsEffortAliasAndSameProviderFavoriteFallback() {
+        val catalog = ModelsResponse(
+            models = listOf(
+                ModelOption(id = "gemini-4-neon-high", name = "Gemini 4 Neon (High)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M532"),
+                ModelOption(id = "gemini-4-carbon-high", name = "Gemini 4 Carbon (High)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M427"),
+                ModelOption(id = "gemini-4-carbon-medium", name = "Gemini 4 Carbon (Medium)", provider = "gemini", enum = "MODEL_PLACEHOLDER_M437"),
+                ModelOption(id = "claude-opus-5-5-high", name = "Claude Opus 5.5 (High)", provider = "claude", enum = "MODEL_PLACEHOLDER_M402")
+            ),
+            defaults = mapOf("gemini" to "gemini-4-neon-high", "claude" to "claude-opus-5-5-high"),
+            live = true
+        )
+
+        // Bare Carbon enums (current M427/M437/M438 & legacy M420/M421/M422) resolve offline without collapsing to Neon.
+        val offlineCatalog = catalog.copy(live = false, models = emptyList())
+        assertEquals(
+            "gemini-4-carbon-high",
+            ModelDefaults.resolveActive("MODEL_PLACEHOLDER_M427", "gemini-4-neon-high", "gemini-4-neon-high", "claude-opus-5-5-high", catalog = offlineCatalog)
+        )
+        assertEquals(
+            "gemini-4-carbon-medium",
+            ModelDefaults.resolveActive("MODEL_PLACEHOLDER_M437", "gemini-4-neon-high", "gemini-4-neon-high", "claude-opus-5-5-high", catalog = offlineCatalog)
+        )
+        assertEquals(
+            "gemini-4-carbon-low",
+            ModelDefaults.resolveActive("MODEL_PLACEHOLDER_M438", "gemini-4-neon-high", "gemini-4-neon-high", "claude-opus-5-5-high", catalog = offlineCatalog)
+        )
+        assertEquals(
+            "gemini-4-carbon-high",
+            ModelDefaults.resolveActive("MODEL_PLACEHOLDER_M420", "gemini-4-neon-high", "gemini-4-neon-high", "claude-opus-5-5-high", catalog = offlineCatalog)
+        )
+
+        // -effort alias keeps exact same effort tier (high -> high, not medium or Neon).
+        assertEquals(
+            "gemini-4-carbon-high",
+            ModelDefaults.validatedActive("gemini-4-carbon-high-effort", "gemini-4-neon-high", catalog)
+        )
+
+        // Unavailable Gemini model respects user's same-provider favorite1 (Carbon) before gateway default (Neon).
+        assertEquals(
+            "gemini-4-carbon-high",
+            ModelDefaults.validatedActive("gemini-4-argon-high", "gemini-4-carbon-high", catalog)
+        )
+        // Cross-provider fallback still keeps Claude on Claude instead of hijacking it to Gemini favorite1.
+        assertEquals(
+            "claude-opus-5-5-high",
+            ModelDefaults.validatedActive("claude-sonnet-4-6", "gemini-4-carbon-high", catalog)
+        )
+    }
 }

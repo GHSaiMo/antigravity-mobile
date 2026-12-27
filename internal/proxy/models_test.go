@@ -1244,8 +1244,8 @@ func TestOrchestratorBareAnchorResolution_NeverDropsPlanExecuteConfig(t *testing
 	}{
 		{"MODEL_PLACEHOLDER_M537", "MODEL_PLACEHOLDER_M537", "gemini-pro-orchestrator-neon-high", "MODEL_PLACEHOLDER_M532", true},
 		{"gemini-pro-orchestrator-neon", "MODEL_PLACEHOLDER_M537", "gemini-pro-orchestrator-neon-high", "MODEL_PLACEHOLDER_M532", true},
-		{"MODEL_PLACEHOLDER_M667", "MODEL_PLACEHOLDER_M667", "gemini-pro-orchestrator-carbon-high", "MODEL_PLACEHOLDER_M420", true},
-		{"gemini-pro-orchestrator", "MODEL_PLACEHOLDER_M667", "gemini-pro-orchestrator-carbon-high", "MODEL_PLACEHOLDER_M420", true},
+		{"MODEL_PLACEHOLDER_M667", "MODEL_PLACEHOLDER_M667", "gemini-pro-orchestrator-carbon-high", "MODEL_PLACEHOLDER_M427", true},
+		{"gemini-pro-orchestrator", "MODEL_PLACEHOLDER_M667", "gemini-pro-orchestrator-carbon-high", "MODEL_PLACEHOLDER_M427", true},
 		{"MODEL_PLACEHOLDER_M681", "MODEL_PLACEHOLDER_M681", "gemini-pro-orchestrator-argon-high", "MODEL_PLACEHOLDER_M417", true},
 		{"gemini-pro-orchestrator-argon", "MODEL_PLACEHOLDER_M681", "gemini-pro-orchestrator-argon-high", "MODEL_PLACEHOLDER_M417", true},
 	}
