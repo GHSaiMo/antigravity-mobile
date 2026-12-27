@@ -268,7 +268,7 @@
     ]) {
       sp.delete(k);
     }
-    if (isNavigableProjectId(pid)) {
+    if (isNavigableProjectId(pid) || pid === "outside-of-project") {
       sp.set("project", pid);
     } else {
       sp.delete("project");

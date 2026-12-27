@@ -1085,7 +1085,7 @@ function makeSandbox(opts = {}) {
   assert.strictEqual(zhMeta.workspaceLabel, "独立对话");
 
   // 15. Issue #258 follow-up: Clicking "Load into Composer" (resumeDraft) must automatically switch
-  //     to the draft's originating project (/?project=<pid>) or Individual Chat (/) before loading,
+  //     to the draft's originating project (/?project=<pid>) or Individual Chat (/?project=outside-of-project) before loading,
   //     without leaking unsaved text from the previous project into the target scope or session draft.
   const makeSwitchTab = (opts = {}) => {
     const pushCalls = [];
@@ -1213,7 +1213,7 @@ function makeSandbox(opts = {}) {
   assert.deepStrictEqual(swConv.pushCalls, ["/?lang=de&project=proj-alpha"], "Should switch from /c/<cid> to /?lang=de&project=proj-alpha and drop stale tab/projectId params");
   assert.strictEqual(swConv.getText(), "Alpha draft from chat");
 
-  // 15c) Project Alpha -> Individual Chat (new:home) clears ?project= and navigates to /
+  // 15c) Project Alpha -> Individual Chat (new:home) explicitly sets ?project=outside-of-project (Desktop Web 2.43.1 standalone mode)
   const swHome = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
   await new Promise((r) => setImmediate(r));
   swHome.api.applyRemoteDraft({
@@ -1227,8 +1227,12 @@ function makeSandbox(opts = {}) {
   }, { silent: true });
   swHome.api.resumeDraft("new:home");
   await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(swHome.pushCalls, ["/"], "Resuming new:home from inside a project must navigate to /");
+  assert.deepStrictEqual(swHome.pushCalls, ["/?project=outside-of-project"], "Resuming new:home from inside a project must navigate to /?project=outside-of-project");
   assert.strictEqual(swHome.getText(), "Solo individual draft");
+  // Resuming again while already on /?project=outside-of-project must not issue a redundant pushState
+  swHome.api.resumeDraft("new:home");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swHome.pushCalls, ["/?project=outside-of-project"], "Already on /?project=outside-of-project must not push duplicate history entry");
 
   // 15d) session:* with unique URI (trailing slash), unique alias, ambiguous name, and Individual Chat
   const swSess = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
@@ -1289,7 +1293,7 @@ function makeSandbox(opts = {}) {
   assert.deepStrictEqual(swAmb.pushCalls, [], "Ambiguous workspace name must NOT navigate to a guessed project");
   assert.strictEqual(swAmb.getText(), "Ambiguous app draft");
 
-  // 15f) Individual Chat session:* (workspaceName='Chat') while inside Project Alpha switches to /
+  // 15f) Individual Chat session:* (workspaceName='Chat') while inside Project Alpha switches to /?project=outside-of-project
   const swSessSolo = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha" });
   await new Promise((r) => setImmediate(r));
   swSessSolo.api.applyRemoteDraft({
@@ -1304,7 +1308,7 @@ function makeSandbox(opts = {}) {
   }, { silent: true });
   swSessSolo.api.resumeDraft("session:mob-solo-1");
   await new Promise((r) => setImmediate(r));
-  assert.deepStrictEqual(swSessSolo.pushCalls, ["/"], "Individual Chat session:* draft must navigate out of Project Alpha to /");
+  assert.deepStrictEqual(swSessSolo.pushCalls, ["/?project=outside-of-project"], "Individual Chat session:* draft must navigate out of Project Alpha to /?project=outside-of-project");
   assert.strictEqual(swSessSolo.getText(), "Pure chat draft");
 
   // 15g) conv:* draft resumed via Load into Composer still copies into current composer without navigating
@@ -1367,6 +1371,49 @@ function makeSandbox(opts = {}) {
   swDelay.flushTimers(60);
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(swDelay.getText(), "Dirty local Beta draft", "Delayed composer mount must hydrate pending local dirty Beta draft via route timer");
+
+  // 15j) Bare "/" (where Desktop Web defaults to lastSelectedProjectId) -> new:home navigates to /?project=outside-of-project without overwriting remote draft with stale local text
+  const swBareHome = makeSwitchTab({ pathname: "/", search: "" });
+  await new Promise((r) => setImmediate(r));
+  swBareHome.tab.mockLexical._emitUserEdit("Stale bare home text");
+  swBareHome.api.applyRemoteDraft({
+    scopeKey: "new:home",
+    rev: 2,
+    text: "Remote solo home draft",
+    updatedByDeviceId: "ios-other",
+    updatedByDeviceLabel: "iPhone",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swBareHome.api.resumeDraft("new:home");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(swBareHome.pushCalls, ["/?project=outside-of-project"], "Bare / must still navigate to /?project=outside-of-project so Desktop Web selects No Project");
+  assert.strictEqual(swBareHome.getText(), "Remote solo home draft", "Remote new:home draft must hydrate cleanly without stale bare-home overwrite");
+  assert.strictEqual(swBareHome.api.getScopeState("new:home").dirty, false, "Resuming remote new:home from bare / must not leave stale dirty flag");
+
+  // 15k) Explicit new:project:outside-of-project binds resumedScopeByLocalKey so delayed composer mount hydrates cleanly
+  const swOutsideScope = makeSwitchTab({ pathname: "/", search: "?project=proj-alpha&lang=zh" });
+  await new Promise((r) => setImmediate(r));
+  const oOrigQS = swOutsideScope.tab.sandbox.document.querySelector.bind(swOutsideScope.tab.sandbox.document);
+  const oOrigGetById = swOutsideScope.tab.sandbox.document.getElementById.bind(swOutsideScope.tab.sandbox.document);
+  let oHideComposer = true;
+  swOutsideScope.tab.sandbox.document.getElementById = (id) => (oHideComposer && id === "antigravity.agentSidePanelInputBox" ? null : oOrigGetById(id));
+  swOutsideScope.tab.sandbox.document.querySelector = (sel) => (oHideComposer && (sel.includes("agent-input-box") || sel.includes("chat-composer")) ? null : oOrigQS(sel));
+  swOutsideScope.api.applyRemoteDraft({
+    scopeKey: "new:project:outside-of-project",
+    rev: 1,
+    text: "Explicit outside-of-project draft",
+    updatedByDeviceId: "android-other",
+    updatedByDeviceLabel: "Android",
+    updatedAtMs: Date.now(),
+    deleted: false,
+  }, { silent: true });
+  swOutsideScope.api.resumeDraft("new:project:outside-of-project");
+  assert.deepStrictEqual(swOutsideScope.pushCalls, ["/?project=outside-of-project&lang=zh"], "new:project:outside-of-project must preserve ?lang=zh and set ?project=outside-of-project");
+  oHideComposer = false;
+  swOutsideScope.flushTimers(60);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(swOutsideScope.getText(), "Explicit outside-of-project draft", "Delayed composer mount must hydrate new:project:outside-of-project via bound scope");
 
   process.stdout.write("OK");
 })().catch((err) => {

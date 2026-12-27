@@ -649,22 +649,24 @@
     const onHomePath = (location.pathname || "/") === "/";
     const activePid = getActiveProjectId();
     const hasActiveConv = Boolean(getActiveCascadeId());
-    const hasStrayQueryProject = (() => {
-      try {
-        const sp = new URLSearchParams(location.search || "");
-        return sp.has("project") || sp.has("projectId") || sp.has("section");
-      } catch (_) {
-        return Boolean(activePid);
-      }
-    })();
+    let rawQueryProject = "";
+    let hasStrayProjectAliases = false;
+    try {
+      const sp = new URLSearchParams(location.search || "");
+      rawQueryProject = String(sp.get("project") || "").trim();
+      hasStrayProjectAliases = sp.has("projectId") || sp.has("section");
+    } catch (_) {
+      rawQueryProject = activePid;
+    }
+    const isStandaloneUrl = onHomePath && !hasActiveConv && rawQueryProject === "outside-of-project" && !hasStrayProjectAliases;
 
     if (sk === "new:home" || sk === "new:project:outside-of-project") {
-      const targetUrl = buildHomeRouteUrl("");
+      const targetUrl = buildHomeRouteUrl("outside-of-project");
       return {
-        shouldNavigate: !onHomePath || hasActiveConv || Boolean(activePid) || hasStrayQueryProject,
-        projectId: "",
+        shouldNavigate: !isStandaloneUrl,
+        projectId: "outside-of-project",
         targetUrl,
-        bindResumed: false,
+        bindResumed: sk === "new:project:outside-of-project",
       };
     }
 
@@ -675,7 +677,7 @@
       }
       const targetUrl = buildHomeRouteUrl(pid);
       return {
-        shouldNavigate: !onHomePath || hasActiveConv || activePid !== pid,
+        shouldNavigate: !onHomePath || hasActiveConv || activePid !== pid || rawQueryProject !== pid || hasStrayProjectAliases,
         projectId: pid,
         targetUrl,
         bindResumed: false,
@@ -685,10 +687,10 @@
     if (sk.startsWith("session:")) {
       const meta = resolveDraftCardMeta(st, draftObj, (draftObj && draftObj.text) || "");
       if (meta.isIndividual) {
-        const targetUrl = buildHomeRouteUrl("");
+        const targetUrl = buildHomeRouteUrl("outside-of-project");
         return {
-          shouldNavigate: !onHomePath || hasActiveConv || Boolean(activePid) || hasStrayQueryProject,
-          projectId: "",
+          shouldNavigate: !isStandaloneUrl,
+          projectId: "outside-of-project",
           targetUrl,
           bindResumed: true,
         };
@@ -697,7 +699,7 @@
       if (resolvedPid) {
         const targetUrl = buildHomeRouteUrl(resolvedPid);
         return {
-          shouldNavigate: !onHomePath || hasActiveConv || activePid !== resolvedPid,
+          shouldNavigate: !onHomePath || hasActiveConv || activePid !== resolvedPid || rawQueryProject !== resolvedPid || hasStrayProjectAliases,
           projectId: resolvedPid,
           targetUrl,
           bindResumed: true,
