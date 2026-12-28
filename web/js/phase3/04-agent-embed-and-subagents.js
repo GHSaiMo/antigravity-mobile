@@ -2191,10 +2191,11 @@
               ? resolveMediaRawUrl(bData.screenshotUri, cid)
               : `/api/v1/files/raw?uri=${encodeURIComponent(bData.screenshotUri)}&cascade_id=${encodeURIComponent(cid)}`)
             : "");
+        const shotTitle = bData.url || (typeof _t === "function" ? _t("浏览器实时画面") : "浏览器实时画面");
         browserHtml = `
           <div class="p3-browser-box">
             ${bData.url ? `<div class="p3-row-sub monospaced">🌐 ${escapeHtml(bData.url)}</div>` : ""}
-            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" class="p3-browser-shot" data-action="open-image" alt="浏览器实时画面" />` : `<div class="p3-empty">暂无浏览器截图</div>`}
+            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" class="p3-browser-shot" data-action="open-image" data-original-url="${escapeHtml(imgSrc)}" data-thumb-url="${escapeHtml(imgSrc)}" data-title="${escapeHtml(shotTitle)}" alt="浏览器实时画面" />` : `<div class="p3-empty">暂无浏览器截图</div>`}
             <div class="p3-form-actions">
               <button type="button" class="p3-mini-btn primary" id="btn-sa-live-browser">实时接管浏览器</button>
               ${bData.url ? `<button type="button" class="p3-mini-btn" id="btn-sa-whitelist" data-url="${escapeHtml(bData.url)}">加白名单</button>` : ""}

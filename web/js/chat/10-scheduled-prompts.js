@@ -535,14 +535,22 @@ const ScheduledQueueManager = {
           const raw = String(item.media[0] || "");
           if (raw) {
             const src = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
-            thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(src)}" alt="attachment" />`;
+            thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(src)}" data-action="open-image" data-original-url="${this._esc(src)}" data-thumb-url="${this._esc(src)}" data-title="${this._esc(this._tr("图片"))}" alt="attachment" />`;
           }
         } else if (cleanImgUrls.length > 0) {
+          const rawSrc =
+            typeof resolveMediaRawUrl === "function"
+              ? resolveMediaRawUrl(cleanImgUrls[0])
+              : cleanImgUrls[0];
+          const origSrc =
+            typeof resolveImageOriginalUrl === "function"
+              ? resolveImageOriginalUrl(rawSrc)
+              : rawSrc;
           const thumbSrc =
             typeof resolveThumbnailRawUrl === "function"
               ? resolveThumbnailRawUrl(cleanImgUrls[0])
-              : cleanImgUrls[0];
-          thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(thumbSrc)}" alt="attachment" />`;
+              : rawSrc;
+          thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(thumbSrc)}" data-action="open-image" data-original-url="${this._esc(origSrc)}" data-thumb-url="${this._esc(thumbSrc)}" data-title="${this._esc(this._tr("图片"))}" alt="attachment" />`;
         }
 
         const safeId = this._esc(item.id);
@@ -1473,9 +1481,11 @@ const ScheduledQueueManager = {
       }
       const img = e.target.closest("img[data-sched-img-src]");
       if (img) {
-        const src = img.getAttribute("data-sched-img-src");
-        if (src && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
-          ImageViewerManager.open(src, this._tr("图片"), src);
+        e.stopPropagation();
+        const origSrc = img.getAttribute("data-sched-img-src") || img.currentSrc || img.getAttribute("src") || "";
+        const thumbSrc = img.getAttribute("data-thumb-url") || img.currentSrc || img.getAttribute("src") || origSrc;
+        if (origSrc && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
+          ImageViewerManager.open(origSrc, this._tr("图片"), thumbSrc);
         }
         return;
       }
@@ -1522,17 +1532,21 @@ const ScheduledQueueManager = {
     if (Array.isArray(item.media) && item.media.length > 0) {
       for (const raw of item.media) {
         if (!raw) continue;
-        mediaImgs.push(raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`);
+        const dataSrc = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
+        mediaImgs.push({ thumb: dataSrc, orig: dataSrc });
       }
     } else {
       for (const u of this._filterImageUrls(item.imageUrls)) {
-        mediaImgs.push(typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u);
+        const raw = typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u;
+        const orig = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(raw) : raw;
+        const thumb = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(raw, "thumb") : raw;
+        mediaImgs.push({ thumb: thumb || orig, orig: orig || thumb });
       }
     }
     const mediaHtml =
       mediaImgs.length > 0
         ? `<div class="sched-detail-media">${mediaImgs
-            .map((src) => `<img src="${this._esc(src)}" data-sched-img-src="${this._esc(src)}" alt="attachment" />`)
+            .map(({ thumb, orig }) => `<img src="${this._esc(thumb)}" data-sched-img-src="${this._esc(orig)}" data-thumb-url="${this._esc(thumb)}" alt="attachment" />`)
             .join("")}</div>`
         : "";
 

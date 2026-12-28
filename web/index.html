@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=149" />
+  <link rel="stylesheet" href="/style.css?v=150" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -2438,13 +2438,13 @@ const codeSize = 13.0 * codeScale;</code></pre>
       </div>
     </div>
 
-    <!-- Full-Screen Image Viewer Modal (Lightbox with Zoom & Pan) -->
-    <div id="image-viewer-modal" class="image-viewer-modal hidden" role="dialog" aria-modal="true" aria-label="全屏查看图片">
+    <!-- Full-Screen Image Viewer Modal (Native Top-Layer <dialog> Lightbox with Zoom & Pan) -->
+    <dialog id="image-viewer-modal" class="image-viewer-modal hidden" aria-label="全屏查看图片">
       <div class="image-viewer-backdrop" id="image-viewer-backdrop"></div>
       
       <!-- Top Navigation Bar (iOS Translucent Header) -->
       <div class="image-viewer-navbar">
-        <button id="btn-image-viewer-close" class="image-viewer-nav-btn" aria-label="关闭" title="关闭 (Esc)">
+        <button id="btn-image-viewer-close" class="image-viewer-nav-btn" type="button" aria-label="关闭" title="关闭 (Esc)">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -2457,14 +2457,14 @@ const codeSize = 13.0 * codeScale;</code></pre>
         </div>
 
         <div class="image-viewer-nav-actions">
-          <button id="btn-image-viewer-download" class="image-viewer-nav-btn" aria-label="下载原图" title="保存/下载原图">
+          <button id="btn-image-viewer-download" class="image-viewer-nav-btn" type="button" aria-label="下载原图" title="保存/下载原图">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
             </svg>
           </button>
-          <button id="btn-image-viewer-external" class="image-viewer-nav-btn" aria-label="新标签页打开" title="在新标签页中打开">
+          <button id="btn-image-viewer-external" class="image-viewer-nav-btn" type="button" aria-label="新标签页打开" title="在新标签页中打开">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
               <polyline points="15 3 21 3 21 9"></polyline>
@@ -2487,13 +2487,13 @@ const codeSize = 13.0 * codeScale;</code></pre>
 
       <!-- Floating Bottom Toolbar -->
       <div class="image-viewer-toolbar">
-        <button id="btn-image-zoom-out" class="image-viewer-tool-btn" aria-label="缩小" title="缩小">
+        <button id="btn-image-zoom-out" class="image-viewer-tool-btn" type="button" aria-label="缩小" title="缩小">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
         </button>
         <span id="image-viewer-zoom-label" class="image-viewer-zoom-label">100%</span>
-        <button id="btn-image-zoom-in" class="image-viewer-tool-btn" aria-label="放大" title="放大">
+        <button id="btn-image-zoom-in" class="image-viewer-tool-btn" type="button" aria-label="放大" title="放大">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -2503,7 +2503,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
         <button id="btn-image-zoom-fit" class="image-viewer-tool-btn text-btn" type="button">适应</button>
         <button id="btn-image-zoom-actual" class="image-viewer-tool-btn text-btn" type="button">1:1</button>
       </div>
-    </div>
+    </dialog>
   </div>
 
   <!-- 扫码配对：实时摄像头 / 拍照识别（见 js/scan.js） -->
@@ -2893,24 +2893,24 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/shared/drafts_sync.js?v=8"></script>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=16"></script>
-  <script defer src="/js/core.js?v=89"></script>
+  <script defer src="/js/core.js?v=90"></script>
   <script defer src="/js/nav.js?v=108"></script>
   <script defer src="/js/wechat_archive.js?v=5"></script>
-  <script defer src="/js/chat.js?v=97"></script>
-  <script defer src="/js/actions.js?v=76"></script>
+  <script defer src="/js/chat.js?v=98"></script>
+  <script defer src="/js/actions.js?v=77"></script>
   <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
   <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
-  <script defer src="/js/media.js?v=67"></script>
+  <script defer src="/js/media.js?v=68"></script>
   <script defer src="/js/msgmenu.js?v=17"></script>
   <script defer src="/js/slash.js?v=13"></script>
   <script defer src="/js/models.js?v=12"></script>
   <script defer src="/js/subagents.js?v=9"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=52"></script>
-  <script defer src="/js/v233.js?v=37"></script>
+  <script defer src="/js/phase3.js?v=53"></script>
+  <script defer src="/js/v233.js?v=38"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=118"></script>
+  <script defer src="/js/init.js?v=119"></script>
 </body>
 </html>

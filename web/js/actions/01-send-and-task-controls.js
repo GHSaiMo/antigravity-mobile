@@ -939,8 +939,10 @@ async function sendMessage(options = null) {
   if (imagesToSend.length > 0) {
     imgHtml = `<div class="user-message-images">` +
       imagesToSend.map(img => {
-        const src = img.previewUrl || img.thumbUrl || (img.attachmentId ? `/api/v1/attachments/${encodeURIComponent(img.attachmentId)}?preview=thumb` : `data:${img.mimeType || "image/jpeg"};base64,${img.base64Data}`);
-        return `<img src="${escapeHtml(src)}" class="bubble-image" data-action="open-image" alt="上传图片" />`;
+        const thumbSrc = img.previewUrl || img.thumbUrl || (img.attachmentId ? `/api/v1/attachments/${encodeURIComponent(img.attachmentId)}?preview=thumb` : `data:${img.mimeType || "image/jpeg"};base64,${img.base64Data}`);
+        const origSrc = img.previewUrl || img.dataUrl || (img.attachmentId ? `/api/v1/attachments/${encodeURIComponent(img.attachmentId)}` : thumbSrc);
+        const imgTitle = img.name || (typeof t === "function" ? t("上传图片") : "上传图片");
+        return `<img src="${escapeHtml(thumbSrc)}" class="bubble-image" data-action="open-image" data-original-url="${escapeHtml(origSrc)}" data-thumb-url="${escapeHtml(thumbSrc)}" data-title="${escapeHtml(imgTitle)}" alt="${escapeHtml(imgTitle)}" />`;
       }).join("") +
       `</div>`;
   }

@@ -797,6 +797,7 @@
       .mgy-share-preview-wrap img {
         max-width: 100%; height: auto; border-radius: 12px;
         box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        cursor: pointer;
       }
       .mgy-share-actions {
         display: flex; gap: 10px; padding: 12px 16px;
@@ -842,6 +843,13 @@
         max-width: 100%; max-height: 62dvh; width: auto; height: auto;
         border-radius: 18px; box-shadow: 0 14px 36px rgba(0,0,0,0.34);
         display: block; -webkit-user-drag: none;
+        cursor: pointer;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .mgy-share-preview-wrap img,
+        .mgy-poster-preview-wrap img {
+          cursor: zoom-in;
+        }
       }
       .mgy-poster-switcher-bar {
         display: flex; justify-content: center; padding: 10px 10px 14px;
@@ -931,6 +939,27 @@
     };
 
     const previewImg = overlay.querySelector("#mgy-share-preview-img");
+    let shareImgDownPt = null;
+    previewImg?.addEventListener("pointerdown", (e) => {
+      if (typeof e.button === "number" && e.button !== 0) {
+        shareImgDownPt = null;
+        return;
+      }
+      shareImgDownPt = { x: Number(e.clientX), y: Number(e.clientY), ts: Date.now() };
+    }, { passive: true });
+    previewImg?.addEventListener("click", (e) => {
+      const dp = shareImgDownPt;
+      shareImgDownPt = null;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (dp && e.detail !== 0 && Date.now() - dp.ts <= 2500) {
+        if (Math.hypot((Number(e.clientX) || 0) - dp.x, (Number(e.clientY) || 0) - dp.y) > 6) return;
+      }
+      const src = previewImg.currentSrc || previewImg.getAttribute("src") || "";
+      if (src && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
+        e.stopPropagation();
+        ImageViewerManager.open(src, modalTitle, src);
+      }
+    });
     const refresh = () => {
       releaseCanvas(currentCanvas);
       currentCanvas = renderFn(currentSkin, includeUser);
@@ -1618,9 +1647,11 @@
       setIndex(Number(btn.getAttribute("data-poster-idx")));
     });
 
-    // Touch swipe left/right on preview
+    // Touch swipe left/right on preview & click-to-lightbox with swipe suppression
     let swipeStartX = 0;
     let swipeStartY = 0;
+    let lastSwipeAt = 0;
+    let posterImgDownPt = null;
     previewWrap.addEventListener(
       "touchstart",
       (e) => {
@@ -1637,6 +1668,7 @@
         const dx = e.changedTouches[0].clientX - swipeStartX;
         const dy = e.changedTouches[0].clientY - swipeStartY;
         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          lastSwipeAt = Date.now();
           const rtl = Boolean(window.I18n?.isRTL?.());
           const delta = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
           setIndex(currentIndex + delta);
@@ -1645,9 +1677,37 @@
       { passive: true }
     );
 
+    previewImg?.addEventListener("pointerdown", (e) => {
+      if (typeof e.button === "number" && e.button !== 0) {
+        posterImgDownPt = null;
+        return;
+      }
+      posterImgDownPt = { x: Number(e.clientX), y: Number(e.clientY), ts: Date.now() };
+    }, { passive: true });
+    previewImg?.addEventListener("click", (e) => {
+      const dp = posterImgDownPt;
+      posterImgDownPt = null;
+      if (Date.now() - lastSwipeAt < 350) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (dp && e.detail !== 0 && Date.now() - dp.ts <= 2500) {
+        if (Math.hypot((Number(e.clientX) || 0) - dp.x, (Number(e.clientY) || 0) - dp.y) > 6) return;
+      }
+      const src = previewImg.currentSrc || previewImg.getAttribute("src") || "";
+      if (src && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
+        e.stopPropagation();
+        ImageViewerManager.open(src, tr("分享 Token 海报"), src);
+      }
+    });
+
     const onKeyDown = (e) => {
       if (!document.body.contains(overlay)) {
         document.removeEventListener("keydown", onKeyDown);
+        return;
+      }
+      if (
+        (typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.isOpen === "function" && ImageViewerManager.isOpen()) ||
+        document.querySelector("#image-viewer-modal:not(.hidden)")
+      ) {
         return;
       }
       const rtl = Boolean(window.I18n?.isRTL?.());

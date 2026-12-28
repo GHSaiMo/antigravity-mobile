@@ -416,20 +416,25 @@ test("Missing image lightbox entrypoints & security/cache invariants are all wir
   assert.match(phase4Src, /_initBrowserZoom/);
 
   // Cache-busting ?v= versions match between web/index.html, web/sw.js, and core.js
-  for (const asset of [
-    "/style.css?v=149",
-    "/js/core.js?v=89",
-    "/js/chat.js?v=97",
-    "/js/actions.js?v=76",
-    "/js/media.js?v=67",
-    "/js/phase3.js?v=52",
-    "/js/init.js?v=118",
+  for (const [assetPath, minVer] of [
+    ["/style.css", 149],
+    ["/js/core.js", 89],
+    ["/js/chat.js", 97],
+    ["/js/actions.js", 76],
+    ["/js/media.js", 67],
+    ["/js/phase3.js", 52],
+    ["/js/init.js", 118],
   ]) {
-    assert.ok(indexHtml.includes(asset), `web/index.html missing ${asset}`);
-    assert.ok(swSrc.includes(asset), `web/sw.js missing ${asset}`);
+    const escPath = assetPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const htmlMatch = indexHtml.match(new RegExp(`${escPath}\\?v=(\\d+)`));
+    const swMatch = swSrc.match(new RegExp(`${escPath}\\?v=(\\d+)`));
+    assert.ok(htmlMatch && Number(htmlMatch[1]) >= minVer, `web/index.html missing ${assetPath}?v>=${minVer}`);
+    assert.ok(swMatch && swMatch[1] === htmlMatch[1], `web/sw.js ${assetPath} version (${swMatch?.[1]}) must match index.html (${htmlMatch[1]})`);
   }
-  assert.ok(coreSrc.includes('phase4: "/js/phase4.js?v=19"'), "core.js lazy phase4 version must match sw.js");
-  assert.ok(swSrc.includes('"/js/phase4.js?v=19"'), "sw.js missing /js/phase4.js?v=19");
+  const corePhase4 = coreSrc.match(/phase4:\s*"\/js\/phase4\.js\?v=(\d+)"/);
+  const swPhase4 = swSrc.match(/"\/js\/phase4\.js\?v=(\d+)"/);
+  assert.ok(corePhase4 && Number(corePhase4[1]) >= 19, "core.js lazy phase4 version must be >= 19");
+  assert.ok(swPhase4 && swPhase4[1] === corePhase4[1], "sw.js phase4 version must match core.js");
 });
 
 test("Built-in Browser Viewer (#p4-browser-overlay): Ctrl+wheel zooms, zoomed drag suppresses remote click, clean click maps zoomed coords", async () => {

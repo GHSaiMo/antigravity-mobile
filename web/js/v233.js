@@ -2325,6 +2325,27 @@
         const uri = attCard.getAttribute("data-uri") || "";
         const name = attCard.getAttribute("data-name") || "";
         const ext = fileExt(name || uri);
+        if (
+          typeof window.isRasterImagePath === "function" &&
+          window.isRasterImagePath(name || uri) &&
+          typeof ImageViewerManager !== "undefined" &&
+          typeof ImageViewerManager.open === "function" &&
+          typeof window.resolveMediaRawUrl === "function"
+        ) {
+          const rawImgUrl = window.resolveMediaRawUrl(uri);
+          if (rawImgUrl) {
+            e.preventDefault();
+            e.stopPropagation();
+            const fullImgUrl = typeof window.resolveImageOriginalUrl === "function"
+              ? window.resolveImageOriginalUrl(rawImgUrl)
+              : rawImgUrl;
+            const thumbImgUrl = typeof window.withImagePreviewUrl === "function"
+              ? window.withImagePreviewUrl(rawImgUrl, "thumb")
+              : rawImgUrl;
+            ImageViewerManager.open(fullImgUrl, name || uri, thumbImgUrl);
+            return;
+          }
+        }
         if (AUDIO_EXTS.has(ext) || VIDEO_EXTS.has(ext) || ext === "pdf") {
           e.preventDefault();
           e.stopPropagation();

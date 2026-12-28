@@ -1485,8 +1485,25 @@
             btn.addEventListener("click", () => {
               const hit = hits[Number(btn.getAttribute("data-hit-idx"))];
               if (!hit || hit.isDirectory) return;
+              const hitUri = hit.uri || hit.path;
+              const hitTitle = hit.relativePath || hit.path;
+              if (
+                typeof window.isRasterImagePath === "function" &&
+                (window.isRasterImagePath(hitUri) || window.isRasterImagePath(hitTitle)) &&
+                typeof ImageViewerManager !== "undefined" &&
+                typeof ImageViewerManager.open === "function" &&
+                typeof resolveMediaRawUrl === "function"
+              ) {
+                const rawImgUrl = resolveMediaRawUrl(hitUri);
+                if (rawImgUrl) {
+                  const fullImgUrl = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(rawImgUrl) : rawImgUrl;
+                  const thumbImgUrl = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(rawImgUrl, "thumb") : rawImgUrl;
+                  ImageViewerManager.open(fullImgUrl, hitTitle || hitUri, thumbImgUrl);
+                  return;
+                }
+              }
               if (typeof openMarkdownViewer === "function") {
-                openMarkdownViewer(hit.uri || hit.path, hit.relativePath || hit.path);
+                openMarkdownViewer(hitUri, hitTitle);
               }
             });
           });

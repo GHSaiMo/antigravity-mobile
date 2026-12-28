@@ -648,15 +648,33 @@ function initMarkdownViewer() {
       return;
     }
 
+    const openImageOrMarkdownTarget = (targetUrl, targetTitle) => {
+      if (!targetUrl) return;
+      if (
+        typeof window.isRasterImagePath === "function" &&
+        (window.isRasterImagePath(targetUrl) || window.isRasterImagePath(targetTitle)) &&
+        typeof ImageViewerManager !== "undefined" &&
+        typeof ImageViewerManager.open === "function" &&
+        typeof resolveMediaRawUrl === "function"
+      ) {
+        const rawImgUrl = resolveMediaRawUrl(targetUrl);
+        if (rawImgUrl) {
+          const fullImgUrl = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(rawImgUrl) : rawImgUrl;
+          const thumbImgUrl = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(rawImgUrl, "thumb") : rawImgUrl;
+          ImageViewerManager.open(fullImgUrl, targetTitle || targetUrl, thumbImgUrl);
+          return;
+        }
+      }
+      openMarkdownViewer(targetUrl, targetTitle);
+    };
+
     const desktopFileBtn = e.target.closest('[data-action="open-desktop-file"]');
     if (desktopFileBtn) {
       e.preventDefault();
       e.stopPropagation();
       const targetUrl = desktopFileBtn.getAttribute("data-uri");
       const targetTitle = desktopFileBtn.getAttribute("data-title") || "文档详情";
-      if (targetUrl) {
-        openMarkdownViewer(targetUrl, targetTitle);
-      }
+      openImageOrMarkdownTarget(targetUrl, targetTitle);
       return;
     }
 
@@ -666,9 +684,7 @@ function initMarkdownViewer() {
       e.stopPropagation();
       const targetUrl = card.getAttribute("data-uri");
       const targetTitle = card.getAttribute("data-title") || "文档详情";
-      if (targetUrl) {
-        openMarkdownViewer(targetUrl, targetTitle);
-      }
+      openImageOrMarkdownTarget(targetUrl, targetTitle);
       return;
     }
 

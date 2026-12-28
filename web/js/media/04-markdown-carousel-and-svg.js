@@ -223,6 +223,12 @@ function matchStandaloneImageLine(trimmed) {
   if (/^(?:https?:\/\/[^\s]+\.(?:png|jpe?g|webp|gif|svg|bmp)|(?:\/|[a-zA-Z]:\\|file:\/\/)[^\s<"']+\.(?:png|jpe?g|webp|gif|svg|bmp))$/i.test(trimmed)) {
     return { origUrl: trimmed, thumbUrl: null, alt: "" };
   }
+  if (trimmed.startsWith("<") && /^<img\s/i.test(trimmed) && trimmed.endsWith(">") && typeof parseSafeMarkdownHtmlImgTag === "function") {
+    const parsedImg = parseSafeMarkdownHtmlImgTag(htmlUnescape(trimmed));
+    if (parsedImg) {
+      return { origUrl: parsedImg.src, thumbUrl: null, alt: parsedImg.alt };
+    }
+  }
   return null;
 }
 

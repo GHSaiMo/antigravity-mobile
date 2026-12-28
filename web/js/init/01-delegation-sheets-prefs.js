@@ -9,51 +9,114 @@ function initApp() {
   ImageViewerManager.init();
 
   // === Security: Event delegation for dynamic UI actions (replaces inline onclick) ===
+  let lastImagePointerDown = null;
+  document.addEventListener("pointerdown", function(e) {
+    lastImagePointerDown = e && (typeof e.button !== "number" || e.button === 0)
+      ? { x: Number(e.clientX), y: Number(e.clientY), time: Date.now() }
+      : null;
+  }, { passive: true });
+  document.addEventListener("pointercancel", function() {
+    lastImagePointerDown = null;
+  }, { passive: true });
+
+  function shouldIgnoreImagePreviewClick(e) {
+    const down = lastImagePointerDown;
+    lastImagePointerDown = null;
+    if (!e || e.defaultPrevented) return true;
+    if (typeof e.button === "number" && e.button !== 0) return true;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return true;
+    const selection = typeof window !== "undefined" && typeof window.getSelection === "function" ? window.getSelection() : null;
+    const downPoint = down && e.detail !== 0 && Date.now() - down.time <= 2500 ? down : null;
+    const upPoint = downPoint ? { x: Number(e.clientX), y: Number(e.clientY) } : null;
+    if (typeof window !== "undefined" && window.TextInteractions && typeof window.TextInteractions.shouldIgnoreClickForSelection === "function") {
+      return window.TextInteractions.shouldIgnoreClickForSelection({ downPoint, upPoint, selection });
+    }
+    if (selection && !selection.isCollapsed) {
+      try {
+        if (String(selection.toString() || "").length > 0) return true;
+      } catch (_) {}
+    }
+    if (downPoint && upPoint && [downPoint.x, downPoint.y, upPoint.x, upPoint.y].every(Number.isFinite)) {
+      if (Math.hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) > 6) return true;
+    }
+    return false;
+  }
+
+  function openImageThumbCard(thumbCard) {
+    if (!thumbCard) return;
+    const origUrl = thumbCard.dataset.originalUrl;
+    const thumbUrl = thumbCard.dataset.thumbUrl;
+    const fallbackUrl = thumbCard.dataset.fallbackUrl;
+    const title = thumbCard.dataset.title;
+    if (origUrl) {
+      ImageViewerManager.open(origUrl, title, thumbUrl, fallbackUrl);
+    }
+  }
+
+  document.addEventListener("keydown", function(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const thumbCard = e.target && typeof e.target.closest === "function" ? e.target.closest(".image-thumb-card") : null;
+    if (!thumbCard) return;
+    e.preventDefault();
+    if (e.key === "Enter") {
+      openImageThumbCard(thumbCard);
+    }
+  });
+
+  document.addEventListener("keyup", function(e) {
+    if (e.key !== " ") return;
+    const thumbCard = e.target && typeof e.target.closest === "function" ? e.target.closest(".image-thumb-card") : null;
+    if (!thumbCard) return;
+    e.preventDefault();
+    openImageThumbCard(thumbCard);
+  });
+
   document.addEventListener("click", function(e) {
-    // 1. Click on thumbnail card anywhere opens the lightbox
+    // 1. Click on thumbnail card anywhere opens the lightbox (with drag/selection guard)
     const thumbCard = e.target.closest(".image-thumb-card");
     if (thumbCard) {
-      const origUrl = thumbCard.dataset.originalUrl;
-      const thumbUrl = thumbCard.dataset.thumbUrl;
-      const fallbackUrl = thumbCard.dataset.fallbackUrl;
-      const title = thumbCard.dataset.title;
-      if (origUrl) {
-        ImageViewerManager.open(origUrl, title, thumbUrl, fallbackUrl);
-      }
+      if (shouldIgnoreImagePreviewClick(e)) return;
+      openImageThumbCard(thumbCard);
       return;
     }
 
     const btn = e.target.closest("[data-action]");
     if (!btn) {
-      // Fallback: any bare raster <img> rendered inside Markdown / Notebook viewer opens lightbox
-      const bareImg = e.target.tagName === "IMG" ? e.target : null;
+      // Fallback: bare raster <img> inside Markdown / Notebook viewer opens lightbox
+      const bareImg = e.target && e.target.tagName === "IMG" ? e.target : null;
       if (
         bareImg &&
         bareImg.closest("#md-viewer-content, .markdown-body") &&
-        !bareImg.closest("a") &&
+        !bareImg.closest("a, button") &&
         !bareImg.classList.contains("file-icon") &&
         !bareImg.classList.contains("image-thumb-img") &&
         !bareImg.classList.contains("bubble-image") &&
-        bareImg.getAttribute("aria-hidden") !== "true"
+        bareImg.getAttribute("aria-hidden") !== "true" &&
+        bareImg.getAttribute("data-mgy-no-preview") !== "1"
       ) {
+        if (shouldIgnoreImagePreviewClick(e)) return;
         const src = bareImg.currentSrc || bareImg.getAttribute("src") || "";
         if (src) {
+          const origSrc = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(src) : src;
           const title = bareImg.getAttribute("alt") || (typeof t === "function" ? t("图片") : "图片");
-          ImageViewerManager.open(src, title, src);
+          ImageViewerManager.open(origSrc, title, src);
         }
       }
       return;
     }
     const action = btn.dataset.action;
     if (action === "open-image" || action === "preview-image") {
+      if (shouldIgnoreImagePreviewClick(e)) return;
       const img = btn.tagName === "IMG" ? btn : btn.querySelector("img");
-      const targetSrc = btn.dataset.src || btn.dataset.originalUrl || (img && (img.currentSrc || img.src)) || "";
-      const thumbSrc = (img && (img.currentSrc || img.src)) || targetSrc;
+      const rawThumb = btn.dataset.thumbUrl || (img && (img.currentSrc || img.getAttribute("src") || img.src)) || "";
+      const rawOrig = btn.dataset.originalUrl || btn.dataset.src || rawThumb;
+      const origUrl = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(rawOrig) : rawOrig;
       const title = btn.dataset.title || img?.getAttribute("alt") || (typeof t === "function" ? t("图片") : "图片");
-      if (targetSrc) {
-        ImageViewerManager.open(targetSrc, title, thumbSrc);
+      if (origUrl) {
+        ImageViewerManager.open(origUrl, title, rawThumb || origUrl);
       }
     } else if (action === "open-lightbox") {
+      if (shouldIgnoreImagePreviewClick(e)) return;
       if (btn.tagName === "A") e.preventDefault();
       const origUrl = btn.dataset.originalUrl;
       const thumbUrl = btn.dataset.thumbUrl;
@@ -75,6 +138,19 @@ function initApp() {
         const cleanTarget = String(name || uri).split("?")[0].split("#")[0];
         if (typeof isWeChatChatArchiveName === "function" && isWeChatChatArchiveName(name) && typeof WeChatArchiveModal !== "undefined") {
           WeChatArchiveModal.open(uri, name);
+        } else if (
+          typeof isRasterImagePath === "function" &&
+          isRasterImagePath(cleanTarget) &&
+          typeof resolveMediaRawUrl === "function" &&
+          typeof ImageViewerManager !== "undefined" &&
+          typeof ImageViewerManager.open === "function"
+        ) {
+          const rawImgUrl = resolveMediaRawUrl(uri);
+          if (rawImgUrl) {
+            const fullImgUrl = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(rawImgUrl) : rawImgUrl;
+            const thumbImgUrl = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(rawImgUrl, "thumb") : rawImgUrl;
+            ImageViewerManager.open(fullImgUrl, name || uri, thumbImgUrl);
+          }
         } else if (/\.(md|markdown|rmd|rmarkdown|tex|latex|ipynb|html|htm|r|rprofile)$/i.test(cleanTarget) && typeof window.openMarkdownViewer === "function") {
           window.openMarkdownViewer(uri, name || uri);
         } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {

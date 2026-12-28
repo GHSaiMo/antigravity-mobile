@@ -452,6 +452,43 @@ const MD_LINK_INLINE_PREVIEW_EXTS = new Set([
   "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "amr", "caf", "wma"
 ]);
 
+function isSafeMarkdownBareImgSrc(rawSrc) {
+  const s = String(rawSrc || "").trim();
+  if (!s || /[\u0000-\u001F\u007F]/.test(s)) return false;
+  if (/^data:/i.test(s)) {
+    return typeof isSafeRasterDataImageUrl === "function" ? isSafeRasterDataImageUrl(s) : false;
+  }
+  if (/^(?:javascript|vbscript|blob):/i.test(s)) return false;
+  if (/^https?:\/\//i.test(s)) {
+    return typeof isSafeURL === "function" ? isSafeURL(s) : true;
+  }
+  if (/^\/api\/v1\/(?:files\/raw|attachments\/|files\/zip-entry)/i.test(s)) {
+    return !s.includes("..");
+  }
+  if (typeof isImageResource === "function" && isImageResource(s)) return true;
+  if (typeof isRasterImagePath === "function" && isRasterImagePath(s)) return true;
+  return false;
+}
+
+function parseSafeMarkdownHtmlImgTag(rawTag) {
+  const s = String(rawTag || "").trim();
+  if (!/^<img\s[\s\S]*>$/i.test(s)) return null;
+  const inner = s.slice(4, s.endsWith("/>") ? -2 : -1);
+  let src = "";
+  let alt = "";
+  const attrRe = /(?:^|\s)(src|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  let m;
+  while ((m = attrRe.exec(inner)) !== null) {
+    const attrName = m[1].toLowerCase();
+    const attrVal = m[2] !== undefined ? m[2] : (m[3] || "");
+    if (attrName === "src" && !src) src = attrVal.trim();
+    else if (attrName === "alt" && !alt) alt = attrVal.trim();
+  }
+  if (!src || !isSafeMarkdownBareImgSrc(src)) return null;
+  if (typeof resolveMediaRawUrl === "function" && !resolveMediaRawUrl(src)) return null;
+  return { src, alt };
+}
+
 function renderInlineMarkdown(text) {
   if (!text) return "";
   // Strip private-use sentinel characters from untrusted input before stashing placeholders.
@@ -685,6 +722,17 @@ function renderInlineMarkdown(text) {
       /&lt;agent-embed\b(?:(?!&gt;)[\s\S])*?\bsrc=(&quot;|&#039;)((?:(?!\1|&gt;)[\s\S])+?)\1(?:(?!&gt;)[\s\S])*?&gt;(?:\s*&lt;\/agent-embed&gt;)?/gi,
       (_, _quote, src) => stashHtmlBlock(buildAgentEmbedCard(decodeFragmentToRaw(src)))
     );
+  }
+
+  // 5.1 Safe bare HTML <img> tag in Markdown (only whitelist src/alt, drop all other attributes)
+  if (html.includes("&lt;") && /&lt;img\s/i.test(html)) {
+    html = html.replace(/&lt;img\s(?:(?!&gt;)[\s\S])*?&gt;/gi, (fullMatch) => {
+      const parsed = parseSafeMarkdownHtmlImgTag(decodeFragmentToRaw(fullMatch));
+      if (!parsed) return fullMatch;
+      const cardHtml = buildImageThumbnailCard(parsed.src, null, parsed.alt);
+      if (!cardHtml) return fullMatch;
+      return stashHtmlBlock(cardHtml, parsed.alt);
+    });
   }
 
   // 5.5 Auto-link bare local previewable file paths (POSIX roots, ~/, Windows drive paths)

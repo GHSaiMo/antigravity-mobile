@@ -1130,16 +1130,20 @@ const LocalQueueManager = {
     if (Array.isArray(item.media) && item.media.length > 0) {
       for (const raw of item.media) {
         if (!raw) continue;
-        mediaImgs.push(raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`);
+        const dataSrc = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
+        mediaImgs.push({ thumb: dataSrc, orig: dataSrc });
       }
     } else {
       const cleanUrls = this._filterImageUrls(item.imageUrls);
       for (const u of cleanUrls) {
-        mediaImgs.push(typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u);
+        const raw = typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u;
+        const orig = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(raw) : raw;
+        const thumb = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(raw, "thumb") : raw;
+        mediaImgs.push({ thumb: thumb || orig, orig: orig || thumb });
       }
     }
     const mediaHtml = mediaImgs.length > 0
-      ? `<div class="mgy-queued-preview-media">${mediaImgs.map((src) => `<img src="${escapeHtml(src)}" data-action="preview-image" data-src="${escapeHtml(src)}" alt="attachment" />`).join("")}</div>`
+      ? `<div class="mgy-queued-preview-media">${mediaImgs.map(({ thumb, orig }) => `<img src="${escapeHtml(thumb)}" data-action="open-image" data-original-url="${escapeHtml(orig)}" data-thumb-url="${escapeHtml(thumb)}" data-src="${escapeHtml(orig)}" data-title="${escapeHtml(tr("图片"))}" alt="attachment" />`).join("")}</div>`
       : "";
     const rawId = item.id;
     const navHtml = total > 1
@@ -1184,12 +1188,14 @@ const LocalQueueManager = {
         }
         return;
       }
-      const img = e.target.closest("img[data-src]");
+      const img = e.target.closest("img[data-original-url], img[data-src]");
       if (img) {
         e.stopPropagation();
-        const src = img.getAttribute("data-src");
-        if (src && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
-          ImageViewerManager.open(src, tr("图片"), src);
+        const origSrc = img.getAttribute("data-original-url") || img.getAttribute("data-src") || img.currentSrc || img.getAttribute("src") || "";
+        const thumbSrc = img.getAttribute("data-thumb-url") || img.currentSrc || img.getAttribute("src") || origSrc;
+        const title = img.getAttribute("data-title") || tr("图片");
+        if (origSrc && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
+          ImageViewerManager.open(origSrc, title, thumbSrc);
         }
         return;
       }
@@ -1405,10 +1411,12 @@ const LocalQueueManager = {
       if (item.media && item.media.length > 0) {
         const raw = item.media[0];
         const src = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
-        thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(src)}" alt="attachment" />`;
+        thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(src)}" data-action="open-image" data-original-url="${escapeHtml(src)}" data-thumb-url="${escapeHtml(src)}" data-title="${escapeHtml(tr("图片"))}" alt="attachment" />`;
       } else if (cleanImgUrls.length > 0) {
-        const thumbSrc = typeof resolveThumbnailRawUrl === "function" ? resolveThumbnailRawUrl(cleanImgUrls[0]) : cleanImgUrls[0];
-        thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(thumbSrc)}" alt="attachment" />`;
+        const rawSrc = typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(cleanImgUrls[0]) : cleanImgUrls[0];
+        const origSrc = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(rawSrc) : rawSrc;
+        const thumbSrc = typeof resolveThumbnailRawUrl === "function" ? resolveThumbnailRawUrl(cleanImgUrls[0]) : rawSrc;
+        thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(thumbSrc)}" data-action="open-image" data-original-url="${escapeHtml(origSrc)}" data-thumb-url="${escapeHtml(thumbSrc)}" data-title="${escapeHtml(tr("图片"))}" alt="attachment" />`;
       }
       const safeId = escapeHtml(String(item.id ?? ""));
       const qDeliveryStatus = this.getDeliveryStatus(item);

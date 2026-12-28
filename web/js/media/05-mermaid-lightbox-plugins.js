@@ -604,6 +604,12 @@ const ImageViewerManager = {
   naturalHeight: 0,
   _transformRaf: 0,
   _interactTimer: 0,
+  _isClosing: false,
+
+  isOpen() {
+    const modal = document.getElementById("image-viewer-modal");
+    return Boolean(modal && (!modal.classList.contains("hidden") || modal.open));
+  },
 
   _setInteracting(active, autoClearMs = 0) {
     const img = document.getElementById("image-viewer-img");
@@ -629,6 +635,16 @@ const ImageViewerManager = {
     if (!modal || modal.dataset.initialized) return;
     modal.dataset.initialized = "true";
 
+    // Sync state when native <dialog> closes via Esc or back gesture
+    modal.addEventListener?.("close", () => {
+      if (!this._isClosing) {
+        this.close();
+      }
+    });
+    modal.addEventListener?.("cancel", (e) => {
+      e.stopPropagation();
+    });
+
     // Close button & backdrop
     document.getElementById("btn-image-viewer-close")?.addEventListener("click", () => this.close());
     document.getElementById("image-viewer-backdrop")?.addEventListener("click", (e) => {
@@ -645,12 +661,15 @@ const ImageViewerManager = {
     document.getElementById("btn-image-zoom-fit")?.addEventListener("click", () => this.zoomFit());
     document.getElementById("btn-image-zoom-actual")?.addEventListener("click", () => this.zoomActual());
 
-    // Keyboard navigation (Esc to close; Ctrl/Cmd + +/-/0 handled by MgyPreviewZoom)
+    // Fallback Escape handler for non-modal / legacy environments without native <dialog>.showModal()
+    // (Ctrl/Cmd + +/-/0 zoom shortcuts are handled by MgyPreviewZoom)
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+      if (e.key === "Escape" && !modal.classList.contains("hidden") && !(typeof modal.showModal === "function" && modal.open)) {
+        e.preventDefault();
+        e.stopPropagation();
         this.close();
       }
-    });
+    }, true);
 
     // Whole-modal wheel handler: blocks browser page zoom everywhere in modal;
     // preserves native vertical scroll for long screenshots when Ctrl/Cmd is NOT held.
@@ -845,7 +864,7 @@ const ImageViewerManager = {
     this._cancelTransformRaf();
     const openSeq = (this._openSeq = (this._openSeq || 0) + 1);
     this.currentUrl = resolvedUrl;
-    this.currentTitle = title || "图片预览";
+    this.currentTitle = title || _mdT("图片预览");
     this.currentScale = 1.0;
     this.translateX = 0;
     this.translateY = 0;
@@ -859,12 +878,14 @@ const ImageViewerManager = {
     const viewport = document.getElementById("image-viewer-viewport");
 
     if (titleEl) titleEl.textContent = this.currentTitle;
-    if (metaEl) metaEl.textContent = "正在载入清晰预览...";
+    if (metaEl) metaEl.textContent = _mdT("正在载入清晰预览...");
     if (loadingEl) loadingEl.classList.remove("hidden");
     if (viewport) viewport.scrollTop = 0;
 
     if (img) {
+      img.onerror = null;
       img.classList.remove("is-long-screenshot");
+      img.classList.remove("is-error");
       img.style.transform = "";
       img.src = "";
 
@@ -876,6 +897,8 @@ const ImageViewerManager = {
         this.naturalHeight = tempImg.naturalHeight || 0;
         this.isLongScreenshot = this.naturalWidth > 0 && (this.naturalHeight / this.naturalWidth) >= 1.8;
 
+        img.onerror = null;
+        img.classList.remove("is-error");
         img.src = expectedUrl;
         if (this.isLongScreenshot) {
           img.classList.add("is-long-screenshot");
@@ -883,7 +906,7 @@ const ImageViewerManager = {
         if (loadingEl) loadingEl.classList.add("hidden");
         if (metaEl) {
           metaEl.textContent = this.naturalWidth > 0 && this.naturalHeight > 0
-            ? `${this.naturalWidth} × ${this.naturalHeight} px${this.isLongScreenshot ? " · 高清长图" : ""}`
+            ? `${this.naturalWidth} × ${this.naturalHeight} px${this.isLongScreenshot ? _mdT(" · 高清长图") : ""}`
             : this.currentTitle;
         }
         this.zoomFit();
@@ -895,32 +918,66 @@ const ImageViewerManager = {
           ? safeFallback
           : ((safeThumb && safeThumb !== expectedUrl) ? safeThumb : "");
         if (backup) {
+          img.classList.remove("is-error");
+          img.onerror = () => {
+            if (this._openSeq !== openSeq) return;
+            img.classList.add("is-error");
+            if (metaEl) metaEl.textContent = _mdT("图片加载失败");
+          };
           img.src = backup;
-          if (metaEl) metaEl.textContent = "已回退显示缩略图";
-        } else if (metaEl) {
-          metaEl.textContent = "图片加载失败";
+          if (metaEl) metaEl.textContent = _mdT("已回退显示缩略图");
+        } else {
+          img.classList.add("is-error");
+          if (metaEl) metaEl.textContent = _mdT("图片加载失败");
         }
       };
       tempImg.src = expectedUrl;
     }
 
     modal.classList.remove("hidden");
+    if (typeof modal.showModal === "function") {
+      if (!modal.open) {
+        try {
+          modal.showModal();
+        } catch (_) {}
+      }
+    } else {
+      modal.setAttribute?.("open", "");
+    }
     triggerHaptic("selection");
   },
 
   close() {
-    this._cancelTransformRaf();
-    this._setInteracting(false);
-    this._openSeq = (this._openSeq || 0) + 1;
-    this.currentUrl = "";
-    this.isDragging = false;
-    this.initialPinchDist = null;
-    const modal = document.getElementById("image-viewer-modal");
-    if (modal) modal.classList.add("hidden");
-    const img = document.getElementById("image-viewer-img");
-    if (img) {
-      img.src = "";
-      img.style.transform = "";
+    if (this._isClosing) return;
+    this._isClosing = true;
+    try {
+      this._cancelTransformRaf();
+      this._setInteracting(false);
+      this._openSeq = (this._openSeq || 0) + 1;
+      this.currentUrl = "";
+      this.isDragging = false;
+      this.initialPinchDist = null;
+      const modal = document.getElementById("image-viewer-modal");
+      if (modal) {
+        modal.classList.add("hidden");
+        if (modal.open && typeof modal.close === "function") {
+          try { modal.close(); } catch (_) {}
+        } else if (typeof modal.close !== "function") {
+          modal.removeAttribute?.("open");
+        }
+        if ("returnValue" in modal) {
+          try { modal.returnValue = ""; } catch (_) {}
+        }
+      }
+      const img = document.getElementById("image-viewer-img");
+      if (img) {
+        img.onerror = null;
+        img.classList.remove("is-error");
+        img.src = "";
+        img.style.transform = "";
+      }
+    } finally {
+      this._isClosing = false;
     }
   },
 
@@ -1659,14 +1716,15 @@ window.renderJupyterNotebook = function(jsonStr) {
             if (out.text) {
               const outText = Array.isArray(out.text) ? out.text.join("") : String(out.text);
               html += `<pre style="margin:0; font-family:ui-monospace, monospace; color:#a1a1aa;">${escapeHtml(outText)}</pre>`;
-            } else if (out.data && (out.data["image/png"] || out.data["image/jpeg"] || out.data["image/webp"])) {
-              const mime = out.data["image/png"]
-                ? "image/png"
-                : (out.data["image/jpeg"] ? "image/jpeg" : "image/webp");
-              const rawImg = Array.isArray(out.data[mime]) ? out.data[mime].join("") : String(out.data[mime]);
-              const cleanImg = rawImg.replace(/\s+/g, "");
-              if (cleanImg && /^[A-Za-z0-9+/=]+$/.test(cleanImg)) {
-                html += `<img src="data:${mime};base64,${cleanImg}" class="ipynb-output-img" data-action="open-image" alt="Cell Output Image" />`;
+            } else if (out.data) {
+              const rasterMime = ["image/png", "image/jpeg", "image/webp", "image/gif"].find((m) => out.data[m]);
+              if (rasterMime) {
+                const rawImg = Array.isArray(out.data[rasterMime]) ? out.data[rasterMime].join("") : String(out.data[rasterMime]);
+                const cleanImg = rawImg.replace(/\s+/g, "");
+                if (cleanImg && /^[A-Za-z0-9+/=]+$/.test(cleanImg)) {
+                  const dataUri = `data:${rasterMime};base64,${cleanImg}`;
+                  html += `<img src="${dataUri}" class="ipynb-output-img" data-action="open-image" data-title="${escapeHtml(_mdT("图片"))}" alt="Cell Output Image" />`;
+                }
               }
             }
           });
