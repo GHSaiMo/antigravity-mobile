@@ -22,6 +22,25 @@ data class AppReleaseInfo(
 )
 
 /**
+ * Update track for direct-distribution APK checks.
+ * Strictly used by the `direct` flavor; the `play` flavor remains a zero-permission no-op.
+ */
+enum class AppUpdateChannel(val prefValue: String) {
+    STABLE("stable"),
+    BETA("beta");
+
+    companion object {
+        fun fromPrefValue(raw: String?): AppUpdateChannel? {
+            return when (raw?.trim()?.lowercase()) {
+                STABLE.prefValue -> STABLE
+                BETA.prefValue -> BETA
+                else -> null
+            }
+        }
+    }
+}
+
+/**
  * State machine shared by the restrained Settings update row and optional badge indicator.
  */
 sealed class AppUpdateState {
@@ -29,7 +48,8 @@ sealed class AppUpdateState {
     data object Checking : AppUpdateState()
     data class UpToDate(
         val currentVersion: String,
-        val checkedAtMs: Long
+        val checkedAtMs: Long,
+        val channel: AppUpdateChannel = AppUpdateChannel.STABLE
     ) : AppUpdateState()
 
     data class Available(
@@ -161,6 +181,36 @@ object AppUpdateParser {
         if (norm.isBlank()) return false
         val (core, pre) = splitPreRelease(norm)
         return parseCoreNumbers(core).isNotEmpty() && !pre.isNullOrBlank()
+    }
+
+    /**
+     * Resolves the active direct-update channel from persisted preference and installed version.
+     * - Explicit persisted preference (`stable` or `beta`) always takes precedence.
+     * - When no preference is stored yet, pre-release installs default to [AppUpdateChannel.BETA]
+     *   and stable installs default to [AppUpdateChannel.STABLE].
+     */
+    fun resolveEffectiveChannel(
+        storedPrefValue: String?,
+        installedVersion: String
+    ): AppUpdateChannel {
+        AppUpdateChannel.fromPrefValue(storedPrefValue)?.let { return it }
+        return if (isPreReleaseVersion(installedVersion)) {
+            AppUpdateChannel.BETA
+        } else {
+            AppUpdateChannel.STABLE
+        }
+    }
+
+    /**
+     * Returns true when an existing pre-release install has no persisted preference yet and should
+     * persist [AppUpdateChannel.BETA] so it stays subscribed across subsequent Stable releases.
+     */
+    fun shouldPersistAutoBetaChannel(
+        storedPrefValue: String?,
+        installedVersion: String
+    ): Boolean {
+        return AppUpdateChannel.fromPrefValue(storedPrefValue) == null &&
+            isPreReleaseVersion(installedVersion)
     }
 
     /**

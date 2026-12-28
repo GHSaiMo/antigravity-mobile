@@ -58,6 +58,7 @@ object AppUpdateInstaller {
     private const val USER_AGENT = "Multigravity-Android"
     private const val PREFS_NAME = "agy_standard_prefs"
     private const val KEY_LAST_CHECK_MS = "app_update_last_check_ms"
+    private const val KEY_UPDATE_CHANNEL = "app_update_channel"
     private const val BACKGROUND_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private const val UPDATES_SUBDIR = "updates"
 
@@ -146,9 +147,15 @@ object AppUpdateInstaller {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
+    private val _channel = MutableStateFlow(AppUpdateChannel.STABLE)
+    val channel: StateFlow<AppUpdateChannel> = _channel.asStateFlow()
+    private val channelLock = Any()
+    @Volatile
+    private var channelLoaded: Boolean = false
 
     @Volatile
     private var checkJob: Job? = null
+    private val checkGenCounter = AtomicLong(0L)
     private val checkCallbacksLock = Any()
     private var checkInFlight: Boolean = false
     private val pendingCheckCallbacks = mutableListOf<(AppUpdateState) -> Unit>()
@@ -157,6 +164,78 @@ object AppUpdateInstaller {
     private var downloadJob: Job? = null
     private val downloadGenCounter = AtomicLong(0L)
     private val resumeInstallInFlight = AtomicBoolean(false)
+
+    /**
+     * Warms the persisted update channel off the main thread during Application startup.
+     */
+    fun init(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch {
+            runCatching { ensureChannelLoaded(appContext) }
+        }
+    }
+
+    /**
+     * Loads the persisted direct-update channel (once per process) and auto-pins existing
+     * pre-release installs to [AppUpdateChannel.BETA] so they are not silently dropped back to
+     * Stable-only checks after upgrading to a Stable release.
+     */
+    fun ensureChannelLoaded(context: Context): AppUpdateChannel {
+        if (channelLoaded) return _channel.value
+        val appContext = context.applicationContext
+        synchronized(channelLock) {
+            if (channelLoaded) return _channel.value
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val stored = prefs.getString(KEY_UPDATE_CHANNEL, null)
+            val installedVersion = getInstalledVersionName(appContext)
+            val resolved = AppUpdateParser.resolveEffectiveChannel(stored, installedVersion)
+            if (AppUpdateParser.shouldPersistAutoBetaChannel(stored, installedVersion)) {
+                prefs.edit().putString(KEY_UPDATE_CHANNEL, AppUpdateChannel.BETA.prefValue).apply()
+            }
+            _channel.value = resolved
+            channelLoaded = true
+            return resolved
+        }
+    }
+
+    /**
+     * Persists a new update channel (`stable` or `beta`), clears stale update state from the
+     * previous channel, and optionally triggers an immediate unthrottled check.
+     * Returns false if an APK download is currently in progress.
+     */
+    fun setUpdateChannel(
+        context: Context,
+        target: AppUpdateChannel,
+        checkImmediately: Boolean = true,
+        onComplete: ((AppUpdateState) -> Unit)? = null
+    ): Boolean {
+        if (_state.value is AppUpdateState.Downloading) {
+            return false
+        }
+        val appContext = context.applicationContext
+        synchronized(channelLock) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_UPDATE_CHANNEL, target.prefValue)
+                .apply()
+            _channel.value = target
+            channelLoaded = true
+        }
+        synchronized(checkCallbacksLock) {
+            checkGenCounter.incrementAndGet()
+            checkJob?.cancel()
+            checkJob = null
+            checkInFlight = false
+            pendingCheckCallbacks.clear()
+            _state.value = AppUpdateState.Idle
+        }
+        if (checkImmediately) {
+            checkNow(appContext, silent = false, forceRestart = true, onComplete = onComplete)
+        } else {
+            onComplete?.invoke(_state.value)
+        }
+        return true
+    }
 
     internal fun readBoundedUtf8Body(
         input: InputStream,
@@ -268,6 +347,7 @@ object AppUpdateInstaller {
      */
     fun checkInBackgroundIfNeeded(context: Context) {
         val appContext = context.applicationContext
+        ensureChannelLoaded(appContext)
         cleanupOldApks(appContext)
 
         val currentState = _state.value
@@ -291,15 +371,18 @@ object AppUpdateInstaller {
     }
 
     /**
-     * Checks GitHub Releases (with automatic China mirror fallback).
-     * - Stable installs check `/releases/latest` only and never receive Beta builds.
-     * - Pre-release installs (e.g. `1.3.4-beta.5`) check both `/releases/tags/beta` and
-     *   `/releases/latest` in parallel, tracking newer Betas and returning to Stable automatically
-     *   once Stable reaches or surpasses the Beta version.
+     * Checks GitHub Releases (with automatic China mirror fallback) according to the active
+     * [AppUpdateChannel]:
+     * - [AppUpdateChannel.STABLE]: checks `/releases/latest` only (even if a pre-release build is
+     *   currently installed, stopping further Beta prompts and waiting for the next higher Stable).
+     * - [AppUpdateChannel.BETA]: checks both `/releases/tags/beta` and `/releases/latest` in
+     *   parallel, tracking newer Betas and seamlessly upgrading when Stable reaches/surpasses Beta
+     *   while remaining subscribed to future Beta cycles.
      */
     fun checkNow(
         context: Context,
         silent: Boolean = false,
+        forceRestart: Boolean = false,
         onComplete: ((AppUpdateState) -> Unit)? = null
     ) {
         val appContext = context.applicationContext
@@ -309,6 +392,13 @@ object AppUpdateInstaller {
             return
         }
         synchronized(checkCallbacksLock) {
+            if (forceRestart && checkInFlight) {
+                checkGenCounter.incrementAndGet()
+                checkJob?.cancel()
+                checkJob = null
+                checkInFlight = false
+                pendingCheckCallbacks.clear()
+            }
             if (onComplete != null) {
                 pendingCheckCallbacks.add(onComplete)
             }
@@ -319,14 +409,17 @@ object AppUpdateInstaller {
                 return
             }
             checkInFlight = true
+            val checkGen = checkGenCounter.incrementAndGet()
             if (!silent) {
                 _state.value = AppUpdateState.Checking
             }
             checkJob = scope.launch {
                 var completedState: AppUpdateState? = null
                 try {
+                    val activeChannel = ensureChannelLoaded(appContext)
                     val installedVersion = getInstalledVersionName(appContext)
-                    val result = fetchLatestRelease(installedVersion)
+                    val result = fetchLatestRelease(installedVersion, activeChannel)
+                    if (checkGenCounter.get() != checkGen) return@launch
                     val now = System.currentTimeMillis()
                     appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
@@ -370,7 +463,7 @@ object AppUpdateInstaller {
                                     AppUpdateState.Available(release)
                                 }
                             } else {
-                                AppUpdateState.UpToDate(installedVersion, now)
+                                AppUpdateState.UpToDate(installedVersion, now, activeChannel)
                             }
                         },
                         onFailure = { err ->
@@ -383,14 +476,19 @@ object AppUpdateInstaller {
                         }
                     )
 
+                    if (checkGenCounter.get() != checkGen) return@launch
                     _state.value = nextState
                     completedState = nextState
                 } finally {
                     val callbacks = synchronized(checkCallbacksLock) {
-                        checkInFlight = false
-                        val copy = pendingCheckCallbacks.toList()
-                        pendingCheckCallbacks.clear()
-                        copy
+                        if (checkGenCounter.get() != checkGen) {
+                            emptyList()
+                        } else {
+                            checkInFlight = false
+                            val copy = pendingCheckCallbacks.toList()
+                            pendingCheckCallbacks.clear()
+                            copy
+                        }
                     }
                     if (callbacks.isNotEmpty()) {
                         val dispatchState = completedState ?: _state.value
@@ -771,8 +869,11 @@ object AppUpdateInstaller {
         )
     }
 
-    private suspend fun fetchLatestRelease(installedVersion: String): Result<AppReleaseInfo> {
-        if (!AppUpdateParser.isPreReleaseVersion(installedVersion)) {
+    private suspend fun fetchLatestRelease(
+        installedVersion: String,
+        channel: AppUpdateChannel
+    ): Result<AppReleaseInfo> {
+        if (channel != AppUpdateChannel.BETA) {
             return fetchStableRelease()
         }
         return coroutineScope {
