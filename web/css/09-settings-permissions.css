@@ -961,10 +961,11 @@
 
 /* Dev Preview Web Element Picker */
 .p3-sidecar-header-left {
-  width: 48px;
+  min-width: 48px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  gap: 4px;
 }
 .p3-el-pick-btn {
   width: 32px;
@@ -992,6 +993,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .p3-sidecar-frame-wrap > .p3-sidecar-frame {
   flex: 1;

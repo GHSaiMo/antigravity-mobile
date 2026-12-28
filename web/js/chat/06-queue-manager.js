@@ -1185,8 +1185,12 @@ const LocalQueueManager = {
         return;
       }
       const img = e.target.closest("img[data-src]");
-      if (img && typeof window.openImagePreview === "function") {
-        window.openImagePreview(img.getAttribute("data-src"));
+      if (img) {
+        e.stopPropagation();
+        const src = img.getAttribute("data-src");
+        if (src && typeof ImageViewerManager !== "undefined" && typeof ImageViewerManager.open === "function") {
+          ImageViewerManager.open(src, tr("图片"), src);
+        }
         return;
       }
       const actBtn = e.target.closest("[data-preview-act]");

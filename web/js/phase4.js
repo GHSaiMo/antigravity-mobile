@@ -156,7 +156,14 @@
       });
 
       const img = document.getElementById("p4-bv-img");
+      const stage = document.getElementById("p4-bv-stage");
+      this._initBrowserZoom(el, stage, img);
+
       img?.addEventListener("click", async (e) => {
+        if (this._bvZoom && Date.now() < this._bvZoom.suppressClickUntil) {
+          e.preventDefault();
+          return;
+        }
         const rect = img.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -171,6 +178,268 @@
         });
       });
       return el;
+    },
+
+    _initBrowserZoom(overlayEl, stageEl, imgEl) {
+      if (!overlayEl || !stageEl || !imgEl || this._bvZoom) return;
+      const state = {
+        scale: 1.0,
+        minScale: 1.0,
+        maxScale: 4.0,
+        translateX: 0,
+        translateY: 0,
+        dragging: false,
+        moved: false,
+        dragStartX: 0,
+        dragStartY: 0,
+        dragStartTx: 0,
+        dragStartTy: 0,
+        suppressClickUntil: 0,
+        interactTimer: 0,
+        pinchDist: 0,
+        pinchScale: 1.0,
+        pinchLastMidX: 0,
+        pinchLastMidY: 0,
+        touchPanning: false,
+        touchStartX: 0,
+        touchStartY: 0,
+        touchStartTx: 0,
+        touchStartTy: 0,
+        hud: null,
+      };
+      this._bvZoom = state;
+
+      const setInteracting = (active, autoClearMs = 0) => {
+        if (state.interactTimer) {
+          clearTimeout(state.interactTimer);
+          state.interactTimer = 0;
+        }
+        imgEl.classList?.toggle("is-interacting", Boolean(active));
+        if (active && autoClearMs > 0) {
+          state.interactTimer = setTimeout(() => {
+            state.interactTimer = 0;
+            imgEl.classList?.remove("is-interacting");
+          }, autoClearMs);
+        }
+      };
+
+      const clampPan = () => {
+        if (state.scale <= 1.01) {
+          state.translateX = 0;
+          state.translateY = 0;
+          return;
+        }
+        const stRect = typeof stageEl.getBoundingClientRect === "function" ? stageEl.getBoundingClientRect() : null;
+        if (!stRect || !(stRect.width > 0) || !(stRect.height > 0)) return;
+        let baseW = Number(imgEl.offsetWidth || imgEl.clientWidth) || 0;
+        let baseH = Number(imgEl.offsetHeight || imgEl.clientHeight) || 0;
+        if (!(baseW > 0) || !(baseH > 0)) {
+          baseW = stRect.width;
+          baseH = stRect.height;
+        }
+        const maxX = Math.max(0, (baseW * state.scale - stRect.width) / 2 + 40);
+        const maxY = Math.max(0, (baseH * state.scale - stRect.height) / 2 + 40);
+        state.translateX = Math.max(-maxX, Math.min(maxX, state.translateX));
+        state.translateY = Math.max(-maxY, Math.min(maxY, state.translateY));
+      };
+
+      const applyTransform = (opts = {}) => {
+        clampPan();
+        const isZoomed = state.scale > 1.01;
+        imgEl.classList?.toggle("is-zoomed", isZoomed);
+        if (imgEl.style) {
+          imgEl.style.transform = isZoomed
+            ? `translate(${state.translateX}px, ${state.translateY}px) scale(${state.scale})`
+            : "";
+        }
+        state.hud?.update?.(state.scale, opts);
+      };
+
+      const zoomToAtPoint = (nextScale, clientX, clientY, opts = {}) => {
+        const prevScale = state.scale || 1.0;
+        let s1 = Math.max(state.minScale, Math.min(state.maxScale, Number(nextScale) || 1.0));
+        if (Math.abs(s1 - 1.0) < 0.01) s1 = 1.0;
+        s1 = Math.round(s1 * 1000) / 1000;
+        if (opts.immediate) setInteracting(true, 140);
+        else setInteracting(false);
+
+        if (s1 <= 1.01) {
+          state.translateX = 0;
+          state.translateY = 0;
+        } else if (
+          typeof imgEl.getBoundingClientRect === "function" &&
+          Number.isFinite(clientX) &&
+          Number.isFinite(clientY) &&
+          prevScale > 0 &&
+          s1 !== prevScale
+        ) {
+          const rect = imgEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const baseCenterX = rect.left + rect.width / 2 - state.translateX;
+            const baseCenterY = rect.top + rect.height / 2 - state.translateY;
+            const helper = window.MgyPreviewZoom;
+            if (helper?.computePointerAnchoredTranslate) {
+              const p = helper.computePointerAnchoredTranslate({
+                scale: prevScale,
+                nextScale: s1,
+                translateX: state.translateX,
+                translateY: state.translateY,
+                clientX,
+                clientY,
+                anchorX: baseCenterX,
+                anchorY: baseCenterY,
+              });
+              state.translateX = p.translateX;
+              state.translateY = p.translateY;
+            }
+          }
+        }
+        state.scale = s1;
+        applyTransform(opts);
+      };
+
+      const controller = {
+        getScale: () => state.scale,
+        zoomIn: () => zoomToAtPoint(state.scale * 1.25),
+        zoomOut: () => zoomToAtPoint(state.scale / 1.25),
+        reset: (opts = {}) => {
+          setInteracting(false);
+          state.scale = 1.0;
+          state.translateX = 0;
+          state.translateY = 0;
+          applyTransform(opts);
+        },
+        zoomByWheel: (e) => {
+          const helper = window.MgyPreviewZoom;
+          const next = helper?.computeWheelZoomScale
+            ? helper.computeWheelZoomScale(state.scale, e, { min: state.minScale, max: state.maxScale })
+            : Math.max(state.minScale, Math.min(state.maxScale, state.scale + (e.deltaY < 0 ? 0.25 : -0.25)));
+          zoomToAtPoint(next, e.clientX, e.clientY, { immediate: true });
+        },
+        handleKeyAction: (act) => {
+          if (act === "in") controller.zoomIn();
+          else if (act === "out") controller.zoomOut();
+          else if (act === "reset") controller.reset();
+        },
+      };
+      state.controller = controller;
+      state.hud = window.MgyPreviewZoom?.createZoomHud?.(stageEl, controller) || null;
+      window.MgyPreviewZoom?.registerController?.("browser-viewer", controller);
+
+      overlayEl.addEventListener("wheel", (e) => {
+        if (overlayEl.classList.contains("hidden")) return;
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        controller.zoomByWheel(e);
+      }, { passive: false });
+
+      stageEl.addEventListener("mousedown", (e) => {
+        if (overlayEl.classList.contains("hidden") || e.button !== 0 || state.scale <= 1.02) return;
+        if (e.target.closest?.(".mgy-preview-zoom-hud")) return;
+        state.dragging = true;
+        state.moved = false;
+        state.dragStartX = e.clientX;
+        state.dragStartY = e.clientY;
+        state.dragStartTx = state.translateX;
+        state.dragStartTy = state.translateY;
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.dragStartX;
+        const dy = e.clientY - state.dragStartY;
+        if (!state.moved && Math.hypot(dx, dy) > 5) {
+          state.moved = true;
+          setInteracting(true);
+          imgEl.classList?.add("is-dragging");
+        }
+        if (state.moved) {
+          state.translateX = state.dragStartTx + dx;
+          state.translateY = state.dragStartTy + dy;
+          applyTransform();
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (!state.dragging) return;
+        const didMove = state.moved;
+        state.dragging = false;
+        state.moved = false;
+        setInteracting(false);
+        imgEl.classList?.remove("is-dragging");
+        if (didMove) {
+          state.suppressClickUntil = Date.now() + 260;
+        }
+      });
+
+      stageEl.addEventListener("touchstart", (e) => {
+        if (overlayEl.classList.contains("hidden")) return;
+        if (e.target.closest?.(".mgy-preview-zoom-hud")) return;
+        if (e.touches.length === 2) {
+          state.touchPanning = false;
+          state.pinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          state.pinchScale = state.scale;
+          state.pinchLastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+          state.pinchLastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          setInteracting(true);
+        } else if (e.touches.length === 1 && state.scale > 1.02) {
+          state.touchPanning = true;
+          state.moved = false;
+          state.touchStartX = e.touches[0].clientX;
+          state.touchStartY = e.touches[0].clientY;
+          state.touchStartTx = state.translateX;
+          state.touchStartTy = state.translateY;
+        }
+      }, { passive: true });
+
+      stageEl.addEventListener("touchmove", (e) => {
+        if (overlayEl.classList.contains("hidden")) return;
+        if (e.touches.length === 2 && state.pinchDist > 0) {
+          e.preventDefault();
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+          const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          state.translateX += midX - state.pinchLastMidX;
+          state.translateY += midY - state.pinchLastMidY;
+          state.pinchLastMidX = midX;
+          state.pinchLastMidY = midY;
+          state.suppressClickUntil = Date.now() + 300;
+          zoomToAtPoint(state.pinchScale * (dist / state.pinchDist), midX, midY, { immediate: true });
+        } else if (e.touches.length === 1 && state.touchPanning) {
+          const dx = e.touches[0].clientX - state.touchStartX;
+          const dy = e.touches[0].clientY - state.touchStartY;
+          if (!state.moved && Math.hypot(dx, dy) > 6) {
+            state.moved = true;
+            setInteracting(true);
+          }
+          if (state.moved) {
+            e.preventDefault();
+            state.translateX = state.touchStartTx + dx;
+            state.translateY = state.touchStartTy + dy;
+            applyTransform();
+          }
+        }
+      }, { passive: false });
+
+      stageEl.addEventListener("touchend", (e) => {
+        if (e.touches.length < 2) {
+          state.pinchDist = 0;
+        }
+        if (e.touches.length === 0) {
+          if (state.moved) {
+            state.suppressClickUntil = Date.now() + 260;
+          }
+          state.touchPanning = false;
+          state.moved = false;
+          setInteracting(false);
+        }
+      }, { passive: true });
     },
 
     setBrowserNotice(msg, isErr) {
@@ -239,6 +508,7 @@
 
       const loading = document.getElementById("p4-bv-loading");
       const img = document.getElementById("p4-bv-img");
+      this._bvZoom?.controller?.reset?.({ silent: true });
       loading?.classList.remove("hidden");
       img?.classList.add("hidden");
 
@@ -512,6 +782,7 @@
       this._bv.sessionId = "";
       this._bv.tabId = "";
       this._bv.controlToken = "";
+      this._bvZoom?.controller?.reset?.({ silent: true });
       document.getElementById("p4-browser-overlay")?.classList.add("hidden");
       if (shouldRestoreOAuth) {
         document.getElementById("p4-oauth-overlay")?.classList.remove("hidden");

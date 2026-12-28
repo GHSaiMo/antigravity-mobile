@@ -1314,6 +1314,98 @@ function buildSandboxIframeQuoteBridgeJs(labelText) {
 })();`;
 }
 
+function buildSandboxIframeZoomBridgeJs(initiallyActive) {
+  const initFlag = initiallyActive ? "true" : "false";
+  return `(function() {
+  if (window.__MGY_IFRAME_ZOOM_BRIDGE__) return;
+  window.__MGY_IFRAME_ZOOM_BRIDGE__ = true;
+  var zoomActive = ${initFlag};
+  var pinchStartDist = 0;
+  var pinchLastDist = 0;
+  var pinchRaf = 0;
+  var pendingRatio = 1;
+
+  function post(payload) {
+    if (!window.parent || window.parent === window || typeof window.parent.postMessage !== 'function') return;
+    try { window.parent.postMessage(payload, '*'); } catch (_) {}
+  }
+
+  window.addEventListener('message', function(e) {
+    if (!e || e.source !== window.parent || !e.data || e.data.type !== 'mgy:iframe-zoom-mode') return;
+    zoomActive = !!e.data.active;
+  });
+
+  window.addEventListener('wheel', function(e) {
+    if (!zoomActive || !e || (!e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    post({
+      type: 'mgy:iframe-zoom-intent',
+      kind: 'wheel',
+      deltaY: Number(e.deltaY) || 0,
+      deltaMode: Number(e.deltaMode) || 0,
+      ctrlKey: !!e.ctrlKey,
+      metaKey: !!e.metaKey
+    });
+  }, { passive: false, capture: true });
+
+  window.addEventListener('keydown', function(e) {
+    if (!zoomActive || !e || (!e.ctrlKey && !e.metaKey) || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var k = e.key, c = e.code;
+    var act = null;
+    if (k === '+' || k === '=' || c === 'Equal' || c === 'NumpadAdd') act = 'in';
+    else if (k === '-' || k === '_' || c === 'Minus' || c === 'NumpadSubtract') act = 'out';
+    else if (k === '0' || c === 'Digit0' || c === 'Numpad0') act = 'reset';
+    if (!act) return;
+    e.preventDefault();
+    post({ type: 'mgy:iframe-zoom-intent', kind: 'key', action: act });
+  }, true);
+
+  document.addEventListener('touchstart', function(e) {
+    if (!zoomActive || !e.touches || e.touches.length !== 2) return;
+    pinchStartDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    pinchLastDist = pinchStartDist;
+  }, { passive: true, capture: true });
+
+  document.addEventListener('touchmove', function(e) {
+    if (!zoomActive || !pinchStartDist || !e.touches || e.touches.length !== 2) return;
+    e.preventDefault();
+    var dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    if (dist > 0 && pinchLastDist > 0) {
+      pendingRatio *= (dist / pinchLastDist);
+      pinchLastDist = dist;
+      if (!pinchRaf) {
+        pinchRaf = requestAnimationFrame(function() {
+          pinchRaf = 0;
+          var r = pendingRatio;
+          pendingRatio = 1;
+          if (Math.abs(r - 1) > 0.002) {
+            post({ type: 'mgy:iframe-zoom-intent', kind: 'pinch', ratio: r });
+          }
+        });
+      }
+    }
+  }, { passive: false, capture: true });
+
+  function resetPinch(e) {
+    if (!e || !e.touches || e.touches.length < 2) {
+      pinchStartDist = 0;
+      pinchLastDist = 0;
+      pendingRatio = 1;
+    }
+  }
+  document.addEventListener('touchend', resetPinch, { passive: true, capture: true });
+  document.addEventListener('touchcancel', resetPinch, { passive: true, capture: true });
+})();`;
+}
+
 window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   const mode = options.mode === "standalone" ? "standalone" : "inline";
   let rawHtml = String(rawContent || "");
@@ -1333,6 +1425,8 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     : (hasViewport ? "" : `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`);
   const themeStyle = `<style id="antigravity-theme-vars">\n${window.buildAntigravityThemeCss(isDark, mode, isGenUi)}\n</style>`;
   const clipboardBridgeScript = `<script id="mgy-iframe-clipboard-bridge">\n${SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS}\n</script>`;
+  const zoomBridgeActive = mode === "standalone" || Boolean(options.zoomBridgeActive);
+  const zoomBridgeScript = `<script id="mgy-iframe-zoom-bridge">\n${buildSandboxIframeZoomBridgeJs(zoomBridgeActive)}\n</script>`;
   const quoteBridgeScript = mode === "inline"
     ? `<script id="mgy-iframe-quote-bridge">\n${buildSandboxIframeQuoteBridgeJs(_mdT("引用到对话"))}\n</script>`
     : "";
@@ -1365,7 +1459,7 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     })();
   </script>` : "";
 
-  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, quoteBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
+  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, zoomBridgeScript, quoteBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
   const prolog = _scanHtmlDocumentProlog(rawHtml);
   if (prolog.headTag) {
     return rawHtml.slice(0, prolog.headTag.end) + injections + rawHtml.slice(prolog.headTag.end);
@@ -1467,7 +1561,8 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
       delete card.__mgyMcpContext;
     }
     const isDark = window.isWebDarkTheme();
-    const themedHtml = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
+    const isFs = Boolean(card.classList && card.classList.contains("fullscreen"));
+    const themedHtml = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline", zoomBridgeActive: isFs });
     window.renderSandboxedHtmlInFrame(frame, themedHtml);
   };
 
@@ -1541,7 +1636,27 @@ window.refreshAgentEmbedCard = function(cardOrTrigger) {
 window.toggleFullscreenAgentEmbed = function(cardOrTrigger) {
   const card = resolveAgentEmbedCard(cardOrTrigger);
   if (!card) return;
-  card.classList.toggle("fullscreen");
+  const isFs = card.classList.toggle("fullscreen");
+  const frame = card.querySelector?.(".agent-embed-frame") || null;
+  const viewport = card.querySelector?.(".agent-embed-viewport") || null;
+  try {
+    frame?.contentWindow?.postMessage?.({ type: "mgy:iframe-zoom-mode", active: isFs }, "*");
+  } catch (_) {}
+  if (typeof window !== "undefined" && window.MgyPreviewZoom && frame && viewport) {
+    if (isFs) {
+      const ctrl = window.MgyPreviewZoom.attachIframeZoom({
+        overlayEl: card,
+        wrapEl: viewport,
+        frameEl: frame,
+        isActiveFn: () => Boolean(card.isConnected !== false && card.classList.contains("fullscreen")),
+        bindSameOrigin: false,
+      });
+      ctrl?.reset?.({ silent: true });
+    } else {
+      const prev = window.MgyPreviewZoom.getIframeController?.(frame);
+      prev?.destroy?.();
+    }
+  }
 };
 
 window.handleThumbnailLoad = function(img) {

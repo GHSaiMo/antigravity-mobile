@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=148" />
+  <link rel="stylesheet" href="/style.css?v=149" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -2350,6 +2350,9 @@ const codeSize = 13.0 * codeScale;</code></pre>
             <span id="md-viewer-subtitle" class="sheet-subtitle md-viewer-subtitle"></span>
           </div>
           <div class="md-viewer-header-actions">
+            <button id="btn-md-viewer-expand" class="sheet-header-btn md-viewer-icon-btn mgy-desktop-expand-btn hidden" type="button" aria-label="全屏查看" title="全屏查看" aria-pressed="false">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+            </button>
             <button id="btn-md-viewer-add-to-chat" class="sheet-header-btn md-viewer-mode-btn" type="button" aria-label="引用到对话" title="引用选区或文档到对话">引用</button>
             <button id="btn-md-viewer-latex-mode" class="sheet-header-btn md-viewer-mode-btn hidden" type="button" aria-label="源码">源码</button>
             <button id="btn-md-viewer-history" class="sheet-header-btn md-viewer-icon-btn hidden" type="button" aria-label="历史版本快照" title="历史版本快照">
@@ -2890,24 +2893,24 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/shared/drafts_sync.js?v=8"></script>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=16"></script>
-  <script defer src="/js/core.js?v=88"></script>
+  <script defer src="/js/core.js?v=89"></script>
   <script defer src="/js/nav.js?v=108"></script>
   <script defer src="/js/wechat_archive.js?v=5"></script>
-  <script defer src="/js/chat.js?v=96"></script>
-  <script defer src="/js/actions.js?v=75"></script>
+  <script defer src="/js/chat.js?v=97"></script>
+  <script defer src="/js/actions.js?v=76"></script>
   <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
   <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
-  <script defer src="/js/media.js?v=66"></script>
+  <script defer src="/js/media.js?v=67"></script>
   <script defer src="/js/msgmenu.js?v=17"></script>
   <script defer src="/js/slash.js?v=13"></script>
   <script defer src="/js/models.js?v=12"></script>
   <script defer src="/js/subagents.js?v=9"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=51"></script>
+  <script defer src="/js/phase3.js?v=52"></script>
   <script defer src="/js/v233.js?v=37"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=117"></script>
+  <script defer src="/js/init.js?v=118"></script>
 </body>
 </html>

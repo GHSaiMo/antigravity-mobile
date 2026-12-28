@@ -766,6 +766,9 @@
                 <button id="btn-dev-preview-pick" class="sheet-header-btn p3-el-pick-btn hidden" type="button" title="${escapeHtml(typeof t === "function" ? t("选择网页元素") : "选择网页元素")}" aria-label="${escapeHtml(typeof t === "function" ? t("选择网页元素") : "选择网页元素")}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
                 </button>
+                <button id="btn-sidecar-web-expand" class="sheet-header-btn p3-el-pick-btn mgy-desktop-expand-btn" type="button" title="${escapeHtml(typeof t === "function" ? t("全屏查看") : "全屏查看")}" aria-label="${escapeHtml(typeof t === "function" ? t("全屏查看") : "全屏查看")}" aria-pressed="false">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+                </button>
               </div>
               <h2 class="sheet-title" id="sidecar-web-title">Sidecar 界面</h2>
               <button id="btn-sidecar-web-close" class="sheet-header-btn primary" type="button">关闭</button>
@@ -781,7 +784,34 @@
         });
         document.getElementById("btn-sidecar-web-close")?.addEventListener("click", () => this.closeSidecarSheet());
         document.getElementById("btn-dev-preview-pick")?.addEventListener("click", () => this.toggleDevPreviewElementPicker());
-        document.getElementById("sidecar-web-frame")?.addEventListener("load", () => {
+        const toggleSidecarExpand = () => {
+          const card = sc.querySelector(".p3-sidecar-card");
+          const expBtn = document.getElementById("btn-sidecar-web-expand");
+          const next = !card?.classList.contains("is-expanded");
+          card?.classList.toggle("is-expanded", next);
+          if (expBtn) {
+            expBtn.classList.toggle("active", next);
+            expBtn.setAttribute("aria-pressed", next ? "true" : "false");
+          }
+        };
+        document.getElementById("btn-sidecar-web-expand")?.addEventListener("click", toggleSidecarExpand);
+        sc.querySelector(".sheet-header")?.addEventListener("dblclick", (e) => {
+          if (e.target.closest("button")) return;
+          toggleSidecarExpand();
+        });
+        const scFrame = document.getElementById("sidecar-web-frame");
+        const scWrap = sc.querySelector(".p3-sidecar-frame-wrap");
+        if (scFrame && scWrap && typeof window.MgyPreviewZoom?.attachIframeZoom === "function") {
+          this._sidecarZoom = window.MgyPreviewZoom.attachIframeZoom({
+            name: "sidecar-web",
+            overlayEl: sc,
+            wrapEl: scWrap,
+            frameEl: scFrame,
+            isActiveFn: () => !sc.classList.contains("hidden"),
+            bindSameOrigin: true,
+          });
+        }
+        scFrame?.addEventListener("load", () => {
           if (this._elPicker?.active && this._elPicker?.isDevPreview) {
             this._attachDevPreviewPickerToFrame();
           }

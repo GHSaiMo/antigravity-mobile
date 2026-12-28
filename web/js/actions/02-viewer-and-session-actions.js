@@ -3,7 +3,38 @@ let currentViewerData = null;
 let currentViewerUri = null;
 let currentViewerFilename = "";
 let currentViewerLatexMode = "preview";
+let currentHtmlArtifactZoom = null;
 const mdContentCache = new Map();
+
+function resetHtmlArtifactZoom() {
+  if (currentHtmlArtifactZoom && typeof currentHtmlArtifactZoom.destroy === "function") {
+    currentHtmlArtifactZoom.destroy();
+  }
+  currentHtmlArtifactZoom = null;
+}
+
+function setMdViewerExpanded(expanded) {
+  const sheet = document.getElementById("sheet-markdown-viewer");
+  const card = sheet?.querySelector(".md-viewer-sheet-card");
+  const btn = document.getElementById("btn-md-viewer-expand");
+  const next = Boolean(expanded);
+  card?.classList.toggle("is-expanded", next);
+  if (btn) {
+    btn.classList.toggle("active", next);
+    btn.setAttribute("aria-pressed", next ? "true" : "false");
+  }
+}
+
+function updateMdViewerExpandButton(isHtml) {
+  const btn = document.getElementById("btn-md-viewer-expand");
+  if (!btn) return;
+  if (!isHtml) {
+    btn.classList.add("hidden");
+    setMdViewerExpanded(false);
+    return;
+  }
+  btn.classList.remove("hidden");
+}
 
 async function fetchFileContent(uri, cascadeId) {
   const params = new URLSearchParams();
@@ -77,7 +108,9 @@ function renderViewerContent(contentEl, content, filename, uri) {
 
   if (isHtml && typeof window.buildAntigravityThemedHtml === "function") {
     window.__lastRenderedViewer = null;
+    resetHtmlArtifactZoom();
     sheetBody?.classList.add("is-html-preview");
+    updateMdViewerExpandButton(true);
     const iframe = document.createElement("iframe");
     iframe.className = "html-artifact-preview-frame";
     iframe.setAttribute("sandbox", "allow-scripts");
@@ -87,6 +120,20 @@ function renderViewerContent(contentEl, content, filename, uri) {
     const themedHtml = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
     contentEl.innerHTML = "";
     contentEl.appendChild(iframe);
+    if (typeof window.MgyPreviewZoom?.attachIframeZoom === "function") {
+      const sheetEl = document.getElementById("sheet-markdown-viewer");
+      currentHtmlArtifactZoom = window.MgyPreviewZoom.attachIframeZoom({
+        name: "html-artifact",
+        overlayEl: sheetEl,
+        wrapEl: contentEl,
+        frameEl: iframe,
+        isActiveFn: () => {
+          const s = document.getElementById("sheet-markdown-viewer");
+          return Boolean(s && !s.classList.contains("hidden") && s.querySelector(".md-viewer-sheet-body.is-html-preview"));
+        },
+        bindSameOrigin: false,
+      });
+    }
     if (typeof window.renderSandboxedHtmlInFrame === "function") {
       window.renderSandboxedHtmlInFrame(iframe, themedHtml);
     } else {
@@ -96,7 +143,9 @@ function renderViewerContent(contentEl, content, filename, uri) {
   }
 
   window.__lastRenderedViewer = { contentEl, content: content || "", filename: filename || "", uri: uri || "" };
+  resetHtmlArtifactZoom();
   sheetBody?.classList.remove("is-html-preview");
+  updateMdViewerExpandButton(false);
   if (isNotebook && typeof window.renderJupyterNotebook === "function") {
     const nbHtml = window.renderJupyterNotebook(content || "");
     if (nbHtml) {
@@ -361,6 +410,8 @@ async function openMarkdownViewer(uri, title) {
 
 function closeMarkdownViewer() {
   markdownViewerOpenSeq++;
+  resetHtmlArtifactZoom();
+  updateMdViewerExpandButton(false);
   const sheet = document.getElementById("sheet-markdown-viewer");
   if (sheet) {
     sheet.classList.add("hidden");
@@ -531,9 +582,21 @@ function initMarkdownViewer() {
   const retryBtn = document.getElementById("btn-md-viewer-retry");
   const proceedBtn = document.getElementById("btn-md-viewer-proceed");
   const latexModeBtn = document.getElementById("btn-md-viewer-latex-mode");
+  const expandBtn = document.getElementById("btn-md-viewer-expand");
+  const headerEl = sheet?.querySelector(".md-viewer-header");
 
   enableSheetPullToDismiss(sheet, closeMarkdownViewer);
   closeBtn?.addEventListener("click", closeMarkdownViewer);
+  expandBtn?.addEventListener("click", () => {
+    const card = sheet?.querySelector(".md-viewer-sheet-card");
+    setMdViewerExpanded(!card?.classList.contains("is-expanded"));
+  });
+  headerEl?.addEventListener("dblclick", (e) => {
+    if (e.target.closest("button")) return;
+    if (!sheet?.querySelector(".md-viewer-sheet-body.is-html-preview")) return;
+    const card = sheet?.querySelector(".md-viewer-sheet-card");
+    setMdViewerExpanded(!card?.classList.contains("is-expanded"));
+  });
   latexModeBtn?.addEventListener("click", () => {
     currentViewerLatexMode = currentViewerLatexMode === "source" ? "preview" : "source";
     updateLatexViewerModeButton(true);

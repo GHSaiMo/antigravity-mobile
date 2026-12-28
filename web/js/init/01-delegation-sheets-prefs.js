@@ -24,12 +24,34 @@ function initApp() {
     }
 
     const btn = e.target.closest("[data-action]");
-    if (!btn) return;
+    if (!btn) {
+      // Fallback: any bare raster <img> rendered inside Markdown / Notebook viewer opens lightbox
+      const bareImg = e.target.tagName === "IMG" ? e.target : null;
+      if (
+        bareImg &&
+        bareImg.closest("#md-viewer-content, .markdown-body") &&
+        !bareImg.closest("a") &&
+        !bareImg.classList.contains("file-icon") &&
+        !bareImg.classList.contains("image-thumb-img") &&
+        !bareImg.classList.contains("bubble-image") &&
+        bareImg.getAttribute("aria-hidden") !== "true"
+      ) {
+        const src = bareImg.currentSrc || bareImg.getAttribute("src") || "";
+        if (src) {
+          const title = bareImg.getAttribute("alt") || (typeof t === "function" ? t("图片") : "图片");
+          ImageViewerManager.open(src, title, src);
+        }
+      }
+      return;
+    }
     const action = btn.dataset.action;
-    if (action === "open-image") {
+    if (action === "open-image" || action === "preview-image") {
       const img = btn.tagName === "IMG" ? btn : btn.querySelector("img");
-      if (img && img.src) {
-        ImageViewerManager.open(img.src, "上传图片", img.src);
+      const targetSrc = btn.dataset.src || btn.dataset.originalUrl || (img && (img.currentSrc || img.src)) || "";
+      const thumbSrc = (img && (img.currentSrc || img.src)) || targetSrc;
+      const title = btn.dataset.title || img?.getAttribute("alt") || (typeof t === "function" ? t("图片") : "图片");
+      if (targetSrc) {
+        ImageViewerManager.open(targetSrc, title, thumbSrc);
       }
     } else if (action === "open-lightbox") {
       if (btn.tagName === "A") e.preventDefault();

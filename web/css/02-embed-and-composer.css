@@ -102,10 +102,17 @@
   margin: 0;
   border-radius: 0;
   background: var(--ios-secondary-bg);
+  overscroll-behavior: contain;
+}
+
+.agent-embed-card.fullscreen .agent-embed-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .agent-embed-card.fullscreen .agent-embed-frame {
-  height: calc(100vh - 44px);
+  height: 100%;
 }
 
 /* Mermaid Diagram Card (Interactive Diagram / Code Toggle) */

@@ -443,6 +443,14 @@ html[data-theme="light"] .ai-engine-builtin-notice {
     max-width: 820px;
     height: min(780px, 86vh);
     height: min(780px, 86dvh);
+    transition: width 0.2s ease, max-width 0.2s ease, height 0.2s ease, max-height 0.2s ease;
+  }
+
+  .ios-sheet-card.p3-sidecar-card.is-expanded {
+    width: min(1600px, calc(100vw - 32px));
+    max-width: min(1600px, calc(100vw - 32px));
+    height: 92vh;
+    height: 92dvh;
   }
 
   .ios-sheet-card.md-viewer-sheet-card {
@@ -450,6 +458,16 @@ html[data-theme="light"] .ai-engine-builtin-notice {
     max-width: 680px;
     max-height: 86vh;
     max-height: 86dvh;
+    transition: width 0.2s ease, max-width 0.2s ease, height 0.2s ease, max-height 0.2s ease;
+  }
+
+  .ios-sheet-card.md-viewer-sheet-card.is-expanded {
+    width: min(1600px, calc(100vw - 32px));
+    max-width: min(1600px, calc(100vw - 32px));
+    height: 92vh;
+    height: 92dvh;
+    max-height: 92vh;
+    max-height: 92dvh;
   }
 
   /* Keep Settings and New always reachable in split view; hide mobile back chevron */

@@ -592,14 +592,37 @@ const ImageViewerManager = {
   isDragging: false,
   dragStartX: 0,
   dragStartY: 0,
+  dragStartScrollTop: 0,
   translateX: 0,
   translateY: 0,
   initialPinchDist: null,
   initialPinchScale: 1.0,
+  pinchLastMidX: 0,
+  pinchLastMidY: 0,
   isLongScreenshot: false,
   naturalWidth: 0,
   naturalHeight: 0,
   _transformRaf: 0,
+  _interactTimer: 0,
+
+  _setInteracting(active, autoClearMs = 0) {
+    const img = document.getElementById("image-viewer-img");
+    if (this._interactTimer) {
+      clearTimeout(this._interactTimer);
+      this._interactTimer = 0;
+    }
+    if (img && img.classList) {
+      if (active) img.classList.add?.("is-interacting");
+      else img.classList.remove?.("is-interacting");
+    }
+    if (active && autoClearMs > 0) {
+      this._interactTimer = setTimeout(() => {
+        this._interactTimer = 0;
+        const curImg = document.getElementById("image-viewer-img");
+        curImg?.classList?.remove("is-interacting");
+      }, autoClearMs);
+    }
+  },
 
   init() {
     const modal = document.getElementById("image-viewer-modal");
@@ -617,37 +640,76 @@ const ImageViewerManager = {
     document.getElementById("btn-image-viewer-external")?.addEventListener("click", () => this.openExternal());
 
     // Zoom buttons
-    document.getElementById("btn-image-zoom-in")?.addEventListener("click", () => this.zoom(0.3));
-    document.getElementById("btn-image-zoom-out")?.addEventListener("click", () => this.zoom(-0.3));
+    document.getElementById("btn-image-zoom-in")?.addEventListener("click", () => this.zoomStep(1));
+    document.getElementById("btn-image-zoom-out")?.addEventListener("click", () => this.zoomStep(-1));
     document.getElementById("btn-image-zoom-fit")?.addEventListener("click", () => this.zoomFit());
     document.getElementById("btn-image-zoom-actual")?.addEventListener("click", () => this.zoomActual());
 
-    // Keyboard navigation (Esc to close)
+    // Keyboard navigation (Esc to close; Ctrl/Cmd + +/-/0 handled by MgyPreviewZoom)
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !modal.classList.contains("hidden")) {
         this.close();
       }
     });
 
-    // Viewport mouse wheel zoom & drag
+    // Whole-modal wheel handler: blocks browser page zoom everywhere in modal;
+    // preserves native vertical scroll for long screenshots when Ctrl/Cmd is NOT held.
     const viewport = document.getElementById("image-viewer-viewport");
     const img = document.getElementById("image-viewer-img");
 
-    if (viewport && img) {
-      viewport.addEventListener("wheel", (e) => {
-        if (modal.classList.contains("hidden")) return;
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.2 : -0.2;
-        this.zoom(delta);
-      }, { passive: false });
+    modal.addEventListener?.("wheel", (e) => {
+      if (modal.classList.contains("hidden")) return;
+      const isZoomMod = Boolean(e.ctrlKey || e.metaKey);
+      const inViewport = Boolean(viewport && (e.target === viewport || viewport.contains?.(e.target)));
 
-      // Double-click to toggle fit / 2.5x
+      if (isZoomMod) {
+        e.preventDefault();
+        const helper = typeof window !== "undefined" ? window.MgyPreviewZoom : null;
+        const nextScale = helper
+          ? helper.computeWheelZoomScale(this.currentScale, e, { min: this.minScale, max: this.maxScale })
+          : Math.max(this.minScale, Math.min(this.maxScale, this.currentScale + (e.deltaY < 0 ? 0.2 : -0.2)));
+        this.zoomToAtPoint(nextScale, e.clientX, e.clientY, { immediate: true });
+        return;
+      }
+
+      if (!inViewport) {
+        e.preventDefault();
+        return;
+      }
+
+      // Long screenshots scroll naturally via viewport overflow when Ctrl/Cmd is not held
+      if (this.isLongScreenshot) {
+        return;
+      }
+
+      // Normal images: when zoomed in, let trackpad two-finger scroll pan smoothly;
+      // discrete mouse wheel continues to zoom anchored to cursor for desktop parity.
+      const isTrackpadPan =
+        this.currentScale > 1.05 &&
+        (Math.abs(e.deltaX || 0) > 0 || ((Number(e.deltaMode) || 0) === 0 && Math.abs(e.deltaY || 0) < 40));
+      e.preventDefault();
+      if (isTrackpadPan) {
+        this._setInteracting(true, 140);
+        this.translateX -= Number(e.deltaX) || 0;
+        this.translateY -= Number(e.deltaY) || 0;
+        this._scheduleTransform();
+      } else {
+        const helper = typeof window !== "undefined" ? window.MgyPreviewZoom : null;
+        const nextScale = helper
+          ? helper.computeWheelZoomScale(this.currentScale, e, { min: this.minScale, max: this.maxScale })
+          : Math.max(this.minScale, Math.min(this.maxScale, this.currentScale + (e.deltaY < 0 ? 0.2 : -0.2)));
+        this.zoomToAtPoint(nextScale, e.clientX, e.clientY, { immediate: true });
+      }
+    }, { passive: false });
+
+    if (viewport && img) {
+      // Double-click to toggle fit / 2.5x anchored to cursor
       img.addEventListener("dblclick", (e) => {
         e.preventDefault();
         if (this.currentScale > 1.1) {
           this.zoomFit();
         } else {
-          this.zoomTo(2.5);
+          this.zoomToAtPoint(2.5, e.clientX, e.clientY, { immediate: false });
         }
       });
 
@@ -658,11 +720,22 @@ const ImageViewerManager = {
         this.isDragging = true;
         this.dragStartX = e.clientX - this.translateX;
         this.dragStartY = e.clientY - this.translateY;
+        this.dragStartScrollTop = (viewport.scrollTop || 0) + e.clientY;
+        this._setInteracting(true);
         viewport.style.cursor = "grabbing";
       });
 
       window.addEventListener("mousemove", (e) => {
         if (!this.isDragging) return;
+        if (this.isLongScreenshot) {
+          if (viewport) viewport.scrollTop = Math.max(0, this.dragStartScrollTop - e.clientY);
+          if (this.currentScale > 1.05) {
+            this.translateX = e.clientX - this.dragStartX;
+            this.translateY = 0;
+            this._scheduleTransform();
+          }
+          return;
+        }
         this.translateX = e.clientX - this.dragStartX;
         this.translateY = e.clientY - this.dragStartY;
         this._scheduleTransform();
@@ -672,37 +745,43 @@ const ImageViewerManager = {
         if (this.isDragging) {
           this.isDragging = false;
           this._cancelTransformRaf();
+          this._setInteracting(false);
           this.applyTransform();
           if (viewport) viewport.style.cursor = "";
         }
       });
 
-      // Touch gestures: Pinch-to-zoom & Double-tap
+      // Touch gestures: Midpoint-anchored Pinch-to-zoom & Double-tap
       let lastTapTime = 0;
       viewport.addEventListener("touchstart", (e) => {
         if (modal.classList.contains("hidden")) return;
         if (e.touches.length === 2) {
+          this.isDragging = false;
           this.initialPinchDist = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
           );
           this.initialPinchScale = this.currentScale;
+          this.pinchLastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+          this.pinchLastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          this._setInteracting(true);
         } else if (e.touches.length === 1) {
           const now = Date.now();
           if (now - lastTapTime < 300) {
-            // Double-tap
+            // Double-tap anchored at touch point
             e.preventDefault();
             if (this.currentScale > 1.1) {
               this.zoomFit();
             } else {
-              this.zoomTo(2.5);
+              this.zoomToAtPoint(2.5, e.touches[0].clientX, e.touches[0].clientY, { immediate: false });
             }
           }
           lastTapTime = now;
-          if (this.currentScale > 1.05) {
+          if (this.currentScale > 1.05 && !this.isLongScreenshot) {
             this.isDragging = true;
             this.dragStartX = e.touches[0].clientX - this.translateX;
             this.dragStartY = e.touches[0].clientY - this.translateY;
+            this._setInteracting(true);
           }
         }
       }, { passive: false });
@@ -715,9 +794,19 @@ const ImageViewerManager = {
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
           );
+          const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+          const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
           const ratio = dist / this.initialPinchDist;
-          this.currentScale = Math.max(this.minScale, Math.min(this.maxScale, this.initialPinchScale * ratio));
-          this._scheduleTransform();
+          const targetScale = Math.max(this.minScale, Math.min(this.maxScale, this.initialPinchScale * ratio));
+          if (!this.isLongScreenshot) {
+            this.translateX += midX - this.pinchLastMidX;
+            this.translateY += midY - this.pinchLastMidY;
+          } else {
+            this.translateX += midX - this.pinchLastMidX;
+          }
+          this.pinchLastMidX = midX;
+          this.pinchLastMidY = midY;
+          this.zoomToAtPoint(targetScale, midX, midY, { immediate: true, schedule: true });
         } else if (e.touches.length === 1 && this.isDragging) {
           e.preventDefault();
           this.translateX = e.touches[0].clientX - this.dragStartX;
@@ -732,6 +821,7 @@ const ImageViewerManager = {
         }
         if (e.touches.length === 0) {
           this.isDragging = false;
+          this._setInteracting(false);
           if (this._transformRaf) {
             this._cancelTransformRaf();
             this.applyTransform();
@@ -820,6 +910,7 @@ const ImageViewerManager = {
 
   close() {
     this._cancelTransformRaf();
+    this._setInteracting(false);
     this._openSeq = (this._openSeq || 0) + 1;
     this.currentUrl = "";
     this.isDragging = false;
@@ -852,16 +943,107 @@ const ImageViewerManager = {
     });
   },
 
+  zoomStep(dir) {
+    const factor = dir > 0 ? 1.25 : (1 / 1.25);
+    this._setInteracting(false);
+    this.zoomTo(this.currentScale * factor);
+  },
+
   zoom(delta) {
     this.zoomTo(this.currentScale + delta);
   },
 
   zoomTo(scale) {
-    this.currentScale = Math.max(this.minScale, Math.min(this.maxScale, scale));
+    const nextScale = Math.max(this.minScale, Math.min(this.maxScale, scale));
+    this.currentScale = Math.round(nextScale * 1000) / 1000;
+    if (this.currentScale <= 1.01) {
+      this.translateX = 0;
+      this.translateY = 0;
+    }
     this.applyTransform();
   },
 
+  zoomToAtPoint(scale, clientX, clientY, opts = {}) {
+    const prevScale = this.currentScale || 1.0;
+    const nextScale = Math.round(Math.max(this.minScale, Math.min(this.maxScale, scale)) * 1000) / 1000;
+    if (opts.immediate) {
+      this._setInteracting(true, 140);
+    } else {
+      this._setInteracting(false);
+    }
+
+    const img = document.getElementById("image-viewer-img");
+    const viewport = document.getElementById("image-viewer-viewport");
+    const helper = typeof window !== "undefined" ? window.MgyPreviewZoom : null;
+
+    if (
+      img &&
+      typeof img.getBoundingClientRect === "function" &&
+      Number.isFinite(clientX) &&
+      Number.isFinite(clientY) &&
+      prevScale > 0 &&
+      nextScale !== prevScale
+    ) {
+      const rect = img.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        if (this.isLongScreenshot) {
+          const baseCenterX = rect.left + rect.width / 2 - this.translateX;
+          if (nextScale <= 1.01) {
+            this.translateX = 0;
+          } else {
+            const dx = clientX - baseCenterX;
+            this.translateX = dx - (dx - this.translateX) * (nextScale / prevScale);
+          }
+          this.translateY = 0;
+          if (viewport && typeof viewport.getBoundingClientRect === "function") {
+            const vpRect = viewport.getBoundingClientRect();
+            const relY = (viewport.scrollTop || 0) + (clientY - vpRect.top);
+            const nextScrollTop = Math.max(0, relY * (nextScale / prevScale) - (clientY - vpRect.top));
+            viewport.scrollTop = nextScrollTop;
+          }
+        } else if (nextScale <= 1.01) {
+          this.translateX = 0;
+          this.translateY = 0;
+        } else {
+          const baseCenterX = rect.left + rect.width / 2 - this.translateX;
+          const baseCenterY = rect.top + rect.height / 2 - this.translateY;
+          if (helper && typeof helper.computePointerAnchoredTranslate === "function") {
+            const nextPos = helper.computePointerAnchoredTranslate({
+              scale: prevScale,
+              nextScale,
+              translateX: this.translateX,
+              translateY: this.translateY,
+              clientX,
+              clientY,
+              anchorX: baseCenterX,
+              anchorY: baseCenterY,
+            });
+            this.translateX = nextPos.translateX;
+            this.translateY = nextPos.translateY;
+          } else {
+            const ratio = nextScale / prevScale;
+            const dx = clientX - baseCenterX;
+            const dy = clientY - baseCenterY;
+            this.translateX = dx - (dx - this.translateX) * ratio;
+            this.translateY = dy - (dy - this.translateY) * ratio;
+          }
+        }
+      }
+    } else if (nextScale <= 1.01) {
+      this.translateX = 0;
+      this.translateY = 0;
+    }
+
+    this.currentScale = nextScale;
+    if (opts.schedule) {
+      this._scheduleTransform();
+    } else {
+      this.applyTransform();
+    }
+  },
+
   zoomFit() {
+    this._setInteracting(false);
     this.currentScale = 1.0;
     this.translateX = 0;
     this.translateY = 0;
@@ -871,14 +1053,28 @@ const ImageViewerManager = {
   },
 
   zoomActual() {
-    this.currentScale = 1.0;
+    this._setInteracting(false);
+    const prevScale = this.currentScale || 1.0;
     this.translateX = 0;
     this.translateY = 0;
     const img = document.getElementById("image-viewer-img");
+    let targetScale = 1.0;
     if (img && this.naturalWidth > 0) {
-      const containerWidth = img.parentElement?.clientWidth || window.innerWidth;
-      this.currentScale = Math.max(1.0, this.naturalWidth / containerWidth);
+      let baseWidth = 0;
+      if (typeof img.getBoundingClientRect === "function") {
+        const rect = img.getBoundingClientRect();
+        if (rect && rect.width > 0 && prevScale > 0) {
+          baseWidth = rect.width / prevScale;
+        }
+      }
+      if (!(baseWidth > 0)) {
+        baseWidth = img.clientWidth || img.parentElement?.clientWidth || (typeof window !== "undefined" ? window.innerWidth : 0) || 0;
+      }
+      if (baseWidth > 0) {
+        targetScale = Math.max(this.minScale, Math.min(this.maxScale, this.naturalWidth / baseWidth));
+      }
     }
+    this.currentScale = Math.round(targetScale * 1000) / 1000;
     this.applyTransform();
   },
 
@@ -1463,11 +1659,14 @@ window.renderJupyterNotebook = function(jsonStr) {
             if (out.text) {
               const outText = Array.isArray(out.text) ? out.text.join("") : String(out.text);
               html += `<pre style="margin:0; font-family:ui-monospace, monospace; color:#a1a1aa;">${escapeHtml(outText)}</pre>`;
-            } else if (out.data && out.data["image/png"]) {
-              const rawPng = Array.isArray(out.data["image/png"]) ? out.data["image/png"].join("") : String(out.data["image/png"]);
-              const cleanPng = rawPng.replace(/\s+/g, "");
-              if (cleanPng && /^[A-Za-z0-9+/=]+$/.test(cleanPng)) {
-                html += `<img src="data:image/png;base64,${cleanPng}" alt="Cell Output Image" />`;
+            } else if (out.data && (out.data["image/png"] || out.data["image/jpeg"] || out.data["image/webp"])) {
+              const mime = out.data["image/png"]
+                ? "image/png"
+                : (out.data["image/jpeg"] ? "image/jpeg" : "image/webp");
+              const rawImg = Array.isArray(out.data[mime]) ? out.data[mime].join("") : String(out.data[mime]);
+              const cleanImg = rawImg.replace(/\s+/g, "");
+              if (cleanImg && /^[A-Za-z0-9+/=]+$/.test(cleanImg)) {
+                html += `<img src="data:${mime};base64,${cleanImg}" class="ipynb-output-img" data-action="open-image" alt="Cell Output Image" />`;
               }
             }
           });

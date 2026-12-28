@@ -2080,6 +2080,13 @@
       const sc = document.getElementById("sheet-sidecar-web");
       const ttl = document.getElementById("sidecar-web-title");
       const frame = document.getElementById("sidecar-web-frame");
+      this._sidecarZoom?.reset?.({ silent: true });
+      sc?.querySelector?.(".p3-sidecar-card")?.classList?.remove("is-expanded");
+      const expBtn = document.getElementById("btn-sidecar-web-expand");
+      if (expBtn) {
+        expBtn.classList?.remove("active");
+        expBtn.setAttribute?.("aria-pressed", "false");
+      }
       if (ttl) ttl.textContent = title || _t("Sidecar 界面");
       sc?.classList.remove("hidden");
       if (frame) {
@@ -2134,8 +2141,15 @@
       this._elPicker.isDevPreview = false;
       this._elPicker.port = 0;
       this._renderDevPreviewPickerBar();
+      this._sidecarZoom?.reset?.({ silent: true });
       const sc = document.getElementById("sheet-sidecar-web");
       const frame = document.getElementById("sidecar-web-frame");
+      sc?.querySelector?.(".p3-sidecar-card")?.classList?.remove("is-expanded");
+      const expBtn = document.getElementById("btn-sidecar-web-expand");
+      if (expBtn) {
+        expBtn.classList?.remove("active");
+        expBtn.setAttribute?.("aria-pressed", "false");
+      }
       if (frame) {
         if (typeof frame.removeAttribute === "function") frame.removeAttribute("srcdoc");
         frame.src = "about:blank";
@@ -2180,7 +2194,7 @@
         browserHtml = `
           <div class="p3-browser-box">
             ${bData.url ? `<div class="p3-row-sub monospaced">🌐 ${escapeHtml(bData.url)}</div>` : ""}
-            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" class="p3-browser-shot" alt="浏览器实时画面" />` : `<div class="p3-empty">暂无浏览器截图</div>`}
+            ${imgSrc ? `<img src="${escapeHtml(imgSrc)}" class="p3-browser-shot" data-action="open-image" alt="浏览器实时画面" />` : `<div class="p3-empty">暂无浏览器截图</div>`}
             <div class="p3-form-actions">
               <button type="button" class="p3-mini-btn primary" id="btn-sa-live-browser">实时接管浏览器</button>
               ${bData.url ? `<button type="button" class="p3-mini-btn" id="btn-sa-whitelist" data-url="${escapeHtml(bData.url)}">加白名单</button>` : ""}
