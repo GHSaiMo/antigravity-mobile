@@ -107,9 +107,9 @@ var desktopConversationOrderPatches = []desktopOrderPatch{
 	{
 		name:    "sort_mode_change_callback",
 		re:      regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\s*\{([a-zA-Z0-9_$]+)===\s*"custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
-		repl:    `var ${1}=(0,${2}.useCallback)(${3}=>{if(mgyDesktopConversationOrder.byCreation&&${3}!=="custom"){${12}(${3});mgyDesktopConversationOrder.changeMode("activity");return}${4}==="custom"&&${5}.length===0&&${6}(${7}(${8},${9},${10}).map(${11}=>${11}.cascadeId));${12}(${3})}`,
+		repl:    `var ${1}=(0,${2}.useCallback)(${3}=>{${4}==="custom"&&${5}.length===0&&${6}(${7}(${8},${9},${10}).map(${11}=>${11}.cascadeId));${12}(${3});mgyDesktopConversationOrder.changeMode(${3}==="custom"?"creation":${3}==="last_user_prompt"?"last_prompt":"activity")}`,
 		altRe:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\{if\(([a-zA-Z0-9_$]+)==="custom"&&([a-zA-Z0-9_$]+)\.length===0\)\{let \{orderedLiveIds:([a-zA-Z0-9_$]+)\}=\s*([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)==="last_user_prompt"\?"lastPrompt":"lastUpdated"\);([a-zA-Z0-9_$]+)\(\[\.\.\.[a-zA-Z0-9_$]+\]\)\}([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
-		altRepl: `var ${1}=(0,${2}.useCallback)(${3}=>{if(mgyDesktopConversationOrder.byCreation&&${3}!=="custom"){${10}(${3});mgyDesktopConversationOrder.changeMode("activity");return}if(${4}==="custom"&&${5}.length===0){let {orderedLiveIds:${6}}=${7}(${8}==="last_user_prompt"?"lastPrompt":"lastUpdated");${9}([...${6}])}${10}(${3})}`,
+		altRepl: `var ${1}=(0,${2}.useCallback)(${3}=>{if(${4}==="custom"&&${5}.length===0){let {orderedLiveIds:${6}}=${7}(${8}==="last_user_prompt"?"lastPrompt":"lastUpdated");${9}([...${6}])}${10}(${3});mgyDesktopConversationOrder.changeMode(${3}==="custom"?"creation":${3}==="last_user_prompt"?"last_prompt":"activity")}`,
 	},
 	{
 		name:     "reorder_main_creation_seed",

@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	ConversationOrderModeActivity = "activity"
-	ConversationOrderModeCreation = "creation"
-	conversationOrderFlatKey      = "__flat__"
+	ConversationOrderModeActivity   = "activity"
+	ConversationOrderModeLastPrompt = "last_prompt"
+	ConversationOrderModeCreation   = "creation"
+	conversationOrderFlatKey        = "__flat__"
 )
 
 // ConversationOrderPrefs holds the canonical cross-device conversation and workspace
@@ -124,8 +125,10 @@ func conversationOrderPrefsFilePath() string {
 
 func normalizeConversationOrderMode(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case ConversationOrderModeCreation, "manual", "created", "creation_time":
+	case ConversationOrderModeCreation, "manual", "created", "creation_time", "custom":
 		return ConversationOrderModeCreation
+	case ConversationOrderModeLastPrompt, "last_user_prompt", "lastprompt", "prompt":
+		return ConversationOrderModeLastPrompt
 	default:
 		return ConversationOrderModeActivity
 	}

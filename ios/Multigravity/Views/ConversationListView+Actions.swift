@@ -479,7 +479,11 @@ extension ConversationListView {
     func selectConversationSortOrder(_ order: AppSettings.ConversationSortOrder) {
         dismissHomeDiscoveryTooltips()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        settings.conversationSortOrder = order
+        guard settings.conversationSortOrder != order else { return }
+        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+            settings.conversationSortOrder = order
+        }
+        viewModel.handleLocalOrderModeChanged()
     }
 
     func dismissHomeDiscoveryTooltips() {

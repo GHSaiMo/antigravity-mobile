@@ -27,6 +27,7 @@ type archivedSummaryProbe struct {
 	StepCount                int         `json:"stepCount"`
 	CreatedTime              string      `json:"createdTime"`
 	LastModified             string      `json:"lastModifiedTime"`
+	LastUserInputTime        string      `json:"lastUserInputTime"`
 	TrajectoryType           string      `json:"trajectoryType"`
 	Source                   interface{} `json:"source"`
 	ProjectID                string      `json:"projectId"`
@@ -206,7 +207,7 @@ func (p *archivedSummaryProbe) workspaceURIs() []string {
 //   - offset: pagination offset (default 0, >= 0)
 //   - q: optional case-insensitive substring search (title, summary, workspace, projectId, id)
 //   - workspace: optional workspaceName or projectId filter
-//   - sort: "created" or "activity" (default "activity")
+//   - sort: "created", "last_prompt", or "activity" (default "activity")
 func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -236,7 +237,8 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 	searchQuery := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	workspaceFilter := strings.ToLower(strings.TrimSpace(q.Get("workspace")))
 	sortMode := strings.ToLower(strings.TrimSpace(q.Get("sort")))
-	sortByCreated := sortMode == "created" || sortMode == "createdtime" || sortMode == "created_at"
+	sortByCreated := sortMode == "created" || sortMode == "createdtime" || sortMode == "created_at" || sortMode == "creation" || sortMode == "manual"
+	sortByLastPrompt := sortMode == "last_prompt" || sortMode == "last_user_prompt" || sortMode == "lastprompt" || sortMode == "prompt"
 
 	listCtx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
@@ -438,6 +440,16 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 			}
 			if sortTime.IsZero() && probe.LastModified != "" {
 				sortTime, _ = parseTime(probe.LastModified)
+			}
+		} else if sortByLastPrompt {
+			if probe.LastUserInputTime != "" {
+				sortTime, _ = parseTime(probe.LastUserInputTime)
+			}
+			if sortTime.IsZero() && probe.LastModified != "" {
+				sortTime, _ = parseTime(probe.LastModified)
+			}
+			if sortTime.IsZero() && probe.CreatedTime != "" {
+				sortTime, _ = parseTime(probe.CreatedTime)
 			}
 		} else {
 			if probe.LastModified != "" {

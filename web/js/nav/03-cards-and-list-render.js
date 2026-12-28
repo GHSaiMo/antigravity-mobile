@@ -900,6 +900,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   let draftHtmlByKey = null;
   let folderHeadMetaByKey = null;
   let bodyHtml = "";
+  const getFolderActivityTimeMs = (it) => (sortOrder === "last_prompt" ? getConversationLastPromptMs(it) : getConversationLastModifiedMs(it));
   if (useFolders) {
     const pinnedGroupsRaw = [];
     const regularGroups = [];
@@ -923,9 +924,9 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       let hasAction = false;
       for (const g of orderedPinnedGroups) {
         if (isConversationNeedsAction(g.root) || g.branches.some(isConversationNeedsAction)) hasAction = true;
-        let ms = getConversationLastModifiedMs(g.root);
+        let ms = getFolderActivityTimeMs(g.root);
         for (const b of g.branches) {
-          const bms = getConversationLastModifiedMs(b);
+          const bms = getFolderActivityTimeMs(b);
           if (bms > ms) ms = bms;
         }
         if (ms > latestMs) latestMs = ms;
@@ -965,9 +966,9 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       const f = folderMap.get(key);
       f.groups.push(g);
       if (isConversationNeedsAction(g.root) || g.branches.some(isConversationNeedsAction)) f.hasAction = true;
-      let ms = getConversationLastModifiedMs(g.root);
+      let ms = getFolderActivityTimeMs(g.root);
       for (const b of g.branches) {
-        const bms = getConversationLastModifiedMs(b);
+        const bms = getFolderActivityTimeMs(b);
         if (bms > ms) ms = bms;
       }
       if (ms > f.latestMs) f.latestMs = ms;

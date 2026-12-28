@@ -1776,6 +1776,7 @@ type PureConversationSummaryRow struct {
 	Preview                  string
 	StepCount                int
 	LastModifiedTime         string
+	LastUserInputTime        string
 	WorkspaceURIs            string
 	Status                   string
 	Source                   string
@@ -2281,6 +2282,7 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 		colAgentName := parseSQLiteTableColumnIndex(createSQL, "agent_name")
 		colParent := parseSQLiteTableColumnIndex(createSQL, "parent_conversation_id")
 		colDepth := parseSQLiteTableColumnIndex(createSQL, "nesting_depth")
+		colLastUserInput := parseSQLiteTableColumnIndex(createSQL, "last_user_input_time")
 		colRawSummary := parseSQLiteTableColumnIndex(createSQL, "raw_summary")
 
 		parentOverrides := make(map[string]string)
@@ -2325,7 +2327,7 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 
 		var scanned []PureConversationSummaryRow
 		visited := make(map[uint32]bool)
-		neededCols := makeNeededColsMask(colCid, colTitle, colPreview, colSteps, colMod, colWS, colStatus, colSource, colProjectID, colAgentName, colParent, colDepth, colRawSummary)
+		neededCols := makeNeededColsMask(colCid, colTitle, colPreview, colSteps, colMod, colWS, colStatus, colSource, colProjectID, colAgentName, colParent, colDepth, colLastUserInput, colRawSummary)
 		err = db.walkTableBTreeProjectedNoCopyBlobs(rootPage, visited, neededCols, func(row sqliteRow) error {
 			cid := strings.TrimSpace(getStr(row.Values, colCid))
 			if cid == "" {
@@ -2374,6 +2376,7 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 				Preview:                  getStr(row.Values, colPreview),
 				StepCount:                getInt(row.Values, colSteps),
 				LastModifiedTime:         getStr(row.Values, colMod),
+				LastUserInputTime:        getStr(row.Values, colLastUserInput),
 				WorkspaceURIs:            getStr(row.Values, colWS),
 				Status:                   getStr(row.Values, colStatus),
 				Source:                   src,

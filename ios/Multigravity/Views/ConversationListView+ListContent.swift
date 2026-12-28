@@ -206,21 +206,15 @@ extension ConversationListView {
 
                 Divider()
                 Section(String(localized: "会话排序")) {
-                    Button {
-                        selectConversationSortOrder(.recent)
-                    } label: {
-                        Label(
-                            String(localized: "最近活跃"),
-                            systemImage: settings.conversationSortOrder == .recent ? "checkmark" : "clock"
-                        )
-                    }
-                    Button {
-                        selectConversationSortOrder(.created)
-                    } label: {
-                        Label(
-                            String(localized: "创建时间"),
-                            systemImage: settings.conversationSortOrder == .created ? "checkmark" : "calendar"
-                        )
+                    ForEach(AppSettings.ConversationSortOrder.allCases) { sortMode in
+                        Button {
+                            selectConversationSortOrder(sortMode)
+                        } label: {
+                            Label(
+                                sortMode.displayName,
+                                systemImage: settings.conversationSortOrder == sortMode ? "checkmark" : sortMode.iconName
+                            )
+                        }
                     }
                 }
             } label: {
@@ -1484,6 +1478,7 @@ extension ConversationListView {
     @ViewBuilder
     func groupingDisplayMenuContent() -> some View {
         let currentGroupBy = settings.conversationGroupBy
+        let currentSortOrder = settings.conversationSortOrder
         let isCreation = settings.conversationListOrder == .creationTime
         let isArchivedOnly = viewModel.selectedWorkspaceFilter == .archived
 
@@ -1514,39 +1509,32 @@ extension ConversationListView {
         }
 
         Menu {
-            Button {
-                guard settings.conversationListOrder != .creationTime else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                    settings.conversationListOrder = .creationTime
+            ForEach(AppSettings.ConversationSortOrder.allCases) { sortMode in
+                Button {
+                    guard settings.conversationSortOrder != sortMode else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.conversationSortOrder = sortMode
+                    }
+                    viewModel.handleLocalOrderModeChanged()
+                } label: {
+                    Label(
+                        sortMode.displayName,
+                        systemImage: currentSortOrder == sortMode ? "checkmark" : sortMode.iconName
+                    )
                 }
-                viewModel.handleLocalOrderModeChanged()
-            } label: {
-                Label(
-                    String(localized: "手动排序（创建时间）"),
-                    systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
-                )
-            }
-
-            Button {
-                guard settings.conversationListOrder != .recentActivity else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                    settings.conversationListOrder = .recentActivity
-                }
-                viewModel.handleLocalOrderModeChanged()
-            } label: {
-                Label(
-                    String(localized: "最近活动"),
-                    systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
-                )
             }
         } label: {
+            let sortLabel: String = {
+                switch currentSortOrder {
+                case .recent: return String(localized: "排序方式：最近更新")
+                case .lastPrompt: return String(localized: "排序方式：最近提问")
+                case .created: return String(localized: "排序方式：手动排序")
+                }
+            }()
             Label(
-                isCreation
-                    ? String(localized: "排序方式：手动排序")
-                    : String(localized: "排序方式：最近活动"),
-                systemImage: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath"
+                sortLabel,
+                systemImage: currentSortOrder.iconName
             )
         }
 
@@ -1639,7 +1627,7 @@ extension ConversationListView {
         let isGrouped = viewModel.isGroupedByWorkspace
         let groupBy = settings.conversationGroupBy
         let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
-        let isCreation = settings.conversationListOrder == .creationTime
+        let sortShortLabel = settings.conversationSortOrder.shortDisplayName
         let projectDisplayCount = groupBy == .project
             ? sections.filter { !$0.isPinnedSection }.count
             : sections.count
@@ -1730,7 +1718,7 @@ extension ConversationListView {
                 HStack(spacing: compact ? 3.5 : 4) {
                     Image(systemName: groupBy.iconName)
                         .font(.system(size: 10, weight: .semibold))
-                    Text("\(groupBy.displayName) · \(isCreation ? String(localized: "手动") : String(localized: "最近"))")
+                    Text("\(groupBy.displayName) · \(sortShortLabel)")
                         .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")

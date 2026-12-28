@@ -3892,5 +3892,9 @@
   "• 原地覆盖升级：与正式版同包名与官方签名，升级后保留现有配对与设置，无需重新绑定。": "• Doğrudan üzerine kurulum: Kararlı sürümle aynı paket adı ve resmi imzayı kullanır; eşleştirme ve ayarlarınız korunur.",
   "• 无法直接降级：受 Android 系统限制，升级测试版后无法覆盖降级回更低版本的正式版；如需在正式版发布前退回旧版，必须卸载重装并重新扫码配对。": "• Doğrudan sürüm düşürme yok: Android, daha yeni bir Beta üzerine eski Kararlı sürüm kurulmasına izin vermez. Yeni Kararlı sürüm çıkmadan dönmek için kaldırıp yeniden kurmanız ve tekrar eşleştirmeniz gerekir.",
   "• 自动回正并留轨：后续更高版本正式版发布时会自动覆盖升级，并保持在测试版通道以接收下一轮测试版（随时可切回正式版）。": "• Otomatik yükseltme ve Beta aboneliği: Daha yüksek bir Kararlı sürüm çıktığında sorunsuzca güncellenirsiniz ve sonraki Beta sürümleri için Beta kanalında kalırsınız (istediğiniz zaman Kararlı kanala dönebilirsiniz).",
-  "• 应急备用与网关配套：如需稳定版备用，可额外从 Google Play 安装正式版双开共存；升级测试版后建议在「宿主机更新」同步切换 Beta 网关。": "• Yedek ve host ağ geçidi: Yedek olarak Google Play Kararlı uygulamasını yan yana kurabilirsiniz. Beta'ya geçtikten sonra Host Güncellemeleri bölümünden ağ geçidini de Beta'ya almanız önerilir."
+  "• 应急备用与网关配套：如需稳定版备用，可额外从 Google Play 安装正式版双开共存；升级测试版后建议在「宿主机更新」同步切换 Beta 网关。": "• Yedek ve host ağ geçidi: Yedek olarak Google Play Kararlı uygulamasını yan yana kurabilirsiniz. Beta'ya geçtikten sonra Host Güncellemeleri bölümünden ağ geçidini de Beta'ya almanız önerilir.",
+  "排序方式": "Sıralama",
+  "最近更新": "Son Güncelleme",
+  "最近提问": "Son İstem",
+  "手动排序": "Manuel Sıra"
 }

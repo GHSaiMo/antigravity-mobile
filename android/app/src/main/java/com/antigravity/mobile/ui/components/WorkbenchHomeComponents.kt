@@ -392,6 +392,8 @@ fun WorkspaceSectionsToolbar(
 ) {
     val colors = AntigravityTheme.colors
     val isCreation = conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
+    val isLastPrompt = conversationSortOrder == PreferencesManager.SORT_ORDER_LAST_PROMPT
+    val isRecent = !isCreation && !isLastPrompt
     var sortMenuExpanded by remember { mutableStateOf(false) }
     val countLabel = if (conversationGroupBy == ConversationGroupBy.PROJECT) {
         if (sectionCount == 0) "已固定".loc else "%d 个工作区".loc(sectionCount)
@@ -527,13 +529,21 @@ fun WorkspaceSectionsToolbar(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = if (isCreation) Icons.Default.SwapVert else Icons.Default.Schedule,
+                            imageVector = when {
+                                isCreation -> Icons.Default.SwapVert
+                                isLastPrompt -> Icons.Default.ChatBubbleOutline
+                                else -> Icons.Default.Schedule
+                            },
                             contentDescription = null,
                             tint = colors.textSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = if (isCreation) "创建时间".loc else "最近活动".loc,
+                            text = when {
+                                isCreation -> "手动排序".loc
+                                isLastPrompt -> "最近提问".loc
+                                else -> "最近更新".loc
+                            },
                             color = colors.textSecondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -557,7 +567,7 @@ fun WorkspaceSectionsToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "会话列表排序".loc,
+                                        text = "排序方式".loc,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.textSecondary
@@ -569,7 +579,51 @@ fun WorkspaceSectionsToolbar(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "创建时间（支持拖动排序）".loc,
+                                        text = "最近更新".loc,
+                                        color = if (isRecent) colors.accentIndigo else colors.textPrimary,
+                                        fontWeight = if (isRecent) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 14.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isRecent) Icons.Default.Check else Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = if (isRecent) colors.accentIndigo else colors.textSecondary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                },
+                                onClick = {
+                                    sortMenuExpanded = false
+                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_RECENT)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "最近提问".loc,
+                                        color = if (isLastPrompt) colors.accentIndigo else colors.textPrimary,
+                                        fontWeight = if (isLastPrompt) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 14.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isLastPrompt) Icons.Default.Check else Icons.Default.ChatBubbleOutline,
+                                        contentDescription = null,
+                                        tint = if (isLastPrompt) colors.accentIndigo else colors.textSecondary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                },
+                                onClick = {
+                                    sortMenuExpanded = false
+                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_LAST_PROMPT)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "手动排序".loc,
                                         color = if (isCreation) colors.accentIndigo else colors.textPrimary,
                                         fontWeight = if (isCreation) FontWeight.SemiBold else FontWeight.Normal,
                                         fontSize = 14.sp
@@ -586,28 +640,6 @@ fun WorkspaceSectionsToolbar(
                                 onClick = {
                                     sortMenuExpanded = false
                                     onSelectSortOrder(PreferencesManager.SORT_ORDER_CREATED)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "最近活动".loc,
-                                        color = if (!isCreation) colors.accentIndigo else colors.textPrimary,
-                                        fontWeight = if (!isCreation) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 14.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (!isCreation) Icons.Default.Check else Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        tint = if (!isCreation) colors.accentIndigo else colors.textSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuExpanded = false
-                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_RECENT)
                                 }
                             )
                             if (conversationGroupBy == ConversationGroupBy.PROJECT && !isCreation && onToggleSortProjectsByRecentActivity != null) {

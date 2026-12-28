@@ -58,6 +58,7 @@ data class TrajectorySummary(
     val summary: String? = null,
     val stepCount: Int? = null,
     val lastModifiedTime: String? = null,
+    val lastUserInputTime: String? = null,
     val createdTime: String? = null,
     val trajectoryId: String? = null,
     val status: String? = null,
@@ -231,6 +232,7 @@ data class ConversationItem(
     val workspaceName: String = "Chat",
     val isScheduledTask: Boolean = false,
     val lastModifiedTime: String? = null,
+    val lastUserInputTime: String? = null,
     val createdTime: String? = null,
     val isSubagent: Boolean = false,
     val isUnread: Boolean = false,
@@ -371,6 +373,9 @@ data class ConversationItem(
 
     @Transient
     val lastModifiedEpochMs: Long = parseIsoDate(lastModifiedTime)
+
+    @Transient
+    val lastUserInputEpochMs: Long = parseIsoDate(lastUserInputTime).takeIf { it > 0L } ?: lastModifiedEpochMs
 
     @Transient
     val createdAtEpochMs: Long = parseIsoDate(createdTime).takeIf { it > 0L } ?: lastModifiedEpochMs
@@ -576,6 +581,8 @@ data class ConversationItem(
                 ?: summary.annotations?.lastUserViewTime?.takeIf { it.isNotBlank() }
                 ?: summary.trajectoryMetadata?.createdAt?.takeIf { it.isNotBlank() }
 
+            val resolvedLastUserInputTime = summary.lastUserInputTime?.takeIf { it.isNotBlank() }
+
             val resolvedCreatedTime = summary.createdTime?.takeIf { it.isNotBlank() }
                 ?: summary.trajectoryMetadata?.createdAt?.takeIf { it.isNotBlank() }
 
@@ -623,6 +630,7 @@ data class ConversationItem(
                 workspaceName = workspaceName,
                 isScheduledTask = summary.isScheduledTask == true,
                 lastModifiedTime = resolvedTime,
+                lastUserInputTime = resolvedLastUserInputTime,
                 createdTime = resolvedCreatedTime,
                 isSubagent = summary.isSubagent,
                 isUnread = unread,

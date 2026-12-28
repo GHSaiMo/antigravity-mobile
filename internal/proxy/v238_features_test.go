@@ -300,7 +300,7 @@ func TestV238_DesktopConversationOrder238SignaturesAndDynamicIndented(t *testing
 		{
 			name:         "sort_mode_change_callback",
 			sample:       "var qc=(0,F.useCallback)(nb=>{nb===\n\"custom\"&&wa.length===0&&oa(w5(ka,xa,wa).map(pb=>pb.cascadeId));na(nb)},[wa])",
-			wantContains: `mgyDesktopConversationOrder.changeMode("activity")`,
+			wantContains: `mgyDesktopConversationOrder.changeMode(nb==="custom"?"creation":nb==="last_user_prompt"?"last_prompt":"activity")`,
 		},
 		{
 			name:         "repo_group_sort_lock",

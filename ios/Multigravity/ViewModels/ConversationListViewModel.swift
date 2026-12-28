@@ -929,6 +929,7 @@ public final class ConversationListViewModel {
         func orderingDate(_ item: ConversationItem) -> Date {
             switch order {
             case .recentActivity: item.effectiveLastModified
+            case .lastPrompt: item.serverLastUserInputAt
             case .creationTime: item.createdAt ?? .distantPast
             }
         }

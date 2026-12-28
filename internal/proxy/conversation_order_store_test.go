@@ -446,3 +446,46 @@ func TestConversationOrder_AutoSortClearsFolderEntriesAndPurgesDemoPaths(t *test
 	}
 }
 
+func TestConversationOrderStore_LastPromptThreeStateAndAliases(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	p := &Proxy{}
+
+	// 1. Canonical last_prompt round-trips cleanly.
+	body1, _ := json.Marshal(map[string]any{"orderMode": "last_prompt"})
+	rec1 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec1, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(body1)))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("last_prompt status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var st1 ConversationOrderStatusResponse
+	if err := json.Unmarshal(rec1.Body.Bytes(), &st1); err != nil {
+		t.Fatalf("decode st1: %v", err)
+	}
+	if st1.OrderMode != ConversationOrderModeLastPrompt {
+		t.Fatalf("expected orderMode=last_prompt, got %q", st1.OrderMode)
+	}
+
+	// 2. Upstream alias last_user_prompt normalizes to last_prompt, and custom normalizes to creation.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"last_user_prompt", ConversationOrderModeLastPrompt},
+		{"lastPrompt", ConversationOrderModeLastPrompt},
+		{"custom", ConversationOrderModeCreation},
+		{"last_updated", ConversationOrderModeActivity},
+	} {
+		b, _ := json.Marshal(map[string]any{"orderMode": tc.in})
+		rec := httptest.NewRecorder()
+		p.HandleConversationOrder(rec, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(b)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("input %q status=%d", tc.in, rec.Code)
+		}
+		var st ConversationOrderStatusResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &st)
+		if st.OrderMode != tc.want {
+			t.Fatalf("input %q: got %q, want %q", tc.in, st.OrderMode, tc.want)
+		}
+	}
+}
+

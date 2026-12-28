@@ -15,6 +15,7 @@ class SideQuestionSortingTest {
         status: ConversationStatus = ConversationStatus.IDLE,
         hasRunningTasks: Boolean = false,
         lastModifiedTime: String = "2026-12-04T10:00:00Z",
+        lastUserInputTime: String? = null,
         createdTime: String = "2026-12-04T09:00:00Z",
         isPinned: Boolean = false,
         isArchived: Boolean = false,
@@ -28,6 +29,7 @@ class SideQuestionSortingTest {
         status = status,
         hasRunningTasks = hasRunningTasks,
         lastModifiedTime = lastModifiedTime,
+        lastUserInputTime = lastUserInputTime,
         createdTime = createdTime,
         isPinned = isPinned,
         isArchived = isArchived,
@@ -318,5 +320,77 @@ class SideQuestionSortingTest {
         // ws1-old-parent must be first inside ProjectAlpha and visible (never truncated past the 5-item cap).
         assertEquals("ws1-old-parent", sections[0].visibleGroups.first().root.id)
         assertEquals(listOf("ws1-working-btw"), sections[0].visibleGroups.first().branches.map { it.id })
+    }
+
+    @Test
+    fun lastPromptSort_preservesPinnedActionRunningPriorityAndOrdersByLastUserInputTime() {
+        val bgUpdated = conv(
+            id = "bg-updated",
+            lastModifiedTime = "2026-12-28T09:20:00Z",
+            lastUserInputTime = "2026-12-28T08:30:00Z",
+            workspaceName = "BgProject",
+            projectId = "proj-bg"
+        )
+        val freshPrompt = conv(
+            id = "fresh-prompt",
+            lastModifiedTime = "2026-12-28T09:16:00Z",
+            lastUserInputTime = "2026-12-28T09:15:00Z",
+            workspaceName = "FreshProject",
+            projectId = "proj-fresh"
+        )
+        val fallbackNoPrompt = conv(
+            id = "fallback-no-prompt",
+            lastModifiedTime = "2026-12-28T09:00:00Z",
+            lastUserInputTime = null,
+            workspaceName = "FallbackProject",
+            projectId = "proj-fb"
+        )
+        val actionOldPrompt = conv(
+            id = "action-old-prompt",
+            status = ConversationStatus.ACTION,
+            lastModifiedTime = "2026-12-28T09:19:00Z",
+            lastUserInputTime = "2026-12-28T08:40:00Z",
+            workspaceName = "ActionProject",
+            projectId = "proj-act"
+        )
+        val runningOldPrompt = conv(
+            id = "running-old-prompt",
+            status = ConversationStatus.RUNNING,
+            lastModifiedTime = "2026-12-28T09:21:00Z",
+            lastUserInputTime = "2026-12-28T08:50:00Z",
+            workspaceName = "RunProject",
+            projectId = "proj-run"
+        )
+        val pinnedOld = conv(
+            id = "pinned-old",
+            isPinned = true,
+            lastModifiedTime = "2026-12-20T00:00:00Z",
+            lastUserInputTime = "2026-12-20T00:00:00Z",
+            workspaceName = "PinnedProject",
+            projectId = "proj-pin"
+        )
+
+        val sorted = ConversationListViewModel.sortConversationsWithBranches(
+            items = listOf(bgUpdated, freshPrompt, fallbackNoPrompt, actionOldPrompt, runningOldPrompt, pinnedOld),
+            sortOrder = PreferencesManager.SORT_ORDER_LAST_PROMPT
+        )
+
+        assertEquals(
+            listOf("pinned-old", "action-old-prompt", "running-old-prompt", "fresh-prompt", "fallback-no-prompt", "bg-updated"),
+            sorted.map { it.id }
+        )
+
+        // Project sections ordered by recent prompt activity place FreshProject ahead of BgProject.
+        val sections = WorkbenchGroupingEngine.buildWorkspaceSections(
+            items = listOf(bgUpdated, freshPrompt),
+            sortOrder = PreferencesManager.SORT_ORDER_LAST_PROMPT,
+            pinnedFolderIds = emptySet(),
+            customFolderOrder = emptyList(),
+            collapsedFolderIds = emptySet(),
+            expandedOverflowFolderKeys = emptySet(),
+            manualConversationRanks = emptyMap(),
+            sortProjectFoldersByRecentActivity = true
+        )
+        assertEquals(listOf("FreshProject", "BgProject"), sections.map { it.displayName })
     }
 }

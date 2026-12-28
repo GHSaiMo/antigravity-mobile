@@ -160,10 +160,17 @@ extension APIClient {
         baseURL: URL
     ) async throws -> ArchivedConversationsPage {
         var components = URLComponents(url: baseURL.appendingPathComponent("gateway/conversations/archived"), resolvingAgainstBaseURL: true)
+        let sortParam: String = {
+            switch sortOrder {
+            case .creationTime: return "created"
+            case .lastPrompt: return "last_prompt"
+            case .recentActivity: return "activity"
+            }
+        }()
         var queryItems = [
             URLQueryItem(name: "limit", value: "\(max(1, min(limit, 200)))"),
             URLQueryItem(name: "offset", value: "\(max(0, offset))"),
-            URLQueryItem(name: "sort", value: sortOrder == .creationTime ? "created" : "activity"),
+            URLQueryItem(name: "sort", value: sortParam),
         ]
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedQuery.isEmpty {

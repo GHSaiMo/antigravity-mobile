@@ -143,7 +143,7 @@ function applyGatewayOrderSnapshot(d, skipKeys = null) {
     changed = true;
   }
   if (!skip("orderMode") && typeof d.orderMode === "string") {
-    const remoteOrder = d.orderMode === "creation" ? "created" : "recent";
+    const remoteOrder = normalizeConversationSortOrder(d.orderMode);
     if (getConversationSortOrder() !== remoteOrder) {
       setConversationSortOrder(remoteOrder, true);
       return true;
@@ -604,7 +604,8 @@ async function loadArchivedConversationsPage(reset = false, queryOverride = null
     renderConversationList(currentTrajectories || {}, { forceReorder: true });
   }
   try {
-    const sortParam = getConversationSortOrder() === "created" ? "created" : "activity";
+    const curSort = getConversationSortOrder();
+    const sortParam = curSort === "created" ? "created" : (curSort === "last_prompt" ? "last_prompt" : "activity");
     const params = new URLSearchParams({
       limit: "50",
       offset: String(offset),
