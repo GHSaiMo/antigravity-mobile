@@ -374,7 +374,9 @@ public struct PermissionSlidePickerOverlay: View {
                                 lineWidth: isHovered ? 1.25 : 1
                             )
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .buttonStyle(.plain)
                 .overlay(alignment: .top) {
                     if option.isGroupStart {
@@ -383,6 +385,7 @@ public struct PermissionSlidePickerOverlay: View {
                             .frame(height: 0.75)
                             .padding(.horizontal, 6)
                             .offset(y: -(PermissionSlidePickerState.Layout.rowSpacing / 2))
+                            .allowsHitTesting(false)
                     }
                 }
             }
@@ -394,6 +397,9 @@ public struct PermissionSlidePickerOverlay: View {
                 Rectangle().fill(.ultraThinMaterial)
                 Color(uiColor: .systemBackground).opacity(0.80)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .onTapGesture {}
+            .accessibilityHidden(true)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(

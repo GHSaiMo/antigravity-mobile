@@ -688,7 +688,9 @@ public struct ModelSlidePickerOverlay: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(rowBorderColor(color: rowColor, isHovered: isHovered, isCurrentActive: isCurrentActive), lineWidth: isHovered ? 1.25 : 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .buttonStyle(.plain)
                 .overlay(alignment: .top) {
                     if row.isGroupStart {
@@ -697,6 +699,7 @@ public struct ModelSlidePickerOverlay: View {
                             .frame(height: 0.75)
                             .padding(.horizontal, 6)
                             .offset(y: -(state.leftRowSpacing / 2))
+                            .allowsHitTesting(false)
                     }
                 }
             }
@@ -713,7 +716,12 @@ public struct ModelSlidePickerOverlay: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .background(cardSurface(tint: nil))
+        .background(
+            cardSurface(tint: nil)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onTapGesture {}
+                .accessibilityHidden(true)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -759,7 +767,9 @@ public struct ModelSlidePickerOverlay: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(rowBorderColor(color: rowColor, isHovered: isHovered, isCurrentActive: isCurrentActive), lineWidth: isHovered ? 1.25 : 1)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .buttonStyle(.plain)
             }
         }
@@ -776,7 +786,12 @@ public struct ModelSlidePickerOverlay: View {
                     .frame(width: size.width)
             }
         }
-        .background(cardSurface(tint: rowColor))
+        .background(
+            cardSurface(tint: rowColor)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onTapGesture {}
+                .accessibilityHidden(true)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
