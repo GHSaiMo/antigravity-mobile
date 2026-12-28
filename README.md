@@ -7,7 +7,7 @@
 
 **Keep working with Antigravity when you step away from your desk.**
 
-Multigravity is an independent, MIT-licensed native companion for Google Antigravity across iOS (App Store), iPadOS, Apple Watch, Android (Google Play & APK), and Web — a local-first alternative to the official web Remote Control. Review changes on your phone, approve commands from the Lock Screen or Apple Watch, and check your five-hour and weekly quotas in a widget.
+Multigravity is an independent, MIT-licensed native companion for Google Antigravity across iOS (App Store), iPadOS, Apple Watch, Android (Google Play & APK), and Web — a local-first alternative to the official web Remote Control. Review changes on your phone, approve commands from the Lock Screen or Apple Watch, and track your 5-hour and weekly limit quotas with native iOS & Android Home Screen and Lock Screen widgets.
 
 **iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
@@ -112,6 +112,14 @@ Purpose-built for **iPhone Duo** and iOS 27.1+: the compact cover display embrac
 - **Cross-Device Cursor & Physical Peripherals**: Follow-Me cursor engine intelligently arbitrates active sessions between desktop and mobile. Hardware integration via `integrations/yoooclaw/` enables wearable push-to-talk buttons to inject voice directly into the active session.
 
 </details>
+
+## 📊 iOS & Android Quota Tracker Widgets (5-Hour & Weekly Limit)
+
+Multigravity includes native **Home Screen and Lock Screen quota tracker widgets** for both **iOS** (`WidgetKit`: Inline, Circular, Rectangular, Small–ExtraLarge, StandBy, iPad, CarPlay, and Apple Watch complications) and **Android** (Jetpack Compose Home Screen widgets):
+
+- **Live 5-hour rolling & weekly limit pools:** Monitor remaining percentages for Gemini and Claude pools side-by-side with ticking reset countdowns and burn-rate pacing needles before hitting a limit.
+- **Proactive mobile alerts:** Receive localized push alerts for low quota (default `≤20%` warning / `≤5%` critical with 60-minute depletion ETA), official **Early Bonus Resets**, **Banked Quota Reset** cards, and 5-minute Prompt Cache hit drops.
+- **Local-first trust model:** In default usage (chat, approvals, and 5-hour/weekly quota tracker widgets), the `mgy` gateway talks directly to the Antigravity instance already signed in on your own host over LAN, Tailscale, IPv6, or end-to-end encrypted relay (`mgy-e2ee-v1`)—requiring no Google sign-in on your phone and no third-party cloud credential proxy. Optional multi-account switching is opt-in, off by default for auto-switching, and stays strictly on your own machine. [Quota Tracker Widgets Guide](https://multigravity.app/quota-widget.html) · [Security](SECURITY.md)
 
 ## ❓ FAQ
 

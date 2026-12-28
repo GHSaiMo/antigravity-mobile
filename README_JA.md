@@ -7,9 +7,9 @@
 
 **席を離れても、スマホから Antigravity の作業を続けられます。**
 
-Multigravity は Google Antigravity 向けに独自に開発した MIT ライセンスのオープンソースアプリです。スマホで差分を確認し、ロック画面や Apple Watch からコマンドを承認。ウィジェットで 5 時間枠と週間枠の残量も確認できます。
+Multigravity は Google Antigravity 向けに独自に開発した MIT ライセンスのオープンソースアプリです。スマホで差分を確認し、ロック画面や Apple Watch からコマンドを承認。iOS・Android のホーム画面／ロック画面ウィジェットで 5 時間枠と週間クォータ残量もリアルタイムに追跡できます。
 
-**iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
+**iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
 [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / 正式版 v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/ja.html)
 
@@ -112,6 +112,13 @@ https://github.com/user-attachments/assets/6b28a2e4-6e12-4282-a2e7-f5a1bb96b1e0
 - **クロスデバイスカーソルと物理ハードウェア連携**：Follow-Me カーソルエンジンがデスクトップとモバイル間のアクティブセッションを自動調停。`integrations/yoooclaw/` 経由でウェアラブルデバイスの物理ボタンから音声をアクティブセッションへ直接送信できます。
 
 </details>
+
+## 📊 iOS / Android クォータ残量ウィジェット（5 時間枠・週間枠）
+
+Multigravity は **iOS**（WidgetKit：ホーム画面・ロック画面・スタンバイ・iPad・CarPlay・Apple Watch コンプリケーション）と **Android**（ホーム画面ウィジェット）の両方で、**5 時間枠と週間枠のクォータ残量・リセットカウントダウン**をリアルタイムに表示します。
+
+- **5 時間枠・週間枠と消費ペースをひと目で確認：** Gemini・Claude 各枠の残量%、リセットまでのカウントダウン、消費ペース針をアプリを開かずに確認でき、残量低下アラート（既定 20% 警告・5% 危険、60 分消費ペース ETA 付き）や早期ボーナスリセット通知も日本語で受信できます。
+- **ローカル直結の動作モデル（外部への認証情報送信なし）：** 通常の利用（チャット・クォータ残量ウィジェット・ロック画面承認）では、自分の PC 上でログイン済みの Antigravity へローカル（LAN / Tailscale / IPv6 / E2EE 中継 `mgy-e2ee-v1`）から直接接続するだけで動作し、スマホでの Google ログインや外部サーバーへのトークン送信・リバースプロキシは一切行いません。任意のアカウント切替機能のみ、利用者が明示的に使った場合にかぎり自分のホスト内で完結動作します。[クォータ残量ウィジェット・承認ガイド](https://multigravity.app/ja-quota-widget.html) · [セキュリティ](https://multigravity.app/ja-security.html) · [SECURITY.md](SECURITY.md)
 
 ## ❓ よくある質問（FAQ）
 
