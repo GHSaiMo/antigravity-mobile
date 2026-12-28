@@ -4,6 +4,18 @@ import AVFoundation
 import CryptoKit
 import ImageIO
 
+struct ComposerHardwareKeyEvent {
+    let key: ChatComposerHardwareKey
+    let isRepeat: Bool
+    let hasControl: Bool
+    let hasCommand: Bool
+    let hasOption: Bool
+    let hasShift: Bool
+    let isMarkedTextActive: Bool
+    let now: TimeInterval
+    let lastMarkedTextEndTime: TimeInterval
+}
+
 final class DraftAwareUITextView: UITextView {
     private let backingTextStorage: NSTextStorage
     var pendingInitialBottomScroll: Bool = false
@@ -18,6 +30,130 @@ final class DraftAwareUITextView: UITextView {
     var onVisualLineThresholdChanged: ((Bool) -> Void)? = nil
     private var lastReportedMeetsLineThreshold: Bool = false
     var onPasteImages: (([UIImage]) -> Void)? = nil
+    var isPickerKeyboardNavActive: (() -> Bool)? = nil
+    var onHardwareKeyEvent: ((ComposerHardwareKeyEvent) -> Bool)? = nil
+    var lastMarkedTextEndTime: TimeInterval = 0
+    private var lastHandledTabCommandTime: TimeInterval = 0
+    private var activePressedKeyCodes: Set<UIKeyboardHIDUsage> = []
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands = super.keyCommands ?? []
+        if isFirstResponder, markedTextRange == nil, isPickerKeyboardNavActive?() == true {
+            let tabCommand = UIKeyCommand(
+                input: "\t",
+                modifierFlags: [],
+                action: #selector(handlePickerTabKeyCommand)
+            )
+            tabCommand.wantsPriorityOverSystemBehavior = true
+            commands.insert(tabCommand, at: 0)
+        }
+        return commands
+    }
+
+    @objc private func handlePickerTabKeyCommand() {
+        let now = CACurrentMediaTime()
+        let event = ComposerHardwareKeyEvent(
+            key: .tab,
+            isRepeat: false,
+            hasControl: false,
+            hasCommand: false,
+            hasOption: false,
+            hasShift: false,
+            isMarkedTextActive: markedTextRange != nil,
+            now: now,
+            lastMarkedTextEndTime: lastMarkedTextEndTime
+        )
+        if onHardwareKeyEvent?(event) == true {
+            lastHandledTabCommandTime = now
+        }
+    }
+
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        activePressedKeyCodes.removeAll()
+        return super.resignFirstResponder()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard let handler = onHardwareKeyEvent else {
+            super.pressesBegan(presses, with: event)
+            return
+        }
+        let now = CACurrentMediaTime()
+        let marked = markedTextRange != nil
+        var remaining = Set<UIPress>()
+        for press in presses {
+            guard let key = press.key else {
+                remaining.insert(press)
+                continue
+            }
+            let mappedKey = Self.mapHardwareKey(key.keyCode)
+            let isRepeat = activePressedKeyCodes.contains(key.keyCode)
+            activePressedKeyCodes.insert(key.keyCode)
+
+            if mappedKey == .tab, (now - lastHandledTabCommandTime) < 0.05 {
+                // Already handled by priority Tab UIKeyCommand in the same keystroke
+                continue
+            }
+            guard mappedKey != .other else {
+                remaining.insert(press)
+                continue
+            }
+            let flags = key.modifierFlags
+            let hwEvent = ComposerHardwareKeyEvent(
+                key: mappedKey,
+                isRepeat: isRepeat,
+                hasControl: flags.contains(.control),
+                hasCommand: flags.contains(.command),
+                hasOption: flags.contains(.alternate),
+                hasShift: flags.contains(.shift),
+                isMarkedTextActive: marked,
+                now: now,
+                lastMarkedTextEndTime: lastMarkedTextEndTime
+            )
+            if !handler(hwEvent) {
+                remaining.insert(press)
+            }
+        }
+        if !remaining.isEmpty {
+            super.pressesBegan(remaining, with: event)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses {
+            if let code = press.key?.keyCode {
+                activePressedKeyCodes.remove(code)
+            }
+        }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses {
+            if let code = press.key?.keyCode {
+                activePressedKeyCodes.remove(code)
+            }
+        }
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private static func mapHardwareKey(_ code: UIKeyboardHIDUsage) -> ChatComposerHardwareKey {
+        switch code {
+        case .keyboardReturnOrEnter, .keypadEnter:
+            return .returnKey
+        case .keyboardTab:
+            return .tab
+        case .keyboardUpArrow:
+            return .upArrow
+        case .keyboardDownArrow:
+            return .downArrow
+        case .keyboardEscape:
+            return .escape
+        default:
+            return .other
+        }
+    }
 
     func markTextLayoutDirty() {
         isTextLayoutDirty = true
@@ -347,6 +483,8 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
     var onVisualLineThresholdChanged: ((Bool) -> Void)? = nil
     var onDidBecomeFirstResponder: (() -> Void)? = nil
     var onPasteImages: (([UIImage]) -> Void)? = nil
+    var isPickerKeyboardNavActive: (() -> Bool)? = nil
+    var onHardwareKeyEvent: ((ComposerHardwareKeyEvent) -> Bool)? = nil
 
     private static let placeholderRegex = try? NSRegularExpression(pattern: "\\[[^\\[\\]\\n]+\\]")
 
@@ -380,6 +518,8 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
         textView.visualLineThresholdForCallback = visualLineThreshold
         textView.onVisualLineThresholdChanged = onVisualLineThresholdChanged
         textView.onPasteImages = onPasteImages
+        textView.isPickerKeyboardNavActive = isPickerKeyboardNavActive
+        textView.onHardwareKeyEvent = onHardwareKeyEvent
         textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         textView.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -434,6 +574,8 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
         uiView.visualLineThresholdForCallback = visualLineThreshold
         uiView.onVisualLineThresholdChanged = onVisualLineThresholdChanged
         uiView.onPasteImages = onPasteImages
+        uiView.isPickerKeyboardNavActive = isPickerKeyboardNavActive
+        uiView.onHardwareKeyEvent = onHardwareKeyEvent
         if !uiView.isScrollEnabled {
             uiView.isScrollEnabled = true
         }
@@ -621,9 +763,17 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
         var lastExpandedState: Bool = false
         var lastIsActiveHost: Bool = true
         var hasObservedUserTyping: Bool = false
+        var wasMarkedTextActive: Bool = false
 
         init(parent: BracketPlaceholderUITextView) {
             self.parent = parent
+        }
+
+        private func recordMarkedTextTransition(on textView: UITextView, isMarked: Bool) {
+            if wasMarkedTextActive && !isMarked, let draftView = textView as? DraftAwareUITextView {
+                draftView.lastMarkedTextEndTime = CACurrentMediaTime()
+            }
+            wasMarkedTextActive = isMarked
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -638,6 +788,7 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
             }
             let newText = textView.text ?? ""
             let marked = textView.markedTextRange != nil
+            recordMarkedTextTransition(on: textView, isMarked: marked)
             let sel = textView.selectedRange
             if parent.isMarkedTextActive != marked {
                 parent.isMarkedTextActive = marked
@@ -661,6 +812,7 @@ struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             let marked = textView.markedTextRange != nil
+            recordMarkedTextTransition(on: textView, isMarked: marked)
             let sel = textView.selectedRange
             DispatchQueue.main.async {
                 guard self.parent.isActiveHost else { return }

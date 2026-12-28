@@ -51,6 +51,11 @@
   border-bottom: none;
 }
 
+.slash-item:hover,
+.slash-item.is-highlighted {
+  background: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+}
+
 .slash-item:active {
   background: var(--ios-fill);
 }

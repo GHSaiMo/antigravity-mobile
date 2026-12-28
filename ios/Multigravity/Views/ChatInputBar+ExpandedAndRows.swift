@@ -4,6 +4,209 @@ import AVFoundation
 import CryptoKit
 import ImageIO
 
+@MainActor
+enum ChatComposerHardwareKeyHandler {
+    private static let sendDebounceWindowSeconds: TimeInterval = 0.05
+
+    static func triggerSendIfNotDebounced(
+        viewModel: ChatViewModel,
+        now: TimeInterval = CACurrentMediaTime(),
+        action: () -> Void
+    ) {
+        if (now - viewModel.lastHardwareSendTriggerTime) < sendDebounceWindowSeconds {
+            return
+        }
+        viewModel.lastHardwareSendTriggerTime = now
+        action()
+    }
+
+    static func activeSlashMatch(
+        viewModel: ChatViewModel,
+        isSlashPickerDismissed: Bool
+    ) -> (match: SlashCommandFilter.SlashQueryMatch, cursorUTF16: Int)? {
+        guard GatewayCompatStore.shared.isAvailable(GatewayFeature.slash),
+              !viewModel.showMentionPicker,
+              !isSlashPickerDismissed,
+              !viewModel.isInputMarkedTextActive,
+              viewModel.inputSelectionUTF16.length == 0 else {
+            return nil
+        }
+        let len = (viewModel.inputText as NSString).length
+        let loc = viewModel.inputSelectionUTF16.location
+        let cursor = (loc >= 0 && loc <= len) ? loc : len
+        guard let match = SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: cursor) else {
+            return nil
+        }
+        return (match, cursor)
+    }
+
+    static func isPickerActive(
+        viewModel: ChatViewModel,
+        isSlashPickerDismissed: Bool
+    ) -> Bool {
+        if viewModel.showMentionPicker {
+            return true
+        }
+        return activeSlashMatch(viewModel: viewModel, isSlashPickerDismissed: isSlashPickerDismissed) != nil
+    }
+
+    private static func isBtwDraft(_ viewModel: ChatViewModel) -> Bool {
+        let slashes = viewModel.selectedSlashCommands
+        if slashes.count == 1 && slashes[0].name.lowercased() == "btw" {
+            return true
+        }
+        if slashes.isEmpty {
+            let trimmed = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if SlashCommandFilter.parseTypedBtw(trimmed) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func handle(
+        event: ComposerHardwareKeyEvent,
+        viewModel: ChatViewModel,
+        isSlashPickerDismissed: Binding<Bool>,
+        onSelectWorkflow: (() -> Void)?,
+        onSend: () -> Void,
+        onAlternateSend: (() -> Void)?
+    ) -> Bool {
+        let isMentionOpen = viewModel.showMentionPicker
+        let activeSlash = activeSlashMatch(
+            viewModel: viewModel,
+            isSlashPickerDismissed: isSlashPickerDismissed.wrappedValue
+        )
+        let filteredSlash: [SlashCommandOption] = activeSlash.map {
+            SlashCommandFilter.filter(viewModel.slashCommands, query: $0.match.query)
+        } ?? []
+        let isSlashOpen = !isMentionOpen && activeSlash != nil
+        let isPickerOpen = isMentionOpen || isSlashOpen
+        let pickerItemCount = isMentionOpen ? viewModel.mentionCandidates.count : filteredSlash.count
+        let isPickerLoading = isMentionOpen ? viewModel.isLoadingMentions : viewModel.isLoadingSlashCommands
+
+        let hasSendableDraft = !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !viewModel.selectedImageData.isEmpty
+            || !viewModel.selectedFiles.isEmpty
+            || !viewModel.selectedSlashCommands.isEmpty
+            || !viewModel.selectedContextItems.isEmpty
+        let isSendDisabled = viewModel.isSending
+            || viewModel.selectedFiles.contains(where: { !$0.isUploaded })
+            || !hasSendableDraft
+        let canAlternateSend = !isSendDisabled
+            && onAlternateSend != nil
+            && !viewModel.cascadeId.isEmpty
+            && !viewModel.isDraftConversation
+            && (viewModel.isActivelyRunning || !viewModel.queuedMessages.isEmpty)
+            && !isBtwDraft(viewModel)
+
+        guard let action = ChatKeyboardShortcutPolicy.resolveComposerKey(
+            key: event.key,
+            isRepeat: event.isRepeat,
+            hasControl: event.hasControl,
+            hasCommand: event.hasCommand,
+            hasOption: event.hasOption,
+            hasShift: event.hasShift,
+            isMarkedTextActive: event.isMarkedTextActive,
+            now: event.now,
+            lastMarkedTextEndTime: event.lastMarkedTextEndTime,
+            isPickerOpen: isPickerOpen,
+            pickerItemCount: pickerItemCount,
+            isPickerLoading: isPickerLoading,
+            canAlternateSend: canAlternateSend,
+            hasSendableDraft: !isSendDisabled
+        ) else {
+            return false
+        }
+
+        switch action {
+        case .consumeNoop:
+            return true
+        case .sendDefault:
+            triggerSendIfNotDebounced(viewModel: viewModel, now: event.now) {
+                onSend()
+            }
+            return true
+        case .sendAlternate:
+            triggerSendIfNotDebounced(viewModel: viewModel, now: event.now) {
+                if let onAlternateSend {
+                    onAlternateSend()
+                } else {
+                    onSend()
+                }
+            }
+            return true
+        case .pickerMovePrev:
+            if isMentionOpen {
+                viewModel.mentionHighlightedIndex = PickerKeyboardNavigator.movePrevious(
+                    current: viewModel.mentionHighlightedIndex,
+                    itemCount: viewModel.mentionCandidates.count
+                )
+            } else {
+                viewModel.slashHighlightedIndex = PickerKeyboardNavigator.movePrevious(
+                    current: viewModel.slashHighlightedIndex,
+                    itemCount: filteredSlash.count
+                )
+            }
+            return true
+        case .pickerMoveNext:
+            if isMentionOpen {
+                viewModel.mentionHighlightedIndex = PickerKeyboardNavigator.moveNext(
+                    current: viewModel.mentionHighlightedIndex,
+                    itemCount: viewModel.mentionCandidates.count
+                )
+            } else {
+                viewModel.slashHighlightedIndex = PickerKeyboardNavigator.moveNext(
+                    current: viewModel.slashHighlightedIndex,
+                    itemCount: filteredSlash.count
+                )
+            }
+            return true
+        case .pickerConfirm:
+            if isMentionOpen {
+                guard let idx = PickerKeyboardNavigator.resolvedConfirmIndex(
+                    current: viewModel.mentionHighlightedIndex,
+                    itemCount: viewModel.mentionCandidates.count
+                ) else {
+                    return false
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                viewModel.selectMentionItem(viewModel.mentionCandidates[idx])
+                return true
+            } else {
+                guard let activeSlash,
+                      let idx = PickerKeyboardNavigator.resolvedConfirmIndex(
+                          current: viewModel.slashHighlightedIndex,
+                          itemCount: filteredSlash.count
+                      ) else {
+                    return false
+                }
+                let cmd = filteredSlash[idx]
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                isSlashPickerDismissed.wrappedValue = false
+                viewModel.slashHighlightedIndex = nil
+                if cmd.name.lowercased() == "workflow" {
+                    viewModel.stripTrailingSlashQuery(cursorUTF16Offset: activeSlash.cursorUTF16)
+                    onSelectWorkflow?()
+                } else {
+                    viewModel.selectSlashCommand(cmd, cursorUTF16Offset: activeSlash.cursorUTF16)
+                }
+                return true
+            }
+        case .pickerDismiss:
+            if isMentionOpen {
+                viewModel.closeMentionPicker(userDismissed: true)
+            } else {
+                viewModel.slashHighlightedIndex = nil
+                withAnimation(.easeOut(duration: 0.18)) {
+                    isSlashPickerDismissed.wrappedValue = true
+                }
+            }
+            return true
+        }
+    }
+}
+
 struct ChatFloatingSlashPopupHost: View {
     @Bindable var viewModel: ChatViewModel
     var expandedComposerState: ChatExpandedComposerState? = nil
@@ -28,15 +231,18 @@ struct ChatFloatingSlashPopupHost: View {
            !isSlashPickerDismissed,
            let cursor = activeCursorOffset,
            let slashMatch = SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: cursor) {
+            let filteredCommands = SlashCommandFilter.filter(viewModel.slashCommands, query: slashMatch.query)
             let maxTotal = currentViewportHeight > 0 ? min(max(currentViewportHeight - 12, 120), 360) : 300
             let maxList = max(maxTotal - 46, 74)
             SlashCommandPickerView(
-                commands: SlashCommandFilter.filter(viewModel.slashCommands, query: slashMatch.query),
+                commands: filteredCommands,
                 selectedNames: Set(viewModel.selectedSlashCommands.map(\.name)),
                 isLoading: viewModel.isLoadingSlashCommands,
+                highlightedIndex: viewModel.slashHighlightedIndex,
                 maxListHeight: maxList,
                 onSelect: { cmd in
                     isSlashPickerDismissed = false
+                    viewModel.slashHighlightedIndex = nil
                     if cmd.name.lowercased() == "workflow" {
                         viewModel.stripTrailingSlashQuery(cursorUTF16Offset: cursor)
                         onSelectWorkflow?()
@@ -46,6 +252,7 @@ struct ChatFloatingSlashPopupHost: View {
                 },
                 onDismiss: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    viewModel.slashHighlightedIndex = nil
                     withAnimation(.easeOut(duration: 0.18)) {
                         isSlashPickerDismissed = true
                     }
@@ -60,7 +267,29 @@ struct ChatFloatingSlashPopupHost: View {
                     removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))
                 )
             )
-            .onAppear { viewModel.ensureSlashCommands() }
+            .onAppear {
+                viewModel.slashHighlightedIndex = nil
+                viewModel.ensureSlashCommands()
+            }
+            .onChange(of: slashMatch.query) { _, _ in
+                if viewModel.slashHighlightedIndex != nil {
+                    viewModel.slashHighlightedIndex = nil
+                }
+            }
+            .onChange(of: filteredCommands.count) { _, newCount in
+                let clamped = PickerKeyboardNavigator.clampAfterListChange(
+                    current: viewModel.slashHighlightedIndex,
+                    itemCount: newCount
+                )
+                if viewModel.slashHighlightedIndex != clamped {
+                    viewModel.slashHighlightedIndex = clamped
+                }
+            }
+            .onDisappear {
+                if viewModel.slashHighlightedIndex != nil {
+                    viewModel.slashHighlightedIndex = nil
+                }
+            }
         }
     }
 }
@@ -72,6 +301,7 @@ struct ChatComposerActionButton: View {
     let compact: Bool
     let hasSendableDraft: Bool
     let isSendDisabled: Bool
+    var isKeyboardShortcutActive: Bool = true
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
     let onCancel: () -> Void
@@ -158,8 +388,24 @@ struct ChatComposerActionButton: View {
                 isDisabled: isSendDisabled,
                 canAlternateSend: canAlternateSend,
                 alternateTargetsImmediate: alternateTargetsImmediate,
+                isKeyboardShortcutActive: isKeyboardShortcutActive,
+                isMarkedTextActive: viewModel.isInputMarkedTextActive,
                 onSend: onSend,
-                onAlternateSend: onAlternateSend
+                onAlternateSend: onAlternateSend,
+                onKeyboardSend: {
+                    ChatComposerHardwareKeyHandler.triggerSendIfNotDebounced(viewModel: viewModel) {
+                        onSend()
+                    }
+                },
+                onKeyboardAlternateSend: {
+                    ChatComposerHardwareKeyHandler.triggerSendIfNotDebounced(viewModel: viewModel) {
+                        if canAlternateSend, let onAlternateSend {
+                            onAlternateSend()
+                        } else {
+                            onSend()
+                        }
+                    }
+                }
             )
             .transition(.scale.combined(with: .opacity))
         } else if viewModel.isSending || (viewModel.isActivelyRunning && viewModel.isPostSendStopGuarded) {
@@ -236,8 +482,12 @@ struct SendHoldActionButton: View {
     let isDisabled: Bool
     let canAlternateSend: Bool
     let alternateTargetsImmediate: Bool
+    var isKeyboardShortcutActive: Bool = true
+    var isMarkedTextActive: Bool = false
     let onSend: () -> Void
     let onAlternateSend: (() -> Void)?
+    var onKeyboardSend: (() -> Void)? = nil
+    var onKeyboardAlternateSend: (() -> Void)? = nil
 
     @State private var isPressing = false
     @State private var isCharging = false
@@ -323,25 +573,49 @@ struct SendHoldActionButton: View {
         .contentShape(Circle())
         .background {
             // Preserve iPad / hardware keyboard shortcuts without adding visible chrome
-            Group {
-                Button(action: {
-                    guard !isDisabled else { return }
-                    onSend()
-                }) { EmptyView() }
-                .keyboardShortcut(.return, modifiers: .command)
-
-                if canAlternateSend, let onAlternateSend {
+            if isKeyboardShortcutActive {
+                Group {
                     Button(action: {
-                        guard !isDisabled else { return }
-                        onAlternateSend()
+                        guard !isDisabled, !isMarkedTextActive else { return }
+                        (onKeyboardSend ?? onSend)()
+                    }) { EmptyView() }
+                    .keyboardShortcut(.return, modifiers: .command)
+
+                    Button(action: {
+                        guard !isDisabled, !isMarkedTextActive else { return }
+                        (onKeyboardSend ?? onSend)()
                     }) { EmptyView() }
                     .keyboardShortcut(.return, modifiers: .control)
+
+                    Button(action: {
+                        guard !isDisabled, !isMarkedTextActive else { return }
+                        if let onKeyboardAlternateSend {
+                            onKeyboardAlternateSend()
+                        } else if canAlternateSend, let onAlternateSend {
+                            onAlternateSend()
+                        } else {
+                            onSend()
+                        }
+                    }) { EmptyView() }
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+
+                    Button(action: {
+                        guard !isDisabled, !isMarkedTextActive else { return }
+                        if let onKeyboardAlternateSend {
+                            onKeyboardAlternateSend()
+                        } else if canAlternateSend, let onAlternateSend {
+                            onAlternateSend()
+                        } else {
+                            onSend()
+                        }
+                    }) { EmptyView() }
+                    .keyboardShortcut(.return, modifiers: [.control, .shift])
                 }
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
         .highPriorityGesture(
             DragGesture(minimumDistance: 0)
@@ -580,6 +854,7 @@ struct ChatComposerBottomTrailingCluster: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var expandedComposerState: ChatExpandedComposerState? = nil
     let isInputFocused: Bool
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
@@ -628,6 +903,7 @@ struct ChatComposerBottomTrailingCluster: View {
                 compact: true,
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
+                isKeyboardShortcutActive: !(expandedComposerState?.isExpanded ?? false),
                 onSend: onSend,
                 onAlternateSend: onAlternateSend,
                 onCancel: onCancel,
@@ -725,6 +1001,7 @@ struct ChatClassicInputTextAndSendRow: View {
     @Binding var isSlashPickerDismissed: Bool
     let bottomPadding: CGFloat
     let onExpandComposer: () -> Void
+    var onSelectWorkflow: (() -> Void)? = nil
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
@@ -898,7 +1175,35 @@ struct ChatClassicInputTextAndSendRow: View {
                                 hasAtLeastThreeVisualLines = meets
                             }
                         },
-                        onPasteImages: onPasteImages
+                        onPasteImages: onPasteImages,
+                        isPickerKeyboardNavActive: {
+                            !expandedComposerState.isExpandedHostActive
+                                && ChatComposerHardwareKeyHandler.isPickerActive(
+                                    viewModel: viewModel,
+                                    isSlashPickerDismissed: isSlashPickerDismissed
+                                )
+                        },
+                        onHardwareKeyEvent: { event in
+                            guard !expandedComposerState.isExpandedHostActive else { return false }
+                            return ChatComposerHardwareKeyHandler.handle(
+                                event: event,
+                                viewModel: viewModel,
+                                isSlashPickerDismissed: $isSlashPickerDismissed,
+                                onSelectWorkflow: onSelectWorkflow,
+                                onSend: {
+                                    stayInTextEditor = false
+                                    suppressDraftTextBox = false
+                                    onSend()
+                                },
+                                onAlternateSend: onAlternateSend.map { alt in
+                                    {
+                                        stayInTextEditor = false
+                                        suppressDraftTextBox = false
+                                        alt()
+                                    }
+                                }
+                            )
+                        }
                     )
                     .frame(maxWidth: .infinity)
                     .overlay {
@@ -1002,6 +1307,7 @@ struct ChatClassicInputTextAndSendRow: View {
                 compact: false,
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
+                isKeyboardShortcutActive: !expandedComposerState.isExpanded,
                 onSend: {
                     stayInTextEditor = false
                     suppressDraftTextBox = false
@@ -1066,8 +1372,10 @@ struct ChatFloatingInputTextRow: View {
     @Binding var isSlashPickerDismissed: Bool
     var hasTopAttachments: Bool = false
     let onExpandComposer: () -> Void
+    var onSelectWorkflow: (() -> Void)? = nil
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
+    var onAlternateSend: (() -> Void)? = nil
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
 
     @State private var isHoldingInputBoxLocal = false
@@ -1196,7 +1504,35 @@ struct ChatFloatingInputTextRow: View {
                             bottom: 8,
                             right: shouldShowInlineExpandButton ? 42 : 14
                         ),
-                        onPasteImages: onPasteImages
+                        onPasteImages: onPasteImages,
+                        isPickerKeyboardNavActive: {
+                            !expandedComposerState.isExpandedHostActive
+                                && ChatComposerHardwareKeyHandler.isPickerActive(
+                                    viewModel: viewModel,
+                                    isSlashPickerDismissed: isSlashPickerDismissed
+                                )
+                        },
+                        onHardwareKeyEvent: { event in
+                            guard !expandedComposerState.isExpandedHostActive else { return false }
+                            return ChatComposerHardwareKeyHandler.handle(
+                                event: event,
+                                viewModel: viewModel,
+                                isSlashPickerDismissed: $isSlashPickerDismissed,
+                                onSelectWorkflow: onSelectWorkflow,
+                                onSend: {
+                                    stayInTextEditor = false
+                                    suppressDraftTextBox = false
+                                    onSend()
+                                },
+                                onAlternateSend: onAlternateSend.map { alt in
+                                    {
+                                        stayInTextEditor = false
+                                        suppressDraftTextBox = false
+                                        alt()
+                                    }
+                                }
+                            )
+                        }
                     )
                     .frame(maxWidth: .infinity)
                     .clipped()
@@ -1658,7 +1994,25 @@ struct ChatExpandedComposerOverlay: View {
                         onDidBecomeFirstResponder: {
                             expandedState.claimExpandedHostImmediately()
                         },
-                        onPasteImages: onPasteImages
+                        onPasteImages: onPasteImages,
+                        isPickerKeyboardNavActive: {
+                            expandedState.isExpandedHostActive
+                                && ChatComposerHardwareKeyHandler.isPickerActive(
+                                    viewModel: viewModel,
+                                    isSlashPickerDismissed: isSlashPickerDismissed
+                                )
+                        },
+                        onHardwareKeyEvent: { event in
+                            guard expandedState.isExpandedHostActive else { return false }
+                            return ChatComposerHardwareKeyHandler.handle(
+                                event: event,
+                                viewModel: viewModel,
+                                isSlashPickerDismissed: $isSlashPickerDismissed,
+                                onSelectWorkflow: onSelectWorkflow,
+                                onSend: onSend,
+                                onAlternateSend: onAlternateSend
+                            )
+                        }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -1741,6 +2095,7 @@ struct ChatExpandedComposerOverlay: View {
                         compact: true,
                         hasSendableDraft: hasSendableDraft,
                         isSendDisabled: isSendDisabled,
+                        isKeyboardShortcutActive: expandedState.isVisualPresented,
                         onSend: onSend,
                         onAlternateSend: onAlternateSend,
                         onCancel: onCancel,

@@ -706,6 +706,7 @@ extension ChatView {
                 isSlashPickerDismissed: $isSlashPickerDismissed,
                 bottomPadding: chatBottomPadding,
                 onExpandComposer: presentExpandedComposer,
+                onSelectWorkflow: { showWorkflowTemplateSheet = true },
                 onPasteImages: { images in handlePickedImages(images) },
                 onSend: handleSend,
                 onAlternateSend: handleAlternateSend,
@@ -867,8 +868,10 @@ extension ChatView {
                     isSlashPickerDismissed: $isSlashPickerDismissed,
                     hasTopAttachments: !viewModel.selectedImageData.isEmpty || !viewModel.selectedFiles.isEmpty || !viewModel.selectedContextItems.isEmpty,
                     onExpandComposer: presentExpandedComposer,
+                    onSelectWorkflow: { showWorkflowTemplateSheet = true },
                     onPasteImages: { images in handlePickedImages(images) },
                     onSend: handleSend,
+                    onAlternateSend: handleAlternateSend,
                     onStartDictation: handleStartDictation
                 )
                 .clipped()
@@ -1068,6 +1071,7 @@ extension ChatView {
                         viewModel: viewModel,
                         voiceCall: voiceCall,
                         dictationManager: dictationManager,
+                        expandedComposerState: expandedComposerState,
                         isInputFocused: isInputFocused,
                         onSend: handleSend,
                         onAlternateSend: handleAlternateSend,

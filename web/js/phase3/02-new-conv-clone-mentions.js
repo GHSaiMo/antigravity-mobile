@@ -742,6 +742,9 @@
     isComposerExpanded: false,
     mentionManual: false,
     mentionDismissedForCurrentAt: false,
+    mentionHighlightedIndex: -1,
+    _mentionLoading: false,
+    _mentionSuppressNavKeyup: false,
     _mentionComposing: false,
     _prevMentionTextLen: 0,
 
@@ -1065,12 +1068,20 @@
           }
         });
         expInput.addEventListener("keydown", (e) => {
+          if (window.MgyComposerShortcuts?.handleComposerKeydown) {
+            window.MgyComposerShortcuts.handleComposerKeydown(e, {
+              inputEl: expInput,
+              isExpanded: true,
+            });
+            return;
+          }
+          if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Escape") {
             e.preventDefault();
             this.closeExpandedComposer();
             return;
           }
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.altKey) {
             e.preventDefault();
             if (e.shiftKey && typeof window.sendMessageAlternate === "function" && window.canAlternateSendMessage?.()) {
               window.sendMessageAlternate();
@@ -1094,11 +1105,29 @@
         });
         inputEl.addEventListener("compositionend", () => {
           this._mentionComposing = false;
+          const now = window.MgyComposerShortcuts?.nowTimestamp
+            ? window.MgyComposerShortcuts.nowTimestamp()
+            : (typeof performance !== "undefined" ? performance.now() : Date.now());
+          inputEl._mgyLastCompositionEndAt = now;
           this.handleMentionCursorCheck(inputEl);
         });
         inputEl.addEventListener("input", () => this.handleMentionCursorCheck(inputEl));
         inputEl.addEventListener("click", () => this.handleMentionCursorCheck(inputEl));
         inputEl.addEventListener("keyup", (e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            if (this._mentionSuppressNavKeyup) {
+              this._mentionSuppressNavKeyup = false;
+              return;
+            }
+            if (this.mentionOpen) {
+              return;
+            }
+          } else if (this._mentionSuppressNavKeyup) {
+            this._mentionSuppressNavKeyup = false;
+          }
+          if (this.mentionOpen && e.key === "Escape") {
+            return;
+          }
           if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
             this.handleMentionCursorCheck(inputEl);
           }
@@ -1133,6 +1162,56 @@
       this.bindExpandedComposer();
     },
 
+    updateMentionHighlightDom() {
+      const picker = document.getElementById("context-mention-picker");
+      if (!picker) return;
+      const buttons = picker.querySelectorAll(".p3-mention-item");
+      let activeEl = null;
+      buttons.forEach((btn, idx) => {
+        const isHit = idx === this.mentionHighlightedIndex;
+        btn.classList.toggle("is-highlighted", isHit);
+        btn.setAttribute("aria-selected", isHit ? "true" : "false");
+        if (isHit) activeEl = btn;
+      });
+      if (activeEl && typeof activeEl.scrollIntoView === "function") {
+        try {
+          activeEl.scrollIntoView({ block: "nearest" });
+        } catch (_) {}
+      }
+    },
+
+    moveMentionHighlight(delta) {
+      const items = Array.isArray(this.mentionItems) ? this.mentionItems : [];
+      if (items.length === 0) {
+        this.mentionHighlightedIndex = -1;
+        return -1;
+      }
+      const shortcuts = window.MgyComposerShortcuts;
+      if (shortcuts) {
+        this.mentionHighlightedIndex = delta < 0
+          ? shortcuts.movePrevious(this.mentionHighlightedIndex, items.length)
+          : shortcuts.moveNext(this.mentionHighlightedIndex, items.length);
+      } else {
+        const cur = this.mentionHighlightedIndex;
+        this.mentionHighlightedIndex = delta < 0
+          ? (cur <= 0 ? items.length - 1 : cur - 1)
+          : (cur < 0 ? 0 : (cur + 1) % items.length);
+      }
+      this.updateMentionHighlightDom();
+      return this.mentionHighlightedIndex;
+    },
+
+    confirmMentionHighlight() {
+      const items = Array.isArray(this.mentionItems) ? this.mentionItems : [];
+      if (items.length === 0) return false;
+      const idx = window.MgyComposerShortcuts
+        ? window.MgyComposerShortcuts.resolvedConfirmIndex(this.mentionHighlightedIndex, items.length)
+        : (this.mentionHighlightedIndex >= 0 && this.mentionHighlightedIndex < items.length ? this.mentionHighlightedIndex : 0);
+      if (idx < 0 || !items[idx]) return false;
+      this.selectMention(items[idx]);
+      return true;
+    },
+
     async openMentionPicker(query, opts = null) {
       const manual = Boolean(opts && opts.manual);
       if (manual) this.mentionManual = true;
@@ -1154,6 +1233,9 @@
         }
       }
       this.mentionOpen = true;
+      this._mentionLoading = true;
+      this.mentionItems = [];
+      this.mentionHighlightedIndex = -1;
       picker.classList.remove("hidden");
       picker.innerHTML = `<div class="p3-mention-head"><span>@ 引用文件 / 目录 / 历史会话</span><button type="button" id="btn-mention-close" class="p3-mini-btn">关闭</button></div><div class="p3-mention-list"><div class="p3-empty">搜索中…</div></div>`;
       document.getElementById("btn-mention-close")?.addEventListener("click", () => this.closeMentionPicker({ userDismissed: true }));
@@ -1168,12 +1250,14 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (reqSeq !== this._mentionReqSeq || !this.mentionOpen) return;
+        this._mentionLoading = false;
         const items = Array.isArray(data.items) ? data.items : [];
         this.mentionItems = items;
+        this.mentionHighlightedIndex = items.length > 0 ? 0 : -1;
         const list = picker.querySelector(".p3-mention-list");
         if (!list) return;
         list.innerHTML = items.map((it, i) => `
-          <button type="button" class="p3-mention-item" data-mention-idx="${i}">
+          <button type="button" class="p3-mention-item${i === this.mentionHighlightedIndex ? " is-highlighted" : ""}" data-mention-idx="${i}" aria-selected="${i === this.mentionHighlightedIndex ? "true" : "false"}">
             <span class="p3-mention-icon">${it.type === "directory" ? "📁" : it.type === "conversation" ? "💬" : "📄"}</span>
             <span class="p3-mention-text">
               <span class="p3-mention-label">${escapeHtml(it.label)}</span>
@@ -1181,6 +1265,9 @@
             </span>
           </button>`).join("") || `<div class="p3-empty">未找到匹配上下文</div>`;
         list.querySelectorAll("[data-mention-idx]").forEach((b) => {
+          b.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+          });
           b.addEventListener("click", () => {
             const item = this.mentionItems[Number(b.getAttribute("data-mention-idx"))];
             if (item) this.selectMention(item);
@@ -1188,6 +1275,9 @@
         });
       } catch (err) {
         if (reqSeq !== this._mentionReqSeq || !this.mentionOpen) return;
+        this._mentionLoading = false;
+        this.mentionItems = [];
+        this.mentionHighlightedIndex = -1;
         const list = picker.querySelector(".p3-mention-list");
         if (list) list.innerHTML = `<div class="p3-empty">${escapeHtml(err?.message ? `加载失败: ${err.message}` : "加载上下文失败，请重试")}</div>`;
       }
@@ -1234,6 +1324,8 @@
       clearTimeout(this._mentionDebounceTimer);
       this.mentionOpen = false;
       this.mentionManual = false;
+      this._mentionLoading = false;
+      this.mentionHighlightedIndex = -1;
       if (opts && opts.userDismissed) {
         this.mentionDismissedForCurrentAt = true;
       }

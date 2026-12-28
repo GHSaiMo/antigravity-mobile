@@ -1031,6 +1031,11 @@ public final class ChatViewModel {
     public var isLoadingMentions: Bool = false
     public var showMentionPicker: Bool = false
     public var mentionQuery: String = ""
+    /// 外接键盘在 `/` 或 `@` 浮层中的当前高亮行（默认 nil 保持纯触屏零视觉噪音，按方向键出现淡靛蓝高亮；直接按 Tab/Return 默认确认索引 0）
+    public var slashHighlightedIndex: Int? = nil
+    public var mentionHighlightedIndex: Int? = nil
+    /// 硬件键盘发送快捷键（`UIKeyCommand` / `pressesBegan`）共享去重时间戳，防双发
+    @ObservationIgnored public var lastHardwareSendTriggerTime: TimeInterval = 0
     /// 通过长按 `+` 手动打开的 @ 引用浮窗，输入光标或文本变化不应意外关闭。
     @ObservationIgnored public var isMentionPickerManual: Bool = false
     /// 用户主动点关闭后，对当前正在编辑的 `@xxx` 片段保持静音，避免继续敲字时反复弹回。

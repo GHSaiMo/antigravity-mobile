@@ -174,8 +174,8 @@
     }
     if (deliveryStrategyHint) {
       const hintKey = isImmediateStrategy
-        ? "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接加入队列，无需修改此设置"
-        : "快捷操作：运行中长按发送键或按 Ctrl/⌘+Enter 可直接立即发送，无需修改此设置";
+        ? "快捷操作：运行中长按发送键或按 Ctrl/⌘+Shift+Enter 可直接加入队列，无需修改此设置"
+        : "快捷操作：运行中长按发送键或按 Ctrl/⌘+Shift+Enter 可直接立即发送，无需修改此设置";
       deliveryStrategyHint.setAttribute("data-i18n", hintKey);
       deliveryStrategyHint.textContent = tr(hintKey);
     }

@@ -1725,6 +1725,7 @@ struct ChatFloatingMentionPopupHost: View {
 }
 
 struct MentionPickerView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: ChatViewModel
     var maxListHeight: CGFloat = 320
 
@@ -1832,37 +1833,46 @@ struct MentionPickerView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: min(200, max(maxListHeight, 72)))
             } else {
-                ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(viewModel.mentionCandidates.enumerated()), id: \.element.id) { index, item in
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                viewModel.selectMentionItem(item)
-                            } label: {
-                                mentionRow(item)
-                            }
-                            .buttonStyle(.plain)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(viewModel.mentionCandidates.enumerated()), id: \.element.id) { index, item in
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    viewModel.selectMentionItem(item)
+                                } label: {
+                                    mentionRow(item, isHighlighted: viewModel.mentionHighlightedIndex == index)
+                                }
+                                .buttonStyle(.plain)
+                                .id(index)
 
-                            if index < viewModel.mentionCandidates.count - 1 {
-                                Divider()
-                                    .padding(.leading, 60)
-                                    .opacity(0.45)
+                                if index < viewModel.mentionCandidates.count - 1 {
+                                    Divider()
+                                        .padding(.leading, 60)
+                                        .opacity(0.45)
+                                }
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height.rounded()
+                        } action: { newHeight in
+                            guard newHeight > 0, abs(contentHeight - newHeight) > 1 else { return }
+                            DispatchQueue.main.async {
+                                if abs(contentHeight - newHeight) > 1 {
+                                    contentHeight = newHeight
+                                }
                             }
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height.rounded()
-                    } action: { newHeight in
-                        guard newHeight > 0, abs(contentHeight - newHeight) > 1 else { return }
-                        DispatchQueue.main.async {
-                            if abs(contentHeight - newHeight) > 1 {
-                                contentHeight = newHeight
-                            }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: effectiveListHeight)
+                    .onChange(of: viewModel.mentionHighlightedIndex) { _, nextIdx in
+                        guard let idx = nextIdx, idx >= 0, idx < viewModel.mentionCandidates.count else { return }
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            proxy.scrollTo(idx)
                         }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: effectiveListHeight)
             }
         }
         .background(
@@ -1879,7 +1889,7 @@ struct MentionPickerView: View {
         .shadow(color: Color.black.opacity(0.32), radius: 18, x: 0, y: 6)
     }
 
-    private func mentionRow(_ item: ContextMentionItem) -> some View {
+    private func mentionRow(_ item: ContextMentionItem, isHighlighted: Bool) -> some View {
         let style = mentionStyle(for: item.type)
         let isAlreadySelected = viewModel.selectedContextItems.contains(where: { $0.id == item.id && $0.label == item.label })
 
@@ -1933,6 +1943,11 @@ struct MentionPickerView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+        .background(
+            isHighlighted
+                ? Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                : Color.clear
+        )
         .contentShape(Rectangle())
     }
 

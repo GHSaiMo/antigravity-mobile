@@ -508,6 +508,7 @@ extension ChatViewModel {
     /// `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
     public func selectSlashCommand(_ command: SlashCommandOption, cursorUTF16Offset: Int? = nil) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        slashHighlightedIndex = nil
         markDraftMutated()
         let stripped = SlashCommandFilter.stripQuery(from: inputText, cursorUTF16Offset: cursorUTF16Offset)
         let isBtw = command.name.lowercased() == "btw"

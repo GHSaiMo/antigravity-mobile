@@ -1301,14 +1301,26 @@
     });
 
     chatInput.addEventListener("keydown", (e) => {
+      if (window.MgyComposerShortcuts?.handleComposerKeydown) {
+        window.MgyComposerShortcuts.handleComposerKeydown(e, {
+          inputEl: chatInput,
+          isExpanded: false,
+        });
+        return;
+      }
       if (e.isComposing || e.keyCode === 229) return; // Ignore IME composition (Chinese, Japanese, Korean)
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
         e.preventDefault();
-        if ((e.ctrlKey || e.metaKey) && typeof window.sendMessageAlternate === "function" && window.canAlternateSendMessage?.()) {
+        if (e.shiftKey && typeof window.sendMessageAlternate === "function" && window.canAlternateSendMessage?.()) {
           window.sendMessageAlternate();
         } else {
           sendMessage();
         }
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        sendMessage();
       }
     });
 

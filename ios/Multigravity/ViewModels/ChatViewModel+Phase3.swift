@@ -185,6 +185,7 @@ extension ChatViewModel {
     public func openMentionPicker(query: String = "", manual: Bool = false) {
         isMentionPickerManual = manual
         isMentionPickerDismissedForCurrentAt = false
+        mentionHighlightedIndex = nil
         showMentionPicker = true
         mentionQuery = query
         scheduleMentionSearch(query: query)
@@ -194,6 +195,7 @@ extension ChatViewModel {
     public func closeMentionPicker(userDismissed: Bool = false) {
         showMentionPicker = false
         isMentionPickerManual = false
+        mentionHighlightedIndex = nil
         if userDismissed {
             isMentionPickerDismissedForCurrentAt = true
         }
@@ -225,14 +227,20 @@ extension ChatViewModel {
                 baseURL: url
             )
             mentionCandidates = items
+            mentionHighlightedIndex = PickerKeyboardNavigator.clampAfterListChange(
+                current: mentionHighlightedIndex,
+                itemCount: items.count
+            )
         } catch {
             mentionCandidates = []
+            mentionHighlightedIndex = nil
         }
     }
 
     @MainActor
     public func selectMentionItem(_ item: ContextMentionItem) {
         markDraftMutated()
+        mentionHighlightedIndex = nil
         if !selectedContextItems.contains(where: { $0.id == item.id && $0.label == item.label }) {
             selectedContextItems.append(item)
         }

@@ -13,7 +13,233 @@ const slashState = {
   cascadeId: "", // 选中该命令列表时所在的会话标识
   dismissedSlashIdx: -1,
   isComposing: false,
+  highlightedIndex: -1,
+  lastQueryKey: null,
+  visibleCommands: [],
+  lastCompositionEndAt: 0,
+  suppressNavKeyup: false,
 };
+
+// Pure keyboard shortcut & picker navigation policy (parity with Android ChatKeyboardShortcutPolicy.kt)
+const MgyComposerShortcuts = (() => {
+  const COMPOSITION_GRACE_WINDOW_MS = 80;
+
+  function nowTimestamp() {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  function isWithinCompositionGraceWindow(nowMs, lastCompositionEndMs) {
+    if (!lastCompositionEndMs || lastCompositionEndMs <= 0) return false;
+    const elapsed = nowMs - lastCompositionEndMs;
+    return elapsed >= 0 && elapsed < COMPOSITION_GRACE_WINDOW_MS;
+  }
+
+  function movePrevious(current, itemCount) {
+    if (!Number.isFinite(itemCount) || itemCount <= 0) return -1;
+    if (!Number.isInteger(current) || current < 0 || current >= itemCount) return itemCount - 1;
+    return current <= 0 ? itemCount - 1 : current - 1;
+  }
+
+  function moveNext(current, itemCount) {
+    if (!Number.isFinite(itemCount) || itemCount <= 0) return -1;
+    if (!Number.isInteger(current) || current < 0 || current >= itemCount) return 0;
+    return (current + 1) % itemCount;
+  }
+
+  function resolvedConfirmIndex(current, itemCount) {
+    if (!Number.isFinite(itemCount) || itemCount <= 0) return -1;
+    return Number.isInteger(current) && current >= 0 && current < itemCount ? current : 0;
+  }
+
+  function clampAfterListChange(current, itemCount, defaultFirst = true) {
+    if (!Number.isFinite(itemCount) || itemCount <= 0) return -1;
+    if (!Number.isInteger(current) || current < 0) return defaultFirst ? 0 : -1;
+    return Math.min(current, itemCount - 1);
+  }
+
+  function resolveComposerKey(params) {
+    const {
+      key,
+      keyCode = 0,
+      repeat = false,
+      ctrlKey = false,
+      metaKey = false,
+      altKey = false,
+      shiftKey = false,
+      isComposing = false,
+      nowMs = 0,
+      lastCompositionEndMs = 0,
+      isExpanded = false,
+      isPickerOpen = false,
+      pickerItemCount = 0,
+      pickerLoading = false,
+      canAlternateSend = false,
+    } = params || {};
+
+    if (isComposing || keyCode === 229) return null;
+
+    const hasCtrlOrMeta = Boolean(ctrlKey || metaKey);
+    const withinGrace = isWithinCompositionGraceWindow(nowMs, lastCompositionEndMs);
+
+    // Ctrl/Meta + Enter (and Shift variant for alternate delivery strategy)
+    if (key === "Enter" && hasCtrlOrMeta && !altKey) {
+      if (repeat) return "consume_noop";
+      return shiftKey && canAlternateSend ? "send_alternate" : "send_default";
+    }
+
+    // Floating `/` or `@` picker navigation while composer holds focus
+    if (isPickerOpen && !hasCtrlOrMeta && !altKey && !shiftKey) {
+      if (key === "ArrowUp") {
+        if (pickerItemCount > 0) return "picker_move_prev";
+        return pickerLoading ? "consume_noop" : null;
+      }
+      if (key === "ArrowDown") {
+        if (pickerItemCount > 0) return "picker_move_next";
+        return pickerLoading ? "consume_noop" : null;
+      }
+      if (key === "Tab") {
+        if (repeat || withinGrace) return "consume_noop";
+        return pickerItemCount > 0 ? "picker_confirm" : "consume_noop";
+      }
+      if (key === "Enter") {
+        if (pickerItemCount > 0) {
+          return repeat || withinGrace ? "consume_noop" : "picker_confirm";
+        }
+        if (pickerLoading) return "consume_noop";
+        // No matching command/mention & not loading: fall through so regular box can still send literal text
+      }
+      if (key === "Escape") {
+        return repeat || withinGrace ? "consume_noop" : "picker_dismiss";
+      }
+    }
+
+    // Single-layer Escape in expanded composer (only after any active picker is dismissed)
+    if (key === "Escape" && isExpanded && !hasCtrlOrMeta && !altKey && !shiftKey) {
+      return repeat || withinGrace ? "consume_noop" : "collapse_expanded";
+    }
+
+    // Bare Enter in compact composer sends message (Shift+Enter inserts newline)
+    if (!isExpanded && key === "Enter" && !shiftKey && !altKey && !hasCtrlOrMeta) {
+      return repeat || withinGrace ? "consume_noop" : "send_default";
+    }
+
+    return null;
+  }
+
+  function handleComposerKeydown(e, opts = {}) {
+    if (!e) return false;
+    const inputEl = opts.inputEl || e.currentTarget || null;
+    const isExpanded = Boolean(opts.isExpanded);
+    const mentionOpen = Boolean(window.Phase3?.mentionOpen);
+    const slashOpen = !mentionOpen && isSlashPickerVisible();
+    const isPickerOpen = mentionOpen || slashOpen;
+    const pickerItemCount = mentionOpen
+      ? (Array.isArray(window.Phase3?.mentionItems) ? window.Phase3.mentionItems.length : 0)
+      : (slashOpen ? (Array.isArray(slashState.visibleCommands) ? slashState.visibleCommands.length : 0) : 0);
+    const pickerLoading = mentionOpen
+      ? Boolean(window.Phase3?._mentionLoading)
+      : (slashOpen ? Boolean(slashState.loading) : false);
+    const lastCompEnd = Math.max(
+      Number(inputEl?._mgyLastCompositionEndAt || 0),
+      Number(slashState.lastCompositionEndAt || 0)
+    );
+    const canAlt = typeof window.canAlternateSendMessage === "function" && Boolean(window.canAlternateSendMessage());
+
+    const action = resolveComposerKey({
+      key: e.key,
+      keyCode: e.keyCode || 0,
+      repeat: Boolean(e.repeat),
+      ctrlKey: Boolean(e.ctrlKey),
+      metaKey: Boolean(e.metaKey),
+      altKey: Boolean(e.altKey),
+      shiftKey: Boolean(e.shiftKey),
+      isComposing: Boolean(e.isComposing),
+      nowMs: nowTimestamp(),
+      lastCompositionEndMs: lastCompEnd,
+      isExpanded,
+      isPickerOpen,
+      pickerItemCount,
+      pickerLoading,
+      canAlternateSend: canAlt,
+    });
+
+    if (!action) return false;
+
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+
+    switch (action) {
+      case "consume_noop":
+        return true;
+      case "send_default":
+        if (typeof sendMessage === "function") sendMessage();
+        return true;
+      case "send_alternate":
+        if (typeof window.sendMessageAlternate === "function") {
+          window.sendMessageAlternate();
+        } else if (typeof sendMessage === "function") {
+          sendMessage();
+        }
+        return true;
+      case "picker_move_prev":
+        if (mentionOpen) {
+          if (window.Phase3) window.Phase3._mentionSuppressNavKeyup = true;
+          window.Phase3?.moveMentionHighlight?.(-1);
+        } else {
+          slashState.suppressNavKeyup = true;
+          moveSlashHighlight(-1);
+        }
+        return true;
+      case "picker_move_next":
+        if (mentionOpen) {
+          if (window.Phase3) window.Phase3._mentionSuppressNavKeyup = true;
+          window.Phase3?.moveMentionHighlight?.(1);
+        } else {
+          slashState.suppressNavKeyup = true;
+          moveSlashHighlight(1);
+        }
+        return true;
+      case "picker_confirm":
+        if (mentionOpen) {
+          window.Phase3?.confirmMentionHighlight?.();
+        } else {
+          confirmSlashHighlight();
+        }
+        return true;
+      case "picker_dismiss":
+        if (mentionOpen) {
+          window.Phase3?.closeMentionPicker?.({ userDismissed: true });
+        } else {
+          dismissSlashPicker();
+        }
+        return true;
+      case "collapse_expanded":
+        window.Phase3?.closeExpandedComposer?.();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  return {
+    COMPOSITION_GRACE_WINDOW_MS,
+    nowTimestamp,
+    isWithinCompositionGraceWindow,
+    movePrevious,
+    moveNext,
+    resolvedConfirmIndex,
+    clampAfterListChange,
+    resolveComposerKey,
+    handleComposerKeydown,
+  };
+})();
+
+if (typeof window !== "undefined") {
+  window.MgyComposerShortcuts = MgyComposerShortcuts;
+}
 
 // 桌面端（Antigravity Desktop）斜杠命令与技能 SVG 路径（统一归一化到 viewBox="0 0 960 960"）
 const SLASH_ICON_PATHS = {
@@ -675,32 +901,104 @@ function slashPickerQuery() {
   return m ? m.query : null;
 }
 
+function isSlashPickerVisible() {
+  const box = document.getElementById("slash-picker");
+  if (!box || box.classList.contains("hidden")) return false;
+  return slashPickerMatch() !== null;
+}
+
+function updateSlashHighlightDom() {
+  const box = document.getElementById("slash-picker");
+  if (!box) return;
+  const items = box.querySelectorAll(".slash-item");
+  let activeEl = null;
+  items.forEach((el, idx) => {
+    const isHit = idx === slashState.highlightedIndex;
+    el.classList.toggle("is-highlighted", isHit);
+    el.setAttribute("aria-selected", isHit ? "true" : "false");
+    if (isHit) activeEl = el;
+  });
+  if (activeEl && typeof activeEl.scrollIntoView === "function") {
+    try {
+      activeEl.scrollIntoView({ block: "nearest" });
+    } catch (_) {}
+  }
+}
+
+function moveSlashHighlight(delta) {
+  const count = Array.isArray(slashState.visibleCommands) ? slashState.visibleCommands.length : 0;
+  if (count <= 0) {
+    slashState.highlightedIndex = -1;
+    return -1;
+  }
+  slashState.highlightedIndex = delta < 0
+    ? MgyComposerShortcuts.movePrevious(slashState.highlightedIndex, count)
+    : MgyComposerShortcuts.moveNext(slashState.highlightedIndex, count);
+  updateSlashHighlightDom();
+  return slashState.highlightedIndex;
+}
+
+function confirmSlashHighlight() {
+  const list = Array.isArray(slashState.visibleCommands) ? slashState.visibleCommands : [];
+  const idx = MgyComposerShortcuts.resolvedConfirmIndex(slashState.highlightedIndex, list.length);
+  if (idx < 0 || !list[idx]) return false;
+  selectSlashCommand(list[idx].name, list[idx]);
+  return true;
+}
+
+function dismissSlashPicker() {
+  const m = slashPickerMatch();
+  if (!m) return false;
+  slashState.dismissedSlashIdx = m.slashIndex;
+  slashState.highlightedIndex = -1;
+  slashState.lastQueryKey = null;
+  slashState.visibleCommands = [];
+  renderSlashPicker();
+  return true;
+}
+
 function renderSlashPicker() {
   const box = document.getElementById("slash-picker");
   if (!box) return;
-  const query = slashPickerQuery();
-  if (query === null) {
+  const match = slashPickerMatch();
+  if (!match) {
     box.classList.add("hidden");
     box.innerHTML = "";
+    slashState.highlightedIndex = -1;
+    slashState.lastQueryKey = null;
+    slashState.visibleCommands = [];
     return;
   }
+  const wasHidden = box.classList.contains("hidden");
+  const query = match.query;
+  const queryKey = `${match.slashIndex}:${query}`;
   const list = filterSlashCommands(slashState.commands, query);
+  slashState.visibleCommands = list;
   const selectedNames = new Set(getSelectedSlashCommands().map((c) => c.name));
   box.classList.remove("hidden");
   if (list.length === 0) {
+    slashState.highlightedIndex = -1;
+    slashState.lastQueryKey = queryKey;
     box.innerHTML = `<div class="slash-empty">${
       slashState.loading ? '<div class="ios-spinner slash-spinner"></div><span>正在读取命令…</span>' : "<span>没有匹配的命令</span>"
     }</div>`;
     return;
   }
+  if (wasHidden || slashState.lastQueryKey !== queryKey) {
+    slashState.highlightedIndex = 0;
+  } else {
+    slashState.highlightedIndex = MgyComposerShortcuts.clampAfterListChange(slashState.highlightedIndex, list.length, true);
+  }
+  slashState.lastQueryKey = queryKey;
   const checkSvg = `<svg class="slash-item-check" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>`;
   box.innerHTML = list
-    .map((c) => {
+    .map((c, idx) => {
       const kind = c.kind === "skill" ? "技能" : "系统";
       const iconSvg = renderSlashCommandIconSvg(c.name, c.icon, c.kind, 16, "slash-item-icon");
       const desc = c.description ? `<span class="slash-item-desc">${escapeHtml(c.description)}</span>` : "";
       const checked = selectedNames.has(c.name) ? checkSvg : "";
-      return `<button type="button" class="slash-item" data-name="${escapeHtml(c.name)}">
+      const isHighlighted = idx === slashState.highlightedIndex;
+      return `<button type="button" class="slash-item${isHighlighted ? " is-highlighted" : ""}" data-name="${escapeHtml(c.name)}" data-slash-idx="${idx}" aria-selected="${isHighlighted ? "true" : "false"}">
         <span class="slash-item-main">${iconSvg}<span class="slash-item-name">/${escapeHtml(c.name)}</span><span class="slash-item-kind">${kind}</span>${checked}</span>${desc}
       </button>`;
     })
@@ -818,6 +1116,9 @@ function initSlashCommands() {
     });
     input.addEventListener("compositionend", () => {
       slashState.isComposing = false;
+      const now = MgyComposerShortcuts.nowTimestamp();
+      slashState.lastCompositionEndAt = now;
+      input._mgyLastCompositionEndAt = now;
       refreshFromInput();
     });
     input.addEventListener("input", () => {
@@ -830,12 +1131,18 @@ function initSlashCommands() {
     });
     input.addEventListener("click", refreshFromInput);
     input.addEventListener("keyup", (e) => {
-      if (e.key === "Escape") {
-        const m = slashPickerMatch();
-        if (m) {
-          slashState.dismissedSlashIdx = m.slashIndex;
-          renderSlashPicker();
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        if (slashState.suppressNavKeyup) {
+          slashState.suppressNavKeyup = false;
+          return;
         }
+        if (isSlashPickerVisible()) {
+          return;
+        }
+      } else if (slashState.suppressNavKeyup) {
+        slashState.suppressNavKeyup = false;
+      }
+      if (e.key === "Escape") {
         return;
       }
       if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
@@ -843,7 +1150,13 @@ function initSlashCommands() {
       }
     });
   });
-  document.getElementById("slash-picker")?.addEventListener("click", (e) => {
+  const slashPickerEl = document.getElementById("slash-picker");
+  slashPickerEl?.addEventListener("mousedown", (e) => {
+    if (e.target.closest(".slash-item")) {
+      e.preventDefault();
+    }
+  });
+  slashPickerEl?.addEventListener("click", (e) => {
     const item = e.target.closest(".slash-item");
     if (item) selectSlashCommand(item.getAttribute("data-name"));
   });

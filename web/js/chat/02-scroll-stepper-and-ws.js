@@ -461,8 +461,8 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
         const trFn = typeof t === "function" ? t : (s) => s;
         if (isBusyOrQueued) {
           sendBtn.title = isImmediateStrategy
-            ? trFn("立即发送（长按或 Ctrl/⌘+Enter 加入队列）")
-            : trFn("加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）");
+            ? trFn("立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）")
+            : trFn("加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）");
         } else {
           sendBtn.title = trFn("发送");
         }

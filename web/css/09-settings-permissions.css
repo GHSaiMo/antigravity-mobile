@@ -756,6 +756,7 @@
   cursor: pointer;
 }
 .p3-mention-item:hover { background: rgba(120,120,128,0.16); }
+.p3-mention-item.is-highlighted { background: color-mix(in srgb, var(--ios-indigo) 12%, transparent); }
 .p3-mention-text { display: flex; flex-direction: column; min-width: 0; }
 .p3-mention-label { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p3-mention-detail { font-size: 11px; color: var(--ios-secondary-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
