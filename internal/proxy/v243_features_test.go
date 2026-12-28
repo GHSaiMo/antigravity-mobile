@@ -59,7 +59,7 @@ func TestV243DesktopConversationOrderSignatures(t *testing.T) {
 		`mgyDesktopConversationOrder.sortIDs(f.orderedIds,_id=>mgyDesktopConversationOrder.creationTime(g?.[_id]))`,
 		`mgyDesktopConversationOrder.control(I.createElement)`,
 		`mgyDesktopConversationOrder.byCreation?"custom":(Hb.sortMode??"last_updated")`,
-		`mgyDesktopConversationOrder.changeMode("activity")`,
+		`mgyDesktopConversationOrder.changeMode(Lb==="custom"?"creation":Lb==="last_user_prompt"?"last_prompt":"activity")`,
 		`mgyDesktopConversationOrder.sortIDsByListKeys(nd,Ze,da)`,
 		`mgyDesktopConversationOrder.sortFoldersByCreationFromListKeys(a,b,c,f,g)`,
 		`!mgyDesktopConversationOrder.hasExplicitFolderOrder()||ca.length>0`,
@@ -140,6 +140,24 @@ const unindexed = [
 ];
 api.sortUnindexedFolders(unindexed, listKeys);
 assertEq("sortUnindexedFolders_listKeys", unindexed.map((u) => u.id), ["u2", "u1"]);
+
+// 5. Three-state mode <-> projectsSortBy bidirectional sync
+api.changeMode("last_prompt");
+assertEq("mode_last_prompt", api.mode, "last_prompt");
+assertEq("byLastPrompt_true", api.byLastPrompt, true);
+assertEq("byCreation_false", api.byCreation, false);
+assertEq("projectsSortBy_last_prompt", localStorage.getItem("projectsSortBy"), "last_user_prompt");
+
+api.changeMode("creation");
+assertEq("mode_creation", api.mode, "creation");
+assertEq("byCreation_true", api.byCreation, true);
+assertEq("projectsSortBy_custom", localStorage.getItem("projectsSortBy"), "custom");
+
+// Native Desktop sidebar changing projectsSortBy updates mgy mode
+localStorage.setItem("projectsSortBy", "last_user_prompt");
+assertEq("sidebar_set_last_prompt", api.mode, "last_prompt");
+localStorage.setItem("projectsSortBy", "last_updated");
+assertEq("sidebar_set_last_updated", api.mode, "activity");
 console.log("JS_BEHAVIOR_OK");
 `
 

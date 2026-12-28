@@ -66,7 +66,7 @@ internal fun ConversationListViewModel.syncConversationOrderFromGatewayImpl() {
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
             if (remote.updatedAtMs == 0L && remote.rev == 0L) {
                 val hasLocalCustomOrder =
-                    prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED ||
+                    prefs.conversationSortOrder != PreferencesManager.SORT_ORDER_RECENT ||
                         gatewayFolderOrderAnchored ||
                         gatewayPinnedFolderIds.isNotEmpty() ||
                         gatewayCustomFolderOrder.isNotEmpty() ||
@@ -74,7 +74,11 @@ internal fun ConversationListViewModel.syncConversationOrderFromGatewayImpl() {
                         _collapsedFolderIds.value.isNotEmpty() ||
                         gatewayCustomConvOrder.any { it.key != "__flat__" && it.value.isNotEmpty() }
                 if (hasLocalCustomOrder) {
-                    val gatewayMode = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
+                    val gatewayMode = when (prefs.conversationSortOrder) {
+                        PreferencesManager.SORT_ORDER_CREATED -> "creation"
+                        PreferencesManager.SORT_ORDER_LAST_PROMPT -> "last_prompt"
+                        else -> "activity"
+                    }
                     val collapsedNow = _collapsedFolderIds.value
                         .filterNot { isLocalOnlySectionId(it) }
                         .sorted()
@@ -249,10 +253,10 @@ internal fun ConversationListViewModel.applyRemoteConversationOrder(
         _collapsedFolderIds.value = (remoteCollapsed - remoteExpanded) + localOnlyCollapsed
     }
     if ("orderMode" !in excludingFields) {
-        val mappedOrder = if (remote.orderMode == "creation") {
-            PreferencesManager.SORT_ORDER_CREATED
-        } else {
-            PreferencesManager.SORT_ORDER_RECENT
+        val mappedOrder = when (remote.orderMode.trim().lowercase()) {
+            "creation", "manual", "created", "creation_time", "custom" -> PreferencesManager.SORT_ORDER_CREATED
+            "last_prompt", "last_user_prompt", "lastprompt", "prompt" -> PreferencesManager.SORT_ORDER_LAST_PROMPT
+            else -> PreferencesManager.SORT_ORDER_RECENT
         }
         if (prefs.conversationSortOrder != mappedOrder) {
             suppressOrderSyncPush = true
@@ -655,7 +659,11 @@ internal fun ConversationListViewModel.loadArchivedConversationsPageImpl(reset: 
         return
     }
     val query = (queryOverride ?: _searchQuery.value).trim()
-    val sortParam = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "created" else "activity"
+    val sortParam = when (prefs.conversationSortOrder) {
+        PreferencesManager.SORT_ORDER_CREATED -> "created"
+        PreferencesManager.SORT_ORDER_LAST_PROMPT -> "last_prompt"
+        else -> "activity"
+    }
     val shouldReset = reset || query != archivedLoadedQuery
     if (!shouldReset && (_isLoadingArchivedPage.value || !_archivedHasMore.value)) return
     archivedFetchJob?.cancel()

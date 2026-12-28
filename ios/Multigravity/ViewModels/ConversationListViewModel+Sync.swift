@@ -1379,7 +1379,7 @@ extension ConversationListViewModel {
     }
 
     func applyReorderBuffer(sorted: [ConversationItem], forceReorder: Bool) -> [ConversationItem] {
-        if settings.conversationListOrder != .recentActivity {
+        if settings.conversationListOrder == .creationTime {
             markReorderedNow()
             return sorted
         }

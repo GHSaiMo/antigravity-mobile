@@ -160,7 +160,11 @@ internal suspend fun ApiClient.fetchArchivedConversationsImpl(
     val clampedLimit = limit.coerceIn(1, 200)
     val clampedOffset = offset.coerceAtLeast(0)
     val qEncoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-    val sortParam = if (sort == "created") "created" else "activity"
+    val sortParam = when (sort) {
+        "created" -> "created"
+        "last_prompt" -> "last_prompt"
+        else -> "activity"
+    }
     val url = buildString {
         append(baseUrl)
         append("/gateway/conversations/archived?limit=")

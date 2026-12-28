@@ -452,9 +452,10 @@ object WorkbenchGroupingEngine {
                 com.antigravity.mobile.data.service.ConversationGroupBy.NONE -> continue
             }
 
+            val isLastPromptSort = sortOrder == PreferencesManager.SORT_ORDER_LAST_PROMPT
             val activityMs = maxOf(
-                root.lastModifiedEpochMs,
-                group.branches.maxOfOrNull { it.lastModifiedEpochMs } ?: 0L
+                if (isLastPromptSort) root.lastUserInputEpochMs else root.lastModifiedEpochMs,
+                group.branches.maxOfOrNull { if (isLastPromptSort) it.lastUserInputEpochMs else it.lastModifiedEpochMs } ?: 0L
             )
             val createdMs = root.createdAtEpochMs
             val existing = buckets[folderId]

@@ -117,6 +117,7 @@ public nonisolated struct TrajectorySummary: Codable, Sendable {
     public let stepCount: Int?
     public let createdTime: String?
     public let lastModifiedTime: String?
+    public let lastUserInputTime: String?
     public let trajectoryId: String?
     public let status: String?
     public let workspaces: [WorkspaceItem]?
@@ -294,6 +295,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let isCloud: Bool
     public private(set) var createdAt: Date?
     public let lastModified: Date?
+    public private(set) var lastUserInputAt: Date?
     public let lastUserViewDate: Date?
     public let isSubagent: Bool
     public let isUnread: Bool
@@ -370,6 +372,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case isCloud
         case createdAt
         case lastModified
+        case lastUserInputAt
         case lastUserViewDate
         case isSubagent
         case isUnread
@@ -422,6 +425,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isCloud = try container.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
+        self.lastUserInputAt = try container.decodeIfPresent(Date.self, forKey: .lastUserInputAt)
         self.lastUserViewDate = try container.decodeIfPresent(Date.self, forKey: .lastUserViewDate)
         let decodedSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
         self.isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
@@ -479,6 +483,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if isCloud { try container.encode(isCloud, forKey: .isCloud) }
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastModified, forKey: .lastModified)
+        try container.encodeIfPresent(lastUserInputAt, forKey: .lastUserInputAt)
         try container.encodeIfPresent(lastUserViewDate, forKey: .lastUserViewDate)
         try container.encode(isSubagent, forKey: .isSubagent)
         try container.encode(isUnread, forKey: .isUnread)
@@ -552,6 +557,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -605,6 +611,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -659,6 +666,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: effectiveArchived ? false : self.isUnread,
@@ -712,6 +720,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: (self.isSideQuestion || self.isArchived || self.isWorking || self.status.needsAction || self.status.isError) ? false : unread,
@@ -765,6 +774,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -818,6 +828,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserInputAt: self.lastUserInputAt,
             lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -1068,6 +1079,11 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         } else {
             self.lastModified = nil
         }
+        if let promptStr = summary.lastUserInputTime, !promptStr.isEmpty {
+            self.lastUserInputAt = Self.ISO8601Parser.shared.parse(promptStr)
+        } else {
+            self.lastUserInputAt = nil
+        }
         let rawCreated = summary.createdTime ?? summary.trajectoryMetadata?.createdAt
         if let createdStr = rawCreated, !createdStr.isEmpty {
             self.createdAt = Self.ISO8601Parser.shared.parse(createdStr)
@@ -1165,6 +1181,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         isCloud: Bool = false,
         createdAt: Date? = nil,
         lastModified: Date? = Date(),
+        lastUserInputAt: Date? = nil,
         lastUserViewDate: Date? = nil,
         isSubagent: Bool = false,
         isUnread: Bool = false,
@@ -1214,6 +1231,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isCloud = isCloud || (draftProject?.isCloud == true)
         self.createdAt = createdAt
         self.lastModified = lastModified
+        self.lastUserInputAt = lastUserInputAt
         self.lastUserViewDate = lastUserViewDate
         self.isSubagent = isSubagent
         self.isUnread = isSideQuestion ? false : isUnread
@@ -1265,6 +1283,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         return lastModified ?? createdAt ?? .distantPast
     }
 
+    /// Authoritative server-side last user prompt timestamp matching Desktop/Web `Last Prompt` (`lastUserInputTime ?? lastModifiedTime ?? createdTime`).
+    public var serverLastUserInputAt: Date {
+        if isDraft { return effectiveLastModified }
+        return lastUserInputAt ?? lastModified ?? createdAt ?? .distantPast
+    }
+
     /// Authoritative server-side creation timestamp matching Desktop/Web `creationTime(summary)`.
     public var serverCreatedAt: Date {
         if isDraft { return effectiveCreatedAt }
@@ -1275,6 +1299,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         guard let previous else { return self }
         var updated = self
         updated.createdAt = createdAt ?? previous.createdAt
+        updated.lastUserInputAt = lastUserInputAt ?? previous.lastUserInputAt
         updated.projectID = projectID ?? previous.projectID
         updated.workspaceURI = workspaceURI ?? previous.workspaceURI
         updated.repoName = repoName ?? previous.repoName

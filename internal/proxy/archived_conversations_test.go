@@ -198,6 +198,57 @@ func TestExcludeArchivedAndPaginatedArchivedConversations(t *testing.T) {
 	}
 }
 
+func TestArchivedConversations_SortByLastPromptWithFallback(t *testing.T) {
+	summaries := map[string]map[string]interface{}{
+		"bg-updated-old-prompt": {
+			"summary":           "Old prompt updated by bg job",
+			"status":            "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":         5,
+			"createdTime":       "2026-12-01T08:00:00Z",
+			"lastModifiedTime":  "2026-12-05T12:00:00Z",
+			"lastUserInputTime": "2026-12-02T09:00:00Z",
+			"annotations":       map[string]interface{}{"title": "BG", "archived": true},
+		},
+		"fresh-prompt": {
+			"summary":           "Fresh prompt",
+			"status":            "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":         3,
+			"createdTime":       "2026-12-03T08:00:00Z",
+			"lastModifiedTime":  "2026-12-04T10:00:00Z",
+			"lastUserInputTime": "2026-12-04T09:50:00Z",
+			"annotations":       map[string]interface{}{"title": "Fresh", "archived": true},
+		},
+		"missing-prompt-fallback": {
+			"summary":          "No prompt field",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        2,
+			"createdTime":      "2026-12-01T07:00:00Z",
+			"lastModifiedTime": "2026-12-03T12:00:00Z",
+			"annotations":      map[string]interface{}{"title": "Fallback", "archived": true},
+		},
+	}
+	p, closeFn := newMockArchivedUpstreamProxy(t, summaries)
+	defer closeFn()
+
+	req := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=10&offset=0&sort=last_prompt", nil)
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var page struct {
+		OrderedIDs []string `json:"orderedIds"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// Expected: fresh-prompt (Dec 4 09:50) > missing-prompt-fallback (falls back to Dec 3 12:00) > bg-updated-old-prompt (Dec 2 09:00)
+	want := "fresh-prompt,missing-prompt-fallback,bg-updated-old-prompt"
+	if strings.Join(page.OrderedIDs, ",") != want {
+		t.Fatalf("sort=last_prompt order=%v, want %s", page.OrderedIDs, want)
+	}
+}
+
 func TestArchivedConversations_PreservesCloudEmptyDraftsTopLevelAndDiskTitles(t *testing.T) {
 	home := testutil.TempHome(t)
 	convDir := filepath.Join(home, ".gemini", "antigravity", "conversations")

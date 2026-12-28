@@ -148,13 +148,20 @@
     }
   }
 
+  function normalizeOrderModeValue(raw) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (s === "creation" || s === "manual" || s === "created") return "creation";
+    if (s === "last_prompt" || s === "last_user_prompt" || s === "lastprompt" || s === "prompt") return "last_prompt";
+    return "activity";
+  }
+
   async function loadOrderMode() {
     try {
       const res = await fetch("/gateway/conversation-order", { credentials: "same-origin" });
       if (!res.ok) return;
       const d = await res.json();
       if (d && typeof d.orderMode === "string") {
-        const nextMode = d.orderMode === "creation" ? "creation" : "activity";
+        const nextMode = normalizeOrderModeValue(d.orderMode);
         const changed = cockpitState.orderMode !== nextMode;
         cockpitState.orderMode = nextMode;
         if (changed && cockpitState.tab === "roaming") {
@@ -168,7 +175,7 @@
   async function saveOrderMode(mode, opts) {
     const silentRender = !!(opts && opts.silentRender);
     const prevMode = cockpitState.orderMode;
-    cockpitState.orderMode = mode === "creation" ? "creation" : "activity";
+    cockpitState.orderMode = normalizeOrderModeValue(mode);
     if (!silentRender && cockpitState.tab === "roaming") {
       const modal = getLiveCockpitModal();
       if (modal) renderCockpitBody(modal, { resetScroll: false });
@@ -269,8 +276,9 @@
             <div class="mgy-sc-row-desc">${esc(pick("与所有客户端双向同步，支持手动拖拽调整顺序", "與所有客戶端雙向同步，支援手動拖曳排序", "Synced across all clients with manual drag ordering", "全端末で並び順を双方向同期", "Tüm istemcilerle iki yönlü eşitlenir; sürükleyerek manuel sıralama desteklenir", "Đồng bộ hai chiều trên mọi ứng dụng, hỗ trợ kéo thả sắp xếp thủ công", "모든 클라이언트와 양방향 동기화 및 드래그 순서 변경 지원", "Sincronizado em todos os clientes com ordenação manual por arraste", "Двусторонняя синхронизация со всеми клиентами и ручная сортировка перетаскиванием", "Sincronizado en todos los clientes con reordenamiento manual", "Auf allen Clients synchronisiert, mit manuellem Sortieren per Drag-and-Drop", "Synchronisé sur tous les clients avec réorganisation par glisser-déposer", "Disinkronkan ke semua klien dengan urutan seret manual", "ซิงค์สองทางกับทุกไคลเอนต์ รองรับการลากจัดลำดับเอง", "Sincronizzato tra tutti i client con riordino manuale tramite trascinamento", "Synchronizowane ze wszystkimi klientami z ręcznym sortowaniem metodą przeciągnij i upuść", "متزامن عبر جميع الأجهزة مع دعم إعادة الترتيب بالسحب يدوياً", "Синхронізується між усіма клієнтами з підтримкою перетягування вручну", "מסונכרן בכל הלקוחות עם סידור ידני בגרירה", "Disegerakkan merentas semua klien dengan susunan seret manual"))}</div>
           </div>
           <div class="mgy-sc-seg">
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode !== "creation" ? " active" : ""}" data-roam-order="activity">${esc(pick("最近活跃", "最近活躍", "Recent", "最近のアクティビティ", "Son Etkinlik", "Gần đây", "최근 활동", "Recentes", "Недавние", "Recientes", "Aktivität", "Récentes", "Terbaru", "ล่าสุด", "Recenti", "Ostatnie", "الأحدث", "Недавні", "אחרונות", "Terkini"))}</button>
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("创建时间", "建立時間", "Created", "作成日時", "Oluşturulma", "Ngày tạo", "생성 시간", "Criação", "Создано", "Creación", "Erstellt", "Création", "Dibuat", "เวลาสร้าง", "Creazione", "Utworzono", "تاريخ الإنشاء", "Створено", "זמן יצירה", "Dicipta"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "activity" || !cockpitState.orderMode ? " active" : ""}" data-roam-order="activity">${esc(pick("最近更新", "最近更新", "Last Updated", "最終更新", "Son Güncelleme", "Cập nhật gần đây", "최근 업데이트", "Última atualização", "Последнее обновление", "Última actualización", "Zuletzt aktualisiert", "Dernière mise à jour", "Terakhir diperbarui", "อัปเดตล่าสุด", "Ultimo aggiornamento", "Ostatnia aktualizacja", "آخر تحديث", "Останнє оновлення", "עדכון אחרון", "Kemas Kini Terakhir"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "last_prompt" ? " active" : ""}" data-roam-order="last_prompt">${esc(pick("最近提问", "最近提問", "Last Prompt", "最後のプロンプト", "Son İstem", "Prompt gần nhất", "마지막 프롬프트", "Último prompt", "Последний запрос", "Último prompt", "Letzter Prompt", "Dernier prompt", "Prompt terakhir", "พรอมต์ล่าสุด", "Ultimo prompt", "Ostatni prompt", "آخر موجّه", "Останній запит", "הנחיה אחרונה", "Prompt Terakhir"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("手动排序", "手動排序", "Manual Order", "手動順", "Manuel Sıra", "Thứ tự thủ công", "수동 순서", "Ordem manual", "Ручной порядок", "Orden manual", "Manuelle Reihenfolge", "Ordre manuel", "Urutan manual", "ลำดับด้วยตนเอง", "Ordine manuale", "Ręczna kolejność", "ترتيب يدوي", "Ручний порядок", "סדר ידני", "Susunan Manual"))}</button>
           </div>
         </div>
         ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク", "Hesap E-postalarını Gizle", "Ẩn email tài khoản", "계정 이메일 가리기", "Ocultar e-mails das contas", "Скрывать email аккаунтов", "Ocultar correos de cuentas", "Konto-E-Mails maskieren", "Masquer les e-mails des comptes", "Samarkan Email Akun", "ซ่อนอีเมลบัญชี", "Maschera e-mail degli account", "Maskuj adresy e-mail kont", "إخفاء عناوين بريد الحسابات", "Приховувати email акаунтів", "הסתר כתובות אימייל של חשבונות", "Samarkan E-mel Akaun"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示", "Web ve mobil kota görünümlerinde hesap e-posta adreslerini maskeler", "Ẩn địa chỉ email tài khoản trên bảng hạn mức web và di động", "웹·모바일 할당량 화면에서 계정 이메일을 자동으로 가립니다", "Oculta e-mails das contas nas telas de cota na web e no celular", "Скрывает адреса email в панелях квот на веб- и мобильных клиентах", "Oculta los correos en las vistas de cuota web y móvil", "Blendet Konto-E-Mails in Web- und Mobil-Kontingentansichten teilweise aus", "Masque les adresses e-mail dans les vues de quota web et mobile", "Menyamarkan alamat email akun di tampilan kuota web & seluler", "ซ่อนอีเมลบัญชีอัตโนมัติบนหน้าแสดงโควตาทั้งเว็บและมือถือ", "Oscura gli indirizzi e-mail nelle viste quota su web e mobile", "Ukrywa adresy e-mail kont w widokach limitów w przeglądarce i na urządzeniach mobilnych", "إخفاء وسط عناوين البريد الإلكتروني في عروض الحصص واللقطات", "Маскує адреси email на екранах квот у вебверсії та на мобільному", "מסתיר כתובות אימייל בתצוגות המכסות בווב ובנייד", "Menyamarkan alamat e-mel akaun pada paparan kuota web & mudah alih"), p.cockpitEmailMasked)}
@@ -468,9 +476,9 @@
     });
     bodyEl.querySelectorAll("[data-roam-order]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const mode = btn.getAttribute("data-roam-order") === "creation" ? "creation" : "activity";
+        const mode = normalizeOrderModeValue(btn.getAttribute("data-roam-order"));
         bodyEl.querySelectorAll("[data-roam-order]").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-roam-order") === mode);
+          b.classList.toggle("active", normalizeOrderModeValue(b.getAttribute("data-roam-order")) === mode);
         });
         saveOrderMode(mode, { silentRender: true });
       });

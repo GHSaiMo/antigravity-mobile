@@ -257,14 +257,32 @@ public final class AppSettings {
 
     public enum ConversationSortOrder: String, CaseIterable, Identifiable, Sendable {
         case recent = "recent"
+        case lastPrompt = "last_prompt"
         case created = "created"
 
         public var id: String { rawValue }
 
         public var displayName: String {
             switch self {
-            case .recent: return String(localized: "最近活跃")
-            case .created: return String(localized: "创建时间")
+            case .recent: return String(localized: "最近更新")
+            case .lastPrompt: return String(localized: "最近提问")
+            case .created: return String(localized: "手动排序")
+            }
+        }
+
+        public var shortDisplayName: String {
+            switch self {
+            case .recent: return String(localized: "sort.short.updated", defaultValue: "更新")
+            case .lastPrompt: return String(localized: "sort.short.prompt", defaultValue: "提问")
+            case .created: return String(localized: "sort.short.manual", defaultValue: "手动")
+            }
+        }
+
+        public var iconName: String {
+            switch self {
+            case .recent: return "clock.arrow.circlepath"
+            case .lastPrompt: return "text.bubble"
+            case .created: return "arrow.up.arrow.down"
             }
         }
     }
@@ -511,14 +529,27 @@ public final class AppSettings {
 
     public enum ConversationListOrder: String, Hashable, Sendable {
         case recentActivity
+        case lastPrompt
         case creationTime
     }
 
     /// Unified compatibility bridge over upstream `conversationSortOrder` so both Settings,
-    /// gear long-press toggle, and manual folder drag-reorder stay in complete sync.
+    /// toolbar menus, and manual folder drag-reorder stay in complete sync.
     public var conversationListOrder: ConversationListOrder {
-        get { conversationSortOrder == .created ? .creationTime : .recentActivity }
-        set { conversationSortOrder = (newValue == .creationTime) ? .created : .recent }
+        get {
+            switch conversationSortOrder {
+            case .created: return .creationTime
+            case .lastPrompt: return .lastPrompt
+            case .recent: return .recentActivity
+            }
+        }
+        set {
+            switch newValue {
+            case .creationTime: conversationSortOrder = .created
+            case .lastPrompt: conversationSortOrder = .lastPrompt
+            case .recentActivity: conversationSortOrder = .recent
+            }
+        }
     }
 
     public enum ConversationGroupBy: String, CaseIterable, Identifiable, Sendable {

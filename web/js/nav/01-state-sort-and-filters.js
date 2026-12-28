@@ -1260,6 +1260,13 @@ function getConversationLastModifiedMs(item) {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function getConversationLastPromptMs(item) {
+  const raw = item?.lastUserInputTime || 0;
+  const ms = raw ? new Date(raw).getTime() : 0;
+  if (Number.isFinite(ms) && ms > 0) return ms;
+  return getConversationLastModifiedMs(item);
+}
+
 function groupConversationsForSorting(items) {
   if (!Array.isArray(items) || items.length === 0) return [];
   const byId = new Map();
@@ -1326,6 +1333,8 @@ function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConv
   if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items.slice() : [];
   const groups = groupConversationsForSorting(items);
   const isCreated = sortOrder === "created";
+  const isLastPrompt = sortOrder === "last_prompt";
+  const getActivityTimeMs = (it) => (isLastPrompt ? getConversationLastPromptMs(it) : getConversationLastModifiedMs(it));
   const isPinnedRoot = (it) => !it.isSideQuestion && Boolean(it.annotations?.pinned);
 
   const compareBranches = (a, b) => {
@@ -1340,6 +1349,8 @@ function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConv
       const bRunning = isConversationRunning(b);
       if (aRunning !== bRunning) return aRunning ? -1 : 1;
     }
+    const diffTime = getActivityTimeMs(b) - getActivityTimeMs(a);
+    if (diffTime !== 0) return diffTime;
     const diffMod = getConversationLastModifiedMs(b) - getConversationLastModifiedMs(a);
     if (diffMod !== 0) return diffMod;
     return String(a.id).localeCompare(String(b.id));
@@ -1349,9 +1360,9 @@ function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConv
     const sortedBranches = g.branches.length > 1 ? g.branches.slice().sort(compareBranches) : g.branches.slice();
     const hasAction = isConversationNeedsAction(g.root) || sortedBranches.some(isConversationNeedsAction);
     const isWorking = isConversationRunning(g.root) || sortedBranches.some(isConversationRunning);
-    let latestActivityMs = getConversationLastModifiedMs(g.root);
+    let latestActivityMs = getActivityTimeMs(g.root);
     for (const b of sortedBranches) {
-      const bms = getConversationLastModifiedMs(b);
+      const bms = getActivityTimeMs(b);
       if (bms > latestActivityMs) latestActivityMs = bms;
     }
     return {
@@ -1380,7 +1391,9 @@ function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConv
     } else {
       if (a.hasAction !== b.hasAction) return a.hasAction ? -1 : 1;
       if (a.isWorking !== b.isWorking) return a.isWorking ? -1 : 1;
-      const diffMod = b.latestActivityMs - a.latestActivityMs;
+      const diffTime = b.latestActivityMs - a.latestActivityMs;
+      if (diffTime !== 0) return diffTime;
+      const diffMod = getConversationLastModifiedMs(b.root) - getConversationLastModifiedMs(a.root);
       if (diffMod !== 0) return diffMod;
     }
     return String(a.root.id).localeCompare(String(b.root.id));
@@ -1395,14 +1408,22 @@ function sortConversationsWithBranches(items, { sortOrder = "recent", pinnedConv
 }
 
 const CONV_SORT_STORAGE_KEY = "mgy_conversation_sort_order";
+let currentConversationSortOrder = "recent";
 
-function getConversationSortOrder() {
-  // Web 端不暴露会话排序入口，统一默认按最近活跃排序，避免历史本地缓存锁死在创建时间
+function normalizeConversationSortOrder(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "created" || s === "creation" || s === "manual" || s === "custom") return "created";
+  if (s === "last_prompt" || s === "last_user_prompt" || s === "lastprompt" || s === "prompt") return "last_prompt";
   return "recent";
 }
 
+function getConversationSortOrder() {
+  return currentConversationSortOrder;
+}
+
 function setConversationSortOrder(order, skipGatewaySync = false) {
-  const normalized = order === "created" ? "created" : "recent";
+  const normalized = normalizeConversationSortOrder(order);
+  currentConversationSortOrder = normalized;
   try {
     localStorage.setItem(CONV_SORT_STORAGE_KEY, normalized);
   } catch (_) {}
@@ -1410,7 +1431,8 @@ function setConversationSortOrder(order, skipGatewaySync = false) {
     renderConversationList(currentTrajectories, { forceReorder: true });
   }
   if (!skipGatewaySync && typeof fetch === "function") {
-    pushGatewayOrderPatch({ orderMode: normalized === "created" ? "creation" : "activity" });
+    const gatewayMode = normalized === "created" ? "creation" : (normalized === "last_prompt" ? "last_prompt" : "activity");
+    pushGatewayOrderPatch({ orderMode: gatewayMode });
   }
 }
 window.getConversationSortOrder = getConversationSortOrder;

@@ -464,3 +464,103 @@ test("Web PWA status quick filter pills match iOS count/dot styling and German l
     assert.equal(androidDe[k], want, `android de.json[${k}] should be ${want}`);
   }
 });
+
+test("last_prompt sort preserves pinned > action > running priority and sorts same-tier sessions by lastUserInputTime with fallback", () => {
+  const { sortConversationsWithBranches } = loadNavSortingHelpers();
+
+  const items = [
+    {
+      id: "bg-updated",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-28T09:20:00Z",
+      lastUserInputTime: "2026-12-28T08:30:00Z",
+    },
+    {
+      id: "fresh-prompt",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-28T09:16:00Z",
+      lastUserInputTime: "2026-12-28T09:15:00Z",
+    },
+    {
+      id: "fallback-no-prompt",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-28T09:00:00Z",
+    },
+    {
+      id: "action-old-prompt",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      needsInput: true,
+      lastModifiedTime: "2026-12-28T09:19:00Z",
+      lastUserInputTime: "2026-12-28T08:40:00Z",
+    },
+    {
+      id: "running-old-prompt",
+      status: "CASCADE_RUN_STATUS_RUNNING",
+      lastModifiedTime: "2026-12-28T09:21:00Z",
+      lastUserInputTime: "2026-12-28T08:50:00Z",
+    },
+    {
+      id: "pinned-old",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      annotations: { pinned: true },
+      lastModifiedTime: "2026-12-20T00:00:00Z",
+      lastUserInputTime: "2026-12-20T00:00:00Z",
+    },
+  ];
+
+  const sorted = sortConversationsWithBranches(items, { sortOrder: "last_prompt" });
+  assert.deepEqual(
+    Array.from(sorted, (it) => it.id),
+    ["pinned-old", "action-old-prompt", "running-old-prompt", "fresh-prompt", "fallback-no-prompt", "bg-updated"]
+  );
+});
+
+test("Web PWA gateway snapshot syncs 3-state orderMode (activity / last_prompt / creation)", () => {
+  const { sandbox } = loadNavRenderHarness();
+  assert.equal(sandbox.window.getConversationSortOrder(), "recent");
+
+  sandbox.applyGatewayOrderSnapshot({ orderMode: "last_prompt", rev: 2, updatedAtMs: 100 });
+  assert.equal(sandbox.window.getConversationSortOrder(), "last_prompt");
+
+  sandbox.applyGatewayOrderSnapshot({ orderMode: "creation", rev: 3, updatedAtMs: 200 });
+  assert.equal(sandbox.window.getConversationSortOrder(), "created");
+
+  sandbox.applyGatewayOrderSnapshot({ orderMode: "activity", rev: 4, updatedAtMs: 300 });
+  assert.equal(sandbox.window.getConversationSortOrder(), "recent");
+});
+
+test("Issue #273 sort labels (Last Updated / Last Prompt / Manual Order) match across iOS, Android, and Desktop Web", () => {
+  const iosCatalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "ios", "Multigravity", "Localizable.xcstrings"), "utf8")
+  ).strings;
+  const androidEn = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "android/app/src/main/assets/i18n/en.json"), "utf8")
+  );
+  const androidDe = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "android/app/src/main/assets/i18n/de.json"), "utf8")
+  );
+  const desktopOrderJS = fs.readFileSync(
+    path.join(__dirname, "..", "internal/proxy/desktop_conversation_order.js"),
+    "utf8"
+  );
+
+  const expectedEn = {
+    "最近更新": "Last Updated",
+    "最近提问": "Last Prompt",
+    "手动排序": "Manual Order",
+  };
+  const expectedDe = {
+    "最近更新": "Zuletzt aktualisiert",
+    "最近提问": "Letzter Prompt",
+    "手动排序": "Manuelle Reihenfolge",
+  };
+  for (const [k, enVal] of Object.entries(expectedEn)) {
+    const deVal = expectedDe[k];
+    assert.equal(iosCatalog[k]?.localizations?.en?.stringUnit?.value, enVal, `iOS en[${k}]`);
+    assert.equal(iosCatalog[k]?.localizations?.de?.stringUnit?.value, deVal, `iOS de[${k}]`);
+    assert.equal(androidEn[k], enVal, `Android en[${k}]`);
+    assert.equal(androidDe[k], deVal, `Android de[${k}]`);
+    assert.ok(desktopOrderJS.includes(enVal), `Desktop order JS includes ${enVal}`);
+    assert.ok(desktopOrderJS.includes(deVal), `Desktop order JS includes ${deVal}`);
+  }
+});

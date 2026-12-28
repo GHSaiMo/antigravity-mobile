@@ -293,7 +293,7 @@ extension ConversationListViewModel {
         in sections: [WorkspaceSection]
     ) {
         var nextOrder = customFolderOrder
-        if !folderOrderAnchored || (settings.conversationListOrder == .recentActivity && settings.sortProjectFoldersByRecentActivity) {
+        if !folderOrderAnchored || (settings.conversationListOrder != .creationTime && settings.sortProjectFoldersByRecentActivity) {
             let existingOrderSet = Set(nextOrder)
             let oppositePeers = sections
                 .filter { section in
@@ -430,9 +430,12 @@ extension ConversationListViewModel {
         var bucketOrder: [String] = []
         var buckets: [String: RawBucket] = [:]
 
+        let orderMode = settings.conversationListOrder
+        let isLastPrompt = orderMode == .lastPrompt
         for (idx, group) in bucketInputGroups.enumerated() {
             let root = group.root
-            let activity = group.branches.reduce(root.serverLastModified) { max($0, $1.serverLastModified) }
+            let rootTime = isLastPrompt ? root.serverLastUserInputAt : root.serverLastModified
+            let activity = group.branches.reduce(rootTime) { max($0, isLastPrompt ? $1.serverLastUserInputAt : $1.serverLastModified) }
             let created = root.serverCreatedAt
             let groupNeedsAction = root.status.needsAction || group.branches.contains(where: { $0.status.needsAction })
 
@@ -541,10 +544,9 @@ extension ConversationListViewModel {
             titleCounts[b.title, default: 0] += 1
         }
 
-        let orderMode = settings.conversationListOrder
         let pinnedSet = groupBy == .project ? pinnedFolderIDs : []
         let applyCustomProjectOrder = groupBy == .project
-            && !(orderMode == .recentActivity && settings.sortProjectFoldersByRecentActivity)
+            && !(orderMode != .creationTime && settings.sortProjectFoldersByRecentActivity)
         let savedFolderOrder = applyCustomProjectOrder ? customFolderOrder : []
         let savedFolderSet = Set(savedFolderOrder)
 

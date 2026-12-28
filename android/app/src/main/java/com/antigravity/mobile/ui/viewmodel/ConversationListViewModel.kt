@@ -490,7 +490,11 @@ class ConversationListViewModel(
                 if (initialized) {
                     reapplyCurrentSortOrder()
                     if (prefs.isPaired() && !suppressOrderSyncPush) {
-                        val gatewayMode = if (newOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
+                        val gatewayMode = when (newOrder) {
+                            PreferencesManager.SORT_ORDER_CREATED -> "creation"
+                            PreferencesManager.SORT_ORDER_LAST_PROMPT -> "last_prompt"
+                            else -> "activity"
+                        }
                         pushConversationOrderPatch(
                             orderMode = gatewayMode,
                             onReapplyLocalDelta = {
@@ -914,7 +918,10 @@ class ConversationListViewModel(
             if (items.size <= 1) return items
             val groups = groupForSorting(items)
             val isCreatedSort = sortOrder == PreferencesManager.SORT_ORDER_CREATED
+            val isLastPromptSort = sortOrder == PreferencesManager.SORT_ORDER_LAST_PROMPT
             val pinnedRankMap = pinnedOrder.withIndex().associate { (i, id) -> id to i }
+            fun activityEpochMs(item: ConversationItem): Long =
+                if (isLastPromptSort) item.lastUserInputEpochMs else item.lastModifiedEpochMs
 
             val branchComparator = if (isCreatedSort) {
                 compareByDescending<ConversationItem> { it.createdAtEpochMs }
@@ -923,6 +930,7 @@ class ConversationListViewModel(
             } else {
                 compareByDescending<ConversationItem> { it.status.needsAction }
                     .thenByDescending { isActivelyWorking(it) }
+                    .thenByDescending { activityEpochMs(it) }
                     .thenByDescending { it.lastModifiedEpochMs }
                     .thenBy { it.id }
             }
@@ -943,9 +951,10 @@ class ConversationListViewModel(
                 }
                 val hasAction = g.root.status.needsAction || sortedBranches.any { it.status.needsAction }
                 val isWorking = isActivelyWorking(g.root) || sortedBranches.any { isActivelyWorking(it) }
-                var latestMs = g.root.lastModifiedEpochMs
+                var latestMs = activityEpochMs(g.root)
                 for (b in sortedBranches) {
-                    if (b.lastModifiedEpochMs > latestMs) latestMs = b.lastModifiedEpochMs
+                    val bms = activityEpochMs(b)
+                    if (bms > latestMs) latestMs = bms
                 }
                 SortableGroup(
                     root = g.root,
@@ -982,6 +991,7 @@ class ConversationListViewModel(
                         .thenByDescending { it.hasAction }
                         .thenByDescending { it.isWorking }
                         .thenByDescending { it.latestActivityMs }
+                        .thenByDescending { it.root.lastModifiedEpochMs }
                         .thenBy { it.root.id }
                 )
             }

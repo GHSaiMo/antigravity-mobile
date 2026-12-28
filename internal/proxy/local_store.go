@@ -759,10 +759,11 @@ cur.execute("PRAGMA table_info(conversation_summaries)")
 cols = {row[1] for row in cur.fetchall()}
 src_expr = "COALESCE(source, '')" if "source" in cols else "''"
 pid_expr = "COALESCE(project_id, '')" if "project_id" in cols else "''"
+lui_expr = "COALESCE(CAST(last_user_input_time AS TEXT), '')" if "last_user_input_time" in cols else "''"
 sql = f'''
 SELECT conversation_id, title, preview, step_count, last_modified_time, 
        workspace_uris, status, parent_conversation_id, nesting_depth,
-       {src_expr}, {pid_expr}
+       {src_expr}, {pid_expr}, {lui_expr}
 FROM conversation_summaries
 ORDER BY last_modified_time DESC
 '''
@@ -770,7 +771,7 @@ cur.execute(sql)
 rows = cur.fetchall()
 summaries = {}
 for r in rows:
-    cid, title, preview, step_count, mod_time, ws_uris, status, parent_id, depth, source, project_id = r
+    cid, title, preview, step_count, mod_time, ws_uris, status, parent_id, depth, source, project_id, last_user_input_time = r
     status_str = "CASCADE_RUN_STATUS_COMPLETED"
     if status == "running" or status == "CASCADE_RUN_STATUS_RUNNING":
         status_str = "CASCADE_RUN_STATUS_RUNNING"
@@ -808,6 +809,8 @@ for r in rows:
     }
     if source:
         entry["source"] = str(source).strip()
+    if last_user_input_time:
+        entry["lastUserInputTime"] = str(last_user_input_time).strip()
     if project_id:
         entry["trajectoryMetadata"] = {"projectId": str(project_id).strip()}
     summaries[cid] = entry
@@ -1532,6 +1535,9 @@ func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, 
 		if r.Source != "" {
 			entry["source"] = r.Source
 		}
+		if lui := strings.TrimSpace(r.LastUserInputTime); lui != "" {
+			entry["lastUserInputTime"] = lui
+		}
 		if r.IsSideQuestion {
 			entry["trajectoryType"] = "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"
 		}
@@ -1594,14 +1600,18 @@ func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]
 		return bytes.TrimSpace(outBuf.Bytes()), nil
 	}
 
+	const extendedWithPromptSQL = `SELECT conversation_id, COALESCE(title, '') AS title, COALESCE(preview, '') AS preview, COALESCE(step_count, 0) AS step_count, COALESCE(CAST(last_modified_time AS TEXT), '') AS last_modified_time, COALESCE(CAST(last_user_input_time AS TEXT), '') AS last_user_input_time, COALESCE(workspace_uris, '') AS workspace_uris, COALESCE(status, '') AS status, COALESCE(parent_conversation_id, '') AS parent_conversation_id, COALESCE(nesting_depth, 0) AS nesting_depth, COALESCE(source, '') AS source, COALESCE(project_id, '') AS project_id FROM conversation_summaries ORDER BY last_modified_time DESC`
 	const extendedSQL = `SELECT conversation_id, COALESCE(title, '') AS title, COALESCE(preview, '') AS preview, COALESCE(step_count, 0) AS step_count, COALESCE(CAST(last_modified_time AS TEXT), '') AS last_modified_time, COALESCE(workspace_uris, '') AS workspace_uris, COALESCE(status, '') AS status, COALESCE(parent_conversation_id, '') AS parent_conversation_id, COALESCE(nesting_depth, 0) AS nesting_depth, COALESCE(source, '') AS source, COALESCE(project_id, '') AS project_id FROM conversation_summaries ORDER BY last_modified_time DESC`
 	const legacySQL = `SELECT conversation_id, COALESCE(title, '') AS title, COALESCE(preview, '') AS preview, COALESCE(step_count, 0) AS step_count, COALESCE(CAST(last_modified_time AS TEXT), '') AS last_modified_time, COALESCE(workspace_uris, '') AS workspace_uris, COALESCE(status, '') AS status, COALESCE(parent_conversation_id, '') AS parent_conversation_id, COALESCE(nesting_depth, 0) AS nesting_depth FROM conversation_summaries ORDER BY last_modified_time DESC`
 
-	trimmed, err := runQuery(extendedSQL)
+	trimmed, err := runQuery(extendedWithPromptSQL)
 	if err != nil {
-		trimmed, err = runQuery(legacySQL)
+		trimmed, err = runQuery(extendedSQL)
 		if err != nil {
-			return nil, err
+			trimmed, err = runQuery(legacySQL)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -1616,6 +1626,7 @@ func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]
 		Preview              string `json:"preview"`
 		StepCount            int    `json:"step_count"`
 		LastModifiedTime     string `json:"last_modified_time"`
+		LastUserInputTime    string `json:"last_user_input_time"`
 		WorkspaceURIs        string `json:"workspace_uris"`
 		Status               string `json:"status"`
 		ParentConversationID string `json:"parent_conversation_id"`
@@ -1660,6 +1671,9 @@ func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]
 		}
 		if src := strings.TrimSpace(r.Source); src != "" {
 			entry["source"] = src
+		}
+		if lui := strings.TrimSpace(r.LastUserInputTime); lui != "" {
+			entry["lastUserInputTime"] = lui
 		}
 		if pid := strings.TrimSpace(r.ProjectID); pid != "" {
 			entry["trajectoryMetadata"] = map[string]interface{}{

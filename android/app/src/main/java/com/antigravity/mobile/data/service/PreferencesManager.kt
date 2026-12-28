@@ -944,14 +944,19 @@ class PreferencesManager internal constructor(
     internal val _cockpitEmailMaskedFlow = MutableStateFlow(cockpitEmailMasked)
     val cockpitEmailMaskedFlow: StateFlow<Boolean> = _cockpitEmailMaskedFlow.asStateFlow()
 
-    /** 首页会话列表排序方式："recent"（最近活跃，默认）或 "created"（创建时间，不因运行态跳动）。 */
+    /** 首页会话列表排序方式："recent"（最近更新，默认）、"last_prompt"（最近提问）或 "created"（手动排序）。 */
     var conversationSortOrder: String
         get() = when (prefs.getString(KEY_CONVERSATION_SORT_ORDER, SORT_ORDER_RECENT)) {
             SORT_ORDER_CREATED -> SORT_ORDER_CREATED
+            SORT_ORDER_LAST_PROMPT -> SORT_ORDER_LAST_PROMPT
             else -> SORT_ORDER_RECENT
         }
         set(value) {
-            val normalized = if (value == SORT_ORDER_CREATED) SORT_ORDER_CREATED else SORT_ORDER_RECENT
+            val normalized = when (value) {
+                SORT_ORDER_CREATED -> SORT_ORDER_CREATED
+                SORT_ORDER_LAST_PROMPT -> SORT_ORDER_LAST_PROMPT
+                else -> SORT_ORDER_RECENT
+            }
             prefs.edit().putString(KEY_CONVERSATION_SORT_ORDER, normalized).apply()
             _conversationSortOrderFlow.value = normalized
         }
@@ -2109,6 +2114,7 @@ class PreferencesManager internal constructor(
         internal const val KEY_MODEL_PICKER_QUOTA_ENABLED = "model_picker_quota_enabled"
         internal const val KEY_MODEL_PICKER_QUOTA_WEEKLY = "model_picker_quota_weekly"
         const val SORT_ORDER_RECENT = "recent"
+        const val SORT_ORDER_LAST_PROMPT = "last_prompt"
         const val SORT_ORDER_CREATED = "created"
 
         internal const val KEY_SELECTED_QUOTA_BUCKET = "selected_quota_bucket"

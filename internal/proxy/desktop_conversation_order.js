@@ -89,10 +89,47 @@ const mgyDesktopConversationOrder = ((language) => {
     return out;
   }
 
+  function normalizeMode(raw) {
+    const s = String(raw || "").replace(/^"|"$/g, "").trim().toLowerCase();
+    if (s === "creation" || s === "manual" || s === "created" || s === "creation_time" || s === "custom") {
+      return "creation";
+    }
+    if (s === "last_prompt" || s === "last_user_prompt" || s === "lastprompt" || s === "prompt") {
+      return "last_prompt";
+    }
+    return "activity";
+  }
+
+  function desktopSortByForMode(m) {
+    if (m === "last_prompt") return "last_user_prompt";
+    if (m === "creation") return "custom";
+    return "last_updated";
+  }
+
+  function modeForDesktopSortBy(raw) {
+    const s = String(raw || "").replace(/^"|"$/g, "").trim().toLowerCase();
+    if (s === "last_user_prompt") return "last_prompt";
+    if (s === "custom") return "creation";
+    if (s === "last_updated") return "activity";
+    return null;
+  }
+
+  function formatStorageSortValue(prevRaw, targetVal) {
+    if (typeof prevRaw === "string" && prevRaw.length >= 2 && prevRaw.startsWith('"') && prevRaw.endsWith('"')) {
+      return JSON.stringify(targetVal);
+    }
+    return targetVal;
+  }
+
   try {
     const saved = localStorage.getItem(key);
-    if (saved === "creation" || saved === "manual") mode = "creation";
-    if (saved === "manual") localStorage.setItem(key, mode);
+    if (saved) {
+      mode = normalizeMode(saved);
+      if (saved !== mode) localStorage.setItem(key, mode);
+    } else {
+      const savedDesktop = modeForDesktopSortBy(localStorage.getItem("projectsSortBy"));
+      if (savedDesktop) mode = savedDesktop;
+    }
     folderOrderAnchored = localStorage.getItem(folderAnchoredKey) === "1";
     explicitFolderOrder = folderOrderAnchored ||
       localStorage.getItem(explicitFolderFlagKey) === "1" ||
@@ -443,22 +480,35 @@ const mgyDesktopConversationOrder = ((language) => {
     }
   }
 
-  function forceSidebarRefresh() {
+  function syncDesktopSortByStorage(targetMode, forceDispatch = false) {
+    if (typeof window === "undefined") return;
     try {
-      const curSort = window.localStorage.getItem("projectsSortBy") || "last_updated";
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: "projectsSortBy",
-          oldValue: curSort,
-          newValue: curSort,
-          storageArea: window.localStorage,
-        })
-      );
+      const prev = window.localStorage.getItem("projectsSortBy");
+      const targetSort = desktopSortByForMode(targetMode);
+      const formatted = formatStorageSortValue(prev, targetSort);
+      const changed = prev !== formatted;
+      if (changed) {
+        window.localStorage.setItem("projectsSortBy", formatted);
+      }
+      if (changed || forceDispatch) {
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "projectsSortBy",
+            oldValue: prev,
+            newValue: formatted,
+            storageArea: window.localStorage,
+          })
+        );
+      }
       const selectEl = document.getElementById("mgy-desktop-conversation-order");
-      if (selectEl && selectEl.value !== mode) {
-        selectEl.value = mode;
+      if (selectEl && selectEl.value !== targetMode) {
+        selectEl.value = targetMode;
       }
     } catch (_) {}
+  }
+
+  function forceSidebarRefresh() {
+    syncDesktopSortByStorage(mode, true);
   }
 
   function applyRemoteStatus(status, skipKeys = null) {
@@ -474,12 +524,13 @@ const mgyDesktopConversationOrder = ((language) => {
     try {
       let modeChanged = false;
       if (!skip("orderMode")) {
-        const nextMode = status.orderMode === "creation" ? "creation" : "activity";
+        const nextMode = normalizeMode(status.orderMode);
         modeChanged = nextMode !== mode;
         mode = nextMode;
         try {
           window.localStorage.setItem(key, mode);
         } catch (_) {}
+        syncDesktopSortByStorage(mode, modeChanged);
       }
 
       const remoteProjectsOrder = Array.isArray(status.webProjectsOrder) ? dedupeStrings(status.webProjectsOrder) : [];
@@ -790,7 +841,7 @@ const mgyDesktopConversationOrder = ((language) => {
         }
         const pinned = safeParseArray(window.localStorage.getItem("pinnedProjectIds"));
         const convoOrder = safeParseArray(window.localStorage.getItem("projectsConversationOrder"));
-        if (mode === "creation" || pinned.length > 0 || explicitFolderOrder || convoOrder.length > 0) {
+        if (mode !== "activity" || pinned.length > 0 || explicitFolderOrder || convoOrder.length > 0) {
           schedulePushToGateway({ ifUnsetOnly: true }, { fullSnapshot: true });
         }
         return;
@@ -813,6 +864,7 @@ const mgyDesktopConversationOrder = ((language) => {
       const watchedKeys = new Set([
         "pinnedProjectIds",
         "projectsOrder",
+        "projectsSortBy",
         "projectsFolderSortBy",
         "projectsConversationOrder",
         "pinned_conversations_order",
@@ -958,6 +1010,15 @@ const mgyDesktopConversationOrder = ((language) => {
               webProjectsFolderSortBy: merged.length > 0 ? "custom" : "last_updated",
               webProjectsOrder: merged,
             };
+          } else if (k === "projectsSortBy") {
+            const mappedMode = modeForDesktopSortBy(v);
+            if (mappedMode && mappedMode !== mode) {
+              mode = mappedMode;
+              origSetItem.call(this, key, mode);
+              const selectEl = document.getElementById("mgy-desktop-conversation-order");
+              if (selectEl && selectEl.value !== mode) selectEl.value = mode;
+              fieldPatch = { orderMode: mode };
+            }
           } else if (k === "projectsFolderSortBy") {
             const normSortBy = String(v || "").replace(/^"|"$/g, "").trim();
             if (normSortBy !== "custom") {
@@ -974,9 +1035,9 @@ const mgyDesktopConversationOrder = ((language) => {
                 webProjectsOrder: [],
               };
               if (mode === "creation") {
-                mode = "activity";
+                mode = normSortBy === "last_user_prompt" ? "last_prompt" : "activity";
                 origSetItem.call(this, key, mode);
-                fieldPatch.orderMode = "activity";
+                fieldPatch.orderMode = mode;
                 const selectEl = document.getElementById("mgy-desktop-conversation-order");
                 if (selectEl) selectEl.value = mode;
               }
@@ -1177,83 +1238,83 @@ const mgyDesktopConversationOrder = ((language) => {
 
   const translations = {
     en: {
-      title: "Conversation list order", activity: "Recent activity", creation: "Creation time",
+      title: "Conversation list order", activity: "Last Updated", last_prompt: "Last Prompt", creation: "Manual Order",
       description: "Synced across Web and Mobile. Existing folder order is preserved; newly created folders appear at the top unless manually moved.",
     },
     zh: {
-      title: "对话列表排序", activity: "最近活跃", creation: "创建时间",
+      title: "对话列表排序", activity: "最近更新", last_prompt: "最近提问", creation: "手动排序",
       description: "Web 与手机端自动同步。原有文件夹顺序保持不变，新建文件夹自动排在最顶部（除非手动拖动调整）。",
     },
     "zh-Hant": {
-      title: "對話列表排序", activity: "最近活躍", creation: "建立時間",
+      title: "對話列表排序", activity: "最近更新", last_prompt: "最近提問", creation: "手動排序",
       description: "Web 與手機端自動同步。原有資料夾順序保持不變，新增資料夾自動排在最頂部（除非手動拖曳調整）。",
     },
     ja: {
-      title: "会話一覧の並び順", activity: "最近の活動", creation: "作成日時",
+      title: "会話一覧の並び順", activity: "最終更新", last_prompt: "最後のプロンプト", creation: "手動順",
       description: "Web とモバイル間で自動同期。既存のフォルダ順は維持され、新規フォルダは手動移動しない限り先頭に配置されます。",
     },
     tr: {
-      title: "Sohbet Sıralaması", activity: "Son Etkinlik", creation: "Oluşturulma Zamanı",
+      title: "Sohbet Sıralaması", activity: "Son Güncelleme", last_prompt: "Son İstem", creation: "Manuel Sıra",
       description: "Web ve mobil arasında otomatik eşitlenir. Mevcut klasör sırası korunur; yeni klasörler elle taşınmadıkça en üste eklenir.",
     },
     vi: {
-      title: "Thứ tự danh sách hội thoại", activity: "Hoạt động gần đây", creation: "Thời gian tạo",
+      title: "Thứ tự danh sách hội thoại", activity: "Cập nhật gần đây", last_prompt: "Prompt gần nhất", creation: "Thứ tự thủ công",
       description: "Tự động đồng bộ giữa Web và di động. Thứ tự thư mục hiện có được giữ nguyên; thư mục mới xuất hiện ở trên cùng trừ khi được di chuyển thủ công.",
     },
     ko: {
-      title: "대화 목록 정렬", activity: "최근 활동", creation: "생성 시간",
+      title: "대화 목록 정렬", activity: "최근 업데이트", last_prompt: "마지막 프롬프트", creation: "수동 순서",
       description: "웹과 모바일 간에 자동 동기화됩니다. 기존 폴더 순서는 유지되며, 새 폴더는 직접 이동하지 않는 한 맨 위에 표시됩니다.",
     },
     "pt-BR": {
-      title: "Ordem da lista de conversas", activity: "Atividade recente", creation: "Data de criação",
+      title: "Ordem da lista de conversas", activity: "Última atualização", last_prompt: "Último prompt", creation: "Ordem manual",
       description: "Sincronizado entre Web e celular. A ordem das pastas existentes é preservada; novas pastas aparecem no topo, salvo se movidas manualmente.",
     },
     ru: {
-      title: "Порядок списка диалогов", activity: "Последняя активность", creation: "Время создания",
+      title: "Порядок списка диалогов", activity: "Последнее обновление", last_prompt: "Последний запрос", creation: "Ручной порядок",
       description: "Автосинхронизация между веб-версией и телефоном. Порядок существующих папок сохраняется; новые папки появляются сверху, если не переместить их вручную.",
     },
     es: {
-      title: "Orden de la lista de conversaciones", activity: "Actividad reciente", creation: "Fecha de creación",
+      title: "Orden de la lista de conversaciones", activity: "Última actualización", last_prompt: "Último prompt", creation: "Orden manual",
       description: "Sincronizado entre Web y móvil. Se conserva el orden de las carpetas existentes; las nuevas aparecen arriba salvo que las muevas manualmente.",
     },
     de: {
-      title: "Reihenfolge der Unterhaltungsliste", activity: "Letzte Aktivität", creation: "Erstellungszeit",
+      title: "Reihenfolge der Unterhaltungsliste", activity: "Zuletzt aktualisiert", last_prompt: "Letzter Prompt", creation: "Manuelle Reihenfolge",
       description: "Automatisch zwischen Web und Mobilgerät synchronisiert. Bestehende Ordnerreihenfolge bleibt erhalten; neue Ordner erscheinen oben, sofern nicht manuell verschoben.",
     },
     fr: {
-      title: "Ordre de la liste des conversations", activity: "Activité récente", creation: "Date de création",
+      title: "Ordre de la liste des conversations", activity: "Dernière mise à jour", last_prompt: "Dernier prompt", creation: "Ordre manuel",
       description: "Synchronisé entre le Web et le mobile. L'ordre des dossiers existants est conservé ; les nouveaux dossiers apparaissent en haut sauf déplacement manuel.",
     },
     id: {
-      title: "Urutan daftar percakapan", activity: "Aktivitas terbaru", creation: "Waktu dibuat",
+      title: "Urutan daftar percakapan", activity: "Terakhir diperbarui", last_prompt: "Prompt terakhir", creation: "Urutan manual",
       description: "Disinkronkan antara Web dan seluler. Urutan folder yang ada tetap dipertahankan; folder baru muncul di paling atas kecuali dipindahkan secara manual.",
     },
     th: {
-      title: "การเรียงลำดับรายการแชท", activity: "ใช้งานล่าสุด", creation: "เวลาที่สร้าง",
+      title: "การเรียงลำดับรายการแชท", activity: "อัปเดตล่าสุด", last_prompt: "พรอมต์ล่าสุด", creation: "ลำดับด้วยตนเอง",
       description: "ซิงค์อัตโนมัติระหว่างเว็บและมือถือ ลำดับโฟลเดอร์เดิมจะถูกรักษาไว้ ส่วนโฟลเดอร์ใหม่จะอยู่ด้านบนสุดเว้นแต่จะย้ายเอง",
     },
     it: {
-      title: "Ordine lista conversazioni", activity: "Attività recente", creation: "Data di creazione",
+      title: "Ordine lista conversazioni", activity: "Ultimo aggiornamento", last_prompt: "Ultimo prompt", creation: "Ordine manuale",
       description: "Sincronizzato tra Web e mobile. L'ordine delle cartelle esistenti viene mantenuto; le nuove cartelle appaiono in alto, salvo spostamento manuale.",
     },
     pl: {
-      title: "Kolejność listy rozmów", activity: "Ostatnia aktywność", creation: "Czas utworzenia",
+      title: "Kolejność listy rozmów", activity: "Ostatnia aktualizacja", last_prompt: "Ostatni prompt", creation: "Ręczna kolejność",
       description: "Synchronizowane między Web i aplikacją mobilną. Istniejąca kolejność folderów jest zachowywana; nowe foldery pojawiają się na górze, chyba że zostaną ręcznie przesunięte.",
     },
     ar: {
-      title: "ترتيب قائمة المحادثات", activity: "النشاط الأخير", creation: "وقت الإنشاء",
+      title: "ترتيب قائمة المحادثات", activity: "آخر تحديث", last_prompt: "آخر موجّه", creation: "ترتيب يدوي",
       description: "متزامن بين الويب والجوال. يُحتفظ بترتيب المجلدات الحالية؛ وتظهر المجلدات الجديدة في الأعلى ما لم تُنقل يدوياً.",
     },
     uk: {
-      title: "Порядок списку розмов", activity: "Остання активність", creation: "Час створення",
+      title: "Порядок списку розмов", activity: "Останнє оновлення", last_prompt: "Останній запит", creation: "Ручний порядок",
       description: "Синхронізується між вебверсією та мобільним застосунком. Порядок наявних тек зберігається; нові теки з'являються зверху, якщо їх не перемістити вручну.",
     },
     he: {
-      title: "סדר רשימת השיחות", activity: "פעילות אחרונה", creation: "זמן יצירה",
+      title: "סדר רשימת השיחות", activity: "עדכון אחרון", last_prompt: "הנחיה אחרונה", creation: "סדר ידני",
       description: "מסונכרן בין הווב לנייד. סדר התיקיות הקיים נשמר; תיקיות חדשות מופיעות בראש הרשימה אלא אם הועברו ידנית.",
     },
     ms: {
-      title: "Susunan senarai perbualan", activity: "Aktiviti terkini", creation: "Masa dicipta",
+      title: "Susunan senarai perbualan", activity: "Kemas Kini Terakhir", last_prompt: "Prompt Terakhir", creation: "Susunan Manual",
       description: "Disegerakkan antara Web dan mudah alih. Susunan folder sedia ada dikekalkan; folder baharu muncul di bahagian atas melainkan dialihkan secara manual.",
     },
   };
@@ -1289,14 +1350,18 @@ const mgyDesktopConversationOrder = ((language) => {
   const labels = translations[normLang] ?? translations.en;
 
   function changeMode(nextMode) {
-    const normalized = nextMode === "creation" ? "creation" : "activity";
+    const normalized = normalizeMode(nextMode);
+    const prevApplying = applyingRemote;
     try {
       mode = normalized;
       localStorage.setItem(key, mode);
+      applyingRemote = true;
+      syncDesktopSortByStorage(mode, true);
     } catch (_) {
       return false;
+    } finally {
+      applyingRemote = prevApplying;
     }
-    forceSidebarRefresh();
     schedulePushToGateway({ orderMode: mode });
     return true;
   }
@@ -1320,12 +1385,15 @@ const mgyDesktopConversationOrder = ((language) => {
         }
       },
       createElement("option", { value: "activity" }, labels.activity),
+      createElement("option", { value: "last_prompt" }, labels.last_prompt),
       createElement("option", { value: "creation" }, labels.creation))
     );
   }
 
   const api = {
+    get mode() { return mode; },
     get byCreation() { return mode === "creation"; },
+    get byLastPrompt() { return mode === "last_prompt"; },
     get lockFolderOrder() { return mode === "creation" || explicitFolderOrder || folderOrderAnchored; },
     creationTime,
     sortIDs,
