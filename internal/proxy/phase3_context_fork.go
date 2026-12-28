@@ -295,6 +295,26 @@ func normalizeQuoteContent(raw string) (string, error) {
 	return cleaned, nil
 }
 
+// truncateQuoteLabelUTF8 truncates s to at most maxBytes UTF-8 bytes along valid
+// rune boundaries without splitting multi-byte characters or panicking when UTF-8
+// byte length exceeds rune count (e.g. CJK or emoji text).
+func truncateQuoteLabelUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		cut = i
+	}
+	return strings.TrimSpace(s[:cut])
+}
+
 func sanitizeQuoteLabel(raw string) string {
 	lbl := strings.TrimSpace(raw)
 	if lbl == "" {
@@ -308,7 +328,7 @@ func sanitizeQuoteLabel(raw string) string {
 	}, lbl)
 	lbl = strings.TrimSpace(lbl)
 	if len(lbl) > maxQuoteLabelBytes {
-		lbl = string([]rune(lbl)[:maxQuoteLabelBytes/2])
+		lbl = truncateQuoteLabelUTF8(lbl, maxQuoteLabelBytes)
 	}
 	switch {
 	case lbl == "Quote", lbl == "code_block", strings.HasPrefix(lbl, "Side question ("):
@@ -365,7 +385,7 @@ func sanitizeTextBlockScopeItem(sub map[string]interface{}) (map[string]interfac
 			return r
 		}, dl))
 		if len(dl) > maxQuoteLabelBytes {
-			dl = string([]rune(dl)[:maxQuoteLabelBytes/2])
+			dl = truncateQuoteLabelUTF8(dl, maxQuoteLabelBytes)
 		}
 		if dl != "" {
 			out["displayLabel"] = dl
