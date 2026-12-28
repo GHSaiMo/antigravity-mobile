@@ -1561,7 +1561,10 @@ func findGitRepoRootFast(dir string) (string, string) {
 	foundRoot, foundBranch := "", ""
 	for i := 0; i < 4 && cur != "" && cur != string(filepath.Separator); i++ {
 		dotGit := filepath.Join(cur, ".git")
-		fi, err := os.Lstat(dotGit)
+		fi, err := lstatLocalPathBounded(dotGit)
+		if errors.Is(err, errLocalPathStatTimeout) {
+			break
+		}
 		if err == nil && fi.Mode()&os.ModeSymlink == 0 {
 			gitDir := dotGit
 			if !fi.IsDir() {
@@ -1577,10 +1580,19 @@ func findGitRepoRootFast(dir string) (string, string) {
 				}
 			}
 			foundRoot = cur
-			if headBytes, err := readRegularFileLimitedNoFollowWithValidator(filepath.Join(gitDir, "HEAD"), 4096, nil); err == nil {
-				head := strings.TrimSpace(string(headBytes))
-				if strings.HasPrefix(head, "ref: refs/heads/") {
-					foundBranch = strings.TrimPrefix(head, "ref: refs/heads/")
+			headPath := filepath.Join(gitDir, "HEAD")
+			canReadHead := true
+			if gitDir != dotGit {
+				if _, hErr := lstatLocalPathBounded(headPath); errors.Is(hErr, errLocalPathStatTimeout) {
+					canReadHead = false
+				}
+			}
+			if canReadHead {
+				if headBytes, err := readRegularFileLimitedNoFollowWithValidator(headPath, 4096, nil); err == nil {
+					head := strings.TrimSpace(string(headBytes))
+					if strings.HasPrefix(head, "ref: refs/heads/") {
+						foundBranch = strings.TrimPrefix(head, "ref: refs/heads/")
+					}
 				}
 			}
 			break

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -291,6 +292,13 @@ func (p *Proxy) archivedProjectIDsAndSigWithSnap(snap *geminiConfigSnapshot) (ma
 // GetAllProjects discovers all projects (both active and archived) from local IDE database,
 // upstream ReadProjects/ListProjects, and trajectory history.
 func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
+	return p.getAllProjectsCtx(context.Background())
+}
+
+func (p *Proxy) getAllProjectsCtx(ctx context.Context) ([]ProjectItem, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	p.mu.RLock()
 	port := p.activePort
 	token := p.activeToken
@@ -318,7 +326,7 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 	}
 	p.projectsCacheMu.RUnlock()
 
-	items, err := p.projectsFlights.do(cacheKey, func() ([]ProjectItem, error) {
+	items, err := p.projectsFlights.doCtx(ctx, cacheKey, func() ([]ProjectItem, error) {
 		buildStart := time.Now()
 		diskFPAtStart := currentGeminiConfigDiskFP()
 		res, buildErr := p.buildProjectsList(port, token)
@@ -351,7 +359,11 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 
 // GetProjects discovers all active (non-archived) projects from local IDE database and trajectory history.
 func (p *Proxy) GetProjects() ([]ProjectItem, error) {
-	all, err := p.GetAllProjects()
+	return p.getProjectsCtx(context.Background())
+}
+
+func (p *Proxy) getProjectsCtx(ctx context.Context) ([]ProjectItem, error) {
+	all, err := p.getAllProjectsCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -679,6 +691,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 		}
 
 		// 6. Load any remaining active workspace URIs from trajectories
+		trajStatBatch := newLocalStatBatch()
 		for norm, stat := range sessionStats {
 			if len(uriItems[norm]) == 0 {
 				parsedPath := uriToPath(norm)
@@ -686,7 +699,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 					continue
 				}
 				if !isRemoteURI(norm) {
-					if _, err := os.Stat(parsedPath); err != nil {
+					if _, err := trajStatBatch.Stat(parsedPath); err != nil {
 						continue
 					}
 				}
@@ -920,10 +933,25 @@ func extractSidecarSourceInfo(sourceMeta map[string]interface{}) (sidecarID stri
 // (matching Antigravity desktop) with IsScheduledTask=true so mobile clients can filter them
 // independently and display a trailing alarm indicator.
 func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []string, sourceMetadata map[string]interface{}) resolvedWorkspaceInfo {
+	// Reuse the unified Gemini config snapshot directly without os.Stat on user project
+	// directories: BuildWorkspaceResolver runs on the GetAllCascadeTrajectories hot path
+	// and only maps projectId/workspaceURI -> project display name, so an unattended macOS
+	// TCC permission prompt on ~/Documents, ~/Desktop, or ~/Downloads must never block it.
 	snap := loadGeminiConfigSnapshot()
-	cfgProjects := fetchProjectsFromGeminiConfig()
+	cfgProjects := geminiConfigProjectItemsFromSnapshot(snap)
 	aliases := loadWorkspaceAliases()
-	sidecarByID, sidecarBySID := fetchSidecarProjectsInfo()
+	sidecarByID := make(map[string]sidecarProjectInfo)
+	sidecarBySID := make(map[string]sidecarProjectInfo)
+	if snap != nil {
+		sidecarByID = make(map[string]sidecarProjectInfo, len(snap.sidecarByID))
+		for k, v := range snap.sidecarByID {
+			sidecarByID[k] = v
+		}
+		sidecarBySID = make(map[string]sidecarProjectInfo, len(snap.sidecarBySID))
+		for k, v := range snap.sidecarBySID {
+			sidecarBySID[k] = v
+		}
+	}
 	sidecarIDs := make(map[string]bool, len(sidecarByID))
 	for pid := range sidecarByID {
 		sidecarIDs[pid] = true
@@ -1050,9 +1078,11 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 		register(prj.ID, prj.Name, prj.URI, prj.Path, prj.Archived)
 	}
 	// Register Antigravity 2.0 virtual projects (URI-less custom projects with projectResources: {})
-	// so their conversations resolve their real project name instead of collapsing into "Chat".
-	for pid, vName := range fetchGeminiConfigVirtualProjectNames() {
-		register(pid, vName, "", "", false)
+	// directly from snap without triggering local directory os.Stat.
+	if snap != nil {
+		for pid, vName := range snap.virtualNamesByID {
+			register(pid, vName, "", "", false)
+		}
 	}
 
 	for _, prj := range readProjects {
@@ -1079,19 +1109,6 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 	for _, prj := range cachedProjects {
 		if prj.ID != "" && prj.Name != "" && (prj.IsCloud || prj.IsVirtual || prj.URI != "" || prj.Path != "") {
 			register(prj.ID, prj.Name, prj.URI, prj.Path, prj.Archived)
-		}
-	}
-	// Register archived disk project configs even when their local directory was deleted/moved
-	// (fetchProjectsFromGeminiConfig skips missing directories), so legacy unassigned sessions
-	// referencing only workspaceUris still resolve to their archived project without displacing
-	// any active project on the same URI/path.
-	if snap != nil && len(archivedIDs) > 0 {
-		for _, cand := range snap.projectCandidates {
-			pid := strings.TrimSpace(cand.item.ID)
-			if pid == "" || !archivedIDs[pid] {
-				continue
-			}
-			register(pid, cand.item.Name, cand.item.URI, cand.item.Path, true)
 		}
 	}
 
@@ -1205,8 +1222,10 @@ func (p *Proxy) FindProjectIDForWorkspaces(workspaceURIs []string) string {
 	if len(workspaceURIs) == 0 {
 		return ""
 	}
-	cfgProjects := fetchProjectsFromGeminiConfig()
-	projects, err := p.GetProjects()
+	cfgProjects := geminiConfigProjectItemsFromSnapshot(loadGeminiConfigSnapshot())
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	projects, err := p.getProjectsCtx(ctx)
+	cancel()
 	if err != nil || len(projects) == 0 {
 		projects = cfgProjects
 	}
@@ -1333,7 +1352,7 @@ func (p *Proxy) HandleProjects(w http.ResponseWriter, r *http.Request) {
 		err      error
 	)
 	if includeArchived || archivedOnly {
-		all, allErr := p.GetAllProjects()
+		all, allErr := p.getAllProjectsCtx(r.Context())
 		err = allErr
 		if err == nil {
 			if archivedOnly {
@@ -1348,9 +1367,12 @@ func (p *Proxy) HandleProjects(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		projects, err = p.GetProjects()
+		projects, err = p.getProjectsCtx(r.Context())
 	}
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))

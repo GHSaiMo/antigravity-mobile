@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -255,8 +256,12 @@ func geminiFileStampsMatch(stamps []geminiFileStamp) bool {
 }
 
 func codeWorkspaceStampsMatch(stamps []codeWorkspaceStamp) bool {
+	batch := newLocalStatBatch()
 	for _, want := range stamps {
 		if isWindowsNetworkOrRemotePath(want.requestedPath) {
+			continue
+		}
+		if _, statErr := batch.Stat(want.requestedPath); errors.Is(statErr, errLocalPathStatTimeout) {
 			continue
 		}
 		curResolved := evalSymlinksExistingPrefix(want.requestedPath)
@@ -780,6 +785,27 @@ func fetchSidecarProjectIDs() map[string]bool {
 	return ids
 }
 
+// geminiConfigProjectItemsFromSnapshot returns deduplicated ProjectItem metadata
+// directly from an already-loaded Gemini config snapshot without invoking os.Stat on
+// user project directories. Hot lookup paths (such as BuildWorkspaceResolver and
+// trajectory projectId resolution) should use this helper so an unattended macOS TCC
+// permission prompt on ~/Documents, ~/Desktop, or ~/Downloads can never stall list RPCs.
+func geminiConfigProjectItemsFromSnapshot(snap *geminiConfigSnapshot) []ProjectItem {
+	if snap == nil || len(snap.projectCandidates) == 0 {
+		return nil
+	}
+	items := make([]ProjectItem, 0, len(snap.projectCandidates))
+	seenIDs := make(map[string]bool, len(snap.projectCandidates))
+	for _, cand := range snap.projectCandidates {
+		if seenIDs[cand.item.ID] {
+			continue
+		}
+		seenIDs[cand.item.ID] = true
+		items = append(items, cand.item)
+	}
+	return items
+}
+
 // fetchProjectsFromGeminiConfig reads Antigravity 2.0 project JSON configs from ~/.gemini/config/projects/.
 func fetchProjectsFromGeminiConfig() []ProjectItem {
 	snap := loadGeminiConfigSnapshot()
@@ -798,12 +824,13 @@ func fetchProjectsFromGeminiConfig() []ProjectItem {
 
 	items := make([]ProjectItem, 0, len(snap.projectCandidates))
 	seenIDs := make(map[string]bool, len(snap.projectCandidates))
+	statBatch := newLocalStatBatch()
 	for _, cand := range snap.projectCandidates {
 		if seenIDs[cand.item.ID] {
 			continue
 		}
 		if cand.isLocal {
-			fiPath, err := os.Stat(cand.item.Path)
+			fiPath, err := statBatch.Stat(cand.item.Path)
 			if err != nil {
 				continue
 			}
@@ -933,6 +960,7 @@ func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
 		roots = append(roots, p)
 	}
 
+	wsStatBatch := newLocalStatBatch()
 	for _, wsJSON := range wsJSONPaths {
 		data, err := readGeminiConfigFile(wsJSON)
 		if err != nil {
@@ -961,6 +989,10 @@ func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
 				wsPath := strings.TrimSpace(uriToPath(norm))
 				if wsPath != "" && !strings.ContainsRune(wsPath, 0) && filepath.IsAbs(wsPath) && !isWindowsNetworkOrRemotePath(wsPath) && strings.HasSuffix(strings.ToLower(wsPath), ".code-workspace") {
 					cleanWS := filepath.Clean(wsPath)
+					if _, statErr := wsStatBatch.Stat(cleanWS); errors.Is(statErr, errLocalPathStatTimeout) {
+						hadReadErr = true
+						continue
+					}
 					resolvedWS := evalSymlinksExistingPrefix(cleanWS)
 					allowed := isSafeCodeWorkspaceTargetPath(resolvedWS)
 					var target geminiFileStamp
@@ -1099,6 +1131,9 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 	}
 	cleanWS := filepath.Clean(p)
 	if isWindowsNetworkOrRemotePath(cleanWS) {
+		return nil
+	}
+	if _, statErr := statLocalPathBounded(cleanWS); errors.Is(statErr, errLocalPathStatTimeout) {
 		return nil
 	}
 	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
@@ -1602,6 +1637,7 @@ func fetchProjectsFromWorkspaceStorage() []ProjectItem {
 	items := make([]ProjectItem, 0, 16)
 	seenRoots := make(map[string]bool)
 	seenURIs := make(map[string]bool)
+	statBatch := newLocalStatBatch()
 
 	for _, wsRoot := range getAntigravityWorkspaceStoragePaths() {
 		cleanRoot := filepath.Clean(wsRoot)
@@ -1660,7 +1696,7 @@ func fetchProjectsFromWorkspaceStorage() []ProjectItem {
 			}
 
 			if !isRemoteURI(norm) {
-				if fiPath, err := os.Stat(parsedPath); err != nil {
+				if fiPath, err := statBatch.Stat(parsedPath); err != nil {
 					continue
 				} else if !isWorkspace && !fiPath.IsDir() {
 					continue
@@ -1815,6 +1851,7 @@ func fetchProjectsFromStateDB() []ProjectItem {
 	}
 
 	items := make([]ProjectItem, 0, len(hist.Entries))
+	statBatch := newLocalStatBatch()
 	for _, entry := range hist.Entries {
 		rawURI := ""
 		isWorkspace := false
@@ -1836,7 +1873,7 @@ func fetchProjectsFromStateDB() []ProjectItem {
 		}
 
 		if !isRemoteURI(rawURI) {
-			if fi, err := os.Stat(path); err != nil {
+			if fi, err := statBatch.Stat(path); err != nil {
 				continue
 			} else if !isWorkspace && !fi.IsDir() {
 				continue

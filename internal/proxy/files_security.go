@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -452,6 +453,10 @@ func recordSlowAutoWorkspaceRootFailure(clean string, elapsed time.Duration, now
 }
 
 func normalizeAutoWorkspaceRoot(raw string) string {
+	return normalizeAutoWorkspaceRootWithBatch(raw, nil)
+}
+
+func normalizeAutoWorkspaceRootWithBatch(raw string, batch *localStatBatch) string {
 	p := strings.TrimSpace(raw)
 	if p == "" || strings.ContainsRune(p, 0) || isRemoteURI(p) {
 		return ""
@@ -464,21 +469,34 @@ func normalizeAutoWorkspaceRoot(raw string) string {
 		return ""
 	}
 	clean := filepath.Clean(p)
-	if isDriveRoot(clean) || isWindowsNetworkOrRemotePath(clean) {
+	if isDriveRoot(clean) || isWindowsNetworkOrRemotePath(clean) || isBlockedAutoWorkspaceRoot(clean) {
 		return ""
 	}
 	startedAt := time.Now()
 	if isSlowAutoWorkspaceRootNegativeCached(clean, startedAt) {
 		return ""
 	}
+	// Bound os.Stat before filepath.EvalSymlinks so an unattended macOS TCC prompt
+	// on ~/Documents, ~/Desktop, or ~/Downloads cannot stall EvalSymlinks indefinitely.
+	fi, err := batch.Stat(clean)
+	if err != nil || !fi.IsDir() {
+		if !errors.Is(err, errLocalPathStatTimeout) {
+			recordSlowAutoWorkspaceRootFailure(clean, time.Since(startedAt), time.Now())
+		}
+		return ""
+	}
 	resolved := evalSymlinksExistingPrefix(clean)
 	if isBlockedAutoWorkspaceRoot(resolved) {
 		return ""
 	}
-	fi, err := os.Stat(resolved)
-	if err != nil || !fi.IsDir() {
-		recordSlowAutoWorkspaceRootFailure(clean, time.Since(startedAt), time.Now())
-		return ""
+	if resolved != clean {
+		fiResolved, errResolved := batch.Stat(resolved)
+		if errResolved != nil || !fiResolved.IsDir() {
+			if !errors.Is(errResolved, errLocalPathStatTimeout) {
+				recordSlowAutoWorkspaceRootFailure(clean, time.Since(startedAt), time.Now())
+			}
+			return ""
+		}
 	}
 	return resolved
 }
@@ -497,9 +515,10 @@ func syncDiscoveredWorkspaceRoots(rawPaths []string) {
 	envKey := currentWorkspaceRootsEnvKey(home)
 
 	var valid []string
+	statBatch := newLocalStatBatch()
 	for _, raw := range rawPaths {
 		for _, cand := range expandWorkspaceRootCandidates(raw) {
-			if resolved := normalizeAutoWorkspaceRoot(cand); resolved != "" {
+			if resolved := normalizeAutoWorkspaceRootWithBatch(cand, statBatch); resolved != "" {
 				valid = append(valid, resolved)
 			}
 		}
@@ -742,18 +761,19 @@ func allowedWorkspaceRootsWithSeq() ([]string, uint64) {
 		}
 		// Automatically include local directories registered as Antigravity projects
 		// (outside $HOME, such as Windows D:\, macOS /Volumes, Linux /data, or symlinks).
+		autoRootBatch := newLocalStatBatch()
 		for _, raw := range fetchAutoWorkspaceRootsFromGeminiConfig() {
-			if resolved := normalizeAutoWorkspaceRoot(raw); resolved != "" {
+			if resolved := normalizeAutoWorkspaceRootWithBatch(raw, autoRootBatch); resolved != "" {
 				roots = appendNormalizedRootPrefix(roots, resolved)
 			}
 		}
 		for _, raw := range fetchAutoWorkspaceRootsFromWorkspaceStorage() {
-			if resolved := normalizeAutoWorkspaceRoot(raw); resolved != "" {
+			if resolved := normalizeAutoWorkspaceRootWithBatch(raw, autoRootBatch); resolved != "" {
 				roots = appendNormalizedRootPrefix(roots, resolved)
 			}
 		}
 		for _, raw := range discoveredSnapshot {
-			if resolved := normalizeAutoWorkspaceRoot(raw); resolved != "" {
+			if resolved := normalizeAutoWorkspaceRootWithBatch(raw, autoRootBatch); resolved != "" {
 				roots = appendNormalizedRootPrefix(roots, resolved)
 			}
 		}

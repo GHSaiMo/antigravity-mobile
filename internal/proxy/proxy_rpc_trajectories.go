@@ -998,8 +998,11 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	lazyMatchProjectID := func(wsURIs []string) string {
 		if !fallbackProjectsLoaded {
 			fallbackProjectsLoaded = true
-			fallbackCfgProjects = fetchProjectsFromGeminiConfig()
-			if prjs, err := p.GetProjects(); err == nil && len(prjs) > 0 {
+			fallbackCfgProjects = geminiConfigProjectItemsFromSnapshot(loadGeminiConfigSnapshot())
+			projCtx, projCancel := context.WithTimeout(listCtx, 2*time.Second)
+			prjs, err := p.getProjectsCtx(projCtx)
+			projCancel()
+			if err == nil && len(prjs) > 0 {
 				fallbackProjects = prjs
 			} else {
 				fallbackProjects = fallbackCfgProjects
