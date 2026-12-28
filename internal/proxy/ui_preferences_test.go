@@ -167,6 +167,8 @@ func TestDesktopPowerToolsJS_SidebarScrollFixBeforeFilterGuard(t *testing.T) {
 }
 
 func TestDesktopPowerToolsJS_SidebarFilterSemanticColorAndGermanLabels(t *testing.T) {
+	// Normalize CRLF for Windows checkout runners (core.autocrlf=true).
+	src := strings.ReplaceAll(desktopPowerToolsScriptRaw, "\r\n", "\n")
 	// Waiting/Attention indicator must align with iOS/Android/Web PWA blue accent (not legacy orange).
 	for _, want := range []string{
 		".mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {\n        fill: var(--mgy-accent);",
@@ -180,11 +182,11 @@ func TestDesktopPowerToolsJS_SidebarFilterSemanticColorAndGermanLabels(t *testin
 		`data-mgy-sf-cnt="drafts"></span><span class="mgy-sf-pin"`,
 		"sbFilterAll: \"Alle\",\n    sbFilterRunning: \"Läuft\",\n    sbFilterWaiting: \"Offen\",\n    sbFilterDrafts: \"Fehler\",\n    sbFilterDone: \"Fertig\",",
 	} {
-		if !strings.Contains(desktopPowerToolsScriptRaw, want) {
+		if !strings.Contains(src, want) {
 			t.Fatalf("desktop_power_tools.js missing expected sidebar filter parity snippet: %q", want)
 		}
 	}
-	if strings.Contains(desktopPowerToolsScriptRaw, ".mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {\n        fill: var(--mgy-orange);") {
+	if strings.Contains(src, ".mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {\n        fill: var(--mgy-orange);") {
 		t.Fatal("desktop_power_tools.js still uses legacy --mgy-orange for sf-waiting core")
 	}
 }
