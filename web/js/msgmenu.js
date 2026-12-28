@@ -289,7 +289,7 @@ function ensureMessageActionsVisible(stream, row) {
 }
 
 // 点击这些元素时不展开操作条（它们有自己的行为）
-const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, code.inline-code, mark.md-highlight, .code-copy-btn, .artifact-preview-card, .thumbnail-card, .msg-time-rail, [data-action]";
+const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, code.inline-code, mark.md-highlight, .code-copy-btn, .artifact-preview-card, .thumbnail-card, .msg-time-rail, .table-wrapper[data-scrollable-x='1'], [data-action]";
 
 function messageRowText(row) {
   const scheduledBody = row.querySelector(".scheduled-task-body");
@@ -334,6 +334,7 @@ function renderAgentBodyMarkdown(bodyEl, markdown) {
   if (typeof hydrateAllAgentEmbeds === "function") {
     hydrateAllAgentEmbeds(bodyEl);
   }
+  window.MgyTableScroll?.sync?.(bodyEl);
 }
 
 function syncGuestShareActionButton(row) {
@@ -559,6 +560,8 @@ function initMessageActions() {
       return;
     }
     if (e.target.closest(MESSAGE_ACTION_IGNORE)) return;
+    const tableWrap = e.target.closest?.(".table-wrapper");
+    if (tableWrap && (tableWrap.dataset?.mgyJustPanned === "1" || window.MgyTableScroll?.isRecentlyPanned?.(tableWrap))) return;
     // 正在选字时不展开，避免打断选择
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().length > 0) return;

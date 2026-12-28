@@ -483,6 +483,7 @@ function renderMessages(steps, isRunning = false, options = null) {
         hydrateAllAgentEmbeds(root);
       }
       window.V233?.hydrateChatPRPills?.(root);
+      window.MgyTableScroll?.sync?.(root);
     }
   }
   if (hasDOMChanges || isSessionSwitch) {

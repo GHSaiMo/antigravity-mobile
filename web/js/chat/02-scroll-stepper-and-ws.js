@@ -135,6 +135,8 @@ function initScrollListener() {
 
   // 桌面端滚轮上滚：毫秒级中断自动跟底（即便距底不足 120px）
   streamEl.addEventListener("wheel", (e) => {
+    if (e.defaultPrevented || e.shiftKey) return;
+    if (Math.abs(e.deltaX || 0) > Math.abs(e.deltaY || 0) && e.target?.closest?.(".table-wrapper")) return;
     if (Math.abs(e.deltaY) > 2 && chatEntryScrollContext) {
       chatEntryScrollContext.hasUserManuallyScrolled = true;
     }

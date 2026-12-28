@@ -1,8 +1,8 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v262";
+const CACHE_NAME = "antigravity-mobile-v263";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=150",
+  "/style.css?v=151",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
@@ -34,12 +34,12 @@ const ASSETS = [
   "/js/core.js?v=90",
   "/js/nav.js?v=108",
   "/js/wechat_archive.js?v=5",
-  "/js/chat.js?v=98",
-  "/js/actions.js?v=77",
-  "/js/media.js?v=68",
+  "/js/chat.js?v=99",
+  "/js/actions.js?v=78",
+  "/js/media.js?v=69",
   "/js/cockpit.js?v=71",
   "/js/scan.js?v=4",
-  "/js/msgmenu.js?v=17",
+  "/js/msgmenu.js?v=18",
   "/js/slash.js?v=13",
   "/js/workflows.js?v=9",
   "/js/changes.js?v=5",

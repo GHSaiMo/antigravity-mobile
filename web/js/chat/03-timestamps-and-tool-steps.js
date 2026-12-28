@@ -1148,6 +1148,7 @@ function hydrateLazyMarkdownIn(root) {
     if (typeof renderAllMermaidDiagrams === "function") {
       renderAllMermaidDiagrams(root);
     }
+    window.MgyTableScroll?.sync?.(root);
     if (typeof window !== "undefined" && typeof window.ensureKatexLoaded === "function" &&
         !(window.katex && typeof window.katex.renderToString === "function") &&
         root.querySelector?.(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {

@@ -260,11 +260,86 @@
 .table-wrapper {
   width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   border-radius: 10px;
   border: 0.5px solid var(--ios-separator);
   margin: 10px 0;
   background-color: var(--ios-secondary-bg);
+  --table-edge-shadow: rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme="light"] .table-wrapper {
+  --table-edge-shadow: rgba(15, 23, 42, 0.16);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .table-wrapper {
+    --table-edge-shadow: rgba(15, 23, 42, 0.16);
+  }
+}
+
+.table-wrapper[data-scrollable-x="1"] {
+  display: flex;
+  align-items: stretch;
+}
+
+.table-wrapper[data-scrollable-x="1"] > .ios-markdown-table {
+  flex: 1 0 auto;
+}
+
+.table-wrapper[data-scrollable-x="1"]::before,
+.table-wrapper[data-scrollable-x="1"]::after {
+  content: "";
+  position: sticky;
+  top: 0;
+  align-self: stretch;
+  width: 20px;
+  flex: 0 0 20px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.table-wrapper[data-scrollable-x="1"]::before {
+  inset-inline-start: 0;
+  margin-inline-end: -20px;
+  background: linear-gradient(to right, var(--table-edge-shadow), transparent);
+}
+
+.table-wrapper[data-scrollable-x="1"]::after {
+  inset-inline-end: 0;
+  margin-inline-start: -20px;
+  background: linear-gradient(to left, var(--table-edge-shadow), transparent);
+}
+
+html[dir="rtl"] .table-wrapper[data-scrollable-x="1"]::before,
+.table-wrapper[data-scrollable-x="1"]:dir(rtl)::before {
+  background: linear-gradient(to left, var(--table-edge-shadow), transparent);
+}
+
+html[dir="rtl"] .table-wrapper[data-scrollable-x="1"]::after,
+.table-wrapper[data-scrollable-x="1"]:dir(rtl)::after {
+  background: linear-gradient(to right, var(--table-edge-shadow), transparent);
+}
+
+.table-wrapper[data-can-scroll-start="1"]::before,
+.table-wrapper[data-can-scroll-end="1"]::after {
+  opacity: 1;
+}
+
+.table-wrapper.is-panning {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-wrapper[data-scrollable-x="1"]::before,
+  .table-wrapper[data-scrollable-x="1"]::after {
+    transition: none;
+  }
 }
 
 .ios-markdown-table {

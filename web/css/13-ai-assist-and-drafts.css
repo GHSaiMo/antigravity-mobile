@@ -1010,6 +1010,60 @@ summary:focus-visible,
   }
 }
 
+/* Wider, WCAG-contrast horizontal scrollbar for Markdown tables on desktop pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .table-wrapper {
+    --table-scrollbar-thumb: rgba(174, 174, 178, 0.74);
+    --table-scrollbar-thumb-hover: rgba(209, 209, 214, 0.92);
+    --table-scrollbar-track: rgba(255, 255, 255, 0.06);
+    scrollbar-width: auto;
+    scrollbar-color: var(--table-scrollbar-thumb) var(--table-scrollbar-track);
+  }
+
+  :root[data-theme="light"] .table-wrapper {
+    --table-scrollbar-thumb: #64748b;
+    --table-scrollbar-thumb-hover: #475569;
+    --table-scrollbar-track: rgba(15, 23, 42, 0.06);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .table-wrapper {
+    --table-scrollbar-thumb: #64748b;
+    --table-scrollbar-thumb-hover: #475569;
+    --table-scrollbar-track: rgba(15, 23, 42, 0.06);
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  @media (hover: hover) and (pointer: fine) {
+    .table-wrapper {
+      scrollbar-width: auto;
+    }
+
+    .table-wrapper::-webkit-scrollbar {
+      height: 10px;
+      width: 10px;
+    }
+
+    .table-wrapper::-webkit-scrollbar-track {
+      background: var(--table-scrollbar-track);
+      border-radius: 999px;
+    }
+
+    .table-wrapper::-webkit-scrollbar-thumb {
+      background-color: var(--table-scrollbar-thumb);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+
+    .table-wrapper::-webkit-scrollbar-thumb:hover {
+      background-color: var(--table-scrollbar-thumb-hover);
+    }
+  }
+}
+
 /* ============================================================================
  * Cross-Device Roaming Drafts (Conflict Banner, Eager Upload Spinner, Draft Box)
  * ========================================================================== */

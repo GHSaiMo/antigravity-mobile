@@ -152,6 +152,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
       contentEl.innerHTML = nbHtml;
       renderAllMermaidDiagrams(contentEl);
       if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+      window.MgyTableScroll?.sync?.(contentEl);
       maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
       return;
     }
@@ -169,6 +170,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
       contentEl.innerHTML = renderMarkdown(converted);
       renderAllMermaidDiagrams(contentEl);
       if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+      window.MgyTableScroll?.sync?.(contentEl);
       maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
     }
     return;
@@ -177,6 +179,7 @@ function renderViewerContent(contentEl, content, filename, uri) {
   contentEl.innerHTML = renderViewerDocumentText(content || "", filename);
   renderAllMermaidDiagrams(contentEl);
   if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+  window.MgyTableScroll?.sync?.(contentEl);
   maybeTriggerViewerKatexLazyLoad(contentEl, content || "", false);
 }
 

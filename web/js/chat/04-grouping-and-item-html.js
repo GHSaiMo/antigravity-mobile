@@ -1486,9 +1486,19 @@ function patchAgentBodyHtml(bodyEl, bodyHtml, streamingParts = null) {
   bodyEl.removeAttribute?.("data-stream-session");
   bodyEl.removeAttribute?.("data-stream-prefix-len");
 
+  const savedTableScrolls = typeof window !== "undefined" && typeof window.MgyTableScroll?.captureScrollPositions === "function"
+    ? window.MgyTableScroll.captureScrollPositions(bodyEl)
+    : null;
+  const restoreSavedTables = () => {
+    if (savedTableScrolls && typeof window !== "undefined" && typeof window.MgyTableScroll?.restoreScrollPositions === "function") {
+      window.MgyTableScroll.restoreScrollPositions(bodyEl, savedTableScrolls);
+    }
+  };
+
   const existingHydrated = bodyEl.querySelectorAll('.agent-embed-card[data-hydrated="true"]');
   if (!existingHydrated || existingHydrated.length === 0) {
     bodyEl.innerHTML = bodyHtml;
+    restoreSavedTables();
     return;
   }
 
@@ -1510,16 +1520,19 @@ function patchAgentBodyHtml(bodyEl, bodyHtml, streamingParts = null) {
   const incomingCards = Array.from(temp.querySelectorAll(".agent-embed-card"));
   if (incomingCards.length !== existingHydrated.length) {
     bodyEl.innerHTML = bodyHtml;
+    restoreSavedTables();
     return;
   }
   for (let i = 0; i < incomingCards.length; i++) {
     if (incomingCards[i].getAttribute("data-src") !== existingHydrated[i].getAttribute("data-src")) {
       bodyEl.innerHTML = bodyHtml;
+      restoreSavedTables();
       return;
     }
     // Only support non-destructive top-level preservation; fall back if nested cleanly via cache
     if (incomingCards[i].parentElement !== temp || existingHydrated[i].parentElement !== bodyEl) {
       bodyEl.innerHTML = bodyHtml;
+      restoreSavedTables();
       return;
     }
   }
@@ -1549,6 +1562,7 @@ function patchAgentBodyHtml(bodyEl, bodyHtml, streamingParts = null) {
     bodyEl.removeChild(cursor);
     cursor = next;
   }
+  restoreSavedTables();
 }
 
 function scheduleRenderMessages(steps, isRunning = false) {

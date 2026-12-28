@@ -971,7 +971,10 @@ window.toggleLatexCard = function(btn, mode) {
   } else if (mode === "preview") {
     if (formulaWrap) formulaWrap.style.display = "none";
     if (codeWrap) codeWrap.style.display = "none";
-    if (previewWrap) previewWrap.style.display = "block";
+    if (previewWrap) {
+      previewWrap.style.display = "block";
+      window.MgyTableScroll?.scheduleSync?.(previewWrap);
+    }
   } else {
     if (codeWrap) codeWrap.style.display = "none";
     if (previewWrap) previewWrap.style.display = "none";
@@ -1116,6 +1119,7 @@ function setCarouselIndex(card, targetIdx) {
   slides.forEach((s, idx) => {
     if (idx === targetIdx) {
       s.classList.add("active");
+      window.MgyTableScroll?.scheduleSync?.(s);
     } else {
       s.classList.remove("active");
     }
