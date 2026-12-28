@@ -596,16 +596,21 @@ fun ModelSlidePickerOverlay(
                                         state.dismiss()
                                     }
                                 } else if (state.hoveredRowIndex == index) {
-                                    val defIdx = row.defaultVariantIndex.coerceIn(0, row.variantsTopToBottom.lastIndex)
-                                    row.variantsTopToBottom.getOrNull(defIdx)?.let { chosen ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onSelectModel(chosen.id)
+                                    if (isCurrentActive) {
+                                        // Keep currently active effort tier instead of downgrading to default
                                         state.dismiss()
+                                    } else {
+                                        val defIdx = row.defaultVariantIndex.coerceIn(0, row.variantsTopToBottom.lastIndex)
+                                        row.variantsTopToBottom.getOrNull(defIdx)?.let { chosen ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onSelectModel(chosen.id)
+                                            state.dismiss()
+                                        }
                                     }
                                 } else {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     state.hoveredRowIndex = index
-                                    state.hoveredVariantIndex = row.defaultVariantIndex
+                                    state.hoveredVariantIndex = null
                                 }
                             }
                         ) {
@@ -698,7 +703,7 @@ fun ModelSlidePickerOverlay(
                         verticalArrangement = Arrangement.spacedBy(ModelSlidePickerState.Layout.defaultRowSpacing)
                     ) {
                         row.variantsTopToBottom.forEachIndexed { vIdx, variant ->
-                            val isHovered = state.hoveredRowIndex == hoveredIdx && state.hoveredVariantIndex == vIdx
+                            val isHovered = !state.isInteractiveTapMode && state.hoveredRowIndex == hoveredIdx && state.hoveredVariantIndex == vIdx
                             val isCurrentActive = variant.id.equals(state.activeModelId, ignoreCase = true)
                             val label = if (row.usesEffortLabels) variant.effortDisplayLabelFor(currentLang) else variant.label
                             ModelPickerOptionRow(

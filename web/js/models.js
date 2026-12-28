@@ -1360,6 +1360,11 @@ function renderWebModelPicker() {
         selectModel(row.variants[0].id);
         dismissWebModelPicker();
       } else if (webPickerState.hoveredIdx === idx) {
+        const isCurrentActive = row.variants.some((v) => v.id === activeModel);
+        if (isCurrentActive) {
+          dismissWebModelPicker();
+          return;
+        }
         const chosen = row.variants[row.defaultVariantIndex] || row.variants[0];
         if (chosen) selectModel(chosen.id);
         dismissWebModelPicker();

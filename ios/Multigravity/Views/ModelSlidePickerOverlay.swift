@@ -636,17 +636,22 @@ public struct ModelSlidePickerOverlay: View {
                         onSelectModel(only.id)
                         state.dismiss()
                     } else if state.hoveredRowIndex == index {
-                        // Second tap on same family picks default (Medium)
-                        let defIdx = min(max(0, row.defaultVariantIndex), row.variantsTopToBottom.count - 1)
-                        if row.variantsTopToBottom.indices.contains(defIdx) {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onSelectModel(row.variantsTopToBottom[defIdx].id)
+                        if isCurrentActive {
+                            // Keep currently active effort tier instead of downgrading to default
                             state.dismiss()
+                        } else {
+                            // Second tap on another family picks its default tier (e.g. Medium)
+                            let defIdx = min(max(0, row.defaultVariantIndex), row.variantsTopToBottom.count - 1)
+                            if row.variantsTopToBottom.indices.contains(defIdx) {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onSelectModel(row.variantsTopToBottom[defIdx].id)
+                                state.dismiss()
+                            }
                         }
                     } else {
                         UISelectionFeedbackGenerator().selectionChanged()
                         state.hoveredRowIndex = index
-                        state.hoveredVariantIndex = row.defaultVariantIndex
+                        state.hoveredVariantIndex = nil
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -736,7 +741,7 @@ public struct ModelSlidePickerOverlay: View {
         let needsScroll = state.rightContentNeedsScroll(for: rowIndex)
         let content = VStack(alignment: .leading, spacing: state.rightRowSpacing) {
             ForEach(Array(row.variantsTopToBottom.enumerated()), id: \.element.id) { vIdx, variant in
-                let isHovered = state.hoveredRowIndex == rowIndex && state.hoveredVariantIndex == vIdx
+                let isHovered = !state.isInteractiveTapMode && state.hoveredRowIndex == rowIndex && state.hoveredVariantIndex == vIdx
                 let isCurrentActive = variant.id.caseInsensitiveCompare(state.activeModelID) == .orderedSame
                 let label = row.usesEffortLabels ? variant.effortDisplayLabel : variant.label
 

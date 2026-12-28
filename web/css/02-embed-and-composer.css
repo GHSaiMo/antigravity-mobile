@@ -620,10 +620,13 @@
 .model-picker-overlay .mp-prov-claude { color: var(--ios-orange); }
 .model-picker-overlay .mp-prov-orchestrator { color: var(--orchestrator-slate); }
 .model-picker-overlay .mp-prov-other { color: var(--ios-teal); }
-.model-picker-overlay .mp-row.is-active { background: rgba(120, 120, 128, 0.14); font-weight: 600; }
+.model-picker-overlay .mp-row.is-active {
+  background: rgba(120, 120, 128, 0.14);
+  border-color: color-mix(in srgb, currentColor 42%, transparent);
+  font-weight: 600;
+}
 .model-picker-overlay .mp-row.is-hovered,
 .model-picker-overlay .mp-row:hover { background: rgba(120, 120, 128, 0.24); border-color: currentColor; font-weight: 600; }
-.model-picker-overlay .mp-row.is-default:not(.is-active):not(.is-hovered) { background: rgba(120, 120, 128, 0.10); }
 .model-picker-overlay .mp-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-picker-overlay .mp-check { width: 12px; font-size: 11px; font-weight: 700; text-align: center; }
 .model-picker-overlay .mp-arrow { font-size: 14px; opacity: 0.7; }

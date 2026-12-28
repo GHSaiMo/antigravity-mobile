@@ -3694,3 +3694,154 @@ test("models.js supports Gemini Helium display, compact name, orchestrator plann
     ["gemini-helium-medium"]
   );
 });
+
+test("Model picker tap mode clears default hover frame and preserves active tier on active-family left click", () => {
+  const coreSource = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const modelsSource = fs.readFileSync(path.join(__dirname, "js", "models.js"), "utf8");
+  const cssSource = fs.readFileSync(path.join(__dirname, "css", "02-embed-and-composer.css"), "utf8");
+  const iosSource = fs.readFileSync(
+    path.join(__dirname, "..", "ios", "Multigravity", "Views", "ModelSlidePickerOverlay.swift"),
+    "utf8"
+  );
+  const androidSource = fs.readFileSync(
+    path.join(__dirname, "..", "android", "app", "src", "main", "java", "com", "antigravity", "mobile", "ui", "components", "ModelSlidePickerOverlay.kt"),
+    "utf8"
+  );
+
+  // Visual hierarchy parity across Web, iOS, and Android
+  assert.doesNotMatch(cssSource, /\.mp-row\.is-default\b/);
+  assert.match(cssSource, /\.model-picker-overlay\s+\.mp-row\.is-active\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*currentColor 42%,\s*transparent\)/);
+  assert.match(iosSource, /let isHovered = !state\.isInteractiveTapMode && state\.hoveredRowIndex == rowIndex && state\.hoveredVariantIndex == vIdx/);
+  assert.match(iosSource, /state\.hoveredRowIndex = index\s+state\.hoveredVariantIndex = nil/);
+  assert.match(androidSource, /val isHovered = !state\.isInteractiveTapMode && state\.hoveredRowIndex == hoveredIdx && state\.hoveredVariantIndex == vIdx/);
+  assert.match(androidSource, /state\.hoveredRowIndex = index\s+state\.hoveredVariantIndex = null/);
+
+  // Behavioral test for Web model picker left-column clicks
+  const elements = new Map();
+  let leftRowButtons = [];
+  const parseLeftRowButtons = (html) => {
+    const matches = [...html.matchAll(/<button[^>]*data-row-idx="(\d+)"[^>]*>/g)];
+    return matches.map((m) => {
+      const listeners = new Map();
+      return {
+        getAttribute(attr) { return attr === "data-row-idx" ? m[1] : null; },
+        addEventListener(type, fn) { listeners.set(type, fn); },
+        click() { listeners.get("click")?.({ stopPropagation() {} }); },
+      };
+    });
+  };
+  const makeEl = (id) => {
+    let htmlVal = "";
+    const el = {
+      id,
+      className: "",
+      textContent: "",
+      title: "",
+      value: "",
+      get innerHTML() { return htmlVal; },
+      set innerHTML(v) {
+        htmlVal = String(v);
+        if (id === "model-picker-overlay") {
+          leftRowButtons = parseLeftRowButtons(htmlVal);
+        }
+      },
+      classList: {
+        _set: new Set(["hidden"]),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, on) { if (on) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        if (id === "model-picker-overlay" && sel === ".mp-left .mp-row") return leftRowButtons;
+        return [];
+      },
+      addEventListener() {},
+      getBoundingClientRect() { return { left: 24, top: 640, width: 120, height: 32 }; },
+    };
+    elements.set(id, el);
+    return el;
+  };
+  const modelBtn = makeEl("btn-model-switch");
+  makeEl("model-switch-text");
+  const overlay = makeEl("model-picker-overlay");
+  const selectedIds = [];
+
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    JSON,
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval() { return 1; },
+    clearInterval() {},
+    addEventListener() {},
+    removeEventListener() {},
+    innerWidth: 390,
+    innerHeight: 844,
+    localStorage: {
+      _m: new Map(),
+      getItem(k) { return this._m.get(k) ?? null; },
+      setItem(k, v) { this._m.set(k, String(v)); },
+      removeItem(k) { this._m.delete(k); },
+    },
+    document: {
+      visibilityState: "visible",
+      getElementById(id) { return elements.get(id) || null; },
+      addEventListener() {},
+    },
+    navigator: { userAgent: "" },
+    escapeHtml(s) { return String(s || ""); },
+    t(s) { return s; },
+    activeModel: "gemini-4-neon-high",
+    activeCascadeId: "",
+    activeDraftSession: null,
+    hasUserManuallySelectedModel: false,
+    hasResolvedSessionModel: false,
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(coreSource, sandbox, { filename: "web/js/core.js" });
+  vm.runInContext(modelsSource, sandbox, { filename: "web/js/models.js" });
+  sandbox.selectModel = (id) => {
+    selectedIds.push(id);
+    vm.runInContext(`activeModel = ${JSON.stringify(id)};`, sandbox);
+  };
+
+  sandbox.applyModelCatalog({
+    live: true,
+    models: [
+      { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)", provider: "gemini" },
+      { id: "gemini-4-neon-medium", name: "Gemini 4 Neon (Medium)", provider: "gemini" },
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", provider: "gemini" },
+      { id: "claude-opus-5-5-medium", name: "Claude Opus 5.5 (Medium)", provider: "claude" },
+      { id: "claude-opus-5-5-high", name: "Claude Opus 5.5 (High)", provider: "claude" },
+    ],
+    defaults: {},
+  }, { fromCache: false, adoptRemote: false });
+
+  // 1) Clicking already-expanded active family row must keep active High tier and dismiss
+  sandbox.openWebModelPicker(modelBtn);
+  assert.equal(overlay.classList.contains("hidden"), false);
+  assert.equal(leftRowButtons.length, 2);
+  leftRowButtons[0].click();
+  assert.deepEqual(selectedIds, [], "must not downgrade active High tier to default Medium");
+  assert.equal(overlay.classList.contains("hidden"), true);
+
+  // 2) Clicking an inactive family expands it first; clicking it a second time picks its default tier
+  sandbox.openWebModelPicker(modelBtn);
+  leftRowButtons[1].click();
+  assert.deepEqual(selectedIds, [], "first click on inactive family should only expand submenu");
+  assert.equal(overlay.classList.contains("hidden"), false);
+  leftRowButtons[1].click();
+  assert.deepEqual(selectedIds, ["claude-opus-5-5-medium"], "second click on inactive family should pick default tier");
+  assert.equal(overlay.classList.contains("hidden"), true);
+});
