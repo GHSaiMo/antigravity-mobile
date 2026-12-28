@@ -21,7 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -658,36 +660,105 @@ fun SettingsSheet(
                         val isLockedPushEditor = page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && pushEditorBusy
                         val dragModifier = if (isTop && lastIndex > 0 && !isLockedPushEditor) {
                             Modifier.pointerInput(page, widthPx, heightPx, navIsRtl) {
-                                var totalDragX = 0f
-                                var swipeAllowed = true
-                                detectHorizontalDragGestures(
-                                    onDragStart = { startOffset ->
-                                        totalDragX = 0f
-                                        // On FONT_SIZE subpage, never steal horizontal drags from the bottom slider dock
-                                        swipeAllowed = (page != SettingsSubpage.FONT_SIZE) || (startOffset.y < heightPx * 0.58f)
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        if (!swipeAllowed) return@detectHorizontalDragGestures
-                                        val nextDrag = (totalDragX + dragAmount * navDirSign).coerceIn(0f, widthPx)
-                                        if (nextDrag > 0f || totalDragX > 0f) {
-                                            change.consume()
-                                            totalDragX = nextDrag
-                                            if (widthPx > 0f) {
-                                                sheetScope.launch {
-                                                    topEnterProgress.snapTo(1f)
-                                                    popProgress.snapTo((totalDragX / widthPx).coerceIn(0f, 1f))
-                                                }
+                                val policy = resolveSettingsSwipeBackPolicy(
+                                    page = page,
+                                    systemTouchSlopPx = viewConfiguration.touchSlop,
+                                    density = this.density
+                                )
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (isDismissing || isPopCommitting) return@awaitEachGesture
+                                    val downPos = down.position
+                                    if (!isSettingsSwipeBackStartAllowed(page = page, startY = downPos.y, heightPx = heightPx)) {
+                                        return@awaitEachGesture
+                                    }
+
+                                    var locked = false
+                                    var lockOriginX = downPos.x
+                                    var latestDragPx = 0f
+
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        if (event.changes.count { it.pressed } > 1) {
+                                            return@awaitEachGesture
+                                        }
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                                        if (!change.pressed || change.isConsumed || isDismissing || isPopCommitting) {
+                                            return@awaitEachGesture
+                                        }
+                                        val signedDx = (change.position.x - downPos.x) * navDirSign
+                                        val totalDy = change.position.y - downPos.y
+                                        when (
+                                            classifySettingsSwipeBackLock(
+                                                signedDx = signedDx,
+                                                totalDy = totalDy,
+                                                policy = policy
+                                            )
+                                        ) {
+                                            SettingsSwipeBackLock.LOCK_BACK -> {
+                                                locked = true
+                                                lockOriginX = downPos.x + navDirSign * policy.horizontalSlopPx
+                                                latestDragPx = ((change.position.x - lockOriginX) * navDirSign)
+                                                    .coerceIn(0f, widthPx)
+                                                change.consume()
+                                                break
                                             }
+                                            SettingsSwipeBackLock.YIELD -> return@awaitEachGesture
+                                            SettingsSwipeBackLock.UNDECIDED -> Unit
                                         }
-                                    },
-                                    onDragEnd = {
-                                        if (!swipeAllowed) {
-                                            totalDragX = 0f
-                                            return@detectHorizontalDragGestures
+                                    }
+
+                                    if (!locked) return@awaitEachGesture
+
+                                    var dragSyncJob: Job? = null
+                                    fun syncDragProgress(dragPx: Float) {
+                                        if (widthPx <= 0f) return
+                                        val targetProgress = (dragPx / widthPx).coerceIn(0f, 1f)
+                                        dragSyncJob?.cancel()
+                                        dragSyncJob = sheetScope.launch {
+                                            topEnterProgress.snapTo(1f)
+                                            popProgress.snapTo(targetProgress)
                                         }
-                                        if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
-                                            commitPopAnimated(fromProgress = (totalDragX / widthPx).coerceIn(0f, 1f))
+                                    }
+
+                                    syncDragProgress(latestDragPx)
+
+                                    var cancelled = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null) {
+                                                cancelled = true
+                                                break
+                                            }
+                                            if (!change.pressed) {
+                                                change.consume()
+                                                break
+                                            }
+                                            if (change.isConsumed || isDismissing || isPopCommitting) {
+                                                cancelled = true
+                                                break
+                                            }
+                                            latestDragPx = ((change.position.x - lockOriginX) * navDirSign)
+                                                .coerceIn(0f, widthPx)
+                                            change.consume()
+                                            syncDragProgress(latestDragPx)
+                                        }
+                                    } catch (e: CancellationException) {
+                                        cancelled = true
+                                        throw e
+                                    } finally {
+                                        dragSyncJob?.cancel()
+                                        dragSyncJob = null
+                                        val finalProgress = if (widthPx > 0f) {
+                                            (latestDragPx / widthPx).coerceIn(0f, 1f)
                                         } else {
+                                            0f
+                                        }
+                                        if (!cancelled && shouldCommitSettingsSwipeBack(latestDragPx, widthPx, policy)) {
+                                            commitPopAnimated(fromProgress = finalProgress)
+                                        } else if (!isDismissing && !isPopCommitting) {
                                             sheetScope.launch {
                                                 popProgress.animateTo(
                                                     targetValue = 0f,
@@ -695,19 +766,8 @@ fun SettingsSheet(
                                                 )
                                             }
                                         }
-                                        totalDragX = 0f
-                                    },
-                                    onDragCancel = {
-                                        totalDragX = 0f
-                                        swipeAllowed = true
-                                        sheetScope.launch {
-                                            popProgress.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                            )
-                                        }
                                     }
-                                )
+                                }
                             }
                         } else {
                             Modifier
@@ -716,6 +776,7 @@ fun SettingsSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(dragModifier)
                                 .graphicsLayer {
                                     translationX = navDirSign * when {
                                         lastIndex == 0 -> 0f
@@ -726,7 +787,6 @@ fun SettingsSheet(
                                     alpha = if (isHiddenAncestor) 0f else 1f
                                 }
                                 .background(colors.background)
-                                .then(dragModifier)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
