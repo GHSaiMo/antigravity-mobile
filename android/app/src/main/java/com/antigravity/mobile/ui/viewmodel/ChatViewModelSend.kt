@@ -1106,6 +1106,8 @@ internal fun ChatViewModel.sendMessage(
                             proceedArtifactUri = payload.proceedArtifactUri,
                             pendingInteraction = payload.pendingInteraction,
                             errorMessage = if (payload.hasError) payload.errorMessage else null,
+                            trajectoryErrorSourceMessage = if (payload.hasError) payload.errorMessage?.takeIf { it.isNotBlank() } else null,
+                            trajectoryErrorKind = if (payload.hasError) msgs.lastOrNull { it.isError }?.errorKind else null,
                             isLatestMessageError = isError,
                             hasMore = payload.hasMore,
                             nextOffset = payload.nextOffset,

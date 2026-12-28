@@ -162,6 +162,10 @@ func normalizeErrKey(s string) string {
 // webview_browser tool fails because the conversation is not open in any desktop Hub window.
 const ErrKindHubWindowRequired = "hub_window_required"
 
+// ErrKindUpstreamStreamTimeout is returned by ClassifyErrorKind when desktop Antigravity's
+// upstream model streaming call hits an idle timeout or context deadline exceeded.
+const ErrKindUpstreamStreamTimeout = "upstream_stream_timeout"
+
 func isHubWindowRequiredError(errText string) bool {
 	if errText == "" {
 		return false
@@ -174,7 +178,7 @@ func isHubWindowRequiredError(errText string) bool {
 // ClassifyErrorKind classifies an error message into standard diagnostic categories:
 // "hub_window_required", "api_key_error", "context_overflow", "rolling_limit_5h",
 // "rate_limited", "auth_expired", "invalid_request", "upstream_overloaded",
-// "network_error", "none", or ""
+// "upstream_stream_timeout", "network_error", "none", or ""
 func ClassifyErrorKind(errText string) string {
 	if errText == "" {
 		return "none"
@@ -251,6 +255,10 @@ func ClassifyErrorKind(errText string) string {
 		strings.Contains(s, "http 502") ||
 		strings.Contains(s, "http 504") {
 		return "upstream_overloaded"
+	}
+	if strings.Contains(s, "stream idle timeout") ||
+		strings.Contains(s, "context deadline exceeded") {
+		return ErrKindUpstreamStreamTimeout
 	}
 	if strings.Contains(s, "connection refused") ||
 		strings.Contains(s, "timeout") ||

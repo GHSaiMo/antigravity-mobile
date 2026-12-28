@@ -749,4 +749,127 @@ class ErrorDiagnosticsTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun `upstream model stream idle timeout and context deadline exceeded never map to local gateway NETWORK_UNAVAILABLE`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hans")
+            val rawErr = "API error (attempt 1/9): request failed: stream idle timeout (5m0s): context deadline exceeded"
+
+            // 1. Direct diagnose() (e.g. generic caller without trajectory metadata)
+            val directGuide = ErrorDiagnostics.diagnose(rawErr)
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, directGuide.category)
+            assertEquals(ErrorSeverity.WARNING, directGuide.severity)
+            assertEquals("上游模型流式响应超时", directGuide.title)
+            assertFalse(directGuide.showsLinkDiagnostics)
+            assertTrue(directGuide.checks.any { it.contains("TUN") })
+            assertTrue(directGuide.checks.any { it.contains("/compact") && it.contains("推理档位") })
+
+            val report = ErrorDiagnostics.formatReport(directGuide, emptyList())
+            assertTrue(report.contains("Category: upstream_stream_timeout"))
+            assertTrue(report.contains("TUN"))
+            assertTrue(report.contains("/compact"))
+            assertTrue(report.contains("reasoning effort"))
+            assertFalse("Must not blame local port 58900: $report", report.contains("58900"))
+            assertFalse("Must not ask for mgy lan status: $report", report.contains("mgy lan status"))
+            assertFalse("Must not ask for local healthz: $report", report.contains("/healthz"))
+
+            // 2. Chat banner/sheet entrypoint diagnoseChatError with trajectory context & legacy errorKind
+            val bannerGuide = ErrorDiagnostics.diagnoseChatError(
+                rawError = rawErr,
+                isTrajectoryError = true,
+                errorKind = "network_error"
+            )
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, bannerGuide.category)
+            assertFalse(bannerGuide.showsLinkDiagnostics)
+            assertTrue(bannerGuide.technicalDetail.contains("Android"))
+            assertTrue(bannerGuide.technicalDetail.contains("stream idle timeout (5m0s)"))
+
+            // 3. diagnoseChatBubbleError with either new upstream_stream_timeout or legacy network_error kind
+            val bubbleNew = ErrorDiagnostics.diagnoseChatBubbleError("upstream_stream_timeout", rawErr)
+            assertNotNull(bubbleNew)
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, bubbleNew?.category)
+            assertFalse(bubbleNew!!.showsLinkDiagnostics)
+
+            val bubbleLegacy = ErrorDiagnostics.diagnoseChatBubbleError("network_error", rawErr)
+            assertNotNull(bubbleLegacy)
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, bubbleLegacy?.category)
+
+            // 4. Bare request failed: context deadline exceeded without HTTP status
+            val bareDeadline = ErrorDiagnostics.diagnose("request failed: context deadline exceeded")
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, bareDeadline.category)
+
+            // 5. Localized English & Japanese rendering
+            L10n.setLanguagePreference("en")
+            val enGuide = ErrorDiagnostics.diagnose(rawErr)
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, enGuide.category)
+            assertEquals("Upstream model stream timed out", enGuide.title)
+            assertTrue(enGuide.checks.any { it.contains("/compact") })
+
+            L10n.setLanguagePreference("ja")
+            val jaGuide = ErrorDiagnostics.diagnose(rawErr)
+            assertEquals(ErrorCategory.UPSTREAM_STREAM_TIMEOUT, jaGuide.category)
+            assertEquals("上流モデルのストリーム応答がタイムアウトしました", jaGuide.title)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun `upstream model network errors separate from local gateway NETWORK_UNAVAILABLE while preserving real gateway disconnects`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hans")
+
+            // 1. Upstream API EOF / TLS / dial tcp errors via diagnose() & diagnoseChatBubbleError()
+            val upstreamEof = "API error (attempt 1/9): request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": Post \"https://oauth2.googleapis.com/token\": EOF"
+            val eofGuide = ErrorDiagnostics.diagnose(upstreamEof)
+            assertEquals(ErrorCategory.UPSTREAM_MODEL_NETWORK, eofGuide.category)
+            assertEquals("电脑端访问模型网络异常", eofGuide.title)
+            assertFalse(eofGuide.showsLinkDiagnostics)
+
+            val upstreamTls = "API error (attempt 2/9): request failed: dial tcp 142.250.1.1:443: tls handshake timeout"
+            val tlsGuide = ErrorDiagnostics.diagnose(upstreamTls)
+            assertEquals(ErrorCategory.UPSTREAM_MODEL_NETWORK, tlsGuide.category)
+            assertFalse(tlsGuide.showsLinkDiagnostics)
+
+            val bubbleNet = ErrorDiagnostics.diagnoseChatBubbleError("network_error", "dial tcp 142.250.1.1:443: connection refused")
+            assertNotNull(bubbleNet)
+            assertEquals(ErrorCategory.UPSTREAM_MODEL_NETWORK, bubbleNet?.category)
+            val netReport = ErrorDiagnostics.formatReport(bubbleNet!!, emptyList())
+            assertTrue(netReport.contains("Category: upstream_model_network"))
+            assertFalse("Upstream model network report must not suggest port 58900: $netReport", netReport.contains("58900"))
+            assertFalse("Upstream model network report must not suggest mgy lan status: $netReport", netReport.contains("mgy lan status"))
+
+            // 2. Trajectory overloaded / connection refused routed via diagnoseChatError(isTrajectoryError = true)
+            val trajOverloaded = ErrorDiagnostics.diagnoseChatError(
+                rawError = "API error: HTTP 503 service unavailable (overloaded)",
+                isTrajectoryError = true,
+                errorKind = "upstream_overloaded"
+            )
+            assertEquals(ErrorCategory.UPSTREAM_OVERLOADED, trajOverloaded.category)
+
+            // 3. Genuine phone -> local gateway transport errors MUST stay NETWORK_UNAVAILABLE / GATEWAY_TIMEOUT with port 58900 checks
+            val localRefused = ErrorDiagnostics.diagnoseChatError(
+                rawError = "发送失败: Failed to connect to /192.168.50.10:58900 (connection refused)",
+                isTrajectoryError = false
+            )
+            assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, localRefused.category)
+            assertTrue(localRefused.showsLinkDiagnostics)
+            val localReport = ErrorDiagnostics.formatReport(localRefused, emptyList())
+            assertTrue(localReport.contains("58900"))
+            assertTrue(localReport.contains("mgy lan status"))
+
+            val localSocketTimeout = ErrorDiagnostics.diagnose("发送失败: SocketTimeoutException: timeout")
+            assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, localSocketTimeout.category)
+            assertTrue(localSocketTimeout.showsLinkDiagnostics)
+
+            val gateway502 = ErrorDiagnostics.diagnose(502, "upstream_proxy_error", "context deadline exceeded")
+            assertEquals(ErrorCategory.GATEWAY_TIMEOUT, gateway502.category)
+            assertTrue(gateway502.showsLinkDiagnostics)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

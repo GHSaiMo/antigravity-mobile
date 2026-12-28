@@ -321,6 +321,8 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                     uiState.errorMessage != null && uiState.messages.isEmpty() && !uiState.isNewConversation -> {
                         ChatErrorStateView(
                             errorMessage = uiState.errorMessage ?: "同步会话历史失败".loc,
+                            isTrajectoryError = uiState.isActiveErrorFromTrajectory,
+                            trajectoryErrorKind = if (uiState.isActiveErrorFromTrajectory) uiState.trajectoryErrorKind else null,
                             onRetry = { viewModel.retryLoadMessages() },
                             onStartNewSession = onStartNewSession,
                             onRunLinkProbe = { viewModel.runLinkProbe() },

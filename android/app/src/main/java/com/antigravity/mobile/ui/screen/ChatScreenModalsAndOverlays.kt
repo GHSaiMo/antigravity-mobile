@@ -636,7 +636,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             onProbeUpstreamLaunch = { viewModel.probeUpstreamLaunchCapability() },
             onLaunchUpstream = { targetHint, onStatus ->
                 viewModel.launchUpstreamAndWait(targetHint, onStatus)
-            }
+            },
+            isTrajectoryError = uiState.isActiveErrorFromTrajectory,
+            trajectoryErrorKind = if (uiState.isActiveErrorFromTrajectory) uiState.trajectoryErrorKind else null
         )
     }
 

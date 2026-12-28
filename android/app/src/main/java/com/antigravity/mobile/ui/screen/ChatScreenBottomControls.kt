@@ -298,6 +298,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             onRetry = if (uiState.failedDocumentDownload != null) {
                                 { viewModel.retryFailedDocumentDownload() }
                             } else null,
+                            isTrajectoryError = uiState.isActiveErrorFromTrajectory,
+                            trajectoryErrorKind = if (uiState.isActiveErrorFromTrajectory) uiState.trajectoryErrorKind else null,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

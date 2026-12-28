@@ -508368,6 +508368,506 @@
           }
         }
       }
+    },
+    "上游模型流式响应超时": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upstream model stream timed out"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上流モデルのストリーム応答がタイムアウトしました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst akış model yanıtı zaman aşımına uğradı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上游模型流式响应超时"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上游模型串流回應逾時"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phản hồi luồng từ mô hình thượng nguồn đã hết thời gian"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상위 모델 스트림 응답 시간 초과"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo limite excedido na resposta em stream do modelo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тайм-аут потокового ответа модели"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiempo de espera agotado en la respuesta en flujo del modelo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitüberschreitung beim Modell-Stream"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Délai dépassé pour le flux du modèle distant"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batas waktu aliran respons model habis"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การตอบกลับแบบสตรีมของโมเดลต้นทางหมดเวลา"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timeout del flusso di risposta del modello"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przekroczono limit czasu strumienia modelu"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتهت مهلة تدفق استجابة النموذج"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевищено час очікування потокової відповіді моделі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פג הזמן הקצוב לזרם התגובה של המודל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strim respons model huluan tamat masa"
+          }
+        }
+      }
+    },
+    "设备与电脑端网关连接正常，但电脑端 Antigravity 等待云端模型流式输出超时。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your device is connected to the desktop gateway, but Antigravity on your computer timed out waiting for the cloud model stream."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末と PC 側ゲートウェイの接続は正常ですが、PC 上の Antigravity がクラウドモデルのストリーム出力待ちでタイムアウトしました。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cihazınız bilgisayarınızdaki ağ geçidine bağlı, ancak bilgisayardaki Antigravity bulut model akışını beklerken zaman aşımına uğradı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备与电脑端网关连接正常，但电脑端 Antigravity 等待云端模型流式输出超时。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "裝置與電腦端閘道連線正常，但電腦端 Antigravity 等待雲端模型串流輸出逾時。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thiết bị vẫn kết nối bình thường tới gateway trên máy tính, nhưng Antigravity trên máy tính đã hết thời gian chờ luồng phản hồi từ mô hình đám mây."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기와 PC 게이트웨이 연결은 정상이지만, PC의 Antigravity가 클라우드 모델 스트림 응답을 기다리다 시간이 초과되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu dispositivo está conectado ao gateway do computador, mas o Antigravity no PC atingiu o tempo limite aguardando o stream do modelo na nuvem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Соединение устройства со шлюзом на компьютере в порядке, но Antigravity на компьютере не дождался потокового ответа от облачной модели."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu dispositivo está conectado al gateway del equipo, pero Antigravity en el ordenador superó el tiempo de espera del flujo del modelo en la nube."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindung zum Desktop-Gateway funktioniert, aber Antigravity auf dem Computer hat beim Warten auf den Cloud-Modell-Stream ein Timeout erreicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre appareil est bien connecté au gateway sur l'ordinateur, mais Antigravity sur le PC a dépassé le délai d'attente du flux du modèle cloud."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perangkat terhubung normal ke gateway komputer, tetapi Antigravity di komputer kehabisan waktu saat menunggu aliran respons model cloud."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อุปกรณ์เชื่อมต่อกับเกตเวย์บนคอมพิวเตอร์ได้ตามปกติ แต่ Antigravity บนคอมพิวเตอร์หมดเวลารอผลลัพธ์แบบสตรีมจากโมเดลคลาวด์"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il dispositivo è connesso al gateway del computer, ma Antigravity sul PC ha superato il timeout in attesa del flusso del modello cloud."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Urządzenie ma prawidłowe połączenie z bramką na komputerze, ale Antigravity na komputerze przekroczył limit czasu oczekiwania na strumień modelu w chmurze."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الجهاز متصل ببوابة الحاسوب بشكل طبيعي، لكن Antigravity على الحاسوب استنفد المهلة أثناء انتظار تدفق النموذج السحابي."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пристрій нормально підключений до шлюзу на комп'ютері, але Antigravity на комп'ютері не дочекався потокової відповіді від хмарної моделі."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המכשיר מחובר כרגיל לשער במחשב, אך Antigravity במחשב חרג מהזמן הקצוב בהמתנה לזרם הפלט של המודל בענן."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peranti anda bersambung seperti biasa ke get laluan komputer, tetapi Antigravity pada komputer tamat masa menunggu strim model awan."
+          }
+        }
+      }
+    },
+    "检查电脑端网络与代理设置（使用代理时建议开启 TUN 模式或切换更稳定节点后重试）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your computer's network, firewall, or proxy/VPN setup (try switching to a more stable node or connection and retry)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC のネットワーク・ファイアウォール・プロキシ／VPN 設定を確認してください（安定したノードや回線へ切り替えて再試行）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızın ağ, güvenlik duvarı veya proxy/VPN ayarlarını kontrol edin (daha kararlı bir düğüme veya bağlantıya geçip tekrar deneyin)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查电脑端网络与代理设置（使用代理时建议开启 TUN 模式或切换更稳定节点后重试）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查電腦端網路、防火牆或代理／VPN 設定（可嘗試切換更穩定的節點或網路後重試）"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra mạng, tường lửa hoặc cài đặt proxy/VPN trên máy tính (thử chuyển sang nút hoặc kết nối ổn định hơn rồi thử lại)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC의 네트워크, 방화벽 또는 프록시/VPN 설정을 확인하세요(더 안정적인 노드나 연결로 전환 후 재시도)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique a rede, o firewall ou as configurações de proxy/VPN do computador (tente mudar para um nó ou conexão mais estável e tente novamente)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте сеть, брандмауэр или настройки прокси/VPN на компьютере (попробуйте переключиться на более стабильный узел или сеть и повторите)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa la red, el cortafuegos o la configuración de proxy/VPN del equipo (prueba cambiar a un nodo o conexión más estable y vuelve a intentarlo)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe Netzwerk-, Firewall- oder Proxy-/VPN-Einstellungen am Computer (wechsle testweise zu einem stabileren Knoten oder Netz und versuche es erneut)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez le réseau, le pare-feu ou les paramètres proxy/VPN de l'ordinateur (essayez un nœud ou une connexion plus stable puis réessayez)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Periksa jaringan, firewall, atau pengaturan proxy/VPN komputer (coba pindah ke node atau koneksi yang lebih stabil lalu coba lagi)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบเครือข่าย ไฟร์วอลล์ หรือการตั้งค่าพร็อกซี/VPN บนคอมพิวเตอร์ (ลองเปลี่ยนไปใช้โหนดหรือการเชื่อมต่อที่เสถียรกว่าแล้วลองใหม่)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica la rete, il firewall o le impostazioni proxy/VPN del computer (prova a passare a un nodo o a una connessione più stabile e riprova)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź sieć, zaporę lub ustawienia proxy/VPN na komputerze (spróbuj przełączyć na stabilniejszy węzeł lub łącze i spróbuj ponownie)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحقق من الشبكة أو جدار الحماية أو إعدادات الوكيل وVPN على الحاسوب (جرّب التبديل إلى عقدة أو اتصال أكثر استقرارا ثم أعد المحاولة)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірте мережу, брандмауер або налаштування проксі/VPN на комп'ютері (спробуйте перейти на стабільніший вузол або з'єднання і повторіть)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדוק את הרשת, חומת האש או הגדרות הפרוקסי/VPN במחשב (נסה לעבור לצומת או לחיבור יציב יותר ונסה שוב)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak rangkaian, tembok api atau tetapan proksi/VPN pada komputer (cuba tukar ke nod atau sambungan yang lebih stabil kemudian cuba semula)"
+          }
+        }
+      }
+    },
+    "若当前对话较长或推理档位较高，建议发送 /compact、拆小上下文、降低推理档位或开启新会话": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the conversation is long or using high reasoning effort, run /compact, split the context into smaller tasks, lower reasoning effort, or start a new chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話が長い場合や推論レベルが高い場合は、/compact を実行するか、コンテキストを小さく分割・推論レベルを下げる、または新しいチャットを開始してください"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet uzunsa veya yüksek akıl yürütme seviyesi kullanılıyorsa /compact çalıştırın, bağlamı küçültün, akıl yürütme seviyesini düşürün veya yeni sohbet açın"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若当前对话较长或推理档位较高，建议发送 /compact、拆小上下文、降低推理档位或开启新会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若目前對話較長或推理檔位較高，建議傳送 /compact、縮小上下文、降低推理檔位或開啟新對話"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu cuộc trò chuyện dài hoặc đang dùng mức suy luận cao, hãy gửi /compact, chia nhỏ ngữ cảnh, giảm mức suy luận hoặc mở cuộc trò chuyện mới"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대화가 길거나 추론 수준이 높다면 /compact를 실행하거나 컨텍스트를 나누고 추론 수준을 낮추거나 새 대화를 시작하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se a conversa estiver longa ou com esforço de raciocínio alto, envie /compact, divida o contexto, reduza o nível de raciocínio ou inicie um novo chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если диалог длинный или выбран высокий уровень рассуждений, отправьте /compact, разбейте контекст на части, снизьте уровень рассуждений или начните новый чат"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si la conversación es larga o usa un nivel alto de razonamiento, envía /compact, divide el contexto, reduce el nivel de razonamiento o inicia un nuevo chat"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei langen Chats oder hoher Denk-Stufe sende /compact, teile den Kontext in kleinere Schritte, senke die Denk-Stufe oder starte einen neuen Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si la conversation est longue ou le niveau de raisonnement élevé, envoyez /compact, réduisez le contexte, baissez le niveau de raisonnement ou ouvrez un nouveau chat"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika percakapan panjang atau tingkat penalaran tinggi, kirim /compact, perkecil konteks, turunkan tingkat penalaran, atau mulai chat baru"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากบทสนทนายาวหรือใช้ระดับการให้เหตุผลสูง แนะนำให้ส่ง /compact แบ่งบริบทให้เล็กลง ลดระดับการให้เหตุผล หรือเริ่มแชทใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se la conversazione è lunga o il livello di ragionamento è alto, invia /compact, suddividi il contesto, riduci il livello di ragionamento o avvia una nuova chat"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli rozmowa jest długa lub poziom rozumowania jest wysoki, wyślij /compact, podziel kontekst na mniejsze części, obniż poziom rozumowania lub zacznij nowy czat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إذا كانت المحادثة طويلة أو مستوى الاستدلال مرتفعا، أرسل /compact أو قسّم السياق أو خفّض مستوى الاستدلال أو ابدأ محادثة جديدة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо діалог довгий або вибрано високий рівень міркувань, надішліть /compact, зменште контекст, знизьте рівень міркувань або почніть новий чат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם השיחה ארוכה או שרמת ההסקה גבוהה, שלח /compact, פצל את ההקשר, הנמך את רמת ההסקה או פתח שיחה חדשה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika perbualan panjang atau tahap penaakulan tinggi, hantar /compact, pecahkan konteks kepada bahagian lebih kecil, turunkan tahap penaakulan atau mulakan sembang baharu"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

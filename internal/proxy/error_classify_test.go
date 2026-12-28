@@ -74,6 +74,11 @@ func TestClassifyErrorKindExpanded(t *testing.T) {
 		{"API error: HTTP 401 unauthenticated invalid_grant", "auth_expired"},
 		{"API error: HTTP 400 invalid_argument: unsupported model", "invalid_request"},
 		{"API error: 503 service unavailable (overloaded)", "upstream_overloaded"},
+		{"API error: 503 service unavailable: context deadline exceeded", "upstream_overloaded"},
+		{"API error (attempt 1/9): request failed: stream idle timeout (5m0s): context deadline exceeded", ErrKindUpstreamStreamTimeout},
+		{"API error (attempt 2/9): request failed: stream idle timeout (3m0s)", ErrKindUpstreamStreamTimeout},
+		{"API error (attempt 1/9): request failed: context deadline exceeded", ErrKindUpstreamStreamTimeout},
+		{"API error (attempt 1): request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": Post \"https://oauth2.googleapis.com/token\": EOF", "network_error"},
 		{"dial tcp 127.0.0.1:443: connection refused", "network_error"},
 		{"something totally custom", ""},
 	}

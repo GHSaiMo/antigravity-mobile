@@ -32,6 +32,8 @@ enum class ErrorCategory(val code: String) {
     RATE_LIMITED("rate_limited"),
     GATEWAY_TIMEOUT("gateway_timeout"),
     NETWORK_UNAVAILABLE("network_unavailable"),
+    UPSTREAM_STREAM_TIMEOUT("upstream_stream_timeout"),
+    UPSTREAM_MODEL_NETWORK("upstream_model_network"),
     UPSTREAM_OVERLOADED("upstream_overloaded"),
     GENERIC("generic")
 }
@@ -357,6 +359,8 @@ object ErrorDiagnostics {
         "upstream_failed_precondition",
         "upstream_not_found",
         "upstream_proxy_error",
+        "upstream_stream_timeout",
+        "upstream_model_network",
         "invalid_attachments",
         "invalid_image",
         "invalid_slash_command",
@@ -1482,6 +1486,16 @@ object ErrorDiagnostics {
             )
         }
 
+        // 11.5. Upstream model stream idle timeout / upstream model API network errors
+        // Must run BEFORE generic HTTP 5xx GATEWAY_TIMEOUT and local TLS / NETWORK_UNAVAILABLE
+        // so Antigravity <-> cloud model stream failures never blame local port 58900 / LAN reachability.
+        if (hasUpstreamStreamTimeoutSignal(lower, statusCode, code)) {
+            return upstreamStreamTimeoutGuide(techDetail)
+        }
+        if (hasUpstreamModelNetworkSignal(lower, statusCode, code)) {
+            return upstreamModelNetworkGuide(techDetail)
+        }
+
         // 12. Gateway timeout / bad gateway (500 / 502 / 504 / 52x)
         if ((statusCode != null && (statusCode == 500 || statusCode == 502 || statusCode == 504 || statusCode in 520..524)) ||
             code == "gateway_unreachable" || code == "upstream_proxy_error"
@@ -1875,29 +1889,140 @@ object ErrorDiagnostics {
             )
         }
 
+        if (kind == "upstream_stream_timeout" ||
+            lower.contains("stream idle timeout") ||
+            lower.contains("context deadline exceeded")
+        ) {
+            return upstreamStreamTimeoutGuide(tech)
+        }
+
         if (kind == "network_error" ||
+            kind == "upstream_model_network" ||
             lower.contains("connection refused") ||
             lower.contains("dial tcp") ||
-            lower.contains("context deadline exceeded") ||
-            lower.contains("tls handshake timeout")
+            lower.contains("tls handshake timeout") ||
+            lower.contains("connection reset") ||
+            lower.contains(": eof") ||
+            lower.endsWith(" eof") ||
+            lower.contains("unexpected eof") ||
+            lower.contains("no such host") ||
+            lower.contains("network error")
         ) {
-            return FriendlyErrorGuide(
-                category = ErrorCategory.NETWORK_UNAVAILABLE,
-                severity = ErrorSeverity.WARNING,
-                title = "电脑端访问模型网络异常".loc,
-                summary = "电脑上的 Antigravity 连接云端模型接口超时或被中断。".loc,
-                checks = listOf(
-                    "检查电脑端网络与代理节点是否可用（如切换节点后重试）".loc,
-                    "确认电脑未进入休眠或网络切换状态".loc
-                ),
-                primaryAction = ErrorSuggestedAction.DISMISS,
-                technicalDetail = tech,
-                showsLinkDiagnostics = false
-            )
+            return upstreamModelNetworkGuide(tech)
         }
 
         return null
     }
+
+    /**
+     * Diagnoses an error displayed in chat banners, troubleshoot sheets, or empty-chat error views.
+     * When [isTrajectoryError] is true (or [errorKind] is provided), prefers [diagnoseChatBubbleError]
+     * so upstream model execution errors never masquerade as local phone-to-gateway transport failures,
+     * while preserving platform version metadata in [FriendlyErrorGuide.technicalDetail].
+     */
+    fun diagnoseChatError(
+        rawError: String,
+        isTrajectoryError: Boolean = false,
+        errorKind: String? = null,
+        action: String? = null
+    ): FriendlyErrorGuide {
+        val trimmed = rawError.trim()
+        val normalizedKind = errorKind?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (isTrajectoryError || normalizedKind.isNotEmpty()) {
+            val bubbleGuide = diagnoseChatBubbleError(normalizedKind.ifEmpty { null }, trimmed)
+            if (bubbleGuide != null) {
+                val detail = buildTechnicalDetail(
+                    statusCode = extractHttpStatusCode(trimmed),
+                    code = normalizedKind,
+                    action = action,
+                    raw = sanitizeSnippet(trimmed)
+                )
+                return bubbleGuide.copy(technicalDetail = detail)
+            }
+        }
+        return diagnose(message = trimmed, action = action)
+    }
+
+    private fun isUpstreamModelApiError(lower: String): Boolean =
+        lower.contains("api error (attempt") ||
+            lower.contains("api error:") ||
+            lower.contains("api error：") ||
+            lower.contains("streamgeneratecontent") ||
+            lower.contains("cloudcode-pa.googleapis.com") ||
+            lower.contains("oauth2.googleapis.com") ||
+            lower.contains("generativelanguage.googleapis.com")
+
+    private fun hasUpstreamStreamTimeoutSignal(lower: String, statusCode: Int?, code: String): Boolean {
+        if (code == "upstream_stream_timeout") return true
+        if (code == "gateway_unreachable" || code == "upstream_proxy_error") return false
+        if (lower.contains("stream idle timeout")) return true
+        if (lower.contains("上游模型流式响应超时")) return true
+        if (isUpstreamModelApiError(lower) &&
+            (lower.contains("context deadline exceeded") ||
+                lower.contains("deadline exceeded") ||
+                lower.contains("stream idle") ||
+                lower.contains("stream timeout"))
+        ) {
+            return true
+        }
+        if (statusCode == null && code.isEmpty() &&
+            lower.contains("request failed:") &&
+            lower.contains("context deadline exceeded")
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun hasUpstreamModelNetworkSignal(lower: String, statusCode: Int?, code: String): Boolean {
+        if (code == "upstream_model_network") return true
+        if (code == "gateway_unreachable" || code == "upstream_proxy_error") return false
+        if (lower.contains("电脑端访问模型网络异常")) return true
+        if (!isUpstreamModelApiError(lower)) return false
+        return lower.contains("timeout") ||
+            lower.contains("timed out") ||
+            lower.contains("connection refused") ||
+            lower.contains("dial tcp") ||
+            lower.contains("tls handshake") ||
+            lower.contains("connection reset") ||
+            lower.contains(": eof") ||
+            lower.endsWith(" eof") ||
+            lower.contains("unexpected eof") ||
+            lower.contains("no such host") ||
+            lower.contains("network error") ||
+            lower.contains("broken pipe")
+    }
+
+    private fun upstreamStreamTimeoutGuide(techDetail: String): FriendlyErrorGuide = FriendlyErrorGuide(
+        category = ErrorCategory.UPSTREAM_STREAM_TIMEOUT,
+        severity = ErrorSeverity.WARNING,
+        title = "上游模型流式响应超时".loc,
+        summary = "设备与电脑端网关连接正常，但电脑端 Antigravity 等待云端模型流式输出超时。".loc,
+        checks = listOf(
+            "检查电脑端网络与代理设置（使用代理时建议开启 TUN 模式或切换更稳定节点后重试）".loc,
+            "若当前对话较长或推理档位较高，建议发送 /compact、拆小上下文、降低推理档位或开启新会话".loc,
+            "确认电脑未进入休眠或网络切换状态".loc
+        ),
+        primaryAction = ErrorSuggestedAction.RETRY,
+        secondaryAction = ErrorSuggestedAction.NEW_SESSION,
+        technicalDetail = techDetail,
+        showsLinkDiagnostics = false
+    )
+
+    private fun upstreamModelNetworkGuide(techDetail: String): FriendlyErrorGuide = FriendlyErrorGuide(
+        category = ErrorCategory.UPSTREAM_MODEL_NETWORK,
+        severity = ErrorSeverity.WARNING,
+        title = "电脑端访问模型网络异常".loc,
+        summary = "电脑上的 Antigravity 连接云端模型接口超时或被中断。".loc,
+        checks = listOf(
+            "检查电脑端网络与代理节点是否可用（如切换节点后重试）".loc,
+            "确认电脑未进入休眠或网络切换状态".loc
+        ),
+        primaryAction = ErrorSuggestedAction.RETRY,
+        secondaryAction = ErrorSuggestedAction.DISMISS,
+        technicalDetail = techDetail,
+        showsLinkDiagnostics = false
+    )
 
     fun formatReport(guide: FriendlyErrorGuide, hops: List<DiagnosticHopResult>): String {
         val sb = StringBuilder()
@@ -1973,6 +2098,16 @@ object ErrorDiagnostics {
         ErrorCategory.NETWORK_UNAVAILABLE, ErrorCategory.GATEWAY_TIMEOUT -> listOf(
             "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
             "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+        )
+        ErrorCategory.UPSTREAM_STREAM_TIMEOUT -> listOf(
+            "This is an upstream model stream timeout between desktop Antigravity and the cloud model API (e.g. `stream idle timeout` / `context deadline exceeded`), NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+            "Check the computer's network and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a more stable node that supports long-lived HTTP/2 and SSE streams to `*.googleapis.com`, and verify the computer did not sleep or switch networks mid-response.",
+            "Long stream idle timeouts (such as 5m0s) also occur with very large contexts or high reasoning effort; advise running `/compact`, splitting the context/task smaller, lowering reasoning effort, or starting a new conversation."
+        )
+        ErrorCategory.UPSTREAM_MODEL_NETWORK -> listOf(
+            "This is an upstream network error between desktop Antigravity and the cloud model API, NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+            "Check the computer's internet connection and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a healthier node that can reach `*.googleapis.com` and `oauth2.googleapis.com`, and verify the computer did not sleep or drop its network.",
+            "If the error persists across nodes, inspect desktop Antigravity logs to verify whether upstream TLS/DNS/proxy requests are failing."
         )
         ErrorCategory.GATEWAY_VALIDATION -> listOf(
             "This HTTP 400 was rejected by the local `mgy` gateway's parameter validation (NOT upstream Antigravity). Do NOT run `mgy clear` or re-pair.",

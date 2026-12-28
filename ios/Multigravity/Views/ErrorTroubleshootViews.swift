@@ -6,6 +6,8 @@ public struct ErrorDiagnosticStateView: View {
     let rawError: String
     let headerOverride: String?
     let actionContext: String?
+    let isTrajectoryError: Bool
+    let trajectoryErrorKind: String?
     let onRetry: (() -> Void)?
     let onSmartProbe: (() -> Void)?
     let onStartNewSession: (() -> Void)?
@@ -27,6 +29,8 @@ public struct ErrorDiagnosticStateView: View {
         rawError: String,
         headerOverride: String? = nil,
         actionContext: String? = nil,
+        isTrajectoryError: Bool = false,
+        trajectoryErrorKind: String? = nil,
         onRetry: (() -> Void)? = nil,
         onSmartProbe: (() -> Void)? = nil,
         onStartNewSession: (() -> Void)? = nil,
@@ -36,6 +40,8 @@ public struct ErrorDiagnosticStateView: View {
         self.rawError = rawError
         self.headerOverride = headerOverride
         self.actionContext = actionContext
+        self.isTrajectoryError = isTrajectoryError
+        self.trajectoryErrorKind = trajectoryErrorKind
         self.onRetry = onRetry
         self.onSmartProbe = onSmartProbe
         self.onStartNewSession = onStartNewSession
@@ -44,7 +50,12 @@ public struct ErrorDiagnosticStateView: View {
     }
 
     private var guide: FriendlyErrorGuide {
-        ErrorDiagnostics.diagnose(message: rawError, action: actionContext)
+        ErrorDiagnostics.diagnoseChatError(
+            message: rawError,
+            isTrajectoryError: isTrajectoryError,
+            errorKind: trajectoryErrorKind,
+            action: actionContext
+        )
     }
 
     private var effectiveLaunchTarget: String? {
@@ -225,7 +236,7 @@ public struct ErrorDiagnosticStateView: View {
                             Button("重试") { onRetry() }
                                 .buttonStyle(.bordered)
                         } else if guide.primaryAction != .newSession, let onStartNewSession,
-                                  (guide.category == .requestRejected || guide.category == .contextOverflow || guide.category == .notFound) {
+                                  (guide.category == .requestRejected || guide.category == .contextOverflow || guide.category == .notFound || guide.category == .upstreamStreamTimeout) {
                             Button("新建对话") { onStartNewSession() }
                                 .buttonStyle(.bordered)
                         }
@@ -348,6 +359,8 @@ public struct ErrorDiagnosticStateView: View {
 public struct ErrorTroubleshootSheet: View {
     @Environment(\.dismiss) private var dismiss
     let rawError: String
+    let isTrajectoryError: Bool
+    let trajectoryErrorKind: String?
     let onRetry: (() -> Void)?
     let onStartNewSession: (() -> Void)?
     let onOpenSettings: (() -> Void)?
@@ -365,18 +378,26 @@ public struct ErrorTroubleshootSheet: View {
 
     public init(
         rawError: String,
+        isTrajectoryError: Bool = false,
+        trajectoryErrorKind: String? = nil,
         onRetry: (() -> Void)? = nil,
         onStartNewSession: (() -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil
     ) {
         self.rawError = rawError
+        self.isTrajectoryError = isTrajectoryError
+        self.trajectoryErrorKind = trajectoryErrorKind
         self.onRetry = onRetry
         self.onStartNewSession = onStartNewSession
         self.onOpenSettings = onOpenSettings
     }
 
     private var guide: FriendlyErrorGuide {
-        ErrorDiagnostics.diagnose(message: rawError)
+        ErrorDiagnostics.diagnoseChatError(
+            message: rawError,
+            isTrajectoryError: isTrajectoryError,
+            errorKind: trajectoryErrorKind
+        )
     }
 
     private var effectiveLaunchTarget: String? {
@@ -573,7 +594,7 @@ public struct ErrorTroubleshootSheet: View {
                                 .buttonStyle(.bordered)
                                 .disabled(isProbing)
                             } else if guide.primaryAction != .newSession, let onStartNewSession,
-                                      (guide.category == .requestRejected || guide.category == .contextOverflow) {
+                                      (guide.category == .requestRejected || guide.category == .contextOverflow || guide.category == .upstreamStreamTimeout) {
                                 Button {
                                     dismiss()
                                     onStartNewSession()

@@ -61,6 +61,8 @@ fun ErrorDiagnosticStateView(
     rawError: String,
     headerOverride: String? = null,
     actionContext: String? = null,
+    isTrajectoryError: Boolean = false,
+    trajectoryErrorKind: String? = null,
     onRetry: (() -> Unit)? = null,
     onSmartProbe: (() -> Unit)? = null,
     onStartNewSession: (() -> Unit)? = null,
@@ -74,8 +76,13 @@ fun ErrorDiagnosticStateView(
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val guide = remember(rawError, actionContext) {
-        ErrorDiagnostics.diagnose(message = rawError, action = actionContext)
+    val guide = remember(rawError, actionContext, isTrajectoryError, trajectoryErrorKind) {
+        ErrorDiagnostics.diagnoseChatError(
+            rawError = rawError,
+            isTrajectoryError = isTrajectoryError,
+            errorKind = trajectoryErrorKind,
+            action = actionContext
+        )
     }
     val accent = if (guide.severity == ErrorSeverity.CRITICAL) colors.accentRed else colors.accentOrange
 
@@ -381,7 +388,8 @@ fun ErrorDiagnosticStateView(
                 onStartNewSession != null &&
                 (guide.category == ErrorCategory.REQUEST_REJECTED ||
                     guide.category == ErrorCategory.CONTEXT_OVERFLOW ||
-                    guide.category == ErrorCategory.NOT_FOUND)
+                    guide.category == ErrorCategory.NOT_FOUND ||
+                    guide.category == ErrorCategory.UPSTREAM_STREAM_TIMEOUT)
             ) {
                 OutlinedButton(
                     onClick = onStartNewSession,
@@ -479,10 +487,18 @@ fun ChatErrorBanner(
     onTapTroubleshoot: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    isTrajectoryError: Boolean = false,
+    trajectoryErrorKind: String? = null
 ) {
     val colors = AntigravityTheme.colors
-    val guide = remember(rawError) { ErrorDiagnostics.diagnose(rawError) }
+    val guide = remember(rawError, isTrajectoryError, trajectoryErrorKind) {
+        ErrorDiagnostics.diagnoseChatError(
+            rawError = rawError,
+            isTrajectoryError = isTrajectoryError,
+            errorKind = trajectoryErrorKind
+        )
+    }
     val accent = if (guide.severity == ErrorSeverity.CRITICAL) colors.accentRed else colors.accentOrange
     val isActionable = guide.category != ErrorCategory.GENERIC || rawError.isNotBlank()
 
@@ -570,12 +586,20 @@ fun ErrorTroubleshootSheet(
     onStartNewSession: (() -> Unit)? = null,
     onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
     onProbeUpstreamLaunch: (suspend () -> UpstreamLaunchCapability)? = null,
-    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null,
+    isTrajectoryError: Boolean = false,
+    trajectoryErrorKind: String? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val guide = remember(rawError) { ErrorDiagnostics.diagnose(rawError) }
+    val guide = remember(rawError, isTrajectoryError, trajectoryErrorKind) {
+        ErrorDiagnostics.diagnoseChatError(
+            rawError = rawError,
+            isTrajectoryError = isTrajectoryError,
+            errorKind = trajectoryErrorKind
+        )
+    }
     val accent = if (guide.severity == ErrorSeverity.CRITICAL) colors.accentRed else colors.accentOrange
 
     var showTechnical by remember(rawError) { mutableStateOf(false) }
@@ -868,7 +892,9 @@ fun ErrorTroubleshootSheet(
                         }
                     } else if (guide.primaryAction != ErrorSuggestedAction.NEW_SESSION &&
                         onStartNewSession != null &&
-                        (guide.category == ErrorCategory.REQUEST_REJECTED || guide.category == ErrorCategory.CONTEXT_OVERFLOW)
+                        (guide.category == ErrorCategory.REQUEST_REJECTED ||
+                            guide.category == ErrorCategory.CONTEXT_OVERFLOW ||
+                            guide.category == ErrorCategory.UPSTREAM_STREAM_TIMEOUT)
                     ) {
                         OutlinedButton(
                             onClick = {

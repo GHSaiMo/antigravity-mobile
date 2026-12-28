@@ -22,6 +22,8 @@ public nonisolated struct FriendlyErrorGuide: Identifiable, Sendable, Equatable 
         case rateLimited = "rate_limited"
         case gatewayTimeout = "gateway_timeout"
         case networkUnavailable = "network_unavailable"
+        case upstreamStreamTimeout = "upstream_stream_timeout"
+        case upstreamModelNetwork = "upstream_model_network"
         case upstreamOverloaded = "upstream_overloaded"
         case accountSwitchFailed = "account_switch_failed"
         case generic = "generic"
@@ -181,6 +183,8 @@ public nonisolated enum ErrorDiagnostics {
         "upstream_failed_precondition",
         "upstream_not_found",
         "upstream_proxy_error",
+        "upstream_stream_timeout",
+        "upstream_model_network",
         "invalid_auth",
         "invalid_attachments",
         "invalid_image",
@@ -1205,6 +1209,16 @@ public nonisolated enum ErrorDiagnostics {
             )
         }
 
+        // 11.5. Upstream model stream idle timeout / upstream model API network errors
+        // Must run BEFORE generic HTTP 5xx gatewayTimeout and local TLS / networkUnavailable
+        // so Antigravity <-> cloud model stream failures never blame local port 58900 / LAN reachability.
+        if hasUpstreamStreamTimeoutSignal(lower, statusCode: statusCode, code: code) {
+            return upstreamStreamTimeoutGuide(technicalDetail: techDetail)
+        }
+        if hasUpstreamModelNetworkSignal(lower, statusCode: statusCode, code: code) {
+            return upstreamModelNetworkGuide(technicalDetail: techDetail)
+        }
+
         // 12. Gateway / Upstream timeout or bad gateway (HTTP 500 / 502 / 504 / 52x)
         if let sc = statusCode, (sc == 500 || sc == 502 || sc == 504 || (520...524).contains(sc)) ||
             code == "gateway_unreachable" || code == "upstream_proxy_error" {
@@ -1487,28 +1501,149 @@ public nonisolated enum ErrorDiagnostics {
             )
         }
 
+        if kind == "upstream_stream_timeout" ||
+            lower.contains("stream idle timeout") ||
+            lower.contains("context deadline exceeded") {
+            return upstreamStreamTimeoutGuide(technicalDetail: tech)
+        }
+
         if kind == "network_error" ||
+            kind == "upstream_model_network" ||
             lower.contains("connection refused") ||
             lower.contains("dial tcp") ||
-            lower.contains("context deadline exceeded") ||
-            lower.contains("tls handshake timeout") {
-            return FriendlyErrorGuide(
-                category: .networkUnavailable,
-                severity: .warning,
-                title: String(localized: "电脑端访问模型网络异常"),
-                summary: String(localized: "电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
-                checks: [
-                    String(localized: "检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
-                    String(localized: "确认电脑未进入休眠或网络切换状态")
-                ],
-                primaryAction: .dismiss,
-                secondaryAction: nil,
-                technicalDetail: tech,
-                showsLinkDiagnostics: false
-            )
+            lower.contains("tls handshake timeout") ||
+            lower.contains("connection reset") ||
+            lower.contains(": eof") ||
+            lower.hasSuffix(" eof") ||
+            lower.contains("unexpected eof") ||
+            lower.contains("no such host") ||
+            lower.contains("network error") {
+            return upstreamModelNetworkGuide(technicalDetail: tech)
         }
 
         return nil
+    }
+
+    /// Diagnoses an error displayed in chat banners, troubleshoot sheets, or empty-chat error views.
+    /// When `isTrajectoryError` is true (or `errorKind` is provided), prefers `diagnoseChatBubbleError`
+    /// so upstream model execution errors never masquerade as local phone-to-gateway transport failures,
+    /// while preserving iOS version metadata in `FriendlyErrorGuide.technicalDetail`.
+    public static func diagnoseChatError(
+        message: String,
+        isTrajectoryError: Bool = false,
+        errorKind: String? = nil,
+        action: String? = nil
+    ) -> FriendlyErrorGuide {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedKind = (errorKind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if isTrajectoryError || !normalizedKind.isEmpty,
+           let bubbleGuide = diagnoseChatBubbleError(errorKind: normalizedKind.isEmpty ? nil : normalizedKind, content: trimmed) {
+            let detail = buildTechnicalDetail(
+                statusCode: extractHTTPStatusCode(from: trimmed),
+                code: normalizedKind,
+                action: action,
+                raw: sanitizeSnippet(trimmed)
+            )
+            return FriendlyErrorGuide(
+                category: bubbleGuide.category,
+                severity: bubbleGuide.severity,
+                title: bubbleGuide.title,
+                summary: bubbleGuide.summary,
+                checks: bubbleGuide.checks,
+                primaryAction: bubbleGuide.primaryAction,
+                secondaryAction: bubbleGuide.secondaryAction,
+                technicalDetail: detail,
+                showsLinkDiagnostics: bubbleGuide.showsLinkDiagnostics,
+                canLaunchUpstream: bubbleGuide.canLaunchUpstream,
+                launchTarget: bubbleGuide.launchTarget,
+                upstreamReason: bubbleGuide.upstreamReason
+            )
+        }
+        return diagnose(message: trimmed, action: action)
+    }
+
+    private static func isUpstreamModelApiError(_ lower: String) -> Bool {
+        lower.contains("api error (attempt") ||
+            lower.contains("api error:") ||
+            lower.contains("api error：") ||
+            lower.contains("streamgeneratecontent") ||
+            lower.contains("cloudcode-pa.googleapis.com") ||
+            lower.contains("oauth2.googleapis.com") ||
+            lower.contains("generativelanguage.googleapis.com")
+    }
+
+    private static func hasUpstreamStreamTimeoutSignal(_ lower: String, statusCode: Int?, code: String) -> Bool {
+        if code == "upstream_stream_timeout" { return true }
+        if code == "gateway_unreachable" || code == "upstream_proxy_error" { return false }
+        if lower.contains("stream idle timeout") { return true }
+        if lower.contains("上游模型流式响应超时") { return true }
+        if isUpstreamModelApiError(lower) &&
+            (lower.contains("context deadline exceeded") ||
+                lower.contains("deadline exceeded") ||
+                lower.contains("stream idle") ||
+                lower.contains("stream timeout")) {
+            return true
+        }
+        if statusCode == nil && code.isEmpty &&
+            lower.contains("request failed:") &&
+            lower.contains("context deadline exceeded") {
+            return true
+        }
+        return false
+    }
+
+    private static func hasUpstreamModelNetworkSignal(_ lower: String, statusCode: Int?, code: String) -> Bool {
+        if code == "upstream_model_network" { return true }
+        if code == "gateway_unreachable" || code == "upstream_proxy_error" { return false }
+        if lower.contains("电脑端访问模型网络异常") { return true }
+        guard isUpstreamModelApiError(lower) else { return false }
+        return lower.contains("timeout") ||
+            lower.contains("timed out") ||
+            lower.contains("connection refused") ||
+            lower.contains("dial tcp") ||
+            lower.contains("tls handshake") ||
+            lower.contains("connection reset") ||
+            lower.contains(": eof") ||
+            lower.hasSuffix(" eof") ||
+            lower.contains("unexpected eof") ||
+            lower.contains("no such host") ||
+            lower.contains("network error") ||
+            lower.contains("broken pipe")
+    }
+
+    private static func upstreamStreamTimeoutGuide(technicalDetail: String) -> FriendlyErrorGuide {
+        FriendlyErrorGuide(
+            category: .upstreamStreamTimeout,
+            severity: .warning,
+            title: String(localized: "上游模型流式响应超时"),
+            summary: String(localized: "设备与电脑端网关连接正常，但电脑端 Antigravity 等待云端模型流式输出超时。"),
+            checks: [
+                String(localized: "检查电脑端网络与代理设置（使用代理时建议开启 TUN 模式或切换更稳定节点后重试）"),
+                String(localized: "若当前对话较长或推理档位较高，建议发送 /compact、拆小上下文、降低推理档位或开启新会话"),
+                String(localized: "确认电脑未进入休眠或网络切换状态")
+            ],
+            primaryAction: .retry,
+            secondaryAction: .newSession,
+            technicalDetail: technicalDetail,
+            showsLinkDiagnostics: false
+        )
+    }
+
+    private static func upstreamModelNetworkGuide(technicalDetail: String) -> FriendlyErrorGuide {
+        FriendlyErrorGuide(
+            category: .upstreamModelNetwork,
+            severity: .warning,
+            title: String(localized: "电脑端访问模型网络异常"),
+            summary: String(localized: "电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
+            checks: [
+                String(localized: "检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
+                String(localized: "确认电脑未进入休眠或网络切换状态")
+            ],
+            primaryAction: .retry,
+            secondaryAction: .dismiss,
+            technicalDetail: technicalDetail,
+            showsLinkDiagnostics: false
+        )
     }
 
     // MARK: - Helpers
@@ -1637,6 +1772,8 @@ public nonisolated enum ErrorDiagnostics {
             "upstream_failed_precondition",
             "upstream_not_found",
             "upstream_proxy_error",
+            "upstream_stream_timeout",
+            "upstream_model_network",
             "invalid_attachments",
             "invalid_image",
             "invalid_slash_command",
@@ -2110,6 +2247,18 @@ public enum LinkDiagnosticRunner {
             return [
                 "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
                 "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+            ]
+        case .upstreamStreamTimeout:
+            return [
+                "This is an upstream model stream timeout between desktop Antigravity and the cloud model API (e.g. `stream idle timeout` / `context deadline exceeded`), NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+                "Check the computer's network and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a more stable node that supports long-lived HTTP/2 and SSE streams to `*.googleapis.com`, and verify the computer did not sleep or switch networks mid-response.",
+                "Long stream idle timeouts (such as 5m0s) also occur with very large contexts or high reasoning effort; advise running `/compact`, splitting the context/task smaller, lowering reasoning effort, or starting a new conversation."
+            ]
+        case .upstreamModelNetwork:
+            return [
+                "This is an upstream network error between desktop Antigravity and the cloud model API, NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+                "Check the computer's internet connection and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a healthier node that can reach `*.googleapis.com` and `oauth2.googleapis.com`, and verify the computer did not sleep or drop its network.",
+                "If the error persists across nodes, inspect desktop Antigravity logs to verify whether upstream TLS/DNS/proxy requests are failing."
             ]
         case .gatewayValidation:
             return [

@@ -155,6 +155,8 @@ data class ChatUiState(
     val startedAt: String? = null,
     val connectionStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val errorMessage: String? = null,
+    val trajectoryErrorSourceMessage: String? = null,
+    val trajectoryErrorKind: String? = null,
     val isLatestMessageError: Boolean = false,
     val markdownViewerData: MarkdownFileViewerData? = null,
     val imageViewerData: ImageViewerData? = null,
@@ -237,6 +239,11 @@ data class ChatUiState(
     val recentlyDeliveredQueueClientIds: Set<String> = emptySet(),
     val confirmingQueueClientIds: Set<String> = emptySet()
 ) {
+    val isActiveErrorFromTrajectory: Boolean
+        get() = !errorMessage.isNullOrBlank() &&
+            !trajectoryErrorSourceMessage.isNullOrBlank() &&
+            errorMessage == trajectoryErrorSourceMessage
+
     val hasActiveSendDelivery: Boolean
         get() = messageDeliveryStates.isNotEmpty() ||
             inFlightQueueClientIds.isNotEmpty() ||
@@ -1235,6 +1242,8 @@ class ChatViewModel(
     fun clearError() {
         _uiState.value = _uiState.value.copy(
             errorMessage = null,
+            trajectoryErrorSourceMessage = null,
+            trajectoryErrorKind = null,
             failedDocumentDownload = null
         )
     }

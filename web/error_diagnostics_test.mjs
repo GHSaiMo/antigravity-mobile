@@ -573,3 +573,74 @@ test("400 gateway local validation codes map to gateway_validation instead of up
   assert.match(report, /Category: gateway_validation/);
   assert.match(report, /NOT upstream Antigravity/);
 });
+
+test("upstream model stream idle timeout and network errors separate from local gateway network_unavailable", () => {
+  const ED = loadErrorDiagnostics();
+  const rawStreamTimeout =
+    "API error (attempt 1/9): request failed: stream idle timeout (5m0s): context deadline exceeded";
+
+  // 1. Direct diagnose() and diagnoseChatError() classify stream idle timeout as upstream_stream_timeout
+  const directGuide = ED.diagnose({ rawMessage: rawStreamTimeout });
+  assert.equal(directGuide.category, "upstream_stream_timeout");
+  assert.equal(directGuide.severity, "warning");
+  assert.equal(directGuide.title, "上游模型流式响应超时");
+  assert.equal(directGuide.showsLinkDiagnostics, false);
+  assert.ok(directGuide.checks.some((c) => c.includes("TUN")));
+  assert.ok(directGuide.checks.some((c) => c.includes("/compact")));
+
+  const streamReport = ED.formatReport(directGuide, []);
+  assert.match(streamReport, /Category: upstream_stream_timeout/);
+  assert.match(streamReport, /TUN/);
+  assert.match(streamReport, /\/compact/);
+  assert.match(streamReport, /reasoning effort/);
+  assert.equal(streamReport.includes("58900"), false, "Upstream stream timeout report must not blame port 58900");
+  assert.equal(streamReport.includes("mgy lan status"), false, "Upstream stream timeout report must not ask for mgy lan status");
+  assert.equal(streamReport.includes("/healthz"), false, "Upstream stream timeout report must not ask for local healthz");
+
+  // 2. diagnoseChatBubbleError handles both new upstream_stream_timeout and legacy network_error kind
+  const bubbleNew = ED.diagnoseChatBubbleError("upstream_stream_timeout", rawStreamTimeout);
+  assert.equal(bubbleNew.category, "upstream_stream_timeout");
+  assert.equal(bubbleNew.showsLinkDiagnostics, false);
+
+  const bubbleLegacy = ED.diagnoseChatBubbleError("network_error", rawStreamTimeout);
+  assert.equal(bubbleLegacy.category, "upstream_stream_timeout");
+
+  const chatBannerGuide = ED.diagnoseChatError(rawStreamTimeout, {
+    isTrajectoryError: true,
+    errorKind: "network_error",
+  });
+  assert.equal(chatBannerGuide.category, "upstream_stream_timeout");
+  assert.match(chatBannerGuide.technicalDetail, /Web/);
+
+  // 3. Upstream model API EOF / TLS / dial tcp errors classify as upstream_model_network
+  const upstreamEof =
+    'API error (attempt 1/9): request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": Post "https://oauth2.googleapis.com/token": EOF';
+  const eofGuide = ED.diagnose({ rawMessage: upstreamEof });
+  assert.equal(eofGuide.category, "upstream_model_network");
+  assert.equal(eofGuide.title, "电脑端访问模型网络异常");
+  assert.equal(eofGuide.showsLinkDiagnostics, false);
+
+  const bubbleNet = ED.diagnoseChatBubbleError("network_error", "dial tcp 142.250.1.1:443: connection refused");
+  assert.equal(bubbleNet.category, "upstream_model_network");
+  assert.equal(bubbleNet.showsLinkDiagnostics, false);
+  const netReport = ED.formatReport(bubbleNet, []);
+  assert.match(netReport, /Category: upstream_model_network/);
+  assert.equal(netReport.includes("58900"), false);
+  assert.equal(netReport.includes("mgy lan status"), false);
+
+  // 4. Genuine browser -> local gateway errors still classify as network_unavailable / gateway_timeout with 58900 checks
+  const localFetchErr = ED.diagnose({ rawMessage: "TypeError: Failed to fetch" });
+  assert.equal(localFetchErr.category, "network_unavailable");
+  assert.equal(localFetchErr.showsLinkDiagnostics, true);
+  const localReport = ED.formatReport(localFetchErr, []);
+  assert.match(localReport, /58900/);
+  assert.match(localReport, /mgy lan status/);
+
+  const gateway502 = ED.diagnose({
+    statusCode: 502,
+    mgyError: "upstream_proxy_error",
+    rawMessage: "context deadline exceeded",
+  });
+  assert.equal(gateway502.category, "gateway_timeout");
+  assert.equal(gateway502.showsLinkDiagnostics, true);
+});

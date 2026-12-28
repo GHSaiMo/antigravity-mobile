@@ -319,6 +319,8 @@ internal fun ChatLoadingStateView(
 @Composable
 internal fun ChatErrorStateView(
     errorMessage: String,
+    isTrajectoryError: Boolean = false,
+    trajectoryErrorKind: String? = null,
     onRetry: () -> Unit,
     onStartNewSession: (() -> Unit)? = null,
     onRunLinkProbe: (suspend () -> List<com.antigravity.mobile.data.service.DiagnosticHopResult>)? = null,
@@ -328,6 +330,8 @@ internal fun ChatErrorStateView(
     ErrorDiagnosticStateView(
         rawError = errorMessage,
         actionContext = "loadMessages",
+        isTrajectoryError = isTrajectoryError,
+        trajectoryErrorKind = trajectoryErrorKind,
         onRetry = onRetry,
         onStartNewSession = onStartNewSession,
         onRunLinkProbe = onRunLinkProbe,

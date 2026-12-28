@@ -21,6 +21,8 @@
     "upstream_failed_precondition",
     "upstream_not_found",
     "upstream_proxy_error",
+    "upstream_stream_timeout",
+    "upstream_model_network",
     "invalid_attachments",
     "invalid_image",
     "invalid_slash_command",
@@ -883,6 +885,16 @@
       };
     }
 
+    // Upstream model stream idle timeout / upstream model API network errors:
+    // must precede HTTP 5xx gateway_timeout and local network_unavailable so
+    // desktop Antigravity <-> cloud model failures never blame local port 58900 / LAN reachability.
+    if (hasUpstreamStreamTimeoutSignal(lower, sc, code)) {
+      return upstreamStreamTimeoutGuide(techDetail);
+    }
+    if (hasUpstreamModelNetworkSignal(lower, sc, code)) {
+      return upstreamModelNetworkGuide(techDetail);
+    }
+
     if (
       sc === 500 ||
       sc === 502 ||
@@ -1207,27 +1219,141 @@
     }
 
     if (
+      kind === "upstream_stream_timeout" ||
+      lower.includes("stream idle timeout") ||
+      lower.includes("context deadline exceeded")
+    ) {
+      return upstreamStreamTimeoutGuide(tech);
+    }
+
+    if (
       kind === "network_error" ||
+      kind === "upstream_model_network" ||
       lower.includes("connection refused") ||
       lower.includes("dial tcp") ||
-      lower.includes("context deadline exceeded") ||
-      lower.includes("tls handshake timeout")
+      lower.includes("tls handshake timeout") ||
+      lower.includes("connection reset") ||
+      lower.includes(": eof") ||
+      lower.endsWith(" eof") ||
+      lower.includes("unexpected eof") ||
+      lower.includes("no such host") ||
+      lower.includes("network error")
     ) {
-      return {
-        category: "network_unavailable",
-        severity: "warning",
-        title: tr("电脑端访问模型网络异常"),
-        summary: tr("电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
-        checks: [
-          tr("检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
-          tr("确认电脑未进入休眠或网络切换状态")
-        ],
-        primaryAction: "dismiss",
-        technicalDetail: tech
-      };
+      return upstreamModelNetworkGuide(tech);
     }
 
     return null;
+  }
+
+  function isUpstreamModelApiError(lower) {
+    return (
+      lower.includes("api error (attempt") ||
+      lower.includes("api error:") ||
+      lower.includes("api error：") ||
+      lower.includes("streamgeneratecontent") ||
+      lower.includes("cloudcode-pa.googleapis.com") ||
+      lower.includes("oauth2.googleapis.com") ||
+      lower.includes("generativelanguage.googleapis.com")
+    );
+  }
+
+  function hasUpstreamStreamTimeoutSignal(lower, sc, code) {
+    if (code === "upstream_stream_timeout") return true;
+    if (code === "gateway_unreachable" || code === "upstream_proxy_error") return false;
+    if (lower.includes("stream idle timeout")) return true;
+    if (lower.includes("上游模型流式响应超时")) return true;
+    if (
+      isUpstreamModelApiError(lower) &&
+      (lower.includes("context deadline exceeded") ||
+        lower.includes("deadline exceeded") ||
+        lower.includes("stream idle") ||
+        lower.includes("stream timeout"))
+    ) {
+      return true;
+    }
+    if (!sc && !code && lower.includes("request failed:") && lower.includes("context deadline exceeded")) {
+      return true;
+    }
+    return false;
+  }
+
+  function hasUpstreamModelNetworkSignal(lower, sc, code) {
+    if (code === "upstream_model_network") return true;
+    if (code === "gateway_unreachable" || code === "upstream_proxy_error") return false;
+    if (lower.includes("电脑端访问模型网络异常")) return true;
+    if (!isUpstreamModelApiError(lower)) return false;
+    return (
+      lower.includes("timeout") ||
+      lower.includes("timed out") ||
+      lower.includes("connection refused") ||
+      lower.includes("dial tcp") ||
+      lower.includes("tls handshake") ||
+      lower.includes("connection reset") ||
+      lower.includes(": eof") ||
+      lower.endsWith(" eof") ||
+      lower.includes("unexpected eof") ||
+      lower.includes("no such host") ||
+      lower.includes("network error") ||
+      lower.includes("broken pipe")
+    );
+  }
+
+  function upstreamStreamTimeoutGuide(techDetail) {
+    return {
+      category: "upstream_stream_timeout",
+      severity: "warning",
+      title: tr("上游模型流式响应超时"),
+      summary: tr("设备与电脑端网关连接正常，但电脑端 Antigravity 等待云端模型流式输出超时。"),
+      checks: [
+        tr("检查电脑端网络与代理设置（使用代理时建议开启 TUN 模式或切换更稳定节点后重试）"),
+        tr("若当前对话较长或推理档位较高，建议发送 /compact、拆小上下文、降低推理档位或开启新会话"),
+        tr("确认电脑未进入休眠或网络切换状态")
+      ],
+      primaryAction: "retry",
+      technicalDetail: techDetail,
+      showsLinkDiagnostics: false
+    };
+  }
+
+  function upstreamModelNetworkGuide(techDetail) {
+    return {
+      category: "upstream_model_network",
+      severity: "warning",
+      title: tr("电脑端访问模型网络异常"),
+      summary: tr("电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
+      checks: [
+        tr("检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
+        tr("确认电脑未进入休眠或网络切换状态")
+      ],
+      primaryAction: "retry",
+      technicalDetail: techDetail,
+      showsLinkDiagnostics: false
+    };
+  }
+
+  function diagnoseChatError(errOrMsg, opts = {}) {
+    const isTrajectory = Boolean(opts?.isTrajectoryError);
+    const kind = String(opts?.errorKind || "").trim().toLowerCase();
+    const action = String(opts?.action || "");
+    if (isTrajectory || kind) {
+      const rawStr = errOrMsg instanceof Error || (errOrMsg && typeof errOrMsg === "object")
+        ? String(errOrMsg.rawMessage || errOrMsg.message || errOrMsg)
+        : String(errOrMsg || "");
+      const bubbleGuide = diagnoseChatBubbleError(kind, rawStr);
+      if (bubbleGuide) {
+        return {
+          ...bubbleGuide,
+          showsLinkDiagnostics: false,
+          technicalDetail: buildTechnicalDetail(
+            extractHttpStatus(rawStr),
+            kind,
+            action,
+            sanitizeSnippet(rawStr)
+          )
+        };
+      }
+    }
+    return diagnoseError(errOrMsg, action);
   }
 
   async function runLinkDiagnosticProbe() {
@@ -1423,6 +1549,20 @@
         "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
       ];
     }
+    if (cat === "upstream_stream_timeout") {
+      return [
+        "This is an upstream model stream timeout between desktop Antigravity and the cloud model API (e.g. `stream idle timeout` / `context deadline exceeded`), NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+        "Check the computer's network and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a more stable node that supports long-lived HTTP/2 and SSE streams to `*.googleapis.com`, and verify the computer did not sleep or switch networks mid-response.",
+        "Long stream idle timeouts (such as 5m0s) also occur with very large contexts or high reasoning effort; advise running `/compact`, splitting the context/task smaller, lowering reasoning effort, or starting a new conversation."
+      ];
+    }
+    if (cat === "upstream_model_network") {
+      return [
+        "This is an upstream network error between desktop Antigravity and the cloud model API, NOT a local `mgy` gateway connectivity or pairing failure (no need to troubleshoot local gateway reachability, firewall ports, or re-pair).",
+        "Check the computer's internet connection and proxy/VPN setup: if using a local proxy, enable TUN mode or switch to a healthier node that can reach `*.googleapis.com` and `oauth2.googleapis.com`, and verify the computer did not sleep or drop its network.",
+        "If the error persists across nodes, inspect desktop Antigravity logs to verify whether upstream TLS/DNS/proxy requests are failing."
+      ];
+    }
     if (cat === "gateway_validation") {
       return [
         "This HTTP 400 was rejected by the local `mgy` gateway's parameter validation (NOT upstream Antigravity). Do NOT run `mgy clear` or re-pair.",
@@ -1569,7 +1709,7 @@
   }
 
   function renderErrorStateHtml(errOrMsg, opts = {}) {
-    const guide = diagnoseError(errOrMsg, opts.action || "");
+    const guide = diagnoseChatError(errOrMsg, opts);
     const uid = `errdiag-${++_stateCounter}`;
     const retryCallback = resolveRetryCallback(opts);
     _stateStore.set(uid, { guide, hops: [], opts, retryCallback, isDialog: false });
@@ -1601,7 +1741,7 @@
       }
     } else if (hasRetry) {
       buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
-      if (opts.showNewSession && (guide.category === "request_rejected" || guide.category === "context_overflow" || guide.category === "not_found")) {
+      if (opts.showNewSession && (guide.category === "request_rejected" || guide.category === "context_overflow" || guide.category === "not_found" || guide.category === "upstream_stream_timeout")) {
         buttons.push(`<button type="button" class="err-diag-btn secondary" data-err-action="new-session" data-err-uid="${uid}">${esc(tr("新建对话"))}</button>`);
       }
     }
@@ -1974,7 +2114,7 @@
   }
 
   function showChatErrorBanner(errOrMsg, opts = {}) {
-    const guide = diagnoseError(errOrMsg, opts.action || "");
+    const guide = diagnoseChatError(errOrMsg, opts);
     const el = document.getElementById("chat-error-banner");
     _activeBannerState = { guide, opts, hops: [] };
     if (!el) {
@@ -2131,6 +2271,7 @@
   window.ErrorDiagnostics = {
     diagnose,
     diagnoseError,
+    diagnoseChatError,
     buildHttpError,
     isTimeoutError,
     diagnoseChatBubbleError,
