@@ -666,3 +666,330 @@ test("static security and design guards: zero innerHTML, zero onclick, zero mage
     }
   }
 });
+
+test("LaTeX selection copy and quote extraction: pure, partial, mixed, multiline display, fallback, and code/input exclusions", () => {
+  // Lightweight DOM helpers supporting childNodes, text nodes, siblings, querySelectorAll, and replaceChild
+  function makeText(value, parent = null) {
+    const t = { nodeType: 3, nodeValue: String(value), textContent: String(value), parentNode: parent, parentElement: parent, previousSibling: null, nextSibling: null };
+    if (parent) parent.appendChild(t);
+    return t;
+  }
+
+  function makeEl(tag, { attrs = {}, classes = [], parent = null } = {}) {
+    const attrMap = new Map(Object.entries(attrs));
+    const classList = makeClassList(classes);
+    const childNodes = [];
+    const relink = () => {
+      for (let i = 0; i < childNodes.length; i++) {
+        childNodes[i].previousSibling = i > 0 ? childNodes[i - 1] : null;
+        childNodes[i].nextSibling = i + 1 < childNodes.length ? childNodes[i + 1] : null;
+      }
+    };
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      classList,
+      childNodes,
+      children: childNodes,
+      parentNode: null,
+      parentElement: null,
+      previousSibling: null,
+      nextSibling: null,
+      get textContent() {
+        return childNodes.map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join("");
+      },
+      set textContent(v) {
+        childNodes.length = 0;
+        if (v !== "") makeText(String(v), el);
+      },
+      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
+      setAttribute(k, v) { attrMap.set(k, String(v)); },
+      hasAttribute(k) { return attrMap.has(k); },
+      appendChild(child) {
+        child.parentNode = el;
+        child.parentElement = el.nodeType === 1 ? el : null;
+        childNodes.push(child);
+        relink();
+        return child;
+      },
+      replaceChild(newChild, oldChild) {
+        const idx = childNodes.indexOf(oldChild);
+        if (idx >= 0) {
+          oldChild.parentNode = null;
+          oldChild.parentElement = null;
+          newChild.parentNode = el;
+          newChild.parentElement = el.nodeType === 1 ? el : null;
+          childNodes[idx] = newChild;
+          relink();
+        }
+        return oldChild;
+      },
+      removeChild(child) {
+        const idx = childNodes.indexOf(child);
+        if (idx >= 0) {
+          childNodes.splice(idx, 1);
+          child.parentNode = null;
+          child.parentElement = null;
+          relink();
+        }
+        return child;
+      },
+      contains(other) {
+        let cur = other;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentNode || cur.parentElement;
+        }
+        return false;
+      },
+      matches(sel) {
+        return sel.split(",").map((s) => s.trim()).some((part) => {
+          if (part === ".math-display-block[data-raw-latex]") return classList.contains("math-display-block") && attrMap.has("data-raw-latex");
+          if (part === ".math-inline[data-raw-latex]") return classList.contains("math-inline") && attrMap.has("data-raw-latex");
+          if (part === 'annotation[encoding="application/x-tex"]') return el.tagName === "ANNOTATION" && attrMap.get("encoding") === "application/x-tex";
+          if (part === "[contenteditable='true']") return attrMap.get("contenteditable") === "true";
+          if (part === "[contenteditable='']") return attrMap.get("contenteditable") === "";
+          if (part.startsWith("#")) return attrMap.get("id") === part.slice(1);
+          if (part.startsWith(".")) return classList.contains(part.slice(1));
+          return el.tagName === part.toUpperCase();
+        });
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (typeof cur.matches === "function" && cur.matches(sel)) return cur;
+          cur = cur.parentElement || cur.parentNode;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.childNodes || []) {
+            if (c.nodeType === 1) {
+              if (c.matches(sel)) out.push(c);
+              walk(c);
+            }
+          }
+        };
+        walk(el);
+        return out;
+      },
+      querySelector(sel) {
+        return el.querySelectorAll(sel)[0] || null;
+      },
+      cloneNode(deep) {
+        const copy = makeEl(tag, { attrs: Object.fromEntries(attrMap), classes: classList.toArray() });
+        if (deep) {
+          for (const c of childNodes) {
+            if (c.nodeType === 3) makeText(c.nodeValue, copy);
+            else copy.appendChild(c.cloneNode(true));
+          }
+        }
+        return copy;
+      },
+    };
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+
+  function makeFragment(children = []) {
+    const frag = makeEl("fragment");
+    frag.nodeType = 11;
+    for (const c of children) {
+      if (c.nodeType === 3) makeText(c.nodeValue, frag);
+      else frag.appendChild(c.cloneNode(true));
+    }
+    return frag;
+  }
+
+  const docListeners = new Map();
+  let currentSel = null;
+  const mockDoc = {
+    readyState: "complete",
+    body: makeEl("body"),
+    getElementById: () => null,
+    createElement: (tag) => makeEl(tag),
+    createTextNode: (v) => makeText(v),
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener: () => {},
+  };
+  const win = {
+    document: mockDoc,
+    location: { host: "127.0.0.1:8080" },
+    getSelection: () => currentSel,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  vm.runInNewContext(moduleSrc, { window: win, globalThis: win, URL, setTimeout, clearTimeout, console });
+  const api = win.TextInteractions;
+
+  const stream = makeEl("div", { attrs: { id: "messages-stream" }, parent: mockDoc.body });
+  const row = makeEl("div", { classes: ["message-row"], attrs: { "data-step-index": "3" }, parent: stream });
+  const p1 = makeEl("p", { parent: row });
+  const tLead = makeText("令 ", p1);
+  const inlineMath = makeEl("span", {
+    classes: ["math-inline", "katex-inline"],
+    attrs: { "data-raw-latex": "\\frac{\\partial L}{\\partial \\theta}", "data-math-display": "0" },
+    parent: p1,
+  });
+  const katexSpan = makeEl("span", { classes: ["katex"], parent: inlineMath });
+  const mathml = makeEl("span", { classes: ["katex-mathml"], parent: katexSpan });
+  makeText("\\frac{\\partial L}{\\partial \\theta}", mathml);
+  const katexHtml = makeEl("span", { classes: ["katex-html"], parent: katexSpan });
+  const partialGlyph = makeText("∂L", katexHtml);
+  makeText("∂θ", katexHtml);
+  const tTail = makeText(" 成立。", p1);
+
+  const dispBlock = makeEl("div", {
+    classes: ["math-display-block", "katex-rendered"],
+    attrs: { "data-raw-latex": "E = mc^2", "data-math-display": "1" },
+    parent: row,
+  });
+  const dispHtml = makeEl("span", { classes: ["katex-html"], parent: dispBlock });
+  const dispGlyph = makeText("E=mc2", dispHtml);
+
+  const p2 = makeEl("p", { parent: row });
+  const tAfter = makeText("其中 c 为光速。", p2);
+
+  // 1. Partial selection inside .katex-html restores full inline LaTeX with $...$
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "∂L",
+    getRangeAt: () => ({
+      startContainer: partialGlyph,
+      startOffset: 0,
+      endContainer: partialGlyph,
+      endOffset: 2,
+      commonAncestorContainer: partialGlyph,
+      toString: () => "∂L",
+    }),
+  };
+  let copiedData = null;
+  let prevented = false;
+  const copyEv1 = {
+    defaultPrevented: false,
+    clipboardData: { setData: (mime, val) => { copiedData = { mime, val }; } },
+    preventDefault() { prevented = true; this.defaultPrevented = true; },
+  };
+  assert.equal(api.handleDocumentCopy(copyEv1), true);
+  assert.equal(prevented, true);
+  assert.deepEqual(copiedData, { mime: "text/plain", val: "$\\frac{\\partial L}{\\partial \\theta}$" });
+
+  // 2. Display math block selection restores $$\n...\n$$
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "E=mc2",
+    getRangeAt: () => ({
+      startContainer: dispGlyph,
+      startOffset: 0,
+      endContainer: dispGlyph,
+      endOffset: 5,
+      commonAncestorContainer: dispBlock,
+      toString: () => "E=mc2",
+    }),
+  };
+  copiedData = null;
+  prevented = false;
+  const copyEv2 = {
+    defaultPrevented: false,
+    clipboardData: { setData: (mime, val) => { copiedData = { mime, val }; } },
+    preventDefault() { prevented = true; this.defaultPrevented = true; },
+  };
+  assert.equal(api.handleDocumentCopy(copyEv2), true);
+  assert.deepEqual(copiedData, { mime: "text/plain", val: "$$\nE = mc^2\n$$" });
+
+  // 3. Mixed prose + inline math + display math + next paragraph preserves block line breaks and LaTeX
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "令 ∂L∂θ 成立。E=mc2其中 c 为光速。",
+    getRangeAt: () => ({
+      startContainer: tLead,
+      startOffset: 0,
+      endContainer: tAfter,
+      endOffset: 8,
+      commonAncestorContainer: row,
+      toString: () => "令 ∂L∂θ 成立。E=mc2其中 c 为光速。",
+      cloneRange() { return this; },
+      cloneContents: () => makeFragment([p1, dispBlock, p2]),
+    }),
+  };
+  const mixedRes = api.extractSelectionTextWithLatex(currentSel, mockDoc);
+  assert.equal(mixedRes.hasMath, true);
+  assert.equal(mixedRes.text, "令 $\\frac{\\partial L}{\\partial \\theta}$ 成立。\n\n$$\nE = mc^2\n$$\n\n其中 c 为光速。");
+
+  // 4. Pure prose selection without math does NOT intercept native copy
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "其中 c 为光速。",
+    getRangeAt: () => ({
+      startContainer: tAfter,
+      startOffset: 0,
+      endContainer: tAfter,
+      endOffset: 8,
+      commonAncestorContainer: p2,
+      toString: () => "其中 c 为光速。",
+    }),
+  };
+  copiedData = null;
+  prevented = false;
+  const copyEvPlain = {
+    defaultPrevented: false,
+    clipboardData: { setData: (mime, val) => { copiedData = { mime, val }; } },
+    preventDefault() { prevented = true; this.defaultPrevented = true; },
+  };
+  assert.equal(api.handleDocumentCopy(copyEvPlain), false);
+  assert.equal(prevented, false);
+  assert.equal(copiedData, null);
+
+  // 5. Selection inside <pre class="code-block-pre"> or <textarea> is never intercepted
+  const codePre = makeEl("pre", { classes: ["code-block-pre"], parent: row });
+  const codeNode = makeText("$E=mc^2$", codePre);
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "$E=mc^2$",
+    getRangeAt: () => ({
+      startContainer: codeNode,
+      startOffset: 0,
+      endContainer: codeNode,
+      endOffset: 8,
+      commonAncestorContainer: codePre,
+      toString: () => "$E=mc^2$",
+    }),
+  };
+  assert.equal(api.handleDocumentCopy({
+    defaultPrevented: false,
+    clipboardData: { setData: () => { throw new Error("must not intercept code block"); } },
+    preventDefault: () => { throw new Error("must not preventDefault code block"); },
+  }), false);
+
+  // 6. Fallback KaTeX node without data-raw-latex still extracts annotation[encoding="application/x-tex"]
+  const rawKatex = makeEl("span", { classes: ["katex"], parent: row });
+  const rawAnn = makeEl("annotation", { attrs: { encoding: "application/x-tex" }, parent: rawKatex });
+  makeText("\\alpha + \\beta", rawAnn);
+  const rawHtmlNode = makeText("α+β", makeEl("span", { classes: ["katex-html"], parent: rawKatex }));
+  currentSel = {
+    isCollapsed: false,
+    rangeCount: 1,
+    toString: () => "α+β",
+    getRangeAt: () => ({
+      startContainer: rawHtmlNode,
+      startOffset: 0,
+      endContainer: rawHtmlNode,
+      endOffset: 3,
+      commonAncestorContainer: rawHtmlNode,
+      toString: () => "α+β",
+    }),
+  };
+  const fallbackRes = api.extractSelectionTextWithLatex(currentSel, mockDoc);
+  assert.equal(fallbackRes.text, "$\\alpha + \\beta$");
+  assert.equal(fallbackRes.hasMath, true);
+});

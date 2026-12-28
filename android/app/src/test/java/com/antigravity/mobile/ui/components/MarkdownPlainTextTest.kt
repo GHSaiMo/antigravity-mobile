@@ -99,4 +99,30 @@ class MarkdownPlainTextTest {
         assertTrue(processed3.contains("主语 (Subject / Agent)〔能量源头 / 起始实体 u〕"))
         assertTrue(processed3.contains("宾语 (Object / Patient)〔能量落点 / 目标实体 v〕"))
     }
+
+    @Test
+    fun testConvertPreserveLatex_keepsInlineAndBlockSourceWhileProtectingCodeSpans() {
+        val markdown = """
+            结论如下：
+            - 第一项是 **${'$'}\frac{a}{b}${'$'}** 与代码 `${'$'}x^2${'$'}`
+            - 第二项是 ${'$'}\alpha + \beta${'$'}
+
+            ${'$'}${'$'}
+            \begin{aligned}
+            x &= 1 \\
+            y &= 2
+            \end{aligned}
+            ${'$'}${'$'}
+        """.trimIndent()
+
+        val preserved = MarkdownPlainText.convert(markdown, preserveLatex = true)
+        assertTrue(preserved.contains("• 第一项是 \$\\frac{a}{b}\$ 与代码 \$x^2\$"))
+        assertTrue(preserved.contains("• 第二项是 \$\\alpha + \\beta\$"))
+        assertTrue(preserved.contains("\$\$\n\\begin{aligned}\nx &= 1 \\\\\ny &= 2\n\\end{aligned}\n\$\$"))
+
+        // Default convert(markdown) remains Unicode readable text for non-LaTeX callers
+        val plain = MarkdownPlainText.convert(markdown)
+        assertFalse(plain.contains("\\frac"))
+        assertTrue(plain.contains("a / b"))
+    }
 }

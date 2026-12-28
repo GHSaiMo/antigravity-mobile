@@ -401,13 +401,13 @@ test("KaTeX renders display and inline LaTeX formulas offline including CJK text
   const katexMedia = loadMediaRuntimeWithKatex();
 
   const blockHtml = katexMedia.renderMarkdown("前置说明\n$$\n\\mathcal{L}(\\theta) = \\frac{1}{N} \\sum_{i=1}^{N} \\left(y_i - \\hat{y}_i\\right)^2 + \\lambda \\|\\theta\\|_2^2\n$$\n后置说明");
-  assert.match(blockHtml, /<div class="math-display-block katex-rendered"><span class="katex-display">/);
+  assert.match(blockHtml, /<div class="math-display-block katex-rendered"[^>]*><span class="katex-display">/);
   assert.ok(!blockHtml.includes("<br/>"), "KaTeX display block must not inject <br/>");
   assert.match(blockHtml, /<p>前置说明<\/p>/);
   assert.match(blockHtml, /<p>后置说明<\/p>/);
 
   const inlineHtml = katexMedia.renderMarkdown("当 $x_1 + x_2 = \\frac{a+b}{c+d}$ 且 \\(\\alpha_i * \\beta_j\\) 时，化学式 $\\ce{H2O -> H+ + OH-}$ 成立。");
-  assert.match(inlineHtml, /<span class="math-inline katex-inline"><span class="katex">/);
+  assert.match(inlineHtml, /<span class="math-inline katex-inline"[^>]*><span class="katex">/);
   assert.ok(!inlineHtml.includes("<em>"), "underscores and asterisks inside inline math must not become <em>");
   assert.ok(!inlineHtml.includes("<br/>"), "inline KaTeX must remain single-line");
 
@@ -445,7 +445,7 @@ test("inline math protects currency strings and code spans, and falls back grace
   // Streaming / incomplete LaTeX syntax must never show raw KaTeX error text; falls back cleanly
   const broken = katexMedia.renderMarkdown("$$\n\\frac{a+b}{c+d\n$$");
   assert.ok(!broken.includes("katex-error"), "broken LaTeX must fall back instead of showing KaTeX error");
-  assert.match(broken, /<div class="math-display-block">/);
+  assert.match(broken, /<div class="math-display-block"[^>]*>/);
 
   // Fallback without KaTeX runtime keeps parenthesized fraction semantics
   const fallbackFrac = media.renderMarkdown("公式 $\\frac{a+b}{c+d}$ 与 $\\frac{1}{2}$");
@@ -457,11 +457,11 @@ test("KaTeX strips \\label commands and ignores unformatted shell variables", ()
   const katexMedia = loadMediaRuntimeWithKatex();
 
   const labeledBlock = katexMedia.renderMarkdown("$$\nE = mc^2 \\label{eq:einstein}\n$$");
-  assert.match(labeledBlock, /<div class="math-display-block katex-rendered"><span class="katex-display">/);
+  assert.match(labeledBlock, /<div class="math-display-block katex-rendered"[^>]*><span class="katex-display">/);
   assert.ok(!labeledBlock.includes("katex-error"), `\\label must not fail KaTeX rendering, got: ${labeledBlock}`);
 
   const labeledInline = katexMedia.renderMarkdown("公式 $a^2 + b^2 = c^2 \\label {eq:pyth}$ 成立。");
-  assert.match(labeledInline, /<span class="math-inline katex-inline"><span class="katex">/);
+  assert.match(labeledInline, /<span class="math-inline katex-inline"[^>]*><span class="katex">/);
 
   const shellCases = [
     "echo $HOME/$USER",
@@ -481,7 +481,7 @@ test("KaTeX strips \\label commands and ignores unformatted shell variables", ()
 
   const mixed = katexMedia.renderMarkdown("检查$HOME与$PATH，第 $n$th 项满足 $x_1 + x_2 = \\frac{a+b}{c+d}$。");
   assert.ok(mixed.includes("$HOME与$PATH"), `shell variables in mixed sentence must stay literal, got: ${mixed}`);
-  assert.match(mixed, /<span class="math-inline katex-inline"><span class="katex">/);
+  assert.match(mixed, /<span class="math-inline katex-inline"[^>]*><span class="katex">/);
 });
 
 test("Desktop Web power tools safely hooks iframe srcdoc & allow=clipboard-write without literal </script", () => {
@@ -1121,7 +1121,7 @@ test("bare top-level LaTeX math environments render via KaTeX without $$ delimit
   ].join("\n");
 
   const html = katexMedia.renderMarkdown(md);
-  const renderedBlocks = html.match(/<div class="math-display-block katex-rendered">/g) || [];
+  const renderedBlocks = html.match(/<div class="math-display-block katex-rendered"[^>]*>/g) || [];
   assert.equal(renderedBlocks.length, 4, `expected 4 rendered bare math environments, got ${renderedBlocks.length}: ${html}`);
   assert.ok(!html.includes("katex-error"), `normalized environments must not produce katex-error: ${html}`);
   assert.ok(html.includes("<p>引理如下：</p>"), "preceding paragraph must terminate cleanly before bare math env");
@@ -1132,7 +1132,7 @@ test("fenced math/katex/latex/tex code blocks apply 3-way smart rendering and sa
 
   // 1. ```math pure formula renders directly as display math without extra card chrome
   const mathFence = katexMedia.renderMarkdown("```math\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n```");
-  assert.match(mathFence, /<div class="math-display-block katex-rendered">/);
+  assert.match(mathFence, /<div class="math-display-block katex-rendered"[^>]*>/);
   assert.ok(!mathFence.includes("latex-card"), "```math pure formula should render inline without code card wrapper");
 
   // 2. ```latex pure formula defaults to KaTeX formula card with hidden highlighted source
@@ -1240,13 +1240,13 @@ test("KaTeX renders Windows CRLF display blocks, paragraph-embedded multiline $$
 
   // Windows CRLF line endings must not break display $$...$$ extraction
   const crlfHtml = katexMedia.renderMarkdown("前置\r\n$$\r\nE = mc^2\r\n$$\r\n后置\r\n");
-  assert.match(crlfHtml, /<p>前置<\/p><div class="math-display-block katex-rendered"><span class="katex-display">/);
+  assert.match(crlfHtml, /<p>前置<\/p><div class="math-display-block katex-rendered"[^>]*><span class="katex-display">/);
   assert.match(crlfHtml, /<\/div><p>后置<\/p>$/);
 
   // Multi-line $$ starting mid-line (including `- ` inside formula) and trailing text after closing $$
   const embeddedHtml = katexMedia.renderMarkdown("推导如下：$$\n- x + y = 0\n$$，其中 $x > 0$。\n\n下一段");
-  assert.match(embeddedHtml, /<p>推导如下：<\/p><div class="math-display-block katex-rendered">/);
-  assert.match(embeddedHtml, /<span class="math-inline katex-inline">/);
+  assert.match(embeddedHtml, /<p>推导如下：<\/p><div class="math-display-block katex-rendered"[^>]*>/);
+  assert.match(embeddedHtml, /<span class="math-inline katex-inline"[^>]*>/);
   assert.match(embeddedHtml, /<p>下一段<\/p>/);
   assert.ok(!embeddedHtml.includes("<ul>"), "minus sign inside multiline $$ must not start a markdown list");
 
@@ -1265,7 +1265,7 @@ test("math font commands (\\mathcal, \\mathscr, \\mathbb, \\mathfrak, \\cal) ren
   const inlineKatex = katexMedia.renderMarkdown(
     "定义 $\\mathcal{L}$、$\\mathcal L$、$\\mathcal{AB}$、$\\mathcal{L_{total}}$、$\\mathscr F$、$\\mathbb R$、$\\mathbbm 1$、$\\mathds{1}$、$\\mathfrak{sl}_2$、${\\cal L}$ 与 $\\mathbfcal{L}$。"
   );
-  const inlineMatches = inlineKatex.match(/<span class="math-inline katex-inline"><span class="katex">/g) || [];
+  const inlineMatches = inlineKatex.match(/<span class="math-inline katex-inline"[^>]*><span class="katex">/g) || [];
   assert.equal(inlineMatches.length, 11, `expected all 11 math-font formulas to render via KaTeX, got: ${inlineKatex}`);
   assert.ok(!inlineKatex.includes("katex-error"), `math-font formulas must not produce katex-error: ${inlineKatex}`);
   assert.ok(inlineKatex.includes("mord mathcal"), "expected KaTeX mathcal class for KaTeX_Caligraphic rendering");
@@ -1317,9 +1317,12 @@ test("math font commands (\\mathcal, \\mathscr, \\mathbb, \\mathfrak, \\cal) ren
     "\\mathcal This type of latex compilation issue"
   );
 
-  // Fallback HTML rendering (without KaTeX loaded) must never leak raw \mathcal text
+  // Fallback HTML rendering (without KaTeX loaded) must never leak raw \mathcal into visible text,
+  // while preserving the raw LaTeX inside data-raw-latex for selection copy.
   const fallbackHtml = media.renderMarkdown("公式 $\\mathcal L$、$\\mathcal{AB}$ 与 $\\mathcal{L_{total}}$");
-  assert.ok(!fallbackHtml.includes("\\mathcal"), `fallback HTML must not leak raw \\mathcal: ${fallbackHtml}`);
+  const visibleFallbackText = fallbackHtml.replace(/<[^>]+>/g, "");
+  assert.ok(!visibleFallbackText.includes("\\mathcal"), `fallback visible text must not leak raw \\mathcal: ${visibleFallbackText}`);
+  assert.ok(fallbackHtml.includes('data-raw-latex="\\mathcal L"'), `fallback math container must keep raw LaTeX attr: ${fallbackHtml}`);
   assert.ok(fallbackHtml.includes("ℒ") && fallbackHtml.includes("𝒜ℬ") && fallbackHtml.includes("ℒₜₒₜₐₗ"), `unexpected fallback HTML: ${fallbackHtml}`);
 });
 
@@ -1700,4 +1703,30 @@ test("literal '#' in directory/filename is preserved and /brain/ .dwg links do n
 
   const sensitiveBare = media.renderMarkdown("Do not link /Users/alice/secrets.yaml or ~/.ssh/config.conf or /Users/alice/credentials.db");
   assert.ok(!sensitiveBare.includes("<a "), `sensitive bare local paths must never auto-link: ${sensitiveBare}`);
+});
+
+test("math containers preserve raw LaTeX in data-raw-latex safely across inline, display, fallback, and markdown special chars", () => {
+  // 1. Inline math containing Markdown metacharacters (_, *, ~, =, `) stays intact inside data-raw-latex
+  const inlineHtml = media.renderMarkdown("计算 $a_i * b_j = c \\sim d$ 并输出");
+  assert.match(inlineHtml, /<span class="math-inline" data-raw-latex="a&#95;i &#42; b&#95;j &#61; c \\sim d" data-math-display="0">/);
+  assert.doesNotMatch(inlineHtml, /<em>|<strong>|<del>/, "data-raw-latex special chars must not be parsed as Markdown emphasis");
+
+  // 2. Display math block (including multiline aligned env with \label) preserves original raw LaTeX & encodes newlines as &#10;
+  const multilineMd = "$$\n\\begin{aligned}\nx &= 1 \\label{eq:one} \\\\\ny &= 2\n\\end{aligned}\n$$";
+  const displayHtml = media.renderMarkdown(multilineMd);
+  assert.match(displayHtml, /<div class="math-display-block" data-raw-latex="[^"]*\\label\{eq:one\}[^"]*" data-math-display="1">/);
+  assert.ok(displayHtml.includes("&#10;"), "multiline data-raw-latex must encode newlines as &#10; to avoid <br/> corruption");
+  assert.doesNotMatch(displayHtml, /data-raw-latex="[^"]*(?:\n|<br\/?>)/, "data-raw-latex must never contain raw newlines or <br/>");
+
+  // 3. Inline paragraph with embedded multiline $$...$$ must not corrupt data-raw-latex via .replace(/\n/g, "<br/>")
+  const embeddedHtml = media.renderMarkdown("前提 $$x_1 + x_2 = 1$$ 结论");
+  assert.match(embeddedHtml, /<div class="math-display-block" data-raw-latex="x&#95;1 \+ x&#95;2 &#61; 1" data-math-display="1">/);
+
+  // 4. Pure-formula ```latex code card also attaches data-raw-latex to its formula container
+  const latexCardHtml = media.renderMarkdown("```latex\n\\frac{a_1}{b_2} = c\n```");
+  assert.match(latexCardHtml, /class="math-display-block latex-card-math latex-formula-pending" data-raw-latex="\\frac\{a&#95;1\}\{b&#95;2\} &#61; c" data-math-display="1">/);
+
+  // 5. Unclosed streaming math and inline code stay plain text without data-raw-latex
+  const unclosedHtml = media.renderMarkdown("流式 $\\frac{a+b 和 `$x^2$` 以及 $100 - $200");
+  assert.ok(!unclosedHtml.includes("data-raw-latex"), `unclosed/code/currency must not emit data-raw-latex: ${unclosedHtml}`);
 });

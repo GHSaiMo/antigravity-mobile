@@ -135,16 +135,17 @@ function buildLatexCodeCardHtml(rawCode, langClean, cls, skipHighlightCache, dep
     const katexAvailable = (typeof katex !== "undefined" && typeof katex.renderToString === "function") ||
       (typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function");
     let formulaBodyHtml = "";
+    const rawAttrs = typeof buildMathRawAttrs === "function" ? buildMathRawAttrs(cls.latex, true) : "";
     if (katexAvailable) {
       const katexHtml = renderKatexMarkup(cls.latex, true);
       if (!katexHtml) {
         // Silent graceful fallback to highlighted code card when KaTeX cannot parse
         return buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache);
       }
-      formulaBodyHtml = `<div class="math-display-block katex-rendered latex-card-math">${katexHtml}</div>`;
+      formulaBodyHtml = `<div class="math-display-block katex-rendered latex-card-math"${rawAttrs}>${katexHtml}</div>`;
     } else {
       const fallback = cleanMathExpr(cls.latex);
-      formulaBodyHtml = `<div class="math-display-block latex-card-math latex-formula-pending">${escapeHtml(fallback || cls.latex)}</div>`;
+      formulaBodyHtml = `<div class="math-display-block latex-card-math latex-formula-pending"${rawAttrs}>${escapeHtml(fallback || cls.latex)}</div>`;
     }
 
     return `

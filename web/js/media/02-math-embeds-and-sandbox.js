@@ -1,29 +1,39 @@
+function buildMathRawAttrs(rawLatex, displayMode) {
+  const normalized = String(rawLatex || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return "";
+  const encoded = protectMdAttr(escapeHtml(normalized)).replace(/\n/g, "&#10;");
+  return ` data-raw-latex="${encoded}" data-math-display="${displayMode ? "1" : "0"}"`;
+}
+
 function buildDisplayMathBlockHtml(rawLatex) {
   const trimmed = String(rawLatex || "").trim();
   if (!trimmed) return "";
+  const rawAttrs = buildMathRawAttrs(trimmed, true);
   const katexHtml = renderKatexMarkup(trimmed, true);
   if (katexHtml) {
-    return `<div class="math-display-block katex-rendered">${katexHtml}</div>`;
+    return `<div class="math-display-block katex-rendered"${rawAttrs}>${katexHtml}</div>`;
   }
   const fallback = cleanMathExpr(trimmed);
-  return fallback ? `<div class="math-display-block">${escapeHtml(fallback)}</div>` : "";
+  return fallback ? `<div class="math-display-block"${rawAttrs}>${escapeHtml(fallback)}</div>` : "";
 }
 
 function buildInlineMathHtml(rawLatex, displayMode) {
   const trimmed = String(rawLatex || "").trim();
   if (!trimmed) return "";
-  const katexHtml = renderKatexMarkup(trimmed, !!displayMode);
+  const isDisplay = !!displayMode;
+  const rawAttrs = buildMathRawAttrs(trimmed, isDisplay);
+  const katexHtml = renderKatexMarkup(trimmed, isDisplay);
   if (katexHtml) {
-    if (displayMode) {
-      return `<div class="math-display-block katex-rendered">${katexHtml}</div>`;
+    if (isDisplay) {
+      return `<div class="math-display-block katex-rendered"${rawAttrs}>${katexHtml}</div>`;
     }
-    return `<span class="math-inline katex-inline">${katexHtml}</span>`;
+    return `<span class="math-inline katex-inline"${rawAttrs}>${katexHtml}</span>`;
   }
   const fallback = cleanMathExpr(trimmed);
-  if (displayMode) {
-    return fallback ? `<div class="math-display-block">${escapeHtml(fallback)}</div>` : "";
+  if (isDisplay) {
+    return fallback ? `<div class="math-display-block"${rawAttrs}>${escapeHtml(fallback)}</div>` : "";
   }
-  return `<span class="math-inline">${escapeHtml(fallback)}</span>`;
+  return `<span class="math-inline"${rawAttrs}>${escapeHtml(fallback)}</span>`;
 }
 
 function isEscapedAt(str, idx) {

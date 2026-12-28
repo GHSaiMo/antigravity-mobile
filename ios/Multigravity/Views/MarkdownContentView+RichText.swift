@@ -455,12 +455,12 @@ extension MarkdownContentView {
     
     enum RichInlineOverlayOp {
         case icon(name: String, at: AttributedString.Index)
-        case mathImage(formula: RenderedMathFormula, range: Range<AttributedString.Index>)
+        case mathImage(formula: RenderedMathFormula, meta: InlineMathCopyMeta, range: Range<AttributedString.Index>)
 
         var sortIndex: AttributedString.Index {
             switch self {
             case .icon(_, let idx): return idx
-            case .mathImage(_, let range): return range.lowerBound
+            case .mathImage(_, _, let range): return range.lowerBound
             }
         }
     }
@@ -503,10 +503,12 @@ extension MarkdownContentView {
             let latex: String
             let isDisplay: Bool
             let fallback: String
+            let meta: InlineMathCopyMeta
         }
         
         let sanitizedRawText = InlineCopyActionRegistry.stripSpoofedInternalLinks(in: rawText)
         var extractedMath: [ExtractedInlineMath] = []
+        var nextFormulaOrdinal = 0
         var text = sanitizedRawText
         if hasInlineMathDelimiters {
             let segments = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(in: sanitizedRawText)
@@ -526,18 +528,32 @@ extension MarkdownContentView {
                         rebuilt.append(s)
                     }
                 case .math(let latex, let isDisplay):
+                    let trimmedFull = latex.trimmingCharacters(in: .whitespacesAndNewlines)
                     let chunks = MathSymbolProcessor.inlineKaTeXChunks(latex, isDisplay: isDisplay)
+                    let formulaOrdinal = nextFormulaOrdinal
+                    if !chunks.isEmpty {
+                        nextFormulaOrdinal += 1
+                    }
                     for (chunkIdx, chunk) in chunks.enumerated() {
                         if chunkIdx > 0 {
                             rebuilt.append("\u{200B}")
                         }
                         let token = "\u{E020}M\(extractedMath.count)\u{E021}"
+                        let meta = InlineMathCopyMeta(
+                            formulaOrdinal: formulaOrdinal,
+                            chunkIndex: chunkIdx,
+                            chunkCount: chunks.count,
+                            rawSlice: chunk.rawSlice,
+                            fullLatex: trimmedFull,
+                            isDisplay: chunk.isDisplay
+                        )
                         extractedMath.append(
                             ExtractedInlineMath(
                                 token: token,
                                 latex: chunk.renderLatex,
                                 isDisplay: chunk.isDisplay,
-                                fallback: chunk.fallbackText
+                                fallback: chunk.fallbackText,
+                                meta: meta
                             )
                         )
                         rebuilt.append(token)
@@ -654,13 +670,15 @@ extension MarkdownContentView {
                         isDark: isDark
                     )
                     if let formula {
-                        overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), range: tokenRange))
+                        overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), meta: item.meta, range: tokenRange))
                         continue
                     }
                 }
                 // Simple formula or fallback while rendering: replace in-place keeping surrounding bold/link attributes
+                // and attach InlineMathCopyMeta so selection copy still restores raw LaTeX.
                 let existingAttrs = attr[tokenRange].runs.first?.attributes ?? AttributeContainer()
-                let replacement = AttributedString(item.fallback, attributes: existingAttrs)
+                var replacement = AttributedString(item.fallback, attributes: existingAttrs)
+                replacement[MgyInlineMathAttributedKey.self] = item.meta
                 attr.replaceSubrange(tokenRange, with: replacement)
             }
         }
@@ -684,7 +702,7 @@ extension MarkdownContentView {
                     fontSize: mathFontSize,
                     isDark: isDark
                 ) {
-                    overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), range: tokenRange))
+                    overlayOps.append(.mathImage(formula: formula.fitted(maxWidth: maxInlineWidth), meta: item.meta, range: tokenRange))
                 }
             }
         }
@@ -783,7 +801,7 @@ extension MarkdownContentView {
                 segments.append(Text(Image(iconName)).baselineOffset(iconOffset))
                 segments.append(Text("\u{2009}"))
                 if idx > currentIndex { currentIndex = idx }
-            case .mathImage(let formula, let range):
+            case .mathImage(let formula, _, let range):
                 guard range.lowerBound >= currentIndex else { continue }
                 if range.lowerBound > currentIndex {
                     appendAttributedRange(currentIndex..<range.lowerBound, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)

@@ -297,11 +297,6 @@ private final class TextGlyphContextMenuShieldRecognizer: UIGestureRecognizer {
 // MARK: - InlineSelectableUITextView (TextKit 1, Exact Visible-Glyph Hit-Testing, Custom 3-Action Menu)
 
 final class InlineSelectableUITextView: UITextView, UIGestureRecognizerDelegate {
-    private static let listMarkerTabRegex = try? NSRegularExpression(
-        pattern: #"(^|\n)([•◦▪☐☑◐]|\d+\.)\t"#,
-        options: []
-    )
-
     private let pillLayoutManager: InlineCodePillLayoutManager
     private let backingStorage: NSTextStorage
     private let backingContainer: NSTextContainer
@@ -547,11 +542,11 @@ final class InlineSelectableUITextView: UITextView, UIGestureRecognizerDelegate 
     }
 
     func performCleanCopy() {
-        guard let selectedTextRange,
-              let raw = text(in: selectedTextRange) else {
+        guard selectedRange.length > 0,
+              let attributedText else {
             return
         }
-        let cleaned = Self.cleanExtractedSelection(raw)
+        let cleaned = InlineMathSelectionExtractor.extract(from: attributedText, range: selectedRange)
         guard !cleaned.isEmpty else { return }
         UIPasteboard.general.string = cleaned
         UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -565,17 +560,7 @@ final class InlineSelectableUITextView: UITextView, UIGestureRecognizerDelegate 
     }
 
     static func cleanExtractedSelection(_ raw: String) -> String {
-        var cleaned = raw
-            .replacingOccurrences(of: "\u{FFFC}", with: "")
-            .replacingOccurrences(of: "\u{2060}", with: "")
-            .replacingOccurrences(of: " \u{2009}", with: "")
-            .replacingOccurrences(of: "\u{2009}", with: "")
-            .replacingOccurrences(of: "\u{2028}", with: "\n")
-        if cleaned.contains("\t"), let regex = listMarkerTabRegex {
-            let nsRange = NSRange(location: 0, length: (cleaned as NSString).length)
-            cleaned = regex.stringByReplacingMatches(in: cleaned, options: [], range: nsRange, withTemplate: "$1$2 ")
-        }
-        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        InlineMathSelectionExtractor.cleanPlainText(raw)
     }
 
     private func inlineCopyURL(at point: CGPoint) -> URL? {
@@ -664,11 +649,10 @@ final class InlineSelectableTextViewCoordinator: NSObject, UITextViewDelegate {
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
         guard range.length > 0,
-              let textRange = textView.selectedTextRange,
-              let raw = textView.text(in: textRange) else {
+              let attributedText = textView.attributedText else {
             return UIMenu(children: [])
         }
-        let selected = InlineSelectableUITextView.cleanExtractedSelection(raw)
+        let selected = InlineMathSelectionExtractor.extract(from: attributedText, range: range)
         guard !selected.isEmpty else {
             return UIMenu(children: [])
         }
@@ -1251,6 +1235,7 @@ extension MarkdownContentView {
                 let isItalic = (intent?.contains(.emphasized) == true)
                 let isStrike = (intent?.contains(.strikethrough) == true)
                 let link = run.link
+                let mathMeta = run[MgyInlineMathAttributedKey.self]
 
                 if let link, !InlineCopyActionRegistry.isInternalCopyURL(link) {
                     var attrs: [NSAttributedString.Key: Any] = [
@@ -1259,6 +1244,9 @@ extension MarkdownContentView {
                         .link: link,
                         .paragraphStyle: paragraphStyle
                     ]
+                    if let mathMeta {
+                        attrs[.mgyInlineMathMeta] = mathMeta
+                    }
                     let linkStr = link.absoluteString.lowercased()
                     if linkStr.contains("implementation_plan") || linkStr.contains("walkthrough") {
                         attrs[.backgroundColor] = UIColor.systemBlue.withAlphaComponent(0.12)
@@ -1325,6 +1313,9 @@ extension MarkdownContentView {
                     if let link, InlineCopyActionRegistry.isInternalCopyURL(link) {
                         attrs[.mgyInlineCopyURL] = link
                     }
+                    if let mathMeta {
+                        attrs[.mgyInlineMathMeta] = mathMeta
+                    }
                     if isStrike {
                         attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                     }
@@ -1361,7 +1352,7 @@ extension MarkdownContentView {
                     ]))
                 }
                 if idx > currentIndex { currentIndex = idx }
-            case .mathImage(let formula, let range):
+            case .mathImage(let formula, let meta, let range):
                 guard range.lowerBound >= currentIndex else { continue }
                 if range.lowerBound > currentIndex {
                     appendSlice(currentIndex..<range.lowerBound)
@@ -1376,6 +1367,7 @@ extension MarkdownContentView {
                 )
                 let attStr = NSMutableAttributedString(attachment: att)
                 attStr.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: attStr.length))
+                attStr.addAttribute(.mgyInlineMathMeta, value: meta, range: NSRange(location: 0, length: attStr.length))
                 if formula.isMonochrome {
                     attStr.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(location: 0, length: attStr.length))
                 }

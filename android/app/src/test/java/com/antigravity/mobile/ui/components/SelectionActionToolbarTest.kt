@@ -143,4 +143,180 @@ class SelectionActionToolbarTest {
         )
         assertEquals("  保留前导缩进", plainCopy)
     }
+
+    @Test
+    fun formatSelectionActionText_restoresInlineLatexAcrossSplitChunksAndRestoresListNewlines() {
+        val longFormula = """f(x) = \sum_{i=1}^n \alpha_i x_i + \beta_0"""
+        val chunks = com.antigravity.mobile.data.service.MathSymbolProcessor.inlineKaTeXChunks(
+            longFormula,
+            isDisplay = false
+        )
+        assertTrue("Long formula should split into >=2 chunks", chunks.size >= 2)
+        for (c in chunks) {
+            assertFalse("rawSlice must not carry trailing KaTeX {}", c.rawSlice.endsWith(" {}"))
+        }
+
+        val markdown = """
+            推导步骤：
+            - 第一步给出 ${'$'}$longFormula${'$'}
+            - 第二步满足 ${'$'}E = mc^2${'$'}
+        """.trimIndent()
+
+        // Simulate Compose SelectionManager.getSelectedText() merging two list item Text nodes
+        // with StringAnnotations preserved (and no newline inserted between separate Text nodes).
+        val captured = androidx.compose.ui.text.buildAnnotatedString {
+            append("第一步给出 ")
+            chunks.forEachIndexed { idx, chunk ->
+                if (idx > 0) append('\u200B')
+                val s = length
+                append(chunk.fallbackText)
+                addStringAnnotation(
+                    tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                    annotation = InlineMathCopyMeta(
+                        formulaOrdinal = 0,
+                        chunkIndex = idx,
+                        chunkCount = chunks.size,
+                        isDisplay = false,
+                        rawSlice = chunk.rawSlice,
+                        fullLatex = longFormula
+                    ).encode(),
+                    start = s,
+                    end = length
+                )
+            }
+            append("第二步满足 ")
+            val s2 = length
+            append("E = mc²")
+            addStringAnnotation(
+                tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                annotation = InlineMathCopyMeta(
+                    formulaOrdinal = 0,
+                    chunkIndex = 0,
+                    chunkCount = 1,
+                    isDisplay = false,
+                    rawSlice = "E = mc^2",
+                    fullLatex = "E = mc^2"
+                ).encode(),
+                start = s2,
+                end = length
+            )
+        }
+
+        val copied = formatSelectionActionText(
+            captured = captured,
+            rawMarkdown = markdown,
+            trimForAction = false
+        )
+        assertEquals(
+            "• 第一步给出 \$$longFormula\$\n• 第二步满足 \$E = mc^2\$",
+            copied
+        )
+
+        // Partial selection of only the first chunk restores that chunk's clean rawSlice without {}
+        val firstChunkOnly = androidx.compose.ui.text.buildAnnotatedString {
+            val s = length
+            append(chunks[0].fallbackText)
+            addStringAnnotation(
+                tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                annotation = InlineMathCopyMeta(
+                    formulaOrdinal = 0,
+                    chunkIndex = 0,
+                    chunkCount = chunks.size,
+                    isDisplay = false,
+                    rawSlice = chunks[0].rawSlice,
+                    fullLatex = longFormula
+                ).encode(),
+                start = s,
+                end = length
+            )
+        }
+        assertEquals(
+            "\$${chunks[0].rawSlice}\$",
+            formatSelectionActionText(captured = firstChunkOnly, rawMarkdown = markdown, trimForAction = false)
+        )
+
+        // Selecting ONLY a long inline formula inside a short reply (>90% of total chars) must NOT pull in unselected prefix
+        val shortReply = "解：\$${longFormula}\$"
+        val formulaOnly = androidx.compose.ui.text.buildAnnotatedString {
+            chunks.forEachIndexed { idx, chunk ->
+                if (idx > 0) append('\u200B')
+                val s = length
+                append(chunk.fallbackText)
+                addStringAnnotation(
+                    tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                    annotation = InlineMathCopyMeta(
+                        formulaOrdinal = 0,
+                        chunkIndex = idx,
+                        chunkCount = chunks.size,
+                        isDisplay = false,
+                        rawSlice = chunk.rawSlice,
+                        fullLatex = longFormula
+                    ).encode(),
+                    start = s,
+                    end = length
+                )
+            }
+        }
+        assertEquals(
+            "\$$longFormula\$",
+            formatSelectionActionText(captured = formulaOnly, rawMarkdown = shortReply, trimForAction = false)
+        )
+    }
+
+    @Test
+    fun resolveAnnotatedSelectionText_doesNotDeduplicateIdenticalAdjacentFormulasAcrossParagraphs() {
+        val meta = InlineMathCopyMeta(
+            formulaOrdinal = 0,
+            chunkIndex = 0,
+            chunkCount = 1,
+            isDisplay = false,
+            rawSlice = "E=mc^2",
+            fullLatex = "E=mc^2"
+        ).encode()
+        // Compose concatenates adjacent Text nodes with zero separator between them
+        val captured = androidx.compose.ui.text.buildAnnotatedString {
+            val s1 = length
+            append("E=mc²")
+            addStringAnnotation(INLINE_MATH_LATEX_ANNOTATION_TAG, meta, s1, length)
+            val s2 = length
+            append("E=mc²")
+            addStringAnnotation(INLINE_MATH_LATEX_ANNOTATION_TAG, meta, s2, length)
+        }
+        val resolved = resolveAnnotatedSelectionText(captured)
+        assertTrue(resolved.hasInlineMath)
+        assertEquals("\$E=mc^2\$\$E=mc^2\$", resolved.text)
+    }
+
+    @Test
+    fun resolveAnnotatedSelectionText_stripsInlineCodeSpacersAndHandlesDisplayMath() {
+        val captured = androidx.compose.ui.text.buildAnnotatedString {
+            append("调用")
+            val spStart = length
+            append(" ")
+            addStringAnnotation(INLINE_CODE_SPACER_ANNOTATION_TAG, "1", spStart, length)
+            append("foo()")
+            val spEnd = length
+            append(" ")
+            addStringAnnotation(INLINE_CODE_SPACER_ANNOTATION_TAG, "1", spEnd, length)
+            append("得 ")
+            val mStart = length
+            append("a / b")
+            addStringAnnotation(
+                INLINE_MATH_LATEX_ANNOTATION_TAG,
+                InlineMathCopyMeta(
+                    formulaOrdinal = 0,
+                    chunkIndex = 0,
+                    chunkCount = 1,
+                    isDisplay = true,
+                    rawSlice = "\\frac{a}{b}",
+                    fullLatex = "\\frac{a}{b}"
+                ).encode(),
+                mStart,
+                length
+            )
+        }
+        val resolved = resolveAnnotatedSelectionText(captured)
+        assertTrue(resolved.hasInlineMath)
+        assertEquals("调用foo()得 \$\$\n\\frac{a}{b}\n\$\$", resolved.text)
+    }
 }

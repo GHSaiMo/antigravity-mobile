@@ -1136,7 +1136,191 @@ internal val INLINE_TOKEN_REGEX = Regex(
 
 internal const val INLINE_CODE_ANNOTATION_TAG = "INLINE_CODE"
 internal const val INLINE_HIGHLIGHT_ANNOTATION_TAG = "INLINE_HIGHLIGHT"
-private const val INLINE_CODE_SPACER_ANNOTATION_TAG = "INLINE_CODE_SPACER"
+internal const val INLINE_CODE_SPACER_ANNOTATION_TAG = "INLINE_CODE_SPACER"
+internal const val INLINE_MATH_LATEX_ANNOTATION_TAG = "INLINE_MATH_LATEX"
+
+internal data class InlineMathCopyMeta(
+    val formulaOrdinal: Int,
+    val chunkIndex: Int,
+    val chunkCount: Int,
+    val isDisplay: Boolean,
+    val rawSlice: String,
+    val fullLatex: String
+) {
+    fun encode(): String {
+        val disp = if (isDisplay) "1" else "0"
+        return "$formulaOrdinal:$chunkIndex:$chunkCount:$disp:${rawSlice.length}:$rawSlice$fullLatex"
+    }
+
+    companion object {
+        fun decode(encoded: String): InlineMathCopyMeta? {
+            var pos = 0
+            fun nextInt(): Int? {
+                val colon = encoded.indexOf(':', pos)
+                if (colon <= pos) return null
+                val v = encoded.substring(pos, colon).toIntOrNull() ?: return null
+                pos = colon + 1
+                return v
+            }
+            val ordinal = nextInt() ?: return null
+            val chunkIdx = nextInt() ?: return null
+            val chunkCnt = nextInt() ?: return null
+            val disp = nextInt() ?: return null
+            val sliceLen = nextInt() ?: return null
+            if (sliceLen < 0 || pos + sliceLen > encoded.length) return null
+            val rawSlice = encoded.substring(pos, pos + sliceLen)
+            val fullLatex = encoded.substring(pos + sliceLen)
+            return InlineMathCopyMeta(
+                formulaOrdinal = ordinal,
+                chunkIndex = chunkIdx,
+                chunkCount = chunkCnt,
+                isDisplay = disp == 1,
+                rawSlice = rawSlice,
+                fullLatex = fullLatex
+            )
+        }
+    }
+}
+
+internal data class ResolvedAnnotatedSelection(
+    val text: String,
+    val hasInlineMath: Boolean
+)
+
+/**
+ * Extracts text from a Compose `SelectionContainer` [AnnotatedString] while:
+ * - Restoring inline/embedded LaTeX formulas from [INLINE_MATH_LATEX_ANNOTATION_TAG] (merging
+ *   strictly contiguous multi-chunk split formulas with increasing `chunkIndex` and zero-width
+ *   separators, without falsely merging identical formulas across adjacent paragraphs).
+ * - Stripping synthetic [INLINE_CODE_SPACER_ANNOTATION_TAG] spacers and file-icon thin spaces.
+ */
+internal fun resolveAnnotatedSelectionText(
+    annotated: AnnotatedString,
+    start: Int = 0,
+    end: Int = annotated.length
+): ResolvedAnnotatedSelection {
+    val safeStart = start.coerceIn(0, annotated.length)
+    val safeEnd = end.coerceIn(safeStart, annotated.length)
+    if (safeEnd <= safeStart) return ResolvedAnnotatedSelection("", hasInlineMath = false)
+
+    val mathAnns = annotated.getStringAnnotations(
+        tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+        start = safeStart,
+        end = safeEnd
+    ).sortedBy { it.start }
+
+    val spacerAnns = annotated.getStringAnnotations(
+        tag = INLINE_CODE_SPACER_ANNOTATION_TAG,
+        start = safeStart,
+        end = safeEnd
+    ).sortedBy { it.start }
+
+    fun appendPlainWithoutSpacers(sb: StringBuilder, segStart: Int, segEnd: Int) {
+        if (segEnd <= segStart) return
+        if (spacerAnns.isEmpty()) {
+            sb.append(
+                annotated.text.substring(segStart, segEnd)
+                    .replace(" \u2009", "")
+                    .replace("\u2009", "")
+                    .replace("\u200B", "")
+            )
+            return
+        }
+        val tmp = StringBuilder(segEnd - segStart)
+        var cur = segStart
+        for (sp in spacerAnns) {
+            if (sp.end <= segStart) continue
+            if (sp.start >= segEnd) break
+            val s = sp.start.coerceIn(cur, segEnd)
+            val e = sp.end.coerceIn(s, segEnd)
+            if (s > cur) tmp.append(annotated.text, cur, s)
+            cur = e
+        }
+        if (cur < segEnd) tmp.append(annotated.text, cur, segEnd)
+        sb.append(
+            tmp.toString()
+                .replace(" \u2009", "")
+                .replace("\u2009", "")
+                .replace("\u200B", "")
+        )
+    }
+
+    if (mathAnns.isEmpty()) {
+        val sb = StringBuilder(safeEnd - safeStart)
+        appendPlainWithoutSpacers(sb, safeStart, safeEnd)
+        return ResolvedAnnotatedSelection(sb.toString(), hasInlineMath = false)
+    }
+
+    class PendingFormula(
+        val formulaOrdinal: Int,
+        val chunkCount: Int,
+        val isDisplay: Boolean,
+        val fullLatex: String,
+        var lastChunkIndex: Int,
+        val rawSlices: MutableList<String>
+    )
+
+    val out = StringBuilder(safeEnd - safeStart + 32)
+    var pending: PendingFormula? = null
+    var hasAnyMath = false
+    var cursor = safeStart
+
+    fun flushPending() {
+        val group = pending ?: return
+        pending = null
+        val body = if (group.chunkCount > 0 && group.rawSlices.size >= group.chunkCount) {
+            group.fullLatex
+        } else {
+            group.rawSlices.filter { it.isNotEmpty() }.joinToString(" ")
+        }
+        out.append(MathSymbolProcessor.formatLatexWithDelimiters(body, group.isDisplay))
+    }
+
+    for (ann in mathAnns) {
+        val aStart = ann.start.coerceIn(cursor, safeEnd)
+        val aEnd = ann.end.coerceIn(aStart, safeEnd)
+        if (aEnd <= aStart) continue
+        val meta = InlineMathCopyMeta.decode(ann.item) ?: continue
+
+        val gapText = if (aStart > cursor) annotated.text.substring(cursor, aStart) else ""
+        val gapIsZeroWidthOnly = gapText.all { it == '\u200B' || it == '\u2060' }
+
+        val active = pending
+        if (active != null &&
+            gapIsZeroWidthOnly &&
+            active.formulaOrdinal == meta.formulaOrdinal &&
+            active.chunkCount == meta.chunkCount &&
+            active.isDisplay == meta.isDisplay &&
+            active.fullLatex == meta.fullLatex &&
+            meta.chunkIndex == active.lastChunkIndex + 1
+        ) {
+            active.rawSlices.add(meta.rawSlice)
+            active.lastChunkIndex = meta.chunkIndex
+        } else {
+            flushPending()
+            if (aStart > cursor) {
+                appendPlainWithoutSpacers(out, cursor, aStart)
+            }
+            pending = PendingFormula(
+                formulaOrdinal = meta.formulaOrdinal,
+                chunkCount = meta.chunkCount,
+                isDisplay = meta.isDisplay,
+                fullLatex = meta.fullLatex,
+                lastChunkIndex = meta.chunkIndex,
+                rawSlices = mutableListOf(meta.rawSlice)
+            )
+        }
+        hasAnyMath = true
+        cursor = aEnd
+    }
+
+    flushPending()
+    if (cursor < safeEnd) {
+        appendPlainWithoutSpacers(out, cursor, safeEnd)
+    }
+
+    return ResolvedAnnotatedSelection(out.toString(), hasInlineMath = hasAnyMath)
+}
 private const val HTML_MARK_OPEN = "\uE022"
 private const val HTML_MARK_CLOSE = "\uE023"
 private val UNSAFE_LINK_SCHEME_REGEX = Regex("""^\s*(?:javascript|vbscript|data|intent):""", RegexOption.IGNORE_CASE)
@@ -1238,10 +1422,12 @@ internal fun buildRichTextRenderData(
         val token: String,
         val latex: String,
         val isDisplay: Boolean,
-        val fallback: String
+        val fallback: String,
+        val meta: InlineMathCopyMeta
     )
 
     val extractedMath = ArrayList<ExtractedInlineMath>()
+    var nextFormulaOrdinal = 0
     var processed = if (rawText.contains('$') || rawText.contains("\\(") || rawText.contains("\\[")) {
         val segments = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(rawText)
         val sb = StringBuilder(rawText.length)
@@ -1262,7 +1448,12 @@ internal fun buildRichTextRenderData(
                     }
                 }
                 is MathSymbolProcessor.InlineMathSegment.Math -> {
+                    val trimmedFull = seg.latex.trim()
                     val chunks = MathSymbolProcessor.inlineKaTeXChunks(seg.latex, seg.isDisplay)
+                    val formulaOrdinal = nextFormulaOrdinal
+                    if (chunks.isNotEmpty()) {
+                        nextFormulaOrdinal++
+                    }
                     chunks.forEachIndexed { chunkIdx, chunk ->
                         if (chunkIdx > 0) sb.append('\u200B')
                         val token = "\uE020M${extractedMath.size}\uE021"
@@ -1271,7 +1462,15 @@ internal fun buildRichTextRenderData(
                                 token = token,
                                 latex = chunk.renderLatex,
                                 isDisplay = chunk.isDisplay,
-                                fallback = chunk.fallbackText
+                                fallback = chunk.fallbackText,
+                                meta = InlineMathCopyMeta(
+                                    formulaOrdinal = formulaOrdinal,
+                                    chunkIndex = chunkIdx,
+                                    chunkCount = chunks.size,
+                                    isDisplay = chunk.isDisplay,
+                                    rawSlice = chunk.rawSlice,
+                                    fullLatex = trimmedFull
+                                )
                             )
                         )
                         sb.append(token)
@@ -1418,7 +1617,16 @@ internal fun buildRichTextRenderData(
                     }
                     if (formula != null) {
                         val inlineId = "math_${mathInlineIndex++}"
+                        val mathStart = length
                         appendInlineContent(id = inlineId, alternateText = item.fallback.ifEmpty { " " })
+                        if (length > mathStart) {
+                            addStringAnnotation(
+                                tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                                annotation = item.meta.encode(),
+                                start = mathStart,
+                                end = length
+                            )
+                        }
                         lastEmittedChar = item.fallback.lastOrNull() ?: ' '
                         val tintFilter = if (formula.isMonochrome) ColorFilter.tint(colors.textPrimary) else null
                         val layout = computeInlineMathLayout(
@@ -1451,7 +1659,16 @@ internal fun buildRichTextRenderData(
                             }
                         }
                     } else {
+                        val mathStart = length
                         appendPlainRun(item.fallback, isBold, isItalic, isStrike, isHighlight)
+                        if (length > mathStart) {
+                            addStringAnnotation(
+                                tag = INLINE_MATH_LATEX_ANNOTATION_TAG,
+                                annotation = item.meta.encode(),
+                                start = mathStart,
+                                end = length
+                            )
+                        }
                     }
                 } else {
                     appendPlainRun(match.value, isBold, isItalic, isStrike, isHighlight)

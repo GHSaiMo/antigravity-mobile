@@ -1372,9 +1372,16 @@ object MathSymbolProcessor {
      */
     data class InlineMathChunk(
         val renderLatex: String,
+        val rawSlice: String = renderLatex,
         val fallbackText: String,
         val isDisplay: Boolean
     )
+
+    fun formatLatexWithDelimiters(rawLatex: String, isDisplay: Boolean): String {
+        val trimmed = rawLatex.replace("\r\n", "\n").replace('\r', '\n').trim()
+        if (trimmed.isEmpty()) return ""
+        return if (isDisplay) "\$\$\n$trimmed\n\$\$" else "\$$trimmed\$"
+    }
 
     /**
      * All valid inline math segments extracted by [splitInlineMathPreservingCodeSpans] (which
@@ -1419,6 +1426,7 @@ object MathSymbolProcessor {
         fun singleChunk() = listOf(
             InlineMathChunk(
                 renderLatex = trimmed,
+                rawSlice = trimmed,
                 fallbackText = cleanMathExpression(trimmed),
                 isDisplay = false
             )
@@ -1615,7 +1623,14 @@ object MathSymbolProcessor {
             if (rawSlice.length >= minChunkLen && remaining.length >= minTailLen) {
                 val renderLatex = if (cand.needsEmptyGroup) "$rawSlice {}" else rawSlice
                 val fb = cleanMathExpression(rawSlice).let { if (it.isEmpty()) "" else "$it " }
-                chunks.add(InlineMathChunk(renderLatex = renderLatex, fallbackText = fb, isDisplay = false))
+                chunks.add(
+                    InlineMathChunk(
+                        renderLatex = renderLatex,
+                        rawSlice = rawSlice,
+                        fallbackText = fb,
+                        isDisplay = false
+                    )
+                )
                 chunkStart = cand.endIdx
             }
         }
@@ -1627,6 +1642,7 @@ object MathSymbolProcessor {
             chunks.add(
                 InlineMathChunk(
                     renderLatex = tail,
+                    rawSlice = tail,
                     fallbackText = cleanMathExpression(tail),
                     isDisplay = false
                 )
@@ -1642,6 +1658,7 @@ object MathSymbolProcessor {
             return listOf(
                 InlineMathChunk(
                     renderLatex = trimmed,
+                    rawSlice = trimmed,
                     fallbackText = cleanMathExpression(trimmed.replace("\\\\", "\n")),
                     isDisplay = true
                 )

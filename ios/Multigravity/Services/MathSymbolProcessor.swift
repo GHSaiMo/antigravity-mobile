@@ -1657,6 +1657,7 @@ public enum MathSymbolProcessor: Sendable {
     /// mobile viewports wrap naturally instead of clipping off the right edge.
     public struct InlineMathChunk: Equatable {
         public let renderLatex: String
+        public let rawSlice: String
         public let fallbackText: String
         public let isDisplay: Bool
     }
@@ -1698,7 +1699,7 @@ public enum MathSymbolProcessor: Sendable {
         let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         func singleChunk() -> [InlineMathChunk] {
-            [InlineMathChunk(renderLatex: trimmed, fallbackText: cleanMathExpression(trimmed), isDisplay: false)]
+            [InlineMathChunk(renderLatex: trimmed, rawSlice: trimmed, fallbackText: cleanMathExpression(trimmed), isDisplay: false)]
         }
         let chars = Array(trimmed)
         let n = chars.count
@@ -1872,7 +1873,7 @@ public enum MathSymbolProcessor: Sendable {
                 let renderLatex = cand.needsEmptyGroup ? "\(rawSlice) {}" : rawSlice
                 let cleaned = cleanMathExpression(rawSlice)
                 let fb = cleaned.isEmpty ? "" : "\(cleaned) "
-                chunks.append(InlineMathChunk(renderLatex: renderLatex, fallbackText: fb, isDisplay: false))
+                chunks.append(InlineMathChunk(renderLatex: renderLatex, rawSlice: rawSlice, fallbackText: fb, isDisplay: false))
                 chunkStart = cand.endIdx
             }
         }
@@ -1881,7 +1882,7 @@ public enum MathSymbolProcessor: Sendable {
         }
         let tail = String(chars[chunkStart..<n]).trimmingCharacters(in: .whitespacesAndNewlines)
         if !tail.isEmpty {
-            chunks.append(InlineMathChunk(renderLatex: tail, fallbackText: cleanMathExpression(tail), isDisplay: false))
+            chunks.append(InlineMathChunk(renderLatex: tail, rawSlice: tail, fallbackText: cleanMathExpression(tail), isDisplay: false))
         }
         return chunks.count <= 1 ? singleChunk() : chunks
     }
@@ -1891,7 +1892,7 @@ public enum MathSymbolProcessor: Sendable {
         guard !trimmed.isEmpty else { return [] }
         if isDisplay {
             let normalized = trimmed.replacingOccurrences(of: #"\\\\"#, with: "\n")
-            return [InlineMathChunk(renderLatex: trimmed, fallbackText: cleanMathExpression(normalized), isDisplay: true)]
+            return [InlineMathChunk(renderLatex: trimmed, rawSlice: trimmed, fallbackText: cleanMathExpression(normalized), isDisplay: true)]
         }
         return splitBreakableInlineLatex(trimmed)
     }

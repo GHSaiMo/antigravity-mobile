@@ -29,52 +29,96 @@ import com.antigravity.mobile.data.service.MathSymbolProcessor
  * line breaks, list bullets and numbers, table rows and code block bodies are kept.
  */
 object MarkdownPlainText {
-    fun convert(content: String): String {
+    fun convert(content: String, preserveLatex: Boolean = false): String {
         val parts = MarkdownParser.parse(content).mapNotNull { block ->
             when (block) {
                 is MarkdownBlock.Frontmatter -> block.rawContent.trim()
-                is MarkdownBlock.Heading -> inline(block.text)
+                is MarkdownBlock.Heading -> inline(block.text, preserveLatex)
                 is MarkdownBlock.Divider -> "────────"
                 is MarkdownBlock.CodeBlock -> block.code.trim('\n')
-                is MarkdownBlock.MathBlock -> MathSymbolProcessor.cleanMathExpression(block.latex.replace("\\\\", "\n"))
+                is MarkdownBlock.MathBlock -> if (preserveLatex) {
+                    MathSymbolProcessor.formatLatexWithDelimiters(block.latex, isDisplay = true)
+                } else {
+                    MathSymbolProcessor.cleanMathExpression(block.latex.replace("\\\\", "\n"))
+                }
                 is MarkdownBlock.Table -> (listOf(block.headers) + block.rows)
-                    .joinToString("\n") { row -> row.joinToString("\t") { inline(it) } }
+                    .joinToString("\n") { row -> row.joinToString("\t") { inline(it, preserveLatex) } }
                 is MarkdownBlock.BulletList -> block.items.mapIndexed { idx, it ->
                     val level = block.indents.getOrElse(idx) { 0 }.coerceIn(0, 4)
                     val prefix = if (level > 0) "  ".repeat(level) else ""
-                    "$prefix• ${inline(it)}"
+                    "$prefix• ${inline(it, preserveLatex)}"
                 }.joinToString("\n")
                 is MarkdownBlock.OrderedList -> block.items.withIndex()
-                    .joinToString("\n") { (i, s) -> "${block.startIndex + i}. " + inline(s) }
+                    .joinToString("\n") { (i, s) -> "${block.startIndex + i}. " + inline(s, preserveLatex) }
                 is MarkdownBlock.Alert -> {
-                    val inner = convert(block.content)
+                    val inner = convert(block.content, preserveLatex)
                     if (inner.isEmpty()) "[${block.type.title}]" else "[${block.type.title}]\n$inner"
                 }
-                is MarkdownBlock.Blockquote -> convert(block.content)
+                is MarkdownBlock.Blockquote -> convert(block.content, preserveLatex)
                 is MarkdownBlock.Details -> {
-                    val inlineSummary = if (block.summary.isEmpty()) "" else inline(block.summary)
+                    val inlineSummary = if (block.summary.isEmpty()) "" else inline(block.summary, preserveLatex)
                     val title = inlineSummary.ifEmpty { "详情".loc }
-                    val inner = convert(block.content)
+                    val inner = convert(block.content, preserveLatex)
                     val tri = if (com.antigravity.mobile.ui.util.L10n.isRtl) "◂" else "▸"
                     if (inner.isEmpty()) "$tri $title" else "$tri $title\n$inner"
                 }
-                is MarkdownBlock.Paragraph -> inline(block.text)
+                is MarkdownBlock.Paragraph -> inline(block.text, preserveLatex)
                 is MarkdownBlock.Image -> block.alt.takeIf { it.isNotBlank() }
                 is MarkdownBlock.AgentEmbed -> "[交互组件: %s]".loc(block.src.substringAfterLast('/'))
                 is MarkdownBlock.PluginCard -> "[推荐插件: %s]".loc(block.pluginId)
                 is MarkdownBlock.AutomationCard -> "[${"定时自动化".loc}: ${block.sidecarId}]"
-                is MarkdownBlock.Carousel -> block.slides.joinToString("\n\n") { convert(it.content) }
+                is MarkdownBlock.Carousel -> block.slides.joinToString("\n\n") { convert(it.content, preserveLatex) }
             }
         }
         return parts.filter { it.isNotEmpty() }.joinToString("\n\n")
     }
 
-    internal fun inline(text: String): String {
-        var s = MathSymbolProcessor.process(text)
-        s = replaceHtmlBreaks(s)
+    internal fun inline(text: String, preserveLatex: Boolean = false): String {
+        if (!preserveLatex || (!text.contains('$') && !text.contains("\\(") && !text.contains("\\["))) {
+            var s = MathSymbolProcessor.process(text)
+            s = replaceHtmlBreaks(s)
+            s = unwrapBacktickBold(s)
+            s = normalizeBoldSpaces(s)
+            return stripInline(s).trim()
+        }
+        val stashedMath = ArrayList<String>()
+        val segments = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(text)
+        val sb = StringBuilder(text.length)
+        for (seg in segments) {
+            when (seg) {
+                is MathSymbolProcessor.InlineMathSegment.Text -> {
+                    val s = seg.value
+                    if (s.contains('\\')) {
+                        if (s.contains('`')) {
+                            for ((content, isCode) in splitCodeSpans(s)) {
+                                sb.append(if (isCode) content else MathSymbolProcessor.processBareLatex(content))
+                            }
+                        } else {
+                            sb.append(MathSymbolProcessor.processBareLatex(s))
+                        }
+                    } else {
+                        sb.append(s)
+                    }
+                }
+                is MathSymbolProcessor.InlineMathSegment.Math -> {
+                    val formatted = MathSymbolProcessor.formatLatexWithDelimiters(seg.latex, seg.isDisplay)
+                    val token = "\uE024M${stashedMath.size}\uE025"
+                    stashedMath.add(formatted)
+                    sb.append(token)
+                }
+            }
+        }
+        var s = replaceHtmlBreaks(sb.toString())
         s = unwrapBacktickBold(s)
         s = normalizeBoldSpaces(s)
-        return stripInline(s).trim()
+        s = stripInline(s)
+        if (stashedMath.isNotEmpty()) {
+            s = Regex("""\uE024M(\d+)\uE025""").replace(s) { m ->
+                val idx = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+                stashedMath.getOrNull(idx) ?: m.value
+            }
+        }
+        return s.trim()
     }
 
     private fun stripInline(text: String): String =
@@ -141,10 +185,11 @@ object MarkdownPlainText {
 
         if (rawCanon.isEmpty()) return cleanedRaw
 
-        // Full selection / Select All / high coverage (> 90%): return full authoritative plain text directly
-        if (rawCanon == fullCanon ||
-            (rawCanon.length > 20 && fullCanon.contains(rawCanon) && rawCanon.length >= (fullCanon.length * 0.90f))
-        ) {
+        // Exact full selection / Select All: return full authoritative plain text directly.
+        // Do NOT over-expand strict proper substrings (e.g. selecting only a long LaTeX formula
+        // inside a short reply like "答案：$...$"), because the exact matchStart branch below
+        // already preserves exact boundaries, paragraph breaks, and leading list markers.
+        if (rawCanon == fullCanon) {
             return fullPlainText.trim()
         }
 

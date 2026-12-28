@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v263";
+const CACHE_NAME = "antigravity-mobile-v264";
 const ASSETS = [
   "/index.html",
   "/style.css?v=151",
@@ -17,7 +17,7 @@ const ASSETS = [
   "/js/embed_sandbox.html?v=3",
   "/js/i18n.js?v=85",
   "/js/shared/mgy_dialog.js?v=5",
-  "/js/shared/text_interactions.js?v=4",
+  "/js/shared/text_interactions.js?v=5",
   "/js/shared/browser_alerts.js?v=8",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=8",
@@ -36,7 +36,7 @@ const ASSETS = [
   "/js/wechat_archive.js?v=5",
   "/js/chat.js?v=99",
   "/js/actions.js?v=78",
-  "/js/media.js?v=69",
+  "/js/media.js?v=70",
   "/js/cockpit.js?v=71",
   "/js/scan.js?v=4",
   "/js/msgmenu.js?v=18",

@@ -330,10 +330,15 @@ class MathSymbolProcessorTest {
             assertEquals("Unbalanced parens in chunk: ${chunk.renderLatex}", chunk.renderLatex.count { it == '(' }, chunk.renderLatex.count { it == ')' })
             assertEquals("Unbalanced braces in chunk: ${chunk.renderLatex}", chunk.renderLatex.count { it == '{' }, chunk.renderLatex.count { it == '}' })
         }
-        // Non-final binary-op chunks must include trailing `{}` for proper TeX binary spacing.
+        // Non-final binary-op chunks must include trailing `{}` for proper TeX binary spacing,
+        // while `rawSlice` keeps clean original LaTeX without artificial `{}`.
         assertTrue(chunks.first().renderLatex.endsWith("+ {}"))
+        assertFalse(chunks.first().rawSlice.endsWith("{}"))
+        assertTrue(chunks.first().rawSlice.endsWith("+"))
         assertFalse(chunks.last().renderLatex.endsWith("{}"))
         assertTrue(chunks.last().renderLatex.contains("R_n(x)"))
+        assertEquals("\$x^2\$", MathSymbolProcessor.formatLatexWithDelimiters(" x^2 ", isDisplay = false))
+        assertEquals("\$\$\nE=mc^2\n\$\$", MathSymbolProcessor.formatLatexWithDelimiters(" E=mc^2 ", isDisplay = true))
 
         // Short formulas and near-tail operators must stay atomic (no orphan `= 0`).
         assertEquals(1, MathSymbolProcessor.splitBreakableInlineLatex("a_{ij} \\ge 0").size)

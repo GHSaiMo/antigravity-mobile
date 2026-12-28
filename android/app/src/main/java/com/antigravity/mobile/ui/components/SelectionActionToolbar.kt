@@ -104,6 +104,24 @@ internal fun formatSelectionActionText(
     return if (trimForAction) formatted.trim() else formatted
 }
 
+internal fun formatSelectionActionText(
+    captured: AnnotatedString,
+    rawMarkdown: String?,
+    trimForAction: Boolean
+): String {
+    val resolved = resolveAnnotatedSelectionText(captured)
+    val cleaned = resolved.text
+    val formatted = if (!rawMarkdown.isNullOrBlank()) {
+        val fullPlainText = MarkdownPlainText.convert(rawMarkdown, preserveLatex = resolved.hasInlineMath)
+        MarkdownPlainText.restoreFormattedSelection(cleaned, fullPlainText)
+    } else if (trimForAction) {
+        cleaned.trim()
+    } else {
+        cleaned.trimEnd('\r', '\n')
+    }
+    return if (trimForAction) formatted.trim() else formatted
+}
+
 internal enum class SelectionMenuActionId(val itemId: Int, val order: Int) {
     COPY(itemId = 1, order = 0),
     QUOTE(itemId = 2, order = 1),
@@ -290,9 +308,9 @@ internal class CustomSelectionTextToolbar(
                 SelectionMenuActionId.COPY -> {
                     if (copyFn != null) {
                         val captured = clipboardInterceptor.captureSelection(copyFn)
-                        captured?.text?.let { raw ->
+                        if (captured != null) {
                             val formatted = formatSelectionActionText(
-                                raw = raw,
+                                captured = captured,
                                 rawMarkdown = rawMarkdownProvider(),
                                 trimForAction = false
                             )
@@ -306,9 +324,9 @@ internal class CustomSelectionTextToolbar(
                     val quoteHandler = onQuoteProvider()
                     if (copyFn != null && quoteHandler != null) {
                         val captured = clipboardInterceptor.captureSelection(copyFn)
-                        captured?.text?.let { raw ->
+                        if (captured != null) {
                             val formatted = formatSelectionActionText(
-                                raw = raw,
+                                captured = captured,
                                 rawMarkdown = rawMarkdownProvider(),
                                 trimForAction = true
                             )
@@ -323,9 +341,9 @@ internal class CustomSelectionTextToolbar(
                     val sideQuestionHandler = onSideQuestionProvider()
                     if (copyFn != null && sideQuestionHandler != null) {
                         val captured = clipboardInterceptor.captureSelection(copyFn)
-                        captured?.text?.let { raw ->
+                        if (captured != null) {
                             val formatted = formatSelectionActionText(
-                                raw = raw,
+                                captured = captured,
                                 rawMarkdown = rawMarkdownProvider(),
                                 trimForAction = true
                             )
@@ -512,9 +530,9 @@ internal fun WithSelectionActionToolbar(
                         onCopyRequested?.let { copy ->
                             {
                                 val captured = clipboardInterceptor.captureSelection(copy)
-                                captured?.text?.let { raw ->
+                                if (captured != null) {
                                     val formatted = formatSelectionActionText(
-                                        raw = raw,
+                                        captured = captured,
                                         rawMarkdown = latestRawMarkdown,
                                         trimForAction = false
                                     )

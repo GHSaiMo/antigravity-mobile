@@ -24,6 +24,12 @@
   const COPIED_FLASH_MS = 500;
   const HIGHLIGHT_SELECTOR = "code.inline-code, mark.md-highlight";
   const EXCLUDED_HIGHLIGHT_ANCESTOR = "a[href], pre, .code-block-pre, button, summary, [data-action], .artifact-preview-card";
+  const MATH_CONTAINER_SELECTOR = ".math-display-block[data-raw-latex], .math-inline[data-raw-latex], .katex";
+  const MATH_COPY_HOST_SELECTOR = "#messages-stream, #sheet-markdown-viewer, #dialog-btw, #sheet-btw-status, #btw-status-body";
+  const MATH_COPY_INPUT_EXCLUDED_SELECTOR = "input, textarea, [contenteditable='true'], [contenteditable='']";
+  const MATH_COPY_CODE_EXCLUDED_SELECTOR = "pre, .code-block-pre, .latex-code-wrap, .mermaid-code-wrap";
+  const BLOCK_SERIALIZE_TAGS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "PRE", "TR", "HR", "SECTION", "ARTICLE", "HEADER", "FOOTER", "DETAILS", "SUMMARY"]);
+  const PARAGRAPH_BREAK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE"]);
   const CONTAINER_IDS = ["messages-stream", "sheet-markdown-viewer", "dialog-btw"];
   const DYNAMIC_CONTAINER_SELECTOR = "#sheet-btw-status, #btw-status-body";
   const FALLBACK_AUDIO_EXTS = new Set(["mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"]);
@@ -259,6 +265,285 @@
   let detachSelectionPopoverDismiss = null;
   let selectionDebounceTimer = null;
   let selectionQuoteBound = false;
+  let mathCopyBound = false;
+
+  function formatLatexSelectionText(rawLatex, isDisplay) {
+    const trimmed = String(rawLatex || "").replace(/\r\n?/g, "\n").trim();
+    if (!trimmed) return "";
+    return isDisplay ? `$$\n${trimmed}\n$$` : `$${trimmed}$`;
+  }
+
+  function readMathContainerMeta(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (typeof el.hasAttribute === "function" && el.hasAttribute("data-raw-latex")) {
+      const raw = String(el.getAttribute("data-raw-latex") || "").replace(/\r\n?/g, "\n").trim();
+      if (!raw) return null;
+      const dispAttr = el.getAttribute("data-math-display");
+      const isDisplay = dispAttr === "1" || (dispAttr !== "0" && Boolean(el.classList?.contains("math-display-block")));
+      return { latex: raw, isDisplay };
+    }
+    if (el.classList?.contains("katex") && typeof el.querySelector === "function") {
+      const ann = el.querySelector('annotation[encoding="application/x-tex"]');
+      const raw = String(ann?.textContent || "").replace(/\r\n?/g, "\n").trim();
+      if (!raw) return null;
+      const isDisplay = Boolean(el.closest?.(".katex-display, .math-display-block"));
+      return { latex: raw, isDisplay };
+    }
+    return null;
+  }
+
+  function findEnclosingMathContainer(node) {
+    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    if (!el || typeof el.closest !== "function") return null;
+    const rawWrap = el.closest(".math-display-block[data-raw-latex], .math-inline[data-raw-latex]");
+    if (rawWrap) return rawWrap;
+    return el.closest(".katex");
+  }
+
+  function isBoundaryAtStartOfContainer(container, offset, mathEl) {
+    if (!mathEl || !container || offset !== 0) return false;
+    let cur = container;
+    while (cur && cur !== mathEl) {
+      let prev = cur.previousSibling;
+      while (prev) {
+        if (prev.nodeType === 3) {
+          if (String(prev.nodeValue || "").length > 0) return false;
+        } else if (prev.nodeType === 1) {
+          const prevEl = prev;
+          if (!prevEl.classList?.contains("katex-mathml") && String(prevEl.textContent || "").length > 0) {
+            return false;
+          }
+        }
+        prev = prev.previousSibling;
+      }
+      cur = cur.parentNode;
+    }
+    return true;
+  }
+
+  function isBoundaryAtEndOfContainer(container, offset, mathEl) {
+    if (!mathEl || !container) return false;
+    const maxOffset = container.nodeType === 3
+      ? String(container.nodeValue || "").length
+      : (container.childNodes ? container.childNodes.length : 0);
+    if (offset < maxOffset) return false;
+    let cur = container;
+    while (cur && cur !== mathEl) {
+      let next = cur.nextSibling;
+      while (next) {
+        if (next.nodeType === 3) {
+          if (String(next.nodeValue || "").length > 0) return false;
+        } else if (next.nodeType === 1) {
+          const nextEl = next;
+          if (!nextEl.classList?.contains("katex-mathml") && String(nextEl.textContent || "").length > 0) {
+            return false;
+          }
+        }
+        next = next.nextSibling;
+      }
+      cur = cur.parentNode;
+    }
+    return true;
+  }
+
+  function serializeSelectionFragment(rootNode) {
+    let out = "";
+    const appendBreak = (count) => {
+      if (!out) return;
+      let trailing = 0;
+      for (let i = out.length - 1; i >= 0 && out[i] === "\n"; i--) trailing++;
+      if (trailing < count) out += "\n".repeat(count - trailing);
+    };
+
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        out += String(node.nodeValue || "");
+        return;
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 11) return;
+
+      const tag = node.nodeType === 1 ? String(node.tagName || "").toUpperCase() : "";
+      if (tag === "BR") {
+        out += "\n";
+        return;
+      }
+      if (tag === "STYLE" || tag === "SCRIPT") return;
+      if (node.nodeType === 1 && node.classList?.contains("katex-mathml")) return;
+
+      const isMathDisplayBlock = node.nodeType === 1 && node.getAttribute?.("data-mgy-math-block") === "1";
+      const isBlock = node.nodeType === 1 && (BLOCK_SERIALIZE_TAGS.has(tag) || isMathDisplayBlock);
+      const breakCount = isMathDisplayBlock || PARAGRAPH_BREAK_TAGS.has(tag) ? 2 : 1;
+
+      if (isBlock && out) {
+        appendBreak(breakCount);
+      }
+
+      const children = node.childNodes || node.children || [];
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (i > 0 && child?.nodeType === 1) {
+          const childTag = String(child.tagName || "").toUpperCase();
+          if (childTag === "TD" || childTag === "TH") {
+            out += "\t";
+          }
+        }
+        walk(child);
+      }
+
+      if (isBlock && out) {
+        appendBreak(breakCount);
+      }
+    };
+
+    walk(rootNode);
+    return out.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
+  }
+
+  function replaceMathNodesInFragment(fragment, doc) {
+    if (!fragment || typeof fragment.querySelectorAll !== "function") return false;
+    let replaced = false;
+
+    const replaceOne = (node) => {
+      if (!node || !node.parentNode) return;
+      const meta = readMathContainerMeta(node);
+      if (!meta) return;
+      const formatted = formatLatexSelectionText(meta.latex, meta.isDisplay);
+      if (!formatted) return;
+      if (meta.isDisplay && doc && typeof doc.createElement === "function") {
+        const marker = doc.createElement("div");
+        marker.setAttribute("data-mgy-math-block", "1");
+        marker.textContent = formatted;
+        node.parentNode.replaceChild(marker, node);
+      } else if (doc && typeof doc.createTextNode === "function") {
+        node.parentNode.replaceChild(doc.createTextNode(formatted), node);
+      } else {
+        node.textContent = formatted;
+      }
+      replaced = true;
+    };
+
+    const rawNodes = Array.from(fragment.querySelectorAll(".math-display-block[data-raw-latex], .math-inline[data-raw-latex]"));
+    for (const el of rawNodes) replaceOne(el);
+
+    const katexNodes = Array.from(fragment.querySelectorAll(".katex"));
+    for (const el of katexNodes) replaceOne(el);
+
+    const leftoverMathml = Array.from(fragment.querySelectorAll(".katex-mathml"));
+    for (const el of leftoverMathml) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+
+    return replaced;
+  }
+
+  function extractRangeTextWithLatex(range, doc) {
+    if (!range) return { text: "", hasMath: false };
+    const startMath = findEnclosingMathContainer(range.startContainer);
+    const endMath = findEnclosingMathContainer(range.endContainer);
+    const commonMath = findEnclosingMathContainer(range.commonAncestorContainer);
+
+    if (commonMath) {
+      const meta = readMathContainerMeta(commonMath);
+      if (meta) {
+        return { text: formatLatexSelectionText(meta.latex, meta.isDisplay), hasMath: true };
+      }
+    }
+
+    const commonEl = range.commonAncestorContainer?.nodeType === 1
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer?.parentElement;
+    const mayContainMath = Boolean(
+      startMath ||
+      endMath ||
+      (commonEl && typeof commonEl.querySelector === "function" && commonEl.querySelector(MATH_CONTAINER_SELECTOR))
+    );
+    if (!mayContainMath) {
+      return { text: String(range.toString ? range.toString() : ""), hasMath: false };
+    }
+
+    let workRange = range;
+    if (typeof range.cloneRange === "function") {
+      try {
+        workRange = range.cloneRange();
+        if (startMath) {
+          if (isBoundaryAtEndOfContainer(range.startContainer, range.startOffset, startMath)) {
+            workRange.setStartAfter(startMath);
+          } else {
+            workRange.setStartBefore(startMath);
+          }
+        }
+        if (endMath) {
+          if (isBoundaryAtStartOfContainer(range.endContainer, range.endOffset, endMath)) {
+            workRange.setEndBefore(endMath);
+          } else {
+            workRange.setEndAfter(endMath);
+          }
+        }
+      } catch (_) {
+        workRange = range;
+      }
+    }
+
+    if (typeof workRange.cloneContents !== "function") {
+      return { text: String(range.toString ? range.toString() : ""), hasMath: false };
+    }
+
+    const fragment = workRange.cloneContents();
+    const replaced = replaceMathNodesInFragment(fragment, doc);
+    if (!replaced) {
+      return { text: String(range.toString ? range.toString() : ""), hasMath: false };
+    }
+    return { text: serializeSelectionFragment(fragment), hasMath: true };
+  }
+
+  function extractSelectionTextWithLatex(selection, doc = root?.document) {
+    if (!selection || selection.isCollapsed) return { text: "", hasMath: false };
+    const count = Number(selection.rangeCount) || 0;
+    if (count === 0 || typeof selection.getRangeAt !== "function") {
+      return { text: String(selection.toString ? selection.toString() : ""), hasMath: false };
+    }
+    const parts = [];
+    let anyMath = false;
+    for (let i = 0; i < count; i++) {
+      const range = selection.getRangeAt(i);
+      const res = extractRangeTextWithLatex(range, doc);
+      if (res.hasMath) anyMath = true;
+      if (res.text) parts.push(res.text);
+    }
+    if (!anyMath) {
+      return { text: String(selection.toString ? selection.toString() : ""), hasMath: false };
+    }
+    return { text: parts.join("\n"), hasMath: true };
+  }
+
+  function isMathCopySelectionEligible(selection) {
+    if (!selection || selection.isCollapsed || !selection.rangeCount || typeof selection.getRangeAt !== "function") {
+      return false;
+    }
+    const range = selection.getRangeAt(0);
+    const toEl = (node) => (node?.nodeType === 1 ? node : node?.parentElement);
+    const startEl = toEl(range.startContainer);
+    const endEl = toEl(range.endContainer);
+    const commonEl = toEl(range.commonAncestorContainer);
+    if (!startEl || !endEl) return false;
+    if (typeof startEl.closest !== "function" || typeof endEl.closest !== "function") return false;
+    if (!startEl.closest(MATH_COPY_HOST_SELECTOR) || !endEl.closest(MATH_COPY_HOST_SELECTOR)) return false;
+    if (startEl.closest(MATH_COPY_INPUT_EXCLUDED_SELECTOR) || endEl.closest(MATH_COPY_INPUT_EXCLUDED_SELECTOR)) return false;
+    if (commonEl && typeof commonEl.closest === "function" && commonEl.closest(MATH_COPY_CODE_EXCLUDED_SELECTOR)) return false;
+    return true;
+  }
+
+  function handleDocumentCopy(e) {
+    if (!e || e.defaultPrevented || !e.clipboardData || typeof e.clipboardData.setData !== "function") return false;
+    const sel = typeof root?.getSelection === "function" ? root.getSelection() : null;
+    if (!isMathCopySelectionEligible(sel)) return false;
+    const extracted = extractSelectionTextWithLatex(sel, root?.document);
+    if (!extracted.hasMath || !extracted.text) return false;
+    e.clipboardData.setData("text/plain", extracted.text);
+    e.preventDefault();
+    return true;
+  }
 
   function supportsNativePopover() {
     try {
@@ -286,7 +571,9 @@
     const doc = root?.document;
     const sel = typeof root?.getSelection === "function" ? root.getSelection() : null;
     if (!doc || !sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-    const text = String(sel.toString() || "").trim();
+    const rawText = String(sel.toString() || "").trim();
+    const extracted = extractSelectionTextWithLatex(sel, doc);
+    const text = (extracted.hasMath ? extracted.text : rawText).trim();
     if (!text) return null;
     const streamEl = doc.getElementById("messages-stream");
     if (!streamEl) return null;
@@ -735,14 +1022,27 @@
         handleContainerClick(e);
       });
     }
+    if (!mathCopyBound) {
+      mathCopyBound = true;
+      doc.addEventListener("copy", handleDocumentCopy);
+    }
     if (!selectionQuoteBound) {
       selectionQuoteBound = true;
       doc.addEventListener("selectionchange", () => {
         const sel = typeof root?.getSelection === "function" ? root.getSelection() : null;
-        if (!sel || sel.isCollapsed || !String(sel.toString() || "").trim()) {
+        if (!sel || sel.isCollapsed) {
           clearTimeout(selectionDebounceTimer);
           closeSelectionPopover();
           return;
+        }
+        const plain = String(sel.toString() || "").trim();
+        if (!plain) {
+          const extracted = extractSelectionTextWithLatex(sel, doc);
+          if (!extracted.hasMath || !extracted.text.trim()) {
+            clearTimeout(selectionDebounceTimer);
+            closeSelectionPopover();
+            return;
+          }
         }
         scheduleSelectionPopoverCheck(160);
       });
@@ -776,5 +1076,8 @@
     extractCopyableHighlightText,
     computePopoverPosition,
     handleContainerClick,
+    formatLatexSelectionText,
+    extractSelectionTextWithLatex,
+    handleDocumentCopy,
   };
 });
