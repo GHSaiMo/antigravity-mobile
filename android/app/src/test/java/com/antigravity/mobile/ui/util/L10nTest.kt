@@ -3183,6 +3183,15 @@ class L10nTest {
                 enableTerminalSandbox = false
             )
             assertTrue(desktopTurbo.showSandboxLabels)
+
+            // 5. Android direct update channel switcher & opt-in confirmation copy across 19 non-ZH packs
+            for (pref in listOf("en", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms")) {
+                L10n.setLanguagePreference(pref)
+                assertNotEquals("$pref must translate 应用更新", "应用更新", "应用更新".loc)
+                assertNotEquals("$pref must translate 切换至测试版通道", "切换至测试版通道", "切换至测试版通道".loc)
+                assertNotEquals("$pref must translate 确认切换", "确认切换", "确认切换".loc)
+                assertNotEquals("$pref must translate 检查更新", "检查更新", "检查更新".loc)
+            }
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

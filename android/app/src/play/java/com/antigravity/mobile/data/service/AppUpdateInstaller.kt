@@ -17,6 +17,22 @@ object AppUpdateInstaller {
 
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
+    private val _channel = MutableStateFlow(AppUpdateChannel.STABLE)
+    val channel: StateFlow<AppUpdateChannel> = _channel.asStateFlow()
+
+    fun init(context: Context) = Unit
+
+    fun ensureChannelLoaded(context: Context): AppUpdateChannel = AppUpdateChannel.STABLE
+
+    fun setUpdateChannel(
+        context: Context,
+        target: AppUpdateChannel,
+        checkImmediately: Boolean = true,
+        onComplete: ((AppUpdateState) -> Unit)? = null
+    ): Boolean {
+        onComplete?.invoke(AppUpdateState.Idle)
+        return false
+    }
 
     fun cleanupOldApks(context: Context) = Unit
 
@@ -25,6 +41,7 @@ object AppUpdateInstaller {
     fun checkNow(
         context: Context,
         silent: Boolean = false,
+        forceRestart: Boolean = false,
         onComplete: ((AppUpdateState) -> Unit)? = null
     ) {
         onComplete?.invoke(AppUpdateState.Idle)

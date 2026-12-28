@@ -613,4 +613,36 @@ class AppUpdateParserTest {
         assertEquals(stable134, AppUpdateParser.selectPreferredRelease(stable134, null))
         assertNull(AppUpdateParser.selectPreferredRelease(null, null))
     }
+
+    @Test
+    fun `resolveEffectiveChannel honors explicit preference and auto-pins legacy beta installs`() {
+        assertEquals(AppUpdateChannel.STABLE, AppUpdateChannel.fromPrefValue("stable"))
+        assertEquals(AppUpdateChannel.BETA, AppUpdateChannel.fromPrefValue(" BETA "))
+        assertNull(AppUpdateChannel.fromPrefValue(null))
+        assertNull(AppUpdateChannel.fromPrefValue("nightly"))
+
+        // Explicit persisted preference always wins over installed version suffix.
+        assertEquals(
+            AppUpdateChannel.BETA,
+            AppUpdateParser.resolveEffectiveChannel("beta", "1.4.0")
+        )
+        assertEquals(
+            AppUpdateChannel.STABLE,
+            AppUpdateParser.resolveEffectiveChannel("stable", "1.4.0-beta.7")
+        )
+
+        // Unset preference derives from installed version and marks pre-release installs for auto-pinning.
+        assertEquals(
+            AppUpdateChannel.STABLE,
+            AppUpdateParser.resolveEffectiveChannel(null, "1.3.9")
+        )
+        assertEquals(
+            AppUpdateChannel.BETA,
+            AppUpdateParser.resolveEffectiveChannel(null, "1.4.0-beta.7")
+        )
+        assertTrue(AppUpdateParser.shouldPersistAutoBetaChannel(null, "1.4.0-beta.7"))
+        assertFalse(AppUpdateParser.shouldPersistAutoBetaChannel(null, "1.4.0"))
+        assertFalse(AppUpdateParser.shouldPersistAutoBetaChannel("stable", "1.4.0-beta.7"))
+        assertFalse(AppUpdateParser.shouldPersistAutoBetaChannel("beta", "1.4.0-beta.7"))
+    }
 }

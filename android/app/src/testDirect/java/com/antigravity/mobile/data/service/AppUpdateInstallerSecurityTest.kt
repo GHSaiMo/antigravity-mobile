@@ -200,6 +200,23 @@ class AppUpdateInstallerSecurityTest {
             betaResult = Result.failure(netErr)
         )
         assertTrue(bothFailed.isFailure)
+
+        // 8. Stable user (1.3.3) who explicitly opted into Beta -> upgrades directly to beta.5.
+        val stableCrossTrackToBeta = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.3",
+            stableResult = Result.success(stable133),
+            betaResult = Result.success(beta134b5)
+        )
+        assertEquals(beta134b5, stableCrossTrackToBeta.getOrNull())
+
+        // 9. Stable user (1.3.4) opted into Beta during post-release gap -> never downgrades to older beta.5.
+        val postStableGapNoDowngrade = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4",
+            stableResult = Result.success(stable134),
+            betaResult = Result.success(beta134b5)
+        )
+        assertEquals(stable134, postStableGapNoDowngrade.getOrNull())
+        assertFalse(AppUpdateParser.isNewerVersion(postStableGapNoDowngrade.getOrThrow().versionName, "1.3.4"))
     }
 
     @Test

@@ -86,6 +86,7 @@ import com.antigravity.mobile.data.model.ModelsResponse
 import com.antigravity.mobile.data.service.AlertSoundCategory
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.AppReleaseInfo
+import com.antigravity.mobile.data.service.AppUpdateChannel
 import com.antigravity.mobile.data.service.AppUpdateInstaller
 import com.antigravity.mobile.data.service.AppUpdateParser
 import com.antigravity.mobile.data.service.AppUpdateState
@@ -362,6 +363,9 @@ internal fun LifecycleHooksSettingsDialog(
 internal fun AppUpdateDialog(
     currentVersion: String,
     state: AppUpdateState,
+    selectedChannel: AppUpdateChannel,
+    onSelectChannel: (AppUpdateChannel) -> Unit,
+    onCheckNow: () -> Unit,
     onDismiss: () -> Unit,
     onStartDownload: (AppReleaseInfo) -> Unit,
     onCancelDownload: () -> Unit,
@@ -370,6 +374,7 @@ internal fun AppUpdateDialog(
     onOpenInBrowser: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
+    var showBetaOptInConfirm by remember { mutableStateOf(false) }
     val release = when (state) {
         is AppUpdateState.Available -> state.release
         is AppUpdateState.Downloading -> state.release
@@ -377,33 +382,45 @@ internal fun AppUpdateDialog(
         is AppUpdateState.NeedsInstallPermission -> state.release
         is AppUpdateState.Error -> state.release
         else -> null
-    } ?: return
+    }
+    val isDownloading = state is AppUpdateState.Downloading
+    val normalizedCurrentVersion = remember(currentVersion) {
+        AppUpdateParser.normalizeVersion(currentVersion)
+    }
+    val isInstalledPreRelease = remember(currentVersion) {
+        AppUpdateParser.isPreReleaseVersion(currentVersion)
+    }
 
     val langPref by L10n.currentLangFlow.collectAsState()
     val currentLang = remember(langPref) { L10n.currentLang }
-    val formattedNotes = remember(release.releaseNotes, currentLang) {
-        AppUpdateParser.formatReleaseNotes(
-            release.releaseNotes,
-            preferChinese = currentLang == L10n.AppLang.ZH,
-            preferJapanese = currentLang == L10n.AppLang.JA,
-            preferTraditionalChinese = currentLang == L10n.AppLang.ZH_HANT,
-            preferTurkish = currentLang == L10n.AppLang.TR,
-            preferVietnamese = currentLang == L10n.AppLang.VI,
-            preferKorean = currentLang == L10n.AppLang.KO,
-            preferPortugueseBR = currentLang == L10n.AppLang.PT_BR,
-            preferRussian = currentLang == L10n.AppLang.RU,
-            preferSpanish = currentLang == L10n.AppLang.ES,
-            preferGerman = currentLang == L10n.AppLang.DE,
-            preferFrench = currentLang == L10n.AppLang.FR,
-            preferIndonesian = currentLang == L10n.AppLang.ID,
-            preferThai = currentLang == L10n.AppLang.TH,
-            preferItalian = currentLang == L10n.AppLang.IT,
-            preferPolish = currentLang == L10n.AppLang.PL,
-            preferArabic = currentLang == L10n.AppLang.AR,
-            preferUkrainian = currentLang == L10n.AppLang.UK,
-            preferHebrew = currentLang == L10n.AppLang.HE,
-            preferMalay = currentLang == L10n.AppLang.MS
-        )
+    val formattedNotes = remember(release?.releaseNotes, currentLang) {
+        val rawNotes = release?.releaseNotes.orEmpty()
+        if (rawNotes.isBlank()) {
+            ""
+        } else {
+            AppUpdateParser.formatReleaseNotes(
+                rawNotes,
+                preferChinese = currentLang == L10n.AppLang.ZH,
+                preferJapanese = currentLang == L10n.AppLang.JA,
+                preferTraditionalChinese = currentLang == L10n.AppLang.ZH_HANT,
+                preferTurkish = currentLang == L10n.AppLang.TR,
+                preferVietnamese = currentLang == L10n.AppLang.VI,
+                preferKorean = currentLang == L10n.AppLang.KO,
+                preferPortugueseBR = currentLang == L10n.AppLang.PT_BR,
+                preferRussian = currentLang == L10n.AppLang.RU,
+                preferSpanish = currentLang == L10n.AppLang.ES,
+                preferGerman = currentLang == L10n.AppLang.DE,
+                preferFrench = currentLang == L10n.AppLang.FR,
+                preferIndonesian = currentLang == L10n.AppLang.ID,
+                preferThai = currentLang == L10n.AppLang.TH,
+                preferItalian = currentLang == L10n.AppLang.IT,
+                preferPolish = currentLang == L10n.AppLang.PL,
+                preferArabic = currentLang == L10n.AppLang.AR,
+                preferUkrainian = currentLang == L10n.AppLang.UK,
+                preferHebrew = currentLang == L10n.AppLang.HE,
+                preferMalay = currentLang == L10n.AppLang.MS
+            )
+        }
     }
 
     AlertDialog(
@@ -412,19 +429,36 @@ internal fun AppUpdateDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val isRtlUpdateTitle = LocalLayoutDirection.current == LayoutDirection.Rtl
-                Text(
-                    text = if (isRtlUpdateTitle) "${"发现新版本".loc} \u2066v${release.versionName}\u2069" else "${"发现新版本".loc} v${release.versionName}",
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                if (release != null) {
                     Text(
-                        text = "v${AppUpdateParser.normalizeVersion(currentVersion)} → v${release.versionName}",
-                        color = colors.textSecondary,
-                        fontSize = 12.5.sp,
-                        fontFamily = FontFamily.Monospace
+                        text = if (isRtlUpdateTitle) "${"发现新版本".loc} \u2066v${release.versionName}\u2069" else "${"发现新版本".loc} v${release.versionName}",
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
                     )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "v$normalizedCurrentVersion → v${release.versionName}",
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "应用更新".loc,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "v$normalizedCurrentVersion",
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         },
@@ -440,12 +474,119 @@ internal fun AppUpdateDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (formattedNotes.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceVariant.copy(alpha = 0.55f))
+                        .border(0.5.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "更新通道".loc,
+                        fontSize = 13.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .alpha(if (isDownloading) 0.5f else 1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.surface)
+                            .border(0.5.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(
+                            AppUpdateChannel.STABLE to "正式版".loc,
+                            AppUpdateChannel.BETA to "Beta"
+                        ).forEach { (ch, chLabel) ->
+                            val isSelected = selectedChannel == ch
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (isSelected) colors.accentIndigo else Color.Transparent)
+                                    .clickable(enabled = !isDownloading && !isSelected) {
+                                        if (ch == AppUpdateChannel.BETA) {
+                                            showBetaOptInConfirm = true
+                                        } else {
+                                            onSelectChannel(AppUpdateChannel.STABLE)
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = chLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) Color.White else colors.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                when (state) {
+                    is AppUpdateState.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 1.8.dp,
+                                color = colors.accentIndigo
+                            )
+                            Text(
+                                text = "正在检查更新...".loc,
+                                color = colors.textSecondary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    is AppUpdateState.Idle -> {
+                        Text(
+                            text = "已是最新版本".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+                    is AppUpdateState.UpToDate -> {
+                        val upToDateMessage = when {
+                            state.channel == AppUpdateChannel.BETA ->
+                                "当前暂无更新的测试版，已保留在测试版通道，有新测试版发布时将自动提醒。".loc
+                            isInstalledPreRelease ->
+                                "已切回正式版通道。当前测试版无法直接降级，将在下个正式版发布时自动覆盖回正；如需立即回退请卸载重装。".loc
+                            else ->
+                                "已是最新版本".loc
+                        }
+                        Text(
+                            text = upToDateMessage,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            style = LocalTextStyle.current.copy(
+                                textDirection = TextDirection.Content
+                            )
+                        )
+                    }
+                    else -> Unit
+                }
+
+                if (release != null && formattedNotes.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .heightIn(max = 280.dp)
+                            .heightIn(max = 260.dp)
                             .verticalScroll(notesScrollState)
                     ) {
                         Text(
@@ -461,7 +602,7 @@ internal fun AppUpdateDialog(
                 }
 
                 if (hasStatusFooter) {
-                    if (formattedNotes.isNotBlank()) {
+                    if (release != null && formattedNotes.isNotBlank()) {
                         HorizontalDivider(
                             color = colors.separator.copy(alpha = 0.5f),
                             thickness = 0.5.dp
@@ -580,15 +721,19 @@ internal fun AppUpdateDialog(
                                     fontSize = 12.5.sp,
                                     lineHeight = 18.sp
                                 )
-                                if (release.releasePageUrl.isNotBlank()) {
-                                    Text(
-                                        text = "在浏览器打开 GitHub Releases ›".loc,
-                                        color = colors.accentIndigo,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.clickable { onOpenInBrowser(release.releasePageUrl) }
-                                    )
-                                }
+                                val fallbackReleaseUrl = release?.releasePageUrl?.takeIf { it.isNotBlank() }
+                                    ?: if (selectedChannel == AppUpdateChannel.BETA) {
+                                        "https://github.com/${AppUpdateParser.REPO_SLUG}/releases/tag/${AppUpdateParser.BETA_RELEASE_TAG}"
+                                    } else {
+                                        "https://github.com/${AppUpdateParser.REPO_SLUG}/releases/latest"
+                                    }
+                                Text(
+                                    text = "在浏览器打开 GitHub Releases ›".loc,
+                                    color = colors.accentIndigo,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clickable { onOpenInBrowser(fallbackReleaseUrl) }
+                                )
                             }
                             else -> Unit
                         }
@@ -598,6 +743,21 @@ internal fun AppUpdateDialog(
         },
         confirmButton = {
             when (state) {
+                is AppUpdateState.Checking -> {
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "关闭".loc, color = colors.accentIndigo)
+                    }
+                }
+                is AppUpdateState.Idle,
+                is AppUpdateState.UpToDate -> {
+                    TextButton(onClick = onCheckNow) {
+                        Text(
+                            text = "检查更新".loc,
+                            color = colors.accentIndigo,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 is AppUpdateState.Downloading -> {
                     TextButton(onClick = onCancelDownload) {
                         Text(text = "取消下载".loc, color = colors.accentRed)
@@ -621,8 +781,27 @@ internal fun AppUpdateDialog(
                         )
                     }
                 }
-                else -> {
-                    TextButton(onClick = { onStartDownload(release) }) {
+                is AppUpdateState.Error -> {
+                    if (release != null) {
+                        TextButton(onClick = { onStartDownload(release) }) {
+                            Text(
+                                text = "立即更新".loc,
+                                color = colors.accentIndigo,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        TextButton(onClick = onCheckNow) {
+                            Text(
+                                text = "重试".loc,
+                                color = colors.accentIndigo,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                is AppUpdateState.Available -> {
+                    TextButton(onClick = { onStartDownload(state.release) }) {
                         Text(
                             text = "立即更新".loc,
                             color = colors.accentIndigo,
@@ -634,6 +813,18 @@ internal fun AppUpdateDialog(
         },
         dismissButton = {
             when (state) {
+                is AppUpdateState.Checking -> Unit
+                is AppUpdateState.Idle,
+                is AppUpdateState.UpToDate -> {
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "关闭".loc, color = colors.textSecondary)
+                    }
+                }
+                is AppUpdateState.Error -> {
+                    TextButton(onClick = onDismiss) {
+                        Text(text = if (release != null) "稍后".loc else "关闭".loc, color = colors.textSecondary)
+                    }
+                }
                 is AppUpdateState.NeedsInstallPermission -> {
                     TextButton(onClick = onTriggerInstall) {
                         Text(text = "继续安装".loc, color = colors.textSecondary)
@@ -652,6 +843,66 @@ internal fun AppUpdateDialog(
             }
         }
     )
+
+    if (showBetaOptInConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBetaOptInConfirm = false },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "切换至测试版通道".loc,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "• 原地覆盖升级：与正式版同包名与官方签名，升级后保留现有配对与设置，无需重新绑定。".loc,
+                        "• 无法直接降级：受 Android 系统限制，升级测试版后无法覆盖降级回更低版本的正式版；如需在正式版发布前退回旧版，必须卸载重装并重新扫码配对。".loc,
+                        "• 自动回正并留轨：后续更高版本正式版发布时会自动覆盖升级，并保持在测试版通道以接收下一轮测试版（随时可切回正式版）。".loc,
+                        "• 应急备用与网关配套：如需稳定版备用，可额外从 Google Play 安装正式版双开共存；升级测试版后建议在「宿主机更新」同步切换 Beta 网关。".loc
+                    ).forEach { bullet ->
+                        Text(
+                            text = bullet,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            style = LocalTextStyle.current.copy(
+                                textDirection = TextDirection.Content
+                            )
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBetaOptInConfirm = false
+                        onSelectChannel(AppUpdateChannel.BETA)
+                    }
+                ) {
+                    Text(
+                        text = "确认切换".loc,
+                        color = colors.accentIndigo,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBetaOptInConfirm = false }) {
+                    Text(text = "取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
 }
 
 
