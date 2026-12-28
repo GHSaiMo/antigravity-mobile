@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNativeQuote_ContextItemsNormalizationAndValidation(t *testing.T) {
@@ -334,5 +335,101 @@ func TestNativeQuote_ExtractDisplayFromRawMessageQuoteOnly(t *testing.T) {
 	got, _, _ := extractDisplayFromRawMessage(rawMap)
 	if got != "“multi line quote snippet”" {
 		t.Fatalf("unexpected quote-only queue display text: %q", got)
+	}
+}
+
+func TestNativeQuote_MultibyteLabelAndDisplayLabelDoNotPanic(t *testing.T) {
+	// 1. Direct UTF-8 byte-boundary truncation edge cases.
+	if got := truncateQuoteLabelUTF8("中", 2); got != "" {
+		t.Fatalf("expected empty string when first rune exceeds maxBytes, got %q", got)
+	}
+	if got := truncateQuoteLabelUTF8("a中b", 3); got != "a" {
+		t.Fatalf("expected rune-boundary cut without splitting CJK char, got %q", got)
+	}
+	if got := truncateQuoteLabelUTF8(strings.Repeat("🚀", 50), maxQuoteLabelBytes); len(got) != 160 || !utf8.ValidString(got) {
+		t.Fatalf("expected 40 4-byte emojis (160B valid UTF-8), got len=%d valid=%v", len(got), utf8.ValidString(got))
+	}
+
+	// 2. Android / Web quote preview exact reproducer: 64 CJK chars + "…" = 65 runes, 195 UTF-8 bytes
+	// (>160 bytes, <80 runes). Previously panicked with: slice bounds out of range [:80] with capacity 72.
+	androidCJKPreview := strings.Repeat("汉", 64) + "…"
+	if got := sanitizeQuoteLabel(androidCJKPreview); got != "Quote" {
+		t.Fatalf("expected CJK preview label to normalize to Quote, got %q", got)
+	}
+	if got := sanitizeQuoteLabel(strings.Repeat("中", 54)); got != "Quote" {
+		t.Fatalf("expected 54-CJK label (162B, 54 runes) to normalize to Quote, got %q", got)
+	}
+	if got := sanitizeQuoteLabel(strings.Repeat("🎉", 41)); got != "Quote" {
+		t.Fatalf("expected 41-emoji label (164B, 41 runes) to normalize to Quote, got %q", got)
+	}
+
+	// 3. Allowed "Side question (...)" prefix with CJK title (>160B, <80 runes) stays intact and valid UTF-8.
+	sideCJK := "Side question (abc12345): " + strings.Repeat("文", 45) // 26 + 135 = 161B, 71 runes
+	gotSide := sanitizeQuoteLabel(sideCJK)
+	if !strings.HasPrefix(gotSide, "Side question (abc12345): ") {
+		t.Fatalf("expected Side question prefix preserved, got %q", gotSide)
+	}
+	if len(gotSide) > maxQuoteLabelBytes || !utf8.ValidString(gotSide) {
+		t.Fatalf("expected valid UTF-8 <= %d bytes, got len=%d valid=%v val=%q", maxQuoteLabelBytes, len(gotSide), utf8.ValidString(gotSide), gotSide)
+	}
+
+	// 4. End-to-end appendNormalizedContextItems with Android/Web CJK preview label + CJK displayLabel (>160B, <80 runes).
+	cjkDisplayLabel := strings.Repeat("测", 60) // 180 bytes, 60 runes
+	raw := map[string]interface{}{
+		"items": []interface{}{
+			map[string]interface{}{"text": "请解释这段话"},
+		},
+		"contextItems": []interface{}{
+			map[string]interface{}{
+				"id":           "quote:android-cjk",
+				"type":         "quote",
+				"label":        androidCJKPreview,
+				"displayLabel": cjkDisplayLabel,
+				"content":      strings.Repeat("汉", 120),
+			},
+		},
+	}
+	applied, err := appendNormalizedContextItems(raw)
+	if err != nil || !applied {
+		t.Fatalf("appendNormalizedContextItems(multibyte quote) failed: applied=%v err=%v", applied, err)
+	}
+	items, _ := raw["items"].([]interface{})
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items [quote, text], got %d: %+v", len(items), items)
+	}
+	tb := items[0].(map[string]interface{})["item"].(map[string]interface{})["textBlock"].(map[string]interface{})
+	if tb["label"] != "Quote" {
+		t.Fatalf("expected normalized label Quote, got %q", tb["label"])
+	}
+	gotDL, _ := tb["displayLabel"].(string)
+	if gotDL == "" || len(gotDL) > maxQuoteLabelBytes || !utf8.ValidString(gotDL) {
+		t.Fatalf("unexpected truncated displayLabel: len=%d valid=%v val=%q", len(gotDL), utf8.ValidString(gotDL), gotDL)
+	}
+
+	// 5. Raw items[].item.textBlock with multi-byte label & snake_case display_label via validateRawScopeItems.
+	rawScope := map[string]interface{}{
+		"items": []interface{}{
+			map[string]interface{}{
+				"item": map[string]interface{}{
+					"text_block": map[string]interface{}{
+						"content":       "quoted body",
+						"label":         sideCJK,
+						"display_label": strings.Repeat("🔥", 50), // 200 bytes, 50 runes
+					},
+				},
+			},
+		},
+	}
+	if err := validateRawScopeItems(rawScope); err != nil {
+		t.Fatalf("validateRawScopeItems(multibyte text_block) failed: %v", err)
+	}
+	normTB := rawScope["items"].([]interface{})[0].(map[string]interface{})["item"].(map[string]interface{})["textBlock"].(map[string]interface{})
+	normLabel, _ := normTB["label"].(string)
+	normDL, _ := normTB["displayLabel"].(string)
+	if !strings.HasPrefix(normLabel, "Side question (abc12345): ") || len(normLabel) > maxQuoteLabelBytes || !utf8.ValidString(normLabel) {
+		t.Fatalf("unexpected normalized raw textBlock label: len=%d valid=%v val=%q", len(normLabel), utf8.ValidString(normLabel), normLabel)
+	}
+	if normDL == "" || len(normDL) > maxQuoteLabelBytes || !utf8.ValidString(normDL) {
+		t.Fatalf("unexpected normalized raw textBlock displayLabel: len=%d valid=%v val=%q", len(normDL), utf8.ValidString(normDL), normDL)
 	}
 }
