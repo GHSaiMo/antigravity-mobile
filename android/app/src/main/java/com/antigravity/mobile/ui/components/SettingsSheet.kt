@@ -520,6 +520,34 @@ fun SettingsSheet(
 
     val latestNavStack by rememberUpdatedState(navStack)
     val latestPushEditorBusy by rememberUpdatedState(pushEditorBusy)
+    val keyboardCoordinator = com.antigravity.mobile.ui.util.LocalHardwareKeyboardCoordinator.current
+    DisposableEffect(keyboardCoordinator) {
+        if (keyboardCoordinator == null) {
+            onDispose {}
+        } else {
+            val handler: () -> Boolean = {
+                if (isDismissing) {
+                    true
+                } else {
+                    val editorLocked = latestNavStack.current == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && latestPushEditorBusy
+                    if (!editorLocked) {
+                        if (latestNavStack.canPop) {
+                            commitPopAnimated(fromProgress = 0f)
+                        } else {
+                            dismissWithAnimation()
+                        }
+                    }
+                    true
+                }
+            }
+            keyboardCoordinator.settingsEscapeHandler = handler
+            onDispose {
+                if (keyboardCoordinator.settingsEscapeHandler === handler) {
+                    keyboardCoordinator.settingsEscapeHandler = null
+                }
+            }
+        }
+    }
     PredictiveBackHandler(enabled = !isDismissing) { backEvents ->
         val editorLocked = latestNavStack.current == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && latestPushEditorBusy
         val poppingSubpage = latestNavStack.canPop

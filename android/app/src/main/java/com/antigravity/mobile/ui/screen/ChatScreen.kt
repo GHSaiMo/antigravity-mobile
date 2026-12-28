@@ -2219,6 +2219,37 @@ fun ChatScreen(
         initialKeyboardLatchState = initialKeyboardLatchState
     )
 
+    val keyboardCoordinator = com.antigravity.mobile.ui.util.LocalHardwareKeyboardCoordinator.current
+    val latestUiHost by rememberUpdatedState(uiHost)
+    DisposableEffect(keyboardCoordinator, cascadeId) {
+        if (keyboardCoordinator == null) {
+            onDispose {}
+        } else {
+            val escapeHandler: () -> Boolean = { latestUiHost.handleChatInWindowEscape() }
+            val hasDismissibleTarget: () -> Boolean = { latestUiHost.hasDismissibleChatEscapeTarget() }
+            val overlayBlockingProvider: () -> Boolean = { latestUiHost.isChatInWindowOverlayBlockingGlobalShortcuts() }
+            val composingProvider: (Long) -> Boolean = { now -> latestUiHost.composerState.isComposingOrRecentlyEnded(now) }
+            keyboardCoordinator.chatEscapeHandler = escapeHandler
+            keyboardCoordinator.chatHasDismissibleEscapeTarget = hasDismissibleTarget
+            keyboardCoordinator.chatOverlayBlockingProvider = overlayBlockingProvider
+            keyboardCoordinator.chatComposingOrGraceProvider = composingProvider
+            onDispose {
+                if (keyboardCoordinator.chatEscapeHandler === escapeHandler) {
+                    keyboardCoordinator.chatEscapeHandler = null
+                }
+                if (keyboardCoordinator.chatHasDismissibleEscapeTarget === hasDismissibleTarget) {
+                    keyboardCoordinator.chatHasDismissibleEscapeTarget = null
+                }
+                if (keyboardCoordinator.chatOverlayBlockingProvider === overlayBlockingProvider) {
+                    keyboardCoordinator.chatOverlayBlockingProvider = null
+                }
+                if (keyboardCoordinator.chatComposingOrGraceProvider === composingProvider) {
+                    keyboardCoordinator.chatComposingOrGraceProvider = null
+                }
+            }
+        }
+    }
+
     CompositionLocalProvider(
         com.antigravity.mobile.ui.components.LocalMarkdownBodyScale provides com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalMarkdownCodeScale provides com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor(fontSizeScaleSetting),

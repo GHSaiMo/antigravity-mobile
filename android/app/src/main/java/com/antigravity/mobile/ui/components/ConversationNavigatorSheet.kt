@@ -28,6 +28,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.antigravity.mobile.data.service.ChatKeyboardShortcutPolicy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
@@ -83,7 +87,16 @@ fun ConversationNavigatorSheet(
     var collapsedChapterIds by remember { mutableStateOf(setOf<String>()) }
     val allCollapsed = chapters.isNotEmpty() && chapters.all { it.id in collapsedChapterIds }
     var searchQuery by remember { mutableStateOf("") }
+    var searchFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    var wasNavSearchComposing by remember { mutableStateOf(false) }
+    var lastNavSearchCompEndMs by remember { mutableLongStateOf(0L) }
     var isSearchFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(searchQuery) {
+        if (searchFieldValue.text != searchQuery) {
+            searchFieldValue = TextFieldValue(searchQuery, selection = TextRange(searchQuery.length))
+            wasNavSearchComposing = false
+        }
+    }
     var searchSummary by remember { mutableStateOf<ConversationSearchSummary?>(null) }
     var cachedSearchIndex by remember { mutableStateOf<Pair<List<ConversationTurn>, IndexedConversationSearch>?>(null) }
     val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
@@ -207,8 +220,18 @@ fun ConversationNavigatorSheet(
                         )
                     }
                     BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        value = searchFieldValue,
+                        onValueChange = { next ->
+                            val nowComposing = next.composition != null
+                            if (wasNavSearchComposing && !nowComposing) {
+                                lastNavSearchCompEndMs = android.os.SystemClock.uptimeMillis()
+                            }
+                            wasNavSearchComposing = nowComposing
+                            searchFieldValue = next
+                            if (next.text != searchQuery) {
+                                searchQuery = next.text
+                            }
+                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = colors.textPrimary,
@@ -225,6 +248,34 @@ fun ConversationNavigatorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isSearchFocused = it.isFocused }
+                            .onPreviewKeyEvent { keyEvent ->
+                                val native = keyEvent.nativeKeyEvent
+                                if (native.action == android.view.KeyEvent.ACTION_DOWN &&
+                                    native.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE &&
+                                    native.repeatCount == 0 &&
+                                    !native.isCtrlPressed &&
+                                    !native.isMetaPressed &&
+                                    !native.isAltPressed &&
+                                    !native.isShiftPressed &&
+                                    !ChatKeyboardShortcutPolicy.isComposingOrRecentlyEnded(
+                                        isComposing = searchFieldValue.composition != null,
+                                        nowUptimeMs = native.eventTime,
+                                        lastCompositionEndUptimeMs = lastNavSearchCompEndMs
+                                    )
+                                ) {
+                                    if (searchQuery.isNotEmpty()) {
+                                        searchQuery = ""
+                                        searchSummary = null
+                                    } else {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        onDismiss()
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                     )
                 }
                 if (searchQuery.isNotEmpty()) {

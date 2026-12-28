@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -192,6 +194,7 @@ fun SlashCommandPicker(
     commands: List<SlashCommandOption>,
     selectedNames: Set<String> = emptySet(),
     isLoading: Boolean,
+    highlightedIndex: Int? = null,
     onSelect: (SlashCommandOption) -> Unit,
     onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -199,6 +202,16 @@ fun SlashCommandPicker(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val shape = RoundedCornerShape(18.dp)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(highlightedIndex, commands.size) {
+        val idx = highlightedIndex ?: return@LaunchedEffect
+        if (idx !in commands.indices) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == idx }) {
+            listState.animateScrollToItem(idx)
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -301,6 +314,7 @@ fun SlashCommandPicker(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .heightIn(max = 260.dp)
@@ -309,9 +323,19 @@ fun SlashCommandPicker(
                         val isSkill = command.kind == "skill"
                         val accentColor = if (isSkill) colors.accentIndigo else colors.accentBlue
                         val isSelected = command.name in selectedNames
+                        val isKeyboardHighlighted = highlightedIndex == index
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (isKeyboardHighlighted) {
+                                        Modifier.background(
+                                            colors.accentIndigo.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clickable {
                                     haptic.light()
                                     onSelect(command)

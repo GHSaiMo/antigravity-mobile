@@ -17,9 +17,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.antigravity.mobile.data.service.ChatComposerKeyAction
+import com.antigravity.mobile.data.service.ChatKeyboardShortcutPolicy
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ManageSearch
@@ -59,6 +71,10 @@ fun ContextMentionPicker(
     query: String,
     isLoading: Boolean,
     maxHeight: Dp = 380.dp,
+    highlightedIndex: Int? = null,
+    onMoveHighlightPrev: (() -> Unit)? = null,
+    onMoveHighlightNext: (() -> Unit)? = null,
+    onConfirmHighlighted: (() -> Boolean)? = null,
     onQueryChange: (String) -> Unit,
     onSelect: (ContextMentionItem) -> Unit,
     onDismiss: () -> Unit,
@@ -69,6 +85,26 @@ fun ContextMentionPicker(
     val shape = RoundedCornerShape(18.dp)
     val maxListHeight = (maxHeight - 98.dp).coerceAtLeast(160.dp)
     val minListHeight = minOf(200.dp, maxListHeight)
+    val listState = rememberLazyListState()
+    var searchFieldValue by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
+    var wasSearchComposing by remember { mutableStateOf(false) }
+    var lastSearchCompositionEndMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(query) {
+        if (searchFieldValue.text != query) {
+            searchFieldValue = TextFieldValue(query, selection = TextRange(query.length))
+            wasSearchComposing = false
+        }
+    }
+
+    LaunchedEffect(highlightedIndex, candidates.size) {
+        val idx = highlightedIndex ?: return@LaunchedEffect
+        if (idx !in candidates.indices) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        if (visible.none { it.index == idx }) {
+            listState.animateScrollToItem(idx)
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -178,15 +214,59 @@ fun ContextMentionPicker(
                         )
                     }
                     BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
+                        value = searchFieldValue,
+                        onValueChange = { next ->
+                            val nowComposing = next.composition != null
+                            if (wasSearchComposing && !nowComposing) {
+                                lastSearchCompositionEndMs = android.os.SystemClock.uptimeMillis()
+                            }
+                            wasSearchComposing = nowComposing
+                            searchFieldValue = next
+                            if (next.text != query) {
+                                onQueryChange(next.text)
+                            }
+                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = colors.textPrimary,
                             fontSize = 14.sp
                         ),
                         cursorBrush = SolidColor(colors.accentIndigo),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onPreviewKeyEvent { keyEvent ->
+                                val native = keyEvent.nativeKeyEvent
+                                val action = ChatKeyboardShortcutPolicy.resolveMentionSearchKey(
+                                    action = native.action,
+                                    keyCode = native.keyCode,
+                                    repeatCount = native.repeatCount,
+                                    isCtrlPressed = native.isCtrlPressed,
+                                    isMetaPressed = native.isMetaPressed,
+                                    isAltPressed = native.isAltPressed,
+                                    isShiftPressed = native.isShiftPressed,
+                                    isComposing = searchFieldValue.composition != null,
+                                    nowUptimeMs = native.eventTime,
+                                    lastCompositionEndUptimeMs = lastSearchCompositionEndMs
+                                ) ?: return@onPreviewKeyEvent false
+                                when (action) {
+                                    ChatComposerKeyAction.PICKER_MOVE_PREV -> {
+                                        onMoveHighlightPrev?.invoke()
+                                        true
+                                    }
+                                    ChatComposerKeyAction.PICKER_MOVE_NEXT -> {
+                                        onMoveHighlightNext?.invoke()
+                                        true
+                                    }
+                                    ChatComposerKeyAction.PICKER_CONFIRM -> {
+                                        onConfirmHighlighted?.invoke() == true
+                                    }
+                                    ChatComposerKeyAction.PICKER_DISMISS -> {
+                                        onDismiss()
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
                     )
                 }
                 if (isLoading) {
@@ -240,6 +320,7 @@ fun ContextMentionPicker(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = minListHeight, max = maxListHeight)
@@ -247,10 +328,20 @@ fun ContextMentionPicker(
                     itemsIndexed(candidates, key = { index, it -> "${it.id}_$index" }) { index, item ->
                         val style = mentionVisualStyle(item.type)
                         val isAlreadySelected = selectedItems.any { it.id == item.id && it.label == item.label }
+                        val isKeyboardHighlighted = highlightedIndex == index
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (isKeyboardHighlighted) {
+                                        Modifier.background(
+                                            colors.accentIndigo.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clickable {
                                     haptic.light()
                                     onSelect(item)

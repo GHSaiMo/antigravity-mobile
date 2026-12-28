@@ -90,12 +90,16 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -199,7 +203,9 @@ fun ConversationListScreen(
     val syncWarningMessage by viewModel.syncWarningMessage.collectAsStateWithLifecycle()
     val syncWarningLaunchState by viewModel.syncWarningLaunchState.collectAsStateWithLifecycle()
     val textToolbar = LocalTextToolbar.current
+    val homeFocusManager = LocalFocusManager.current
     val screenContext = LocalContext.current
+    var isSearchFieldFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ConversationList")
         textToolbar.hide()
@@ -510,6 +516,56 @@ fun ConversationListScreen(
         archivingItem != null ||
         longPressedItem != null ||
         longPressedFolderSection != null
+    val keyboardCoordinator = com.antigravity.mobile.ui.util.LocalHardwareKeyboardCoordinator.current
+    val latestHomeBlocking by rememberUpdatedState(
+        hasBlockingHomeOverlay || quickNewChatPickerState.isPresented || showArchivedModal
+    )
+    val latestShowWorkspaceDrawerForEsc by rememberUpdatedState(showWorkspaceDrawer)
+    val latestIsSearchFocusedForEsc by rememberUpdatedState(isSearchFieldFocused)
+    val latestSearchQueryForEsc by rememberUpdatedState(searchQuery)
+    DisposableEffect(keyboardCoordinator) {
+        if (keyboardCoordinator == null) {
+            onDispose {}
+        } else {
+            val blockingProvider: () -> Boolean = { latestHomeBlocking }
+            val escapeHandler: () -> Boolean = {
+                when {
+                    gatewayPickerState.isPresented -> {
+                        gatewayPickerState.dismiss()
+                        true
+                    }
+                    quickNewChatPickerState.isPresented -> {
+                        quickNewChatPickerState.dismiss()
+                        true
+                    }
+                    latestShowWorkspaceDrawerForEsc -> {
+                        showWorkspaceDrawer = false
+                        true
+                    }
+                    latestIsSearchFocusedForEsc -> {
+                        if (latestSearchQueryForEsc.isNotEmpty()) {
+                            swipeCoordinator.closeAll()
+                            viewModel.onSearchQueryChanged("")
+                        } else {
+                            homeFocusManager.clearFocus()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            keyboardCoordinator.homeOverlayBlockingProvider = blockingProvider
+            keyboardCoordinator.homeEscapeHandler = escapeHandler
+            onDispose {
+                if (keyboardCoordinator.homeOverlayBlockingProvider === blockingProvider) {
+                    keyboardCoordinator.homeOverlayBlockingProvider = null
+                }
+                if (keyboardCoordinator.homeEscapeHandler === escapeHandler) {
+                    keyboardCoordinator.homeEscapeHandler = null
+                }
+            }
+        }
+    }
     val successConversationCount = (uiState as? ConversationListUiState.Success)?.conversations?.size ?: 0
     DisposableEffect(hasBlockingHomeOverlay) {
         com.antigravity.mobile.data.service.GatewayVersionGuard.canPresentAlertProvider = { !hasBlockingHomeOverlay }
@@ -1395,8 +1451,16 @@ fun ConversationListScreen(
             // iOS-Style Floating Bottom Search Bar (as specified in session_list.jpg)
             // In tablet split mode, only lift with the software keyboard when the sidebar search
             // field itself holds focus so typing in the right-pane chat keeps this bar anchored.
-            var isSearchFieldFocused by remember { mutableStateOf(false) }
             val searchFocusRequester = remember { FocusRequester() }
+            var searchFieldValue by remember { mutableStateOf(TextFieldValue(searchQuery, selection = TextRange(searchQuery.length))) }
+            var wasHomeSearchComposing by remember { mutableStateOf(false) }
+            var lastHomeSearchCompEndMs by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(searchQuery) {
+                if (searchFieldValue.text != searchQuery) {
+                    searchFieldValue = TextFieldValue(searchQuery, selection = TextRange(searchQuery.length))
+                    wasHomeSearchComposing = false
+                }
+            }
             LaunchedEffect(focusSearchSignal) {
                 if (focusSearchSignal > 0) {
                     runCatching { searchFocusRequester.requestFocus() }
@@ -1494,10 +1558,18 @@ fun ConversationListScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         BasicTextField(
-                            value = searchQuery,
-                            onValueChange = {
-                                swipeCoordinator.closeAll()
-                                viewModel.onSearchQueryChanged(it)
+                            value = searchFieldValue,
+                            onValueChange = { next ->
+                                val nowComposing = next.composition != null
+                                if (wasHomeSearchComposing && !nowComposing) {
+                                    lastHomeSearchCompEndMs = android.os.SystemClock.uptimeMillis()
+                                }
+                                wasHomeSearchComposing = nowComposing
+                                searchFieldValue = next
+                                if (next.text != searchQuery) {
+                                    swipeCoordinator.closeAll()
+                                    viewModel.onSearchQueryChanged(next.text)
+                                }
                             },
                             singleLine = true,
                             textStyle = TextStyle(
@@ -1525,6 +1597,32 @@ fun ConversationListScreen(
                                 .focusRequester(searchFocusRequester)
                                 .onFocusChanged { state ->
                                     isSearchFieldFocused = state.isFocused
+                                }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    val native = keyEvent.nativeKeyEvent
+                                    if (native.action == android.view.KeyEvent.ACTION_DOWN &&
+                                        native.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE &&
+                                        native.repeatCount == 0 &&
+                                        !native.isCtrlPressed &&
+                                        !native.isMetaPressed &&
+                                        !native.isAltPressed &&
+                                        !native.isShiftPressed &&
+                                        !com.antigravity.mobile.data.service.ChatKeyboardShortcutPolicy.isComposingOrRecentlyEnded(
+                                            isComposing = searchFieldValue.composition != null,
+                                            nowUptimeMs = native.eventTime,
+                                            lastCompositionEndUptimeMs = lastHomeSearchCompEndMs
+                                        )
+                                    ) {
+                                        if (searchQuery.isNotEmpty()) {
+                                            swipeCoordinator.closeAll()
+                                            viewModel.onSearchQueryChanged("")
+                                        } else {
+                                            homeFocusManager.clearFocus()
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 }
                         )
                         if (searchQuery.isNotEmpty()) {

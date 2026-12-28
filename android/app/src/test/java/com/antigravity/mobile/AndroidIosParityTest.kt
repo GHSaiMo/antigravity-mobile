@@ -410,6 +410,35 @@ class AndroidIosParityTest {
                 isDesktopWorkbenchActive = true
             )
         )
+        // Never leak global shortcuts behind in-window modal / overlay (parity with iOS isShortcutBlockedByModal)
+        assertNull(
+            KeyboardShortcutPolicy.resolve(
+                action = KeyEvent.ACTION_DOWN,
+                keyCode = KeyEvent.KEYCODE_N,
+                repeatCount = 0,
+                isCtrlOrMetaPressed = true,
+                isAltPressed = false,
+                isShiftPressed = false,
+                isPaired = true,
+                isSplitLayoutActive = true,
+                isDesktopWorkbenchActive = false,
+                isBlockedByOverlay = true
+            )
+        )
+        assertNull(
+            KeyboardShortcutPolicy.resolve(
+                action = KeyEvent.ACTION_DOWN,
+                keyCode = KeyEvent.KEYCODE_F,
+                repeatCount = 0,
+                isCtrlOrMetaPressed = true,
+                isAltPressed = false,
+                isShiftPressed = false,
+                isPaired = true,
+                isSplitLayoutActive = false,
+                isDesktopWorkbenchActive = false,
+                isBlockedByOverlay = true
+            )
+        )
     }
     // endregion
 

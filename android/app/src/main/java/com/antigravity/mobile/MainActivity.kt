@@ -156,6 +156,10 @@ class MainActivity : ComponentActivity() {
     internal var isSplitLayoutActive: Boolean = false
     @Volatile
     internal var isDesktopWorkbenchActive: Boolean = false
+    @Volatile
+    internal var isActivityOverlayBlockingShortcuts: Boolean = false
+    internal val hardwareKeyboardCoordinator = com.antigravity.mobile.ui.util.HardwareKeyboardCoordinator()
+    private var consumedEscapeDown: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.antigravity.mobile.ui.util.L10n.init(applicationContext)
@@ -387,7 +391,10 @@ class MainActivity : ComponentActivity() {
                     window.decorView.layoutDirection = targetDir
                 }
             }
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides layoutDirection,
+                com.antigravity.mobile.ui.util.LocalHardwareKeyboardCoordinator provides hardwareKeyboardCoordinator
+            ) {
             AntigravityTheme(themeMode = themeMode, userBubbleStyle = userBubbleStyle) {
                 val navController = rememberNavController()
                 activeNavController = navController
@@ -479,6 +486,14 @@ class MainActivity : ComponentActivity() {
                 SideEffect {
                     isSplitLayoutActive = usesSplitLayout
                     isDesktopWorkbenchActive = usesDesktopWorkbench
+                    isActivityOverlayBlockingShortcuts = showGlobalSettingsSheet ||
+                        showSplitNewConvSheet ||
+                        showChatWorkspaceSwitcher ||
+                        chatQuotaSheetTab != null ||
+                        showAddHostOnboardingSheet ||
+                        showAddGatewayManualSheet ||
+                        showQuickActionUnpairedAlert ||
+                        pendingDeepLinkPair != null
                 }
                 LaunchedEffect(usesDesktopWorkbench) {
                     if (usesDesktopWorkbench && navController.currentDestination?.route?.startsWith("chat/") == true) {
@@ -1616,6 +1631,8 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (::prefs.isInitialized) {
+            val isBlockedByOverlay = isActivityOverlayBlockingShortcuts ||
+                hardwareKeyboardCoordinator.isAnyChildOverlayBlockingGlobal()
             val shortcut = com.antigravity.mobile.data.service.KeyboardShortcutPolicy.resolve(
                 action = event.action,
                 keyCode = event.keyCode,
@@ -1625,7 +1642,8 @@ class MainActivity : ComponentActivity() {
                 isShiftPressed = event.isShiftPressed,
                 isPaired = prefs.isPaired(),
                 isSplitLayoutActive = isSplitLayoutActive,
-                isDesktopWorkbenchActive = isDesktopWorkbenchActive
+                isDesktopWorkbenchActive = isDesktopWorkbenchActive,
+                isBlockedByOverlay = isBlockedByOverlay
             )
             if (shortcut != null) {
                 when (shortcut) {
@@ -1671,8 +1689,102 @@ class MainActivity : ComponentActivity() {
                 }
                 return true
             }
+
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE &&
+                !isDesktopWorkbenchActive &&
+                !event.isCtrlPressed &&
+                !event.isMetaPressed &&
+                !event.isAltPressed &&
+                !event.isShiftPressed
+            ) {
+                when (event.action) {
+                    android.view.KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount != 0) {
+                            return if (consumedEscapeDown) true else super.dispatchKeyEvent(event)
+                        }
+                        consumedEscapeDown = false
+                        if (super.dispatchKeyEvent(event)) {
+                            consumedEscapeDown = true
+                            return true
+                        }
+                        if (!hardwareKeyboardCoordinator.isActiveComposerComposingOrGrace(event.eventTime) &&
+                            hardwareKeyboardCoordinator.handleInWindowEscape()
+                        ) {
+                            consumedEscapeDown = true
+                            return true
+                        }
+                        return false
+                    }
+                    android.view.KeyEvent.ACTION_UP -> {
+                        if (consumedEscapeDown) {
+                            consumedEscapeDown = false
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<android.view.KeyboardShortcutGroup>?,
+        menu: android.view.Menu?,
+        deviceId: Int
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        if (data == null || !::prefs.isInitialized || !prefs.isPaired() || isDesktopWorkbenchActive) return
+
+        val generalItems = mutableListOf(
+            android.view.KeyboardShortcutInfo(
+                "新建会话".loc,
+                android.view.KeyEvent.KEYCODE_N,
+                android.view.KeyEvent.META_CTRL_ON
+            ),
+            android.view.KeyboardShortcutInfo(
+                "搜索".loc,
+                android.view.KeyEvent.KEYCODE_F,
+                android.view.KeyEvent.META_CTRL_ON
+            )
+        )
+        if (isSplitLayoutActive) {
+            val sidebarVisible = !isSessionInitialized || session.splitSidebarVisible.value
+            generalItems.add(
+                android.view.KeyboardShortcutInfo(
+                    if (sidebarVisible) "收起侧边栏".loc else "展开侧边栏".loc,
+                    android.view.KeyEvent.KEYCODE_B,
+                    android.view.KeyEvent.META_CTRL_ON
+                )
+            )
+        }
+        generalItems.add(
+            android.view.KeyboardShortcutInfo(
+                "设置".loc,
+                android.view.KeyEvent.KEYCODE_COMMA,
+                android.view.KeyEvent.META_CTRL_ON
+            )
+        )
+        data.add(android.view.KeyboardShortcutGroup("通用".loc, generalItems))
+
+        val inputItems = listOf(
+            android.view.KeyboardShortcutInfo(
+                "发送消息".loc,
+                android.view.KeyEvent.KEYCODE_ENTER,
+                android.view.KeyEvent.META_CTRL_ON
+            ),
+            android.view.KeyboardShortcutInfo(
+                "${"立即发送".loc} / ${"加入队列".loc}",
+                android.view.KeyEvent.KEYCODE_ENTER,
+                android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_SHIFT_ON
+            ),
+            android.view.KeyboardShortcutInfo(
+                "关闭".loc,
+                android.view.KeyEvent.KEYCODE_ESCAPE,
+                0
+            )
+        )
+        data.add(android.view.KeyboardShortcutGroup("输入".loc, inputItems))
     }
 
     override fun onPause() {

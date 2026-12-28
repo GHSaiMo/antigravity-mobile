@@ -1,7 +1,12 @@
 package com.antigravity.mobile.ui.screen
 
+import com.antigravity.mobile.data.service.ChatComposerKeyAction
+import com.antigravity.mobile.data.service.ChatEscapeAction
+import com.antigravity.mobile.data.service.ChatKeyboardShortcutPolicy
+import com.antigravity.mobile.data.service.PickerKeyboardNavigator
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.requestFocusSafely
+import com.antigravity.mobile.ui.viewmodel.SendDeliveryOverride
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -691,6 +696,8 @@ internal class ChatComposerState(initialText: String) {
     var pendingPlaceholderSearchStart by mutableIntStateOf(0)
     var isSlashPickerDismissed by mutableStateOf(false)
     var activeSlashMatch by mutableStateOf<com.antigravity.mobile.data.model.SlashQueryMatch?>(null)
+    var slashHighlightedIndex by mutableStateOf<Int?>(null)
+    var mentionHighlightedIndex by mutableStateOf<Int?>(null)
     var suppressDraftTextBox by mutableStateOf(false)
     var stayInTextEditor by mutableStateOf(false)
     var isInlineInputMounted by mutableStateOf(false)
@@ -700,6 +707,31 @@ internal class ChatComposerState(initialText: String) {
         private set
     var pendingInlineFocusShowKeyboard by mutableStateOf(false)
         private set
+    private var wasComposing: Boolean = false
+    var lastCompositionEndUptimeMs: Long = 0L
+        private set
+
+    fun updateFieldValue(
+        newValue: TextFieldValue,
+        nowUptimeMs: Long = android.os.SystemClock.uptimeMillis()
+    ) {
+        val nowComposing = newValue.composition != null
+        if (wasComposing && !nowComposing) {
+            lastCompositionEndUptimeMs = nowUptimeMs
+        }
+        wasComposing = nowComposing
+        fieldValue = newValue
+    }
+
+    fun isComposingOrRecentlyEnded(
+        nowUptimeMs: Long = android.os.SystemClock.uptimeMillis()
+    ): Boolean {
+        return ChatKeyboardShortcutPolicy.isComposingOrRecentlyEnded(
+            isComposing = fieldValue.composition != null,
+            nowUptimeMs = nowUptimeMs,
+            lastCompositionEndUptimeMs = lastCompositionEndUptimeMs
+        )
+    }
 
     fun requestInlineInputFocus(
         showKeyboard: Boolean = true,
@@ -725,6 +757,367 @@ internal class ChatComposerState(initialText: String) {
             pendingInlineFocusShowKeyboard = false
         }
     }
+}
+
+internal fun ChatScreenUiHost.isBtwComposerDraft(inputText: String): Boolean {
+    val slashCmds = uiState.selectedSlashCommands
+    return (slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)) ||
+        (slashCmds.isEmpty() && com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(inputText.trim()) != null)
+}
+
+internal fun ChatScreenUiHost.canAlternateSendDraft(
+    inputText: String,
+    isActivelyRunning: Boolean
+): Boolean {
+    val hasAttachments = uiState.selectedImages.isNotEmpty() ||
+        uiState.selectedFiles.isNotEmpty() ||
+        uiState.selectedSlashCommands.isNotEmpty() ||
+        uiState.selectedContextItems.isNotEmpty()
+    val hasSendableDraft = inputText.isNotBlank() || hasAttachments
+    val hasUnuploadedFiles = uiState.selectedFiles.any { !it.isUploaded }
+    if (!hasSendableDraft || hasUnuploadedFiles) return false
+    val isBusyOrQueued = isActivelyRunning || uiState.queuedMessages.isNotEmpty()
+    val cid = uiState.cascadeId
+    val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+    return isBusyOrQueued && !isDraftCid && !isBtwComposerDraft(inputText)
+}
+
+internal fun ChatScreenUiHost.dispatchComposerSend(
+    deliveryOverride: SendDeliveryOverride,
+    collapseExpandedOnSend: Boolean
+) {
+    val rawInput = viewModel.inputText.value
+    val hasAttachments = uiState.selectedImages.isNotEmpty() ||
+        uiState.selectedFiles.isNotEmpty() ||
+        uiState.selectedSlashCommands.isNotEmpty() ||
+        uiState.selectedContextItems.isNotEmpty()
+    val hasSendableDraft = rawInput.isNotBlank() || hasAttachments
+    val hasUnuploadedFiles = uiState.selectedFiles.any { !it.isUploaded }
+    if (!hasSendableDraft || hasUnuploadedFiles) return
+
+    val performSend: (String) -> Unit = { effectiveText ->
+        val trimmedSend = effectiveText.trim()
+        val slashCmds = uiState.selectedSlashCommands
+        val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
+        val parsedTypedBtw = if (slashCmds.isEmpty()) {
+            com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(trimmedSend)
+        } else {
+            null
+        }
+        val cid = uiState.cascadeId
+        val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+
+        if (isSlashBtw || parsedTypedBtw != null) {
+            val q = if (isSlashBtw) trimmedSend else (parsedTypedBtw ?: "")
+            val hasExtras = uiState.selectedImages.isNotEmpty() ||
+                uiState.selectedFiles.isNotEmpty() ||
+                uiState.selectedContextItems.isNotEmpty()
+            if (!viewModel.checkFilesReadyForBtw()) {
+                // attachmentNotice already updated; keep draft intact
+            } else if ((q.isNotEmpty() || hasExtras) && !isDraftCid) {
+                dismissKeyboard()
+                if (collapseExpandedOnSend) isInputExpanded = false
+                composerState.stayInTextEditor = false
+                composerState.suppressDraftTextBox = false
+                val snap = viewModel.consumeDraftForBtw(effectiveText)
+                coroutineScope.launch {
+                    val ok = viewModel.startBtwAndOpen(
+                        question = q,
+                        images = snap.images,
+                        files = snap.files,
+                        contextItems = snap.contextItems
+                    ) { newId, newTitle ->
+                        openChildConversation(newId, newTitle)
+                    }
+                    if (!ok) viewModel.restoreDraftForBtw(snap)
+                }
+            } else {
+                dismissKeyboard()
+                if (collapseExpandedOnSend) isInputExpanded = false
+                composerState.stayInTextEditor = false
+                composerState.suppressDraftTextBox = false
+                if (!hasExtras) {
+                    viewModel.onInputTextChanged("")
+                    viewModel.clearSlashCommands()
+                }
+                btwAnchorStepIndex = null
+                btwAnchorPreview = null
+                btwSelectedQuote = null
+                showBtwSheet = true
+            }
+        } else {
+            val hasActiveBgWork = uiState.runningTasks.hasBlockingTasks || uiState.subagents.any { it.isRunning }
+            if (deliveryOverride == SendDeliveryOverride.IMMEDIATE && hasActiveBgWork && !isDraftCid) {
+                queuedItemToSendNow = null
+                pendingSendAllMergedConfirm = false
+                pendingForceImmediateDraftConfirm = true
+                showSendQueuedNowConfirmDialog = true
+            } else {
+                dismissKeyboard()
+                if (collapseExpandedOnSend) isInputExpanded = false
+                composerState.stayInTextEditor = false
+                composerState.suppressDraftTextBox = false
+                viewModel.sendCurrentMessage(deliveryOverride = deliveryOverride)
+            }
+        }
+    }
+
+    if (isDictating || isDictationFinalizing) {
+        coroutineScope.launch {
+            val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+            val currentDraft = viewModel.inputText.value
+            val finalDraft = if (result.userEditedManually) {
+                currentDraft
+            } else {
+                result.text.ifBlank { currentDraft }
+            }
+            if (finalDraft != currentDraft) {
+                viewModel.onInputTextChanged(finalDraft)
+            }
+            performSend(finalDraft)
+        }
+    } else {
+        performSend(rawInput)
+    }
+}
+
+internal fun ChatScreenUiHost.selectSlashOptionFromComposer(
+    option: com.antigravity.mobile.data.model.SlashCommandOption,
+    cursorForStrip: Int,
+    fromExpandedOverlay: Boolean
+) {
+    composerState.isSlashPickerDismissed = false
+    composerState.slashHighlightedIndex = null
+    if (option.name.equals("workflow", ignoreCase = true)) {
+        val nextCursor = viewModel.stripTrailingSlashQuery(cursorForStrip)
+        composerState.pendingSlashCursor = nextCursor
+        if (fromExpandedOverlay) isInputExpanded = false
+        showWorkflowTemplateSheet = true
+    } else {
+        com.antigravity.mobile.ui.components.SlashUsageLocalStore.record(context, option.name)
+        val nextCursor = viewModel.selectSlashCommand(option, cursorForStrip)
+        composerState.pendingSlashCursor = nextCursor
+    }
+}
+
+internal fun ChatScreenUiHost.selectMentionItemFromComposer(
+    item: com.antigravity.mobile.data.model.ContextMentionItem
+) {
+    val curInput = viewModel.inputText.value
+    val fv = composerState.fieldValue
+    val cursor = if (fv.selection.collapsed) fv.selection.start else curInput.length
+    val (stripped, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripActiveAtMention(curInput, cursor)
+    if (stripped != curInput) {
+        composerState.pendingSlashCursor = nextCursor
+        viewModel.onInputTextChanged(stripped)
+    }
+    composerState.mentionHighlightedIndex = null
+    viewModel.addContextMention(item)
+}
+
+internal fun ChatScreenUiHost.isSlashPickerCurrentlyVisible(): Boolean {
+    val slashQuery = composerState.activeSlashMatch?.query?.takeIf { !composerState.isSlashPickerDismissed }
+    return slashQuery != null && !uiState.showMentionPicker
+}
+
+internal fun ChatScreenUiHost.hasAnyActiveChatSlidePicker(): Boolean {
+    return modelSlidePickerState.isPresented ||
+        permissionSlidePickerState.isPresented ||
+        workflowSlidePickerState.isPresented ||
+        commitSlidePickerState.isPresented
+}
+
+internal fun ChatScreenUiHost.isChatInWindowOverlayBlockingGlobalShortcuts(): Boolean {
+    return isInputExpanded ||
+        hasAnyActiveChatSlidePicker() ||
+        (showAttachmentSheet && useGlassAttachmentPopover) ||
+        isOverviewHubExpanded ||
+        uiState.showMentionPicker ||
+        isSlashPickerCurrentlyVisible()
+}
+
+internal fun ChatScreenUiHost.handleComposerPreviewKeyEvent(
+    keyEvent: androidx.compose.ui.input.key.KeyEvent,
+    fromExpandedOverlay: Boolean
+): Boolean {
+    val native = keyEvent.nativeKeyEvent
+    val isMentionOpen = uiState.showMentionPicker
+    val activeSlashMatch = composerState.activeSlashMatch
+    val slashQuery = activeSlashMatch?.query?.takeIf { !composerState.isSlashPickerDismissed }
+    val isSlashOpen = slashQuery != null && !isMentionOpen
+    val filteredSlashCommands = if (!isMentionOpen && slashQuery != null) {
+        com.antigravity.mobile.data.model.SlashCommandFilter.filter(uiState.slashCommands, slashQuery)
+    } else {
+        emptyList()
+    }
+    val isActivelyRunning = uiState.isRunning ||
+        uiState.isAwaitingResponse ||
+        uiState.runningTasks.hasBlockingTasks ||
+        (fromExpandedOverlay && (uiState.subagents.any { it.isRunning } || uiState.queuedMessages.isNotEmpty()))
+    val inputNow = viewModel.inputText.value
+    val canAlternate = canAlternateSendDraft(inputNow, isActivelyRunning)
+
+    val action = ChatKeyboardShortcutPolicy.resolveComposerKey(
+        action = native.action,
+        keyCode = native.keyCode,
+        repeatCount = native.repeatCount,
+        isCtrlPressed = native.isCtrlPressed,
+        isMetaPressed = native.isMetaPressed,
+        isAltPressed = native.isAltPressed,
+        isShiftPressed = native.isShiftPressed,
+        isComposing = composerState.fieldValue.composition != null,
+        nowUptimeMs = native.eventTime,
+        lastCompositionEndUptimeMs = composerState.lastCompositionEndUptimeMs,
+        isPickerOpen = isMentionOpen || isSlashOpen,
+        canAlternateSend = canAlternate
+    ) ?: return false
+
+    return when (action) {
+        ChatComposerKeyAction.SEND_DEFAULT -> {
+            if (fromExpandedOverlay) haptic.light()
+            dispatchComposerSend(
+                deliveryOverride = SendDeliveryOverride.AUTO,
+                collapseExpandedOnSend = fromExpandedOverlay
+            )
+            true
+        }
+        ChatComposerKeyAction.SEND_ALTERNATE -> {
+            haptic.medium()
+            val override = if (!isImmediateDeliveryStrategy) {
+                SendDeliveryOverride.IMMEDIATE
+            } else {
+                SendDeliveryOverride.QUEUE
+            }
+            dispatchComposerSend(
+                deliveryOverride = override,
+                collapseExpandedOnSend = fromExpandedOverlay
+            )
+            true
+        }
+        ChatComposerKeyAction.PICKER_MOVE_PREV -> {
+            if (isMentionOpen) {
+                composerState.mentionHighlightedIndex = PickerKeyboardNavigator.movePrevious(
+                    composerState.mentionHighlightedIndex,
+                    uiState.mentionCandidates.size
+                )
+            } else {
+                composerState.slashHighlightedIndex = PickerKeyboardNavigator.movePrevious(
+                    composerState.slashHighlightedIndex,
+                    filteredSlashCommands.size
+                )
+            }
+            true
+        }
+        ChatComposerKeyAction.PICKER_MOVE_NEXT -> {
+            if (isMentionOpen) {
+                composerState.mentionHighlightedIndex = PickerKeyboardNavigator.moveNext(
+                    composerState.mentionHighlightedIndex,
+                    uiState.mentionCandidates.size
+                )
+            } else {
+                composerState.slashHighlightedIndex = PickerKeyboardNavigator.moveNext(
+                    composerState.slashHighlightedIndex,
+                    filteredSlashCommands.size
+                )
+            }
+            true
+        }
+        ChatComposerKeyAction.PICKER_CONFIRM -> {
+            if (isMentionOpen) {
+                val idx = PickerKeyboardNavigator.resolvedConfirmIndex(
+                    composerState.mentionHighlightedIndex,
+                    uiState.mentionCandidates.size
+                ) ?: return false
+                haptic.light()
+                selectMentionItemFromComposer(uiState.mentionCandidates[idx])
+                true
+            } else {
+                val idx = PickerKeyboardNavigator.resolvedConfirmIndex(
+                    composerState.slashHighlightedIndex,
+                    filteredSlashCommands.size
+                ) ?: return false
+                haptic.light()
+                val cursorForStrip = activeSlashMatch?.endIndex ?: composerState.fieldValue.selection.start
+                selectSlashOptionFromComposer(
+                    option = filteredSlashCommands[idx],
+                    cursorForStrip = cursorForStrip,
+                    fromExpandedOverlay = fromExpandedOverlay
+                )
+                true
+            }
+        }
+        ChatComposerKeyAction.PICKER_DISMISS -> {
+            if (isMentionOpen) {
+                composerState.mentionHighlightedIndex = null
+                viewModel.closeMentionPicker(userDismissed = true)
+            } else {
+                composerState.slashHighlightedIndex = null
+                composerState.isSlashPickerDismissed = true
+            }
+            true
+        }
+    }
+}
+
+internal fun ChatScreenUiHost.hasDismissibleChatEscapeTarget(): Boolean {
+    val action = ChatKeyboardShortcutPolicy.resolveChatEscapeAction(
+        isComposingOrGrace = composerState.isComposingOrRecentlyEnded(),
+        hasActiveSlidePicker = hasAnyActiveChatSlidePicker(),
+        isGlassAttachmentPopoverOpen = showAttachmentSheet && useGlassAttachmentPopover,
+        isOverviewHubExpanded = isOverviewHubExpanded,
+        isMentionPickerOpen = uiState.showMentionPicker,
+        isSlashPickerVisible = isSlashPickerCurrentlyVisible(),
+        isInputExpanded = isInputExpanded,
+        isInputFocused = isInputFocused || isExpandedInputFocused
+    )
+    return action != null && action != ChatEscapeAction.CONSUME_NOOP
+}
+
+internal fun ChatScreenUiHost.handleChatInWindowEscape(): Boolean {
+    val action = ChatKeyboardShortcutPolicy.resolveChatEscapeAction(
+        isComposingOrGrace = composerState.isComposingOrRecentlyEnded(),
+        hasActiveSlidePicker = hasAnyActiveChatSlidePicker(),
+        isGlassAttachmentPopoverOpen = showAttachmentSheet && useGlassAttachmentPopover,
+        isOverviewHubExpanded = isOverviewHubExpanded,
+        isMentionPickerOpen = uiState.showMentionPicker,
+        isSlashPickerVisible = isSlashPickerCurrentlyVisible(),
+        isInputExpanded = isInputExpanded,
+        isInputFocused = isInputFocused || isExpandedInputFocused
+    ) ?: return false
+
+    when (action) {
+        ChatEscapeAction.DISMISS_SLIDE_PICKER -> {
+            modelSlidePickerState.dismiss()
+            permissionSlidePickerState.dismiss()
+            workflowSlidePickerState.dismiss()
+            commitSlidePickerState.dismiss()
+        }
+        ChatEscapeAction.DISMISS_ATTACHMENT_POPOVER -> {
+            showAttachmentSheet = false
+        }
+        ChatEscapeAction.DISMISS_OVERVIEW_HUB -> {
+            isOverviewHubExpanded = false
+        }
+        ChatEscapeAction.DISMISS_MENTION_PICKER -> {
+            composerState.mentionHighlightedIndex = null
+            viewModel.closeMentionPicker(userDismissed = true)
+        }
+        ChatEscapeAction.DISMISS_SLASH_PICKER -> {
+            composerState.slashHighlightedIndex = null
+            composerState.isSlashPickerDismissed = true
+        }
+        ChatEscapeAction.COLLAPSE_EXPANDED_INPUT -> {
+            isInputExpanded = false
+        }
+        ChatEscapeAction.CLEAR_INPUT_FOCUS -> {
+            focusManager.clearFocus()
+        }
+        ChatEscapeAction.CONSUME_NOOP -> {
+            // Swallow bare Escape inside ChatScreen so OEM ROMs never map it to Back exit,
+            // and never skip/reject InteractionCard approvals or cancel active runs.
+        }
+    }
+    return true
 }
 
 /**

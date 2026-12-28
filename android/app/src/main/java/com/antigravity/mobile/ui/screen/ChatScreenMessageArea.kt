@@ -1554,27 +1554,34 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                         val activeSlashMatch = composerState.activeSlashMatch
                         val slashQuery = activeSlashMatch?.query?.takeIf { !composerState.isSlashPickerDismissed }
                         LaunchedEffect(slashQuery != null) {
-                            if (slashQuery != null) viewModel.ensureSlashCommands()
+                            if (slashQuery != null) {
+                                viewModel.ensureSlashCommands()
+                            } else {
+                                composerState.slashHighlightedIndex = null
+                            }
                         }
                         if (slashQuery != null && !uiState.showMentionPicker && !isInputExpanded) {
+                            val filteredSlash = com.antigravity.mobile.data.model.SlashCommandFilter.filter(uiState.slashCommands, slashQuery)
+                            LaunchedEffect(filteredSlash.size, slashQuery) {
+                                composerState.slashHighlightedIndex = com.antigravity.mobile.data.service.PickerKeyboardNavigator.clampAfterListChange(
+                                    composerState.slashHighlightedIndex,
+                                    filteredSlash.size
+                                )
+                            }
                             SlashCommandPicker(
-                                commands = com.antigravity.mobile.data.model.SlashCommandFilter.filter(uiState.slashCommands, slashQuery),
+                                commands = filteredSlash,
                                 selectedNames = uiState.selectedSlashCommands.map { it.name }.toSet(),
                                 isLoading = uiState.isLoadingSlashCommands,
+                                highlightedIndex = composerState.slashHighlightedIndex,
                                 onSelect = {
-                                    composerState.isSlashPickerDismissed = false
-                                    val cursorForStrip = activeSlashMatch.endIndex
-                                    if (it.name.equals("workflow", ignoreCase = true)) {
-                                        val nextCursor = viewModel.stripTrailingSlashQuery(cursorForStrip)
-                                        composerState.pendingSlashCursor = nextCursor
-                                        showWorkflowTemplateSheet = true
-                                    } else {
-                                        com.antigravity.mobile.ui.components.SlashUsageLocalStore.record(context, it.name)
-                                        val nextCursor = viewModel.selectSlashCommand(it, cursorForStrip)
-                                        composerState.pendingSlashCursor = nextCursor
-                                    }
+                                    selectSlashOptionFromComposer(
+                                        option = it,
+                                        cursorForStrip = activeSlashMatch.endIndex,
+                                        fromExpandedOverlay = false
+                                    )
                                 },
                                 onDismiss = {
+                                    composerState.slashHighlightedIndex = null
                                     composerState.isSlashPickerDismissed = true
                                 },
                                 modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
@@ -1722,26 +1729,58 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                 }
 
                 // @ 上下文引用悬浮弹窗：悬浮在会话区域底部，避免挤占输入栏高度
+                LaunchedEffect(uiState.showMentionPicker) {
+                    if (!uiState.showMentionPicker) {
+                        composerState.mentionHighlightedIndex = null
+                    }
+                }
                 if (uiState.showMentionPicker && !isInputExpanded) {
+                    LaunchedEffect(uiState.mentionCandidates.size, uiState.mentionQuery) {
+                        composerState.mentionHighlightedIndex = com.antigravity.mobile.data.service.PickerKeyboardNavigator.clampAfterListChange(
+                            composerState.mentionHighlightedIndex,
+                            uiState.mentionCandidates.size
+                        )
+                    }
                     ContextMentionPicker(
                         candidates = uiState.mentionCandidates,
                         selectedItems = uiState.selectedContextItems,
                         query = uiState.mentionQuery,
                         isLoading = uiState.isLoadingMentions,
                         maxHeight = floatingPopupMaxHeight,
+                        highlightedIndex = composerState.mentionHighlightedIndex,
+                        onMoveHighlightPrev = {
+                            composerState.mentionHighlightedIndex = com.antigravity.mobile.data.service.PickerKeyboardNavigator.movePrevious(
+                                composerState.mentionHighlightedIndex,
+                                uiState.mentionCandidates.size
+                            )
+                        },
+                        onMoveHighlightNext = {
+                            composerState.mentionHighlightedIndex = com.antigravity.mobile.data.service.PickerKeyboardNavigator.moveNext(
+                                composerState.mentionHighlightedIndex,
+                                uiState.mentionCandidates.size
+                            )
+                        },
+                        onConfirmHighlighted = {
+                            val idx = com.antigravity.mobile.data.service.PickerKeyboardNavigator.resolvedConfirmIndex(
+                                composerState.mentionHighlightedIndex,
+                                uiState.mentionCandidates.size
+                            )
+                            if (idx != null) {
+                                haptic.light()
+                                selectMentionItemFromComposer(uiState.mentionCandidates[idx])
+                                true
+                            } else {
+                                false
+                            }
+                        },
                         onQueryChange = { viewModel.searchContextMentions(it) },
                         onSelect = { item ->
-                            val curInput = viewModel.inputText.value
-                            val fv = composerState.fieldValue
-                            val cursor = if (fv.selection.collapsed) fv.selection.start else curInput.length
-                            val (stripped, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripActiveAtMention(curInput, cursor)
-                            if (stripped != curInput) {
-                                composerState.pendingSlashCursor = nextCursor
-                                viewModel.onInputTextChanged(stripped)
-                            }
-                            viewModel.addContextMention(item)
+                            selectMentionItemFromComposer(item)
                         },
-                        onDismiss = { viewModel.closeMentionPicker(userDismissed = true) },
+                        onDismiss = {
+                            composerState.mentionHighlightedIndex = null
+                            viewModel.closeMentionPicker(userDismissed = true)
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(top = 8.dp, bottom = 8.dp)
