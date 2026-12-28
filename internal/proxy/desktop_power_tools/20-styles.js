@@ -1448,22 +1448,39 @@
         color: var(--mgy-ink);
       }
       .mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {
-        fill: var(--mgy-orange);
+        fill: var(--mgy-accent);
+      }
+      .mgy-sf-btn.sf-running.has-items .mgy-ico-4dot {
+        color: var(--mgy-green);
+      }
+      .mgy-sf-btn.sf-drafts.has-items svg {
+        color: var(--mgy-red);
       }
       .mgy-sf-btn .mgy-sf-pin {
         position: absolute;
         top: 4px;
-        inset-inline-end: 5px;
-        width: 4px;
-        height: 4px;
+        inset-inline-end: 4px;
+        width: 4.5px;
+        height: 4.5px;
         border-radius: 999px;
-        background: var(--mgy-orange);
+        background: var(--mgy-accent);
         opacity: 0;
         transform: scale(0.4);
         transition: opacity 200ms var(--mgy-ease), transform 260ms var(--mgy-spring);
         pointer-events: none;
       }
-      .mgy-sf-btn.sf-waiting.has-items .mgy-sf-pin {
+      .mgy-sf-btn.sf-running .mgy-sf-pin {
+        background: var(--mgy-green);
+      }
+      .mgy-sf-btn.sf-waiting .mgy-sf-pin {
+        background: var(--mgy-accent);
+      }
+      .mgy-sf-btn.sf-drafts .mgy-sf-pin {
+        background: var(--mgy-red);
+      }
+      .mgy-sf-btn.sf-running.has-items .mgy-sf-pin,
+      .mgy-sf-btn.sf-waiting.has-items .mgy-sf-pin,
+      .mgy-sf-btn.sf-drafts.has-items .mgy-sf-pin {
         opacity: 1;
         transform: scale(1);
       }

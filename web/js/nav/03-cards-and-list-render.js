@@ -737,11 +737,11 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
          ${useWorkspaceGrouping && currentVisibleFolderKeys.length > 0 ? `<button type="button" class="conv-ws-fold-btn" data-ws-fold-all="${anyFolderExpanded ? "collapse" : "expand"}">${escapeHtml(_tr(anyFolderExpanded ? "收起全部" : "展开全部"))}</button>` : ""}
        </div>` : ""}
        ${wbFilterOverflowOn ? `<div class="conv-quick-filter-bar">
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all">${escapeHtml(_tr("全部"))} (${activeItems.length})</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${runningCount > 0 ? '<span class="conv-filter-dot is-running"></span>' : ""}${escapeHtml(_tr("运行中"))}${runningCount > 0 ? ` (${runningCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${pendingCount > 0 ? '<span class="conv-filter-dot is-pending"></span>' : ""}${escapeHtml(_tr("待处理"))}${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "error" ? " active" : ""}" data-conv-filter="error">${errorCount > 0 ? '<span class="conv-filter-dot is-error"></span>' : ""}${escapeHtml(_tr("异常"))}${errorCount > 0 ? ` (${errorCount})` : ""}</button>
-         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed">${escapeHtml(_tr("已完成"))}${completedCount > 0 ? ` (${completedCount})` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "all" ? " active" : ""}" data-conv-filter="all"><span>${escapeHtml(_tr("全部"))}</span><span class="conv-filter-count">${activeItems.length}</span></button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "running" ? " active" : ""}" data-conv-filter="running">${runningCount > 0 ? '<span class="conv-filter-dot is-running"></span>' : ""}<span>${escapeHtml(_tr("运行中"))}</span>${runningCount > 0 ? `<span class="conv-filter-count">${runningCount}</span>` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "pending" ? " active" : ""}" data-conv-filter="pending">${pendingCount > 0 ? '<span class="conv-filter-dot is-pending"></span>' : ""}<span>${escapeHtml(_tr("待处理"))}</span>${pendingCount > 0 ? `<span class="conv-filter-count">${pendingCount}</span>` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "error" ? " active" : ""}" data-conv-filter="error">${errorCount > 0 ? '<span class="conv-filter-dot is-error"></span>' : ""}<span>${escapeHtml(_tr("异常"))}</span>${errorCount > 0 ? `<span class="conv-filter-count">${errorCount}</span>` : ""}</button>
+         <button type="button" class="conv-filter-pill${activeStatusFilter === "completed" ? " active" : ""}" data-conv-filter="completed"><span>${escapeHtml(_tr("已完成"))}</span>${completedCount > 0 ? `<span class="conv-filter-count">${completedCount}</span>` : ""}</button>
        </div>` : ""}`
     : "";
 

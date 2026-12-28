@@ -1108,9 +1108,9 @@
         <div class="mgy-sf-track" role="tablist">
           <span class="mgy-sf-thumb" aria-hidden="true"></span>
           <button type="button" class="mgy-sf-btn sf-all" data-mgy-sf="all" role="tab" aria-label="${esc(T.sbFilterAll)}">${ICONS.sfAll}</button>
-          <button type="button" class="mgy-sf-btn sf-running" data-mgy-sf="running" role="tab" aria-label="${esc(T.sbFilterRunning)}">${ICONS.sfRunning}<span class="mgy-sf-cnt" data-mgy-sf-cnt="running"></span></button>
+          <button type="button" class="mgy-sf-btn sf-running" data-mgy-sf="running" role="tab" aria-label="${esc(T.sbFilterRunning)}">${ICONS.sfRunning}<span class="mgy-sf-cnt" data-mgy-sf-cnt="running"></span><span class="mgy-sf-pin" aria-hidden="true"></span></button>
           <button type="button" class="mgy-sf-btn sf-waiting" data-mgy-sf="waiting" role="tab" aria-label="${esc(T.sbFilterWaiting)}">${ICONS.sfWaiting}<span class="mgy-sf-cnt" data-mgy-sf-cnt="waiting"></span><span class="mgy-sf-pin" aria-hidden="true"></span></button>
-          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfError}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span></button>
+          <button type="button" class="mgy-sf-btn sf-drafts" data-mgy-sf="drafts" role="tab" aria-label="${esc(T.sbFilterDrafts)}">${ICONS.sfError}<span class="mgy-sf-cnt" data-mgy-sf-cnt="drafts"></span><span class="mgy-sf-pin" aria-hidden="true"></span></button>
           <button type="button" class="mgy-sf-btn sf-done" data-mgy-sf="done" role="tab" aria-label="${esc(T.sbFilterDone)}">${ICONS.sfDone}</button>
         </div>
         <div class="mgy-sf-glide-tip" aria-hidden="true"></div>

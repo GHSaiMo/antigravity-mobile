@@ -165,3 +165,26 @@ func TestDesktopPowerToolsJS_SidebarScrollFixBeforeFilterGuard(t *testing.T) {
 		t.Fatalf("mgySidebarScrollFix (%d) must run before !cockpitState.showDesktopSidebarFilter early return (%d) so cold load with filter OFF preserves sidebar flex scroll containment", scrollFixIdx, filterGuardIdx)
 	}
 }
+
+func TestDesktopPowerToolsJS_SidebarFilterSemanticColorAndGermanLabels(t *testing.T) {
+	// Waiting/Attention indicator must align with iOS/Android/Web PWA blue accent (not legacy orange).
+	for _, want := range []string{
+		".mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {\n        fill: var(--mgy-accent);",
+		".mgy-sf-btn.sf-running.has-items .mgy-ico-4dot {\n        color: var(--mgy-green);",
+		".mgy-sf-btn.sf-drafts.has-items svg {\n        color: var(--mgy-red);",
+		".mgy-sf-btn.sf-running .mgy-sf-pin {\n        background: var(--mgy-green);",
+		".mgy-sf-btn.sf-waiting .mgy-sf-pin {\n        background: var(--mgy-accent);",
+		".mgy-sf-btn.sf-drafts .mgy-sf-pin {\n        background: var(--mgy-red);",
+		`data-mgy-sf-cnt="running"></span><span class="mgy-sf-pin"`,
+		`data-mgy-sf-cnt="waiting"></span><span class="mgy-sf-pin"`,
+		`data-mgy-sf-cnt="drafts"></span><span class="mgy-sf-pin"`,
+		"sbFilterAll: \"Alle\",\n    sbFilterRunning: \"Läuft\",\n    sbFilterWaiting: \"Offen\",\n    sbFilterDrafts: \"Fehler\",\n    sbFilterDone: \"Fertig\",",
+	} {
+		if !strings.Contains(desktopPowerToolsScriptRaw, want) {
+			t.Fatalf("desktop_power_tools.js missing expected sidebar filter parity snippet: %q", want)
+		}
+	}
+	if strings.Contains(desktopPowerToolsScriptRaw, ".mgy-sf-btn.sf-waiting.has-items .mgy-wait-core {\n        fill: var(--mgy-orange);") {
+		t.Fatal("desktop_power_tools.js still uses legacy --mgy-orange for sf-waiting core")
+	}
+}

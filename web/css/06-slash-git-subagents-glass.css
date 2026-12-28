@@ -1567,11 +1567,10 @@
 }
 .conv-filter-dot {
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 5.5px;
+  height: 5.5px;
   border-radius: 50%;
-  margin-inline-end: 4px;
-  vertical-align: middle;
+  flex-shrink: 0;
 }
 .conv-filter-dot.is-running { background: #22c55e; }
 .conv-filter-dot.is-pending { background: #3b82f6; }

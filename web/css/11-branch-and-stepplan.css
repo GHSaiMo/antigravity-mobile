@@ -335,13 +335,17 @@
 }
 
 .conv-filter-pill {
-  border: 0.5px solid var(--ios-separator-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+  border: 0.7px solid color-mix(in srgb, var(--ios-label) 7%, transparent);
   background: var(--ios-secondary-bg);
-  color: var(--ios-secondary-label);
+  color: color-mix(in srgb, var(--ios-label) 78%, transparent);
   border-radius: 999px;
-  padding: 4px 11px;
+  padding: 5.5px 10px;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
@@ -349,8 +353,18 @@
 }
 .conv-filter-pill.active {
   background: var(--ios-indigo);
-  border-color: transparent;
+  border-color: rgba(255, 255, 255, 0.16);
   color: #ffffff;
+  font-weight: 600;
+}
+.conv-filter-count {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.58;
+}
+.conv-filter-pill.active .conv-filter-count {
+  opacity: 0.92;
 }
 .proceed-chip-group {
   display: inline-flex;

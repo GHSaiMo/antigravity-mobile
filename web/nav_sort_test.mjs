@@ -438,3 +438,29 @@ test("PWA grouped mode extracts cross-project pinned conversations into top Pinn
   assert.doesNotMatch(listEl.innerHTML, /data-ws-pinned-section="1"/);
   assert.doesNotMatch(listEl.innerHTML, /data-ws-folder-key="__pinned__"/);
 });
+
+test("Web PWA status quick filter pills match iOS count/dot styling and German label parity", () => {
+  const navSrc = fs.readFileSync(path.join(__dirname, "js/nav/03-cards-and-list-render.js"), "utf8");
+  const cssPill = fs.readFileSync(path.join(__dirname, "css/11-branch-and-stepplan.css"), "utf8");
+  const cssDot = fs.readFileSync(path.join(__dirname, "css/06-slash-git-subagents-glass.css"), "utf8");
+
+  // Counts render inside dedicated tabular span without ASCII parentheses (matching iOS/Android).
+  assert.match(navSrc, /data-conv-filter="all"><span>\$\{escapeHtml\(_tr\("全部"\)\)\}<\/span><span class="conv-filter-count">\$\{activeItems\.length\}<\/span><\/button>/);
+  assert.match(navSrc, /data-conv-filter="pending">\$\{pendingCount > 0 \? '<span class="conv-filter-dot is-pending"><\/span>' : ""\}<span>\$\{escapeHtml\(_tr\("待处理"\)\)\}<\/span>\$\{pendingCount > 0 \? `<span class="conv-filter-count">\$\{pendingCount\}<\/span>` : ""\}<\/button>/);
+  assert.doesNotMatch(navSrc, /data-conv-filter="all">[^<]*\(\$\{activeItems\.length\}\)/);
+
+  // Pill flex alignment, active weight, count opacity, and 5.5px indicator dot match iOS StatusQuickFilterBar.
+  assert.match(cssPill, /\.conv-filter-pill\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?gap:\s*4\.5px;[\s\S]*?padding:\s*5\.5px 10px;/);
+  assert.match(cssPill, /\.conv-filter-pill\.active\s*\{[\s\S]*?font-weight:\s*600;/);
+  assert.match(cssPill, /\.conv-filter-count\s*\{[\s\S]*?font-size:\s*11px;[\s\S]*?font-variant-numeric:\s*tabular-nums;[\s\S]*?opacity:\s*0\.58;/);
+  assert.match(cssDot, /\.conv-filter-dot\s*\{[\s\S]*?width:\s*5\.5px;[\s\S]*?height:\s*5\.5px;/);
+
+  // German filter labels stay unified across Web PWA and Android (matching iOS Alle/Läuft/Offen/Fehler/Fertig).
+  const webDe = JSON.parse(fs.readFileSync(path.join(__dirname, "i18n/de.json"), "utf8")).dict;
+  const androidDe = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "android/app/src/main/assets/i18n/de.json"), "utf8"));
+  const expectedDe = { "全部": "Alle", "运行中": "Läuft", "待处理": "Offen", "异常": "Fehler", "已完成": "Fertig" };
+  for (const [k, want] of Object.entries(expectedDe)) {
+    assert.equal(webDe[k], want, `web/i18n/de.json[${k}] should be ${want}`);
+    assert.equal(androidDe[k], want, `android de.json[${k}] should be ${want}`);
+  }
+});
