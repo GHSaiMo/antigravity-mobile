@@ -1255,7 +1255,7 @@ class ApiClient(
     // endregion
 
     // region Delegates -> ApiClientMessaging.kt
-    suspend fun fetchMessages(cascadeId: String, limit: Int = 15, offset: Int? = null, fromOffset: Int? = null, afterOffset: Int? = null, knownEpoch: String? = null) : Result<StreamUpdatePayload> = fetchMessagesImpl(cascadeId, limit, offset, fromOffset, afterOffset, knownEpoch)
+    suspend fun fetchMessages(cascadeId: String, limit: Int = 15, offset: Int? = null, fromOffset: Int? = null, afterOffset: Int? = null, knownEpoch: String? = null, lastMessageId: String? = null) : Result<StreamUpdatePayload> = fetchMessagesImpl(cascadeId, limit, offset, fromOffset, afterOffset, knownEpoch, lastMessageId)
     suspend fun sendMessage(cascadeId: String, text: String, model: String? = null, images: List<Pair<ByteArray, String>> = emptyList(), deliveryStrategy: Int? = null, clientMessageId: String? = null, supersedesClientMessageId: String? = null, supersedesMessageId: String? = null, attachmentIds: List<String> = emptyList(), mediaAttachmentIds: List<String> = emptyList(), slashCommands: List<String> = emptyList(), contextItems: List<ContextMentionItem> = emptyList(), draftScopeKey: String? = null, useCloudDraft: Boolean = false, draftRev: Long? = null) : Result<Unit> = sendMessageImpl(cascadeId, text, model, images, deliveryStrategy, clientMessageId, supersedesClientMessageId, supersedesMessageId, attachmentIds, mediaAttachmentIds, slashCommands, contextItems, draftScopeKey, useCloudDraft, draftRev)
     suspend fun fetchQueueModeState() : Result<QueueModeState> = fetchQueueModeStateImpl()
     suspend fun setMessageDeliveryStrategy(strategy: String) : Result<QueueModeState> = setMessageDeliveryStrategyImpl(strategy)

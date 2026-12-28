@@ -219,4 +219,15 @@ class DiagnosticLogStoreTest {
             )
         )
     }
+
+    @Test
+    fun `shouldPersistCrashThrowable deduplicates identical throwable instance only`() {
+        DiagnosticLogStore.resetCrashDeduplicationForTest()
+        val sameErr = IllegalArgumentException("Key \"user-cid-opt_1798439618500\" was already used.")
+        val distinctErr = IllegalArgumentException("Key \"user-cid-opt_1798439618500\" was already used.")
+
+        assertTrue(DiagnosticLogStore.shouldPersistCrashThrowable(sameErr))
+        assertFalse(DiagnosticLogStore.shouldPersistCrashThrowable(sameErr))
+        assertTrue(DiagnosticLogStore.shouldPersistCrashThrowable(distinctErr))
+    }
 }

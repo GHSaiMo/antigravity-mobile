@@ -555,38 +555,18 @@ internal fun ConversationListViewModel.scheduleActiveTasksAutoPrefetch(items: Li
                         cascadeId = item.id,
                         limit = 15,
                         afterOffset = if (useIncremental) existingCached?.messages?.size else null,
-                        knownEpoch = if (useIncremental) existingCached?.historyEpoch else null
+                        knownEpoch = if (useIncremental) existingCached?.historyEpoch else null,
+                        lastMessageId = if (useIncremental) existingCached?.messages?.lastOrNull()?.id?.takeIf { it.isNotBlank() } else null
                     ).onSuccess { payload ->
                         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
                         val incoming = payload.messages.orEmpty()
                         val mergedMsgs = when {
-                            payload.incremental && !payload.truncated && existingCached != null && existingCached.messages.isNotEmpty() -> {
-                                val combined = existingCached.messages.toMutableList()
-                                val idxById = HashMap<String, Int>(combined.size)
-                                combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
-                                for (m in incoming) {
-                                    val existingIdx = idxById[m.id]
-                                    if (existingIdx != null) combined[existingIdx] = m else {
-                                        idxById[m.id] = combined.size
-                                        combined.add(m)
-                                    }
-                                }
-                                combined
+                            payload.truncated -> deduplicateMessages(incoming)
+                            existingCached != null && existingCached.messages.isNotEmpty() &&
+                                (payload.incremental || (existingCached.messages.size > incoming.size && incoming.isNotEmpty())) -> {
+                                mergeServerMessageWindows(existingCached.messages, incoming)
                             }
-                            existingCached != null && !payload.truncated && existingCached.messages.size > incoming.size && incoming.isNotEmpty() -> {
-                                val combined = existingCached.messages.toMutableList()
-                                val idxById = HashMap<String, Int>(combined.size)
-                                combined.forEachIndexed { idx, m -> idxById[m.id] = idx }
-                                for (m in incoming) {
-                                    val existingIdx = idxById[m.id]
-                                    if (existingIdx != null) combined[existingIdx] = m else {
-                                        idxById[m.id] = combined.size
-                                        combined.add(m)
-                                    }
-                                }
-                                combined
-                            }
-                            else -> incoming
+                            else -> deduplicateMessages(incoming)
                         }
                         if (mergedMsgs.isEmpty()) return@onSuccess
                         val keepPrefixMeta = existingCached != null && !payload.truncated && mergedMsgs.size > incoming.size

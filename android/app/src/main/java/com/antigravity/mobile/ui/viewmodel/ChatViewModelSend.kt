@@ -730,8 +730,8 @@ internal fun ChatViewModel.sendMessage(
         ChatScrollBookmarkStore.clear(cascadeId)
     }
 
-    // Optimistically add user bubble
-    val optId = "opt_${System.currentTimeMillis()}"
+    // Optimistically add user bubble (append random suffix to avoid same-millisecond collisions)
+    val optId = "opt_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
     pendingOptimisticMessageId = optId
     val optSlashMentions = if (cleanSlashes.isNotEmpty()) {
         cleanSlashes.map { cmdName ->

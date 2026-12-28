@@ -239,3 +239,45 @@ func TestManagedQueueDispatch_OmitsPrivateModelHeader(t *testing.T) {
 		t.Fatalf("expected native clientMessageId preserved, got %v", seenBody["clientMessageId"])
 	}
 }
+
+func TestBuildTrajectoryMessages_DeduplicatesDuplicateClientMessageIDs(t *testing.T) {
+	rawStepsJSON := `[
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"first prompt"}],"clientMessageId":"opt_1798439618500"}},
+		{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"first reply"}},
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"duplicate cid prompt"}],"clientMessageId":"opt_1798439618500"}},
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"distinct prompt"}],"clientMessageId":"opt_1798439999999"}}
+	]`
+	var steps []TrajectoryStep
+	if err := json.Unmarshal([]byte(rawStepsJSON), &steps); err != nil {
+		t.Fatalf("unmarshal steps: %v", err)
+	}
+
+	msgs, _ := buildTrajectoryMessages(steps)
+	if len(msgs) != 4 {
+		t.Fatalf("expected 4 messages, got %d: %+v", len(msgs), msgs)
+	}
+	if msgs[0].ClientMessageID != "opt_1798439618500" {
+		t.Fatalf("first user step must keep ClientMessageID, got %q", msgs[0].ClientMessageID)
+	}
+	if msgs[2].ClientMessageID != "" {
+		t.Fatalf("duplicate user step must clear ClientMessageID so mobile LazyColumn keys cannot collide, got %q", msgs[2].ClientMessageID)
+	}
+	if msgs[2].ID != "step-2" {
+		t.Fatalf("duplicate user step must retain unique step ID, got %q", msgs[2].ID)
+	}
+	if msgs[3].ClientMessageID != "opt_1798439999999" {
+		t.Fatalf("distinct user step must keep ClientMessageID, got %q", msgs[3].ClientMessageID)
+	}
+
+	// Incremental re-parse from checkpoints must also keep the exact same deduplication invariant.
+	hashes := computeStepHashesIncremental(steps[:3], nil, 0)
+	_, _, cache := buildTrajectoryMessagesIncremental("cid-dup-check", steps[:3], hashes, nil)
+	hashesFull := computeStepHashesIncremental(steps, hashes, 3)
+	incMsgs, _, _ := buildTrajectoryMessagesIncremental("cid-dup-check", steps, hashesFull, cache)
+	if len(incMsgs) != 4 {
+		t.Fatalf("expected 4 incremental messages, got %d", len(incMsgs))
+	}
+	if incMsgs[0].ClientMessageID != "opt_1798439618500" || incMsgs[2].ClientMessageID != "" || incMsgs[3].ClientMessageID != "opt_1798439999999" {
+		t.Fatalf("unexpected incremental ClientMessageIDs: [0]=%q [2]=%q [3]=%q", incMsgs[0].ClientMessageID, incMsgs[2].ClientMessageID, incMsgs[3].ClientMessageID)
+	}
+}

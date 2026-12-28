@@ -137,6 +137,8 @@ object DiagnosticLogStore {
     @Volatile
     private var watchdogLastHangReportElapsedMs = 0L
 
+    private var lastPersistedCrashRef: java.lang.ref.WeakReference<Throwable>? = null
+
     private var watchdogFuture: ScheduledFuture<*>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeOnlyFormatter: java.time.format.DateTimeFormatter =
@@ -260,6 +262,26 @@ object DiagnosticLogStore {
         return s
     }
 
+    /**
+     * Guards against the same fatal [Throwable] instance being delivered twice to the default
+     * `UncaughtExceptionHandler` (e.g., coroutine uncaught dispatch + main Looper on OEM ROMs).
+     */
+    internal fun shouldPersistCrashThrowable(throwable: Throwable): Boolean {
+        synchronized(lock) {
+            if (lastPersistedCrashRef?.get() === throwable) {
+                return false
+            }
+            lastPersistedCrashRef = java.lang.ref.WeakReference(throwable)
+            return true
+        }
+    }
+
+    internal fun resetCrashDeduplicationForTest() {
+        synchronized(lock) {
+            lastPersistedCrashRef = null
+        }
+    }
+
     fun installCrashHandler(context: Context) {
         if (crashHandlerInstalled) return
         val appCtx = context.applicationContext
@@ -272,7 +294,9 @@ object DiagnosticLogStore {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                persistCrashSync(appCtx, thread, throwable)
+                if (shouldPersistCrashThrowable(throwable)) {
+                    persistCrashSync(appCtx, thread, throwable)
+                }
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to persist crash report", e)
             } finally {

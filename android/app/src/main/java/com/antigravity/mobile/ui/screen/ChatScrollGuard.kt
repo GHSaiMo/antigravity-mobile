@@ -146,21 +146,75 @@ internal fun shouldRestoreReturnToBottom(
 }
 
 /**
- * Maps every LazyColumn render key (raw `id`, `stableRenderKey` such as `user-cid-*`, and
- * `shared_*` branch-prefix keys) back to the message's canonical identifier.
+ * Builds a collision-free key list for Compose `LazyColumn` items.
+ *
+ * The first occurrence of a key preserves its exact canonical value (such as `"user-cid-<cid>"`
+ * for flicker-free optimistic -> confirmed transitions). Any duplicate key (e.g., poisoned local
+ * cache or upstream trajectory emitting two user steps with the same `clientMessageId`) is
+ * deterministically disambiguated so `SubcomposeLayout` can never throw `IllegalArgumentException`.
+ */
+internal fun buildUniqueLazyMessageKeys(
+    messages: List<GatewayMessageItem>,
+    keyPrefix: String = "",
+    keySelector: (GatewayMessageItem) -> String = { it.stableRenderKey }
+): List<String> {
+    if (messages.isEmpty()) return emptyList()
+    val keys = ArrayList<String>(messages.size)
+    val seen = HashSet<String>(messages.size * 2)
+    for (index in messages.indices) {
+        val msg = messages[index]
+        val raw = keySelector(msg).ifBlank {
+            msg.id.ifBlank { "${msg.timestamp}_${msg.role}_${msg.stepIndex ?: 0}_$index" }
+        }
+        val base = if (keyPrefix.isEmpty()) raw else "$keyPrefix$raw"
+        val unique = if (seen.add(base)) {
+            base
+        } else {
+            val idTag = msg.id.trim().takeIf { it.isNotEmpty() && it != raw }
+            val withId = idTag?.let { "$base#$it" }
+            if (withId != null && seen.add(withId)) {
+                withId
+            } else {
+                var suffix = 2
+                var candidate = "$base#dup$suffix"
+                while (!seen.add(candidate)) {
+                    suffix++
+                    candidate = "$base#dup$suffix"
+                }
+                candidate
+            }
+        }
+        keys.add(unique)
+    }
+    return keys
+}
+
+/**
+ * Maps every LazyColumn render key (raw `id`, `stableRenderKey` such as `user-cid-*`,
+ * disambiguated duplicate keys, and `shared_*` branch-prefix keys) back to the message's
+ * canonical identifier.
  */
 internal fun buildMessageRenderKeyLookup(
     messages: List<GatewayMessageItem>
 ): Map<String, String> {
-    val lookup = HashMap<String, String>(messages.size * 3)
-    for (msg in messages) {
+    val lookup = HashMap<String, String>(messages.size * 4)
+    val uniqueBranchKeys = buildUniqueLazyMessageKeys(messages)
+    val uniqueSharedKeys = buildUniqueLazyMessageKeys(
+        messages,
+        keyPrefix = "shared_",
+        keySelector = { if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}" }
+    )
+    for (idx in messages.indices) {
+        val msg = messages[idx]
         val canonical = msg.id.ifBlank { msg.stableRenderKey }
         if (canonical.isBlank()) continue
         if (msg.id.isNotBlank()) lookup[msg.id] = canonical
         val renderKey = msg.stableRenderKey
-        if (renderKey.isNotBlank()) lookup[renderKey] = canonical
-        val sharedKey = "shared_${if (msg.id.isNotBlank()) msg.id else "${msg.timestamp}_${msg.role}_${msg.stepIndex ?: 0}"}"
-        lookup[sharedKey] = canonical
+        if (renderKey.isNotBlank()) lookup.putIfAbsent(renderKey, canonical)
+        val uniqueBranchKey = uniqueBranchKeys[idx]
+        if (uniqueBranchKey.isNotBlank()) lookup[uniqueBranchKey] = canonical
+        val uniqueSharedKey = uniqueSharedKeys[idx]
+        if (uniqueSharedKey.isNotBlank()) lookup[uniqueSharedKey] = canonical
     }
     return lookup
 }
@@ -198,7 +252,13 @@ internal data class ChatRenderedLayout(
     val renderedMessages: List<GatewayMessageItem>,
     val showOlderButton: Boolean,
     val showThinkingBubble: Boolean,
-    val totalLazyItemCount: Int
+    val totalLazyItemCount: Int,
+    val sharedPrefixRenderKeys: List<String> = buildUniqueLazyMessageKeys(
+        sharedPrefixMessages,
+        keyPrefix = "shared_",
+        keySelector = { if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}" }
+    ),
+    val displayBranchRenderKeys: List<String> = buildUniqueLazyMessageKeys(displayBranchMessages)
 ) {
     fun resolveItemIndex(
         targetMessageId: String?,
@@ -212,15 +272,21 @@ internal data class ChatRenderedLayout(
         if (branchOrigin != null) prefixCount += 1 // branch_origin_banner
         if (showOlderButton) prefixCount += 1 // load_older_messages
         if (collapsesSharedPrefix && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
-            val sharedIdx = sharedPrefixMessages.indexOfFirst {
-                it.id == effectiveTarget || it.stableRenderKey == effectiveTarget
-            }
+            val sharedIdx = sharedPrefixMessages.indices.firstOrNull { idx ->
+                val msg = sharedPrefixMessages[idx]
+                sharedPrefixRenderKeys.getOrNull(idx) == effectiveTarget ||
+                    msg.id == effectiveTarget ||
+                    msg.stableRenderKey == effectiveTarget
+            } ?: -1
             if (sharedIdx >= 0) return prefixCount + sharedIdx
             prefixCount += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
         }
-        val branchIdx = displayBranchMessages.indexOfFirst {
-            it.id == effectiveTarget || it.stableRenderKey == effectiveTarget
-        }
+        val branchIdx = displayBranchMessages.indices.firstOrNull { idx ->
+            val msg = displayBranchMessages[idx]
+            displayBranchRenderKeys.getOrNull(idx) == effectiveTarget ||
+                msg.id == effectiveTarget ||
+                msg.stableRenderKey == effectiveTarget
+        } ?: -1
         return if (branchIdx >= 0) prefixCount + branchIdx else -1
     }
 }

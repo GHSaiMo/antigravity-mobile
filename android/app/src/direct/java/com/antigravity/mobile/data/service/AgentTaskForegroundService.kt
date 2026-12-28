@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -48,23 +49,59 @@ class AgentTaskForegroundService : Service() {
     private var isStopping: Boolean = false
 
     @Volatile
+    private var isTimedOut: Boolean = false
+
+    @Volatile
+    private var foregroundStartedElapsedMs: Long = 0L
+
+    @Volatile
     private var lastStartId: Int = -1
 
     override fun onCreate() {
         super.onCreate()
         isStopping = false
+        isTimedOut = false
+        foregroundStartedElapsedMs = 0L
         instance = this
         NotificationChannelManager.createNotificationChannels(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        isStopping = false
         lastStartId = startId
         val action = intent?.action ?: ACTION_START_OR_UPDATE
         if (action == ACTION_STOP) {
             stopForegroundAndSelf(removeNotification = false, expectedStartId = startId)
             return START_NOT_STICKY
         }
+
+        // If the OS already invoked onTimeout() on this service instance, stop immediately
+        // without re-calling startForeground(..., DATA_SYNC), which would violate Android 15+'s
+        // post-timeout shutdown requirement and throw ForegroundServiceDidNotStopInTimeException.
+        if (isTimedOut || isProcessTimedOut()) {
+            Log.w(TAG, "Ignoring start command after dataSync timeout; stopping unconditionally")
+            stopForegroundAndSelf(removeNotification = false, expectedStartId = null)
+            LiveActivityNotificationManager.sharedInstanceOrNull()?.onForegroundServiceYielded()
+            return START_NOT_STICKY
+        }
+
+        // If our proactive 24h budget/cooldown cap tripped while the startForegroundService()
+        // intent was in flight, satisfy Android's startForeground() contract transiently if needed
+        // and detach/stop immediately, handing monitoring off to the in-process fallback watcher.
+        if (!DataSyncForegroundBudget.canStartForeground(applicationContext)) {
+            Log.w(TAG, "dataSync FGS budget/cooldown active on start; yielding to fallback watcher")
+            val transientNotification = buildTransientNotification()
+            val promoted = promoteToForegroundInternal(
+                cascadeId = null,
+                notifId = TRANSIENT_NOTIF_ID,
+                notification = transientNotification,
+                allowWhenBudgetBlocked = true
+            )
+            stopForegroundAndSelf(removeNotification = promoted, expectedStartId = null)
+            LiveActivityNotificationManager.sharedInstanceOrNull()?.onForegroundServiceYielded()
+            return START_NOT_STICKY
+        }
+
+        isStopping = false
 
         val manager = LiveActivityNotificationManager.getOrCreate(applicationContext)
         val requestedCascadeId = intent?.getStringExtra(EXTRA_CASCADE_ID)
@@ -78,7 +115,8 @@ class AgentTaskForegroundService : Service() {
             val promoted = promoteToForegroundInternal(
                 cascadeId = null,
                 notifId = TRANSIENT_NOTIF_ID,
-                notification = transientNotification
+                notification = transientNotification,
+                allowWhenBudgetBlocked = true
             )
             stopForegroundAndSelf(removeNotification = promoted, expectedStartId = startId)
             return START_NOT_STICKY
@@ -91,6 +129,7 @@ class AgentTaskForegroundService : Service() {
         )
         if (!promoted) {
             stopSelfResult(startId)
+            LiveActivityNotificationManager.sharedInstanceOrNull()?.onForegroundServiceYielded()
             return START_NOT_STICKY
         }
 
@@ -101,8 +140,15 @@ class AgentTaskForegroundService : Service() {
     private fun promoteToForegroundInternal(
         cascadeId: String?,
         notifId: Int,
-        notification: Notification
+        notification: Notification,
+        allowWhenBudgetBlocked: Boolean = false
     ): Boolean {
+        synchronized(watcherLock) {
+            if (isTimedOut || isProcessTimedOut()) return false
+            if (!allowWhenBudgetBlocked && (isStopping || !DataSyncForegroundBudget.canStartForeground(applicationContext))) {
+                return false
+            }
+        }
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
@@ -115,6 +161,9 @@ class AgentTaskForegroundService : Service() {
                 startForeground(notifId, notification)
             }
             synchronized(watcherLock) {
+                if (!isInForeground) {
+                    foregroundStartedElapsedMs = SystemClock.elapsedRealtime()
+                }
                 isInForeground = true
                 foregroundNotifId = notifId
                 foregroundCascadeId = cascadeId
@@ -126,12 +175,38 @@ class AgentTaskForegroundService : Service() {
         }
     }
 
+    private fun flushActiveForegroundDurationLocked(cooldownMs: Long = 0L, isSystemTimeout: Boolean = false) {
+        val started = foregroundStartedElapsedMs
+        foregroundStartedElapsedMs = 0L
+        val elapsedMs = if (started > 0L) {
+            (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        if (isSystemTimeout) {
+            DataSyncForegroundBudget.recordSystemTimeout(
+                context = applicationContext,
+                activeSessionDurationMs = elapsedMs
+            )
+        } else if (elapsedMs > 0L || cooldownMs > 0L) {
+            DataSyncForegroundBudget.recordForegroundSession(
+                context = applicationContext,
+                durationMs = elapsedMs,
+                cooldownMs = cooldownMs
+            )
+        }
+    }
+
     private fun ensureWatcherRunning(manager: LiveActivityNotificationManager) {
         synchronized(watcherLock) {
-            if (!isInForeground || watcherJob?.isActive == true) return
+            if (!isInForeground || isStopping || isTimedOut || watcherJob?.isActive == true) return
+            val sessionStartElapsedMs = if (foregroundStartedElapsedMs > 0L) {
+                foregroundStartedElapsedMs
+            } else {
+                SystemClock.elapsedRealtime().also { foregroundStartedElapsedMs = it }
+            }
             watcherJob = serviceScope.launch {
                 val selfJob = coroutineContext[Job]
-                val startedAtMs = System.currentTimeMillis()
                 // Brief initial delay so a freshly posted command can reach the gateway first.
                 delay(INITIAL_POLL_DELAY_MS)
                 while (isActive) {
@@ -144,13 +219,17 @@ class AgentTaskForegroundService : Service() {
                         )
                         break
                     }
-                    if (System.currentTimeMillis() - startedAtMs >= MAX_WATCHER_DURATION_MS) {
-                        Log.w(TAG, "Background task watcher reached max safety duration; detaching foreground service")
+                    val sessionElapsedMs = (SystemClock.elapsedRealtime() - sessionStartElapsedMs).coerceAtLeast(0L)
+                    if (!DataSyncForegroundBudget.canContinueForeground(applicationContext, sessionElapsedMs)) {
+                        Log.w(TAG, "Background task watcher reached dataSync budget/session safety cap (${sessionElapsedMs}ms); yielding to fallback watcher")
                         stopForegroundAndSelf(
                             removeNotification = false,
-                            expectedStartId = stopId,
-                            exitingWatcher = selfJob
+                            expectedStartId = null,
+                            exitingWatcher = selfJob,
+                            awaitIfOffMain = true,
+                            cooldownMs = DataSyncForegroundBudget.SINGLE_SESSION_COOLDOWN_MS
                         )
+                        manager.onForegroundServiceYielded()
                         break
                     }
                     try {
@@ -180,6 +259,7 @@ class AgentTaskForegroundService : Service() {
         notifId: Int,
         notification: Notification
     ): Boolean {
+        if (isStopping || isTimedOut || isProcessTimedOut()) return false
         val promoted = promoteToForegroundInternal(cascadeId, notifId, notification)
         if (promoted) {
             LiveActivityNotificationManager.sharedInstanceOrNull()?.let { ensureWatcherRunning(it) }
@@ -191,7 +271,9 @@ class AgentTaskForegroundService : Service() {
         removeNotification: Boolean,
         expectedStartId: Int? = null,
         exitingWatcher: Job? = null,
-        awaitIfOffMain: Boolean = false
+        awaitIfOffMain: Boolean = false,
+        cooldownMs: Long = 0L,
+        isSystemTimeout: Boolean = false
     ) {
         val latch = if (awaitIfOffMain && Looper.myLooper() != Looper.getMainLooper()) {
             java.util.concurrent.CountDownLatch(1)
@@ -205,12 +287,19 @@ class AgentTaskForegroundService : Service() {
                     val jobToCancel: Job?
                     synchronized(watcherLock) {
                         isStopping = true
+                        if (isSystemTimeout) {
+                            isTimedOut = true
+                        }
                         wasInForeground = isInForeground
                         isInForeground = false
                         jobToCancel = watcherJob
                         watcherJob = null
                         foregroundNotifId = 0
                         foregroundCascadeId = null
+                        flushActiveForegroundDurationLocked(
+                            cooldownMs = cooldownMs,
+                            isSystemTimeout = isSystemTimeout
+                        )
                     }
                     jobToCancel?.cancel()
                     if (wasInForeground) {
@@ -234,7 +323,7 @@ class AgentTaskForegroundService : Service() {
                     } catch (_: Exception) {}
                 } else {
                     val needsWatcher = synchronized(watcherLock) {
-                        if (!isInForeground) {
+                        if (!isInForeground || isStopping || isTimedOut) {
                             false
                         } else if (watcherJob == null || watcherJob === exitingWatcher || watcherJob?.isActive != true) {
                             // A newer onStartCommand arrived while the previous watcher was exiting;
@@ -276,25 +365,43 @@ class AgentTaskForegroundService : Service() {
             .build()
     }
 
+    override fun onTimeout(startId: Int) {
+        onTimeout(startId, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android 15+ (API 35+) enforces a 6h/24h cumulative runtime limit on dataSync foreground
-        // services and throws RemoteServiceException if the service fails to stop promptly.
-        // Always stop unconditionally (expectedStartId = null) even if lastStartId has advanced.
+        // services and throws RemoteServiceException if the service fails to stop promptly or is
+        // immediately re-promoted. Trip both process-wide and persisted circuit breakers BEFORE
+        // stopping so concurrent IO poll callbacks cannot race to restart the FGS.
         Log.w(
             TAG,
-            "Foreground service reached system time limit (startId=$startId, fgsType=$fgsType); detaching and stopping"
+            "Foreground service reached system time limit (startId=$startId, fgsType=$fgsType); arming cooldown, detaching, and stopping"
         )
-        stopForegroundAndSelf(removeNotification = false, expectedStartId = null)
+        synchronized(watcherLock) {
+            isTimedOut = true
+            isStopping = true
+        }
+        processTimeoutUntilElapsedMs =
+            SystemClock.elapsedRealtime() + DataSyncForegroundBudget.SYSTEM_TIMEOUT_COOLDOWN_MS
+        stopForegroundAndSelf(
+            removeNotification = false,
+            expectedStartId = null,
+            isSystemTimeout = true
+        )
+        LiveActivityNotificationManager.sharedInstanceOrNull()?.onForegroundServiceYielded()
     }
 
     override fun onDestroy() {
         val jobToCancel: Job?
         synchronized(watcherLock) {
+            isStopping = true
             isInForeground = false
             jobToCancel = watcherJob
             watcherJob = null
             foregroundNotifId = 0
             foregroundCascadeId = null
+            flushActiveForegroundDurationLocked()
         }
         jobToCancel?.cancel()
         serviceScope.cancel()
@@ -315,8 +422,6 @@ class AgentTaskForegroundService : Service() {
         private const val TRANSIENT_NOTIF_ID = 1099
         private const val INITIAL_POLL_DELAY_MS = 2_000L
         private const val POLL_INTERVAL_MS = 3_000L
-        // Guard well below Android 15's 6h/24h dataSync FGS cumulative limit.
-        private const val MAX_WATCHER_DURATION_MS = 2L * 60L * 60L * 1000L
 
         @Volatile
         private var instance: AgentTaskForegroundService? = null
@@ -327,16 +432,26 @@ class AgentTaskForegroundService : Service() {
         @Volatile
         private var foregroundCascadeId: String? = null
 
+        @Volatile
+        private var processTimeoutUntilElapsedMs: Long = 0L
+
+        private fun isProcessTimedOut(): Boolean {
+            val until = processTimeoutUntilElapsedMs
+            return until > 0L && SystemClock.elapsedRealtime() < until
+        }
+
         val isRunning: Boolean
-            get() = instance?.isInForeground == true
+            get() = instance?.let { it.isInForeground && !it.isStopping && !it.isTimedOut } == true
 
         fun isForegroundFor(notifId: Int): Boolean {
-            return instance?.isInForeground == true && foregroundNotifId == notifId
+            return isRunning && foregroundNotifId == notifId
         }
 
         /**
          * Ensures the foreground service is running and watching active tasks.
-         * Returns true if the service is active or successfully requested to start.
+         * Returns true if the service is active or successfully requested to start, or false when
+         * the dataSync 24h budget/cooldown circuit breaker is active (caller falls back cleanly to
+         * the in-process fallback watcher).
          */
         fun startOrEnsure(
             context: Context,
@@ -344,8 +459,19 @@ class AgentTaskForegroundService : Service() {
             notifId: Int,
             notification: Notification
         ): Boolean {
+            val appContext = context.applicationContext
+            if (isProcessTimedOut() || !DataSyncForegroundBudget.canStartForeground(appContext)) {
+                return false
+            }
+
             val runningService = instance
-            if (runningService != null && !runningService.isStopping) {
+            if (runningService != null) {
+                if (runningService.isStopping || runningService.isTimedOut) {
+                    // Never race to call startForegroundService() while an existing instance is
+                    // stopping or tearing down after onTimeout(); let the fallback watcher handle
+                    // polling until the instance finishes onDestroy().
+                    return false
+                }
                 if (!runningService.isInForeground) {
                     return runningService.rebindForegroundInternal(cascadeId, notifId, notification)
                 }
@@ -355,7 +481,6 @@ class AgentTaskForegroundService : Service() {
                 return true
             }
 
-            val appContext = context.applicationContext
             val intent = Intent(appContext, AgentTaskForegroundService::class.java).apply {
                 action = ACTION_START_OR_UPDATE
                 putExtra(EXTRA_CASCADE_ID, cascadeId)
@@ -377,7 +502,8 @@ class AgentTaskForegroundService : Service() {
             notifId: Int,
             notification: Notification
         ): Boolean {
-            val runningService = instance?.takeIf { !it.isStopping } ?: return false
+            val runningService = instance?.takeIf { !it.isStopping && !it.isTimedOut } ?: return false
+            if (isProcessTimedOut()) return false
             return runningService.rebindForegroundInternal(cascadeId, notifId, notification)
         }
 

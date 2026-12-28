@@ -62,7 +62,8 @@ internal suspend fun ApiClient.fetchMessagesImpl(
     offset: Int?,
     fromOffset: Int?,
     afterOffset: Int?,
-    knownEpoch: String?
+    knownEpoch: String?,
+    lastMessageId: String? = null
 ) : Result<StreamUpdatePayload> = withContext(Dispatchers.IO) {
     if (!CacheManager.isValidCascadeId(cascadeId)) {
         return@withContext Result.failure(IllegalArgumentException("无效的会话 ID".loc))
@@ -75,6 +76,9 @@ internal suspend fun ApiClient.fetchMessagesImpl(
     afterOffset?.let { urlBuilder.append("&afterOffset=$it") }
     knownEpoch?.takeIf { it.isNotBlank() }?.let {
         urlBuilder.append("&knownEpoch=${URLEncoder.encode(it, "UTF-8")}")
+    }
+    lastMessageId?.takeIf { it.isNotBlank() }?.let {
+        urlBuilder.append("&lastMessageId=${URLEncoder.encode(it, "UTF-8")}")
     }
 
     try {

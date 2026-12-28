@@ -804,4 +804,69 @@ class ChatScrollGuardTest {
             effectiveActivePrefetchCooldownMs(isHot = false, isCacheKnownStale = false)
         )
     }
+
+    @Test
+    fun duplicateClientMessageIdAndIdNeverProduceCollidingLazyColumnKeys() {
+        val dupMessages = listOf(
+            GatewayMessageItem(
+                id = "step-50",
+                type = "user",
+                role = "user",
+                text = "first turn",
+                stepIndex = 50,
+                clientMessageId = "opt_1798439618500"
+            ),
+            GatewayMessageItem(
+                id = "step-51",
+                type = "user",
+                role = "user",
+                text = "duplicate cid step",
+                stepIndex = 51,
+                clientMessageId = "opt_1798439618500"
+            ),
+            GatewayMessageItem(
+                id = "step-51",
+                type = "user",
+                role = "user",
+                text = "triple collision same id and cid",
+                stepIndex = 51,
+                clientMessageId = "opt_1798439618500"
+            ),
+            GatewayMessageItem(
+                id = "step-52",
+                type = "agent",
+                role = "assistant",
+                text = "reply",
+                stepIndex = 52
+            )
+        )
+
+        val layout = buildChatRenderedLayout(
+            messages = dupMessages,
+            branchOrigin = null,
+            showSharedBranchContext = false,
+            hasMore = false,
+            isRunning = false,
+            isAwaitingResponse = false
+        )
+
+        assertEquals(4, layout.displayBranchRenderKeys.size)
+        // Every LazyColumn key must be strictly unique so SubcomposeLayout never throws IllegalArgumentException.
+        assertEquals(4, layout.displayBranchRenderKeys.toSet().size)
+        // First occurrence keeps exact stableRenderKey so optimistic -> confirmed transitions stay flicker-free.
+        assertEquals("user-cid-opt_1798439618500", layout.displayBranchRenderKeys[0])
+        assertEquals("user-cid-opt_1798439618500#step-51", layout.displayBranchRenderKeys[1])
+        assertEquals("user-cid-opt_1798439618500#dup2", layout.displayBranchRenderKeys[2])
+        assertEquals("step-52", layout.displayBranchRenderKeys[3])
+
+        // Disambiguated render keys resolve back to their list positions and canonical IDs.
+        assertEquals(0, layout.resolveItemIndex("user-cid-opt_1798439618500", null, false))
+        assertEquals(1, layout.resolveItemIndex("user-cid-opt_1798439618500#step-51", null, false))
+        assertEquals(2, layout.resolveItemIndex("user-cid-opt_1798439618500#dup2", null, false))
+
+        val lookup = buildMessageRenderKeyLookup(dupMessages)
+        assertEquals("step-50", lookup["user-cid-opt_1798439618500"])
+        assertEquals("step-51", lookup["user-cid-opt_1798439618500#step-51"])
+        assertEquals("step-51", lookup["user-cid-opt_1798439618500#dup2"])
+    }
 }

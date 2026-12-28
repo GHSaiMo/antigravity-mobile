@@ -101,8 +101,156 @@ internal fun ChatViewModel.isStatusRunning(status: String?): Boolean {
     return com.antigravity.mobile.data.service.LiveActivityStatusHelper.isStatusRunning(status)
 }
 
+internal fun deduplicateMessages(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
+    if (list.size < 2) return list
+    val confirmedUserClientIds = HashSet<String>()
+    for (msg in list) {
+        if (msg.isUser && !isOptimisticMessageId(msg.id)) {
+            msg.clientMessageId?.trim()?.takeIf { it.isNotEmpty() }?.let { confirmedUserClientIds.add(it) }
+        }
+    }
+
+    val deduped = ArrayList<GatewayMessageItem>(list.size)
+    val indexById = HashMap<String, Int>(list.size * 2)
+    val userIndexByClientId = HashMap<String, Int>()
+    for (msg in list) {
+        val cid = if (msg.isUser) msg.clientMessageId?.trim().orEmpty() else ""
+        if (msg.isUser && isOptimisticMessageId(msg.id) && cid.isNotEmpty() && cid in confirmedUserClientIds) {
+            continue
+        }
+        val id = msg.id.trim()
+        if (id.isNotEmpty()) {
+            val prevIdx = indexById[id]
+            if (prevIdx != null) {
+                deduped[prevIdx] = msg
+                if (cid.isNotEmpty()) {
+                    userIndexByClientId[cid] = prevIdx
+                }
+                continue
+            }
+        }
+        if (cid.isNotEmpty()) {
+            val prevCidIdx = userIndexByClientId[cid]
+            if (prevCidIdx != null) {
+                val prevMsg = deduped[prevCidIdx]
+                val sameContent = prevMsg.effectiveText.trim() == msg.effectiveText.trim()
+                if (sameContent || isOptimisticMessageId(prevMsg.id)) {
+                    // Self-heal shifted step-X -> step-Y duplicates persisted in local cache by
+                    // keeping the latest authoritative entry and retiring the stale earlier slot.
+                    if (prevMsg.id.isNotBlank()) {
+                        indexById.remove(prevMsg.id.trim())
+                    }
+                    deduped[prevCidIdx] = msg
+                    if (id.isNotEmpty()) {
+                        indexById[id] = prevCidIdx
+                    }
+                    continue
+                }
+            }
+        }
+        val newIdx = deduped.size
+        deduped.add(msg)
+        if (id.isNotEmpty()) {
+            indexById[id] = newIdx
+        }
+        if (cid.isNotEmpty()) {
+            userIndexByClientId[cid] = newIdx
+        }
+    }
+    return deduped
+}
+
+/**
+ * Pure, testable window merge for confirmed server messages (`base` + `incoming`).
+ *
+ * Key invariants (aligned with iOS `ChatMessageMergePolicy`):
+ * 1. Prefer immutable stepped anchors (`step-*` etc.) and `clientMessageId` user-turn anchors
+ *    before positional `tools-<idx>` IDs so shifted step/tool indices never duplicate user bubbles.
+ * 2. When `base` and `incoming` have zero overlap and `incoming` is not strictly earlier than
+ *    `base`, return `incoming` instead of concatenating a permanent disjoint gap.
+ */
+internal fun mergeServerMessageWindows(
+    base: List<GatewayMessageItem>,
+    incoming: List<GatewayMessageItem>
+): List<GatewayMessageItem> {
+    if (incoming.isEmpty()) return deduplicateMessages(base)
+    if (base.isEmpty()) return deduplicateMessages(incoming)
+
+    var firstBaseMatchIdx: Int? = null
+    var incomingMatchIdxForFirstBaseMatch: Int? = null
+
+    val incomingSteppedIndexById = HashMap<String, Int>(incoming.size * 2)
+    val incomingUserIndexByClientId = HashMap<String, Int>()
+    val incomingAnyIndexById = HashMap<String, Int>(incoming.size * 2)
+    for (i in incoming.indices) {
+        val m = incoming[i]
+        if (m.id.isNotBlank()) {
+            incomingAnyIndexById.putIfAbsent(m.id, i)
+            if (!m.id.startsWith("tools-") && extractMonotonicStepIndex(m) != null) {
+                incomingSteppedIndexById.putIfAbsent(m.id, i)
+            }
+        }
+        if (m.isUser) {
+            val cid = m.clientMessageId?.trim().orEmpty()
+            if (cid.isNotEmpty()) {
+                incomingUserIndexByClientId.putIfAbsent(cid, i)
+            }
+        }
+    }
+
+    // Pass 1: immutable stepped ID or user clientMessageId anchors
+    for (baseIdx in base.indices) {
+        val b = base[baseIdx]
+        var bestIncIdx: Int? = if (!b.id.startsWith("tools-") && extractMonotonicStepIndex(b) != null) {
+            incomingSteppedIndexById[b.id]
+        } else {
+            null
+        }
+        if (b.isUser) {
+            val cid = b.clientMessageId?.trim().orEmpty()
+            if (cid.isNotEmpty()) {
+                incomingUserIndexByClientId[cid]?.let { cidIdx ->
+                    bestIncIdx = if (bestIncIdx == null) cidIdx else minOf(bestIncIdx, cidIdx)
+                }
+            }
+        }
+        if (bestIncIdx != null) {
+            firstBaseMatchIdx = baseIdx
+            incomingMatchIdxForFirstBaseMatch = bestIncIdx
+            break
+        }
+    }
+
+    // Pass 2: fallback to any matching ID (e.g. unstepped/positional messages when no stepped overlap exists)
+    if (firstBaseMatchIdx == null) {
+        for (baseIdx in base.indices) {
+            val incIdx = incomingAnyIndexById[base[baseIdx].id]
+            if (incIdx != null) {
+                firstBaseMatchIdx = baseIdx
+                incomingMatchIdxForFirstBaseMatch = incIdx
+                break
+            }
+        }
+    }
+
+    val combined = if (firstBaseMatchIdx != null && incomingMatchIdxForFirstBaseMatch != null) {
+        val prefix = base.subList(0, firstBaseMatchIdx)
+        prefix + incoming
+    } else {
+        val baseFirstStep = base.mapNotNull(::extractMonotonicStepIndex).firstOrNull()
+        val incomingLastStep = incoming.mapNotNull(::extractMonotonicStepIndex).lastOrNull()
+        if (baseFirstStep != null && incomingLastStep != null && incomingLastStep < baseFirstStep) {
+            incoming + base
+        } else {
+            // Disjoint newer tail snapshot: replace stale cached window cleanly so hasMore/nextOffset realign.
+            incoming
+        }
+    }
+    return deduplicateMessages(combined)
+}
+
 internal fun ChatViewModel.sanitizeMessageOrder(list: List<GatewayMessageItem>): List<GatewayMessageItem> {
-    val guarded = filterActiveRevertFloor(list)
+    val guarded = deduplicateMessages(filterActiveRevertFloor(list))
     if (guarded.size < 2) return guarded
     return collapseAttemptErrors(sanitizeChronologicalMessageOrder(guarded))
 }
@@ -242,11 +390,17 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
             optimisticMessage = pendingRec.message
         }
     }
+    var base = currentMessages.filter { msg ->
+        if (currentOptId != null && msg.id == currentOptId) return@filter false
+        if (isOptimisticMessageId(msg.id)) return@filter false
+        true
+    }
+
     if (currentOptId != null) {
+        val optClientId = optimisticMessage?.clientMessageId?.trim().orEmpty()
         val confirmedMsg = filteredIncoming.lastOrNull { msg ->
             if (!msg.isUser) return@lastOrNull false
-            val optClientId = optimisticMessage?.clientMessageId
-            if (!optClientId.isNullOrEmpty() && msg.clientMessageId == optClientId) {
+            if (optClientId.isNotEmpty() && msg.clientMessageId?.trim() == optClientId) {
                 return@lastOrNull true
             }
             if (msg.id != currentOptId && !knownServerMessageIds.contains(msg.id)) {
@@ -257,6 +411,12 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
                 return@lastOrNull true
             }
             false
+        } ?: if (optClientId.isNotEmpty()) {
+            base.lastOrNull { msg ->
+                msg.isUser && msg.clientMessageId?.trim() == optClientId
+            }
+        } else {
+            null
         }
         if (confirmedMsg != null) {
             val rec = PendingOptimisticSendStore.activeRecord(cid)
@@ -274,49 +434,7 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
         }
     }
 
-    var base = currentMessages.filter { msg ->
-        if (currentOptId != null && msg.id == currentOptId) return@filter false
-        if (isOptimisticMessageId(msg.id)) return@filter false
-        true
-    }
-
-    if (base.isEmpty()) {
-        base = filteredIncoming
-    } else {
-        var firstBaseMatchIdx: Int? = null
-        var incomingMatchIdxForFirstBaseMatch: Int? = null
-
-        val incomingFirstIndexById = HashMap<String, Int>(filteredIncoming.size * 2)
-        for (i in filteredIncoming.indices) {
-            incomingFirstIndexById.putIfAbsent(filteredIncoming[i].id, i)
-        }
-        for (baseIdx in base.indices) {
-            val incIdx = incomingFirstIndexById[base[baseIdx].id]
-            if (incIdx != null) {
-                firstBaseMatchIdx = baseIdx
-                incomingMatchIdxForFirstBaseMatch = incIdx
-                break
-            }
-        }
-
-        if (firstBaseMatchIdx != null && incomingMatchIdxForFirstBaseMatch != null) {
-            val bIdx = firstBaseMatchIdx
-            val iIdx = incomingMatchIdxForFirstBaseMatch
-            val prefix = base.subList(0, bIdx)
-            val incomingPrefix = filteredIncoming.subList(0, iIdx)
-            val incomingTail = filteredIncoming.subList(iIdx, filteredIncoming.size)
-            base = prefix + incomingPrefix + incomingTail
-        } else {
-            val baseStep = base.mapNotNull { it.stepIndex ?: extractStepIndex(it.id) }.firstOrNull()
-            val incomingStep = filteredIncoming.mapNotNull { it.stepIndex ?: extractStepIndex(it.id) }.firstOrNull()
-
-            if (baseStep != null && incomingStep != null && incomingStep < baseStep) {
-                base = filteredIncoming + base
-            } else {
-                base = base + filteredIncoming
-            }
-        }
-    }
+    base = mergeServerMessageWindows(base, filteredIncoming)
 
     if (optimisticMessage != null) {
         base = base + optimisticMessage

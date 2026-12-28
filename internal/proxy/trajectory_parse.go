@@ -1383,6 +1383,29 @@ func buildTrajectoryMessagesIncremental(
 		}
 	}
 
+	// Guard against upstream trajectories emitting duplicate client_message_id on multiple
+	// user steps (e.g. upstream retries/checkpoints/forks), which would otherwise collide on
+	// mobile clients' "user-cid-<cid>" Compose LazyColumn / SwiftUI list keys. Keep the first
+	// occurrence intact so incremental checkpoints remain stable, and clear subsequent duplicates
+	// so they fall back cleanly to their unique "step-<idx>" ID.
+	if len(allMessages) > 1 {
+		var seenClientMsgIDs map[string]struct{}
+		for i := range allMessages {
+			cid := strings.TrimSpace(allMessages[i].ClientMessageID)
+			if cid == "" {
+				continue
+			}
+			if seenClientMsgIDs == nil {
+				seenClientMsgIDs = make(map[string]struct{}, 8)
+			}
+			if _, dup := seenClientMsgIDs[cid]; dup {
+				allMessages[i].ClientMessageID = ""
+			} else {
+				seenClientMsgIDs[cid] = struct{}{}
+			}
+		}
+	}
+
 	var nextCache *stepParseCache
 	if len(stepHashes) == len(steps) && len(keptCheckpoints) > 0 {
 		nextCache = &stepParseCache{

@@ -1494,6 +1494,12 @@ class LiveActivityNotificationManager(
         return cancelledOrphan
     }
 
+    internal fun onForegroundServiceYielded() {
+        if (activeCascadeIds.isNotEmpty()) {
+            ensureFallbackWatcherRunning()
+        }
+    }
+
     private fun ensureFallbackWatcherRunning() {
         if (fallbackWatcherJob?.isActive == true) return
         fallbackWatcherJob = scope.launch {

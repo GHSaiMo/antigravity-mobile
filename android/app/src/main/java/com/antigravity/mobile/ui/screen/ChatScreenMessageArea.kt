@@ -822,9 +822,12 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                     val prefixCount = (if (branchOrigin != null) 1 else 0) +
                                         (if (renderedLayout.showOlderButton) 1 else 0) +
                                         (if (collapsesPrefix && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) sharedPrefixMessages.size + 1 else 0)
-                                    val msgIdx = branchOnlyMessages.indexOfFirst {
-                                        it.stableRenderKey == anchorKey || it.id == anchorKey
-                                    }
+                                    val msgIdx = renderedLayout.displayBranchMessages.indices.firstOrNull { idx ->
+                                        val msg = renderedLayout.displayBranchMessages[idx]
+                                        renderedLayout.displayBranchRenderKeys.getOrNull(idx) == anchorKey ||
+                                            msg.stableRenderKey == anchorKey ||
+                                            msg.id == anchorKey
+                                    } ?: -1
                                     if (msgIdx >= 0) {
                                         programmaticScrollGuard.run(settleDelayMs = 40L) {
                                             listState.scrollToItem(prefixCount + msgIdx, pendingPrependAnchorOffset.coerceAtLeast(0))
@@ -1023,17 +1026,17 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                 }
 
                                 if (branchOrigin != null && branchOrigin.isSideQuestion && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
-                                    items(
+                                    itemsIndexed(
                                         sharedPrefixMessages,
-                                        key = { "shared_${if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"}" },
-                                        contentType = { msg ->
+                                        key = { idx, _ -> renderedLayout.sharedPrefixRenderKeys[idx] },
+                                        contentType = { _, msg ->
                                             when {
                                                 msg.isUser -> "msg_user"
                                                 msg.isAgent -> "msg_agent"
                                                 else -> "msg_${msg.type}"
                                             }
                                         }
-                                    ) { sharedMsg ->
+                                    ) { _, sharedMsg ->
                                         val sharedTS = sharedTSMap[sharedMsg.id]
                                         val sharedLeadingCIs = if (sharedMsg.id == leadingCIAnchorMessageId) leadingCIRuns else emptyList()
                                         val sharedAttachedCIs = ciRunsByMessageId[sharedMsg.id].orEmpty()
@@ -1130,11 +1133,12 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
 
                                 val subagentGroupByHeadId = renderedLayout.subagentGroupByHeadId
                                 val displayBranchMessages = renderedLayout.displayBranchMessages
+                                val displayBranchRenderKeys = renderedLayout.displayBranchRenderKeys
 
-                                items(
+                                itemsIndexed(
                                     displayBranchMessages,
-                                    key = { it.stableRenderKey },
-                                    contentType = { rawMsg ->
+                                    key = { idx, _ -> displayBranchRenderKeys[idx] },
+                                    contentType = { _, rawMsg ->
                                         when {
                                             subagentGroupByHeadId.containsKey(rawMsg.id) -> "subagent_group"
                                             rawMsg.isUser -> "msg_user"
@@ -1142,7 +1146,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             else -> "msg_${rawMsg.type}"
                                         }
                                     }
-                                ) { rawMsg ->
+                                ) { _, rawMsg ->
                                     val groupedSubagents = subagentGroupByHeadId[rawMsg.id]
                                     val leadingCIsForRow = if (rawMsg.id == leadingCIAnchorMessageId) leadingCIRuns else emptyList()
                                     val attachedCIsForRow = ciRunsByMessageId[rawMsg.id].orEmpty()
@@ -1210,7 +1214,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 }
                                             }
                                         }
-                                        return@items
+                                        return@itemsIndexed
                                     }
                                     val isLastAgentStreaming = uiState.isRunning && rawMsg.isAgent && rawMsg.id == uiState.messages.lastOrNull()?.id
                                     val msg = com.antigravity.mobile.ui.util.rememberPacedMessage(

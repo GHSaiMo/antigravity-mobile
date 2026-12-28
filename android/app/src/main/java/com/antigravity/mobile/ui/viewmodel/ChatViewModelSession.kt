@@ -1005,11 +1005,17 @@ internal fun ChatViewModel.initSession(
         } else {
             null
         }
+        val deltaLastMessageId: String? = if (deltaAfterOffset != null) {
+            existingMsgs.lastOrNull()?.id?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         apiClient.fetchMessages(
             cascadeId = cascadeId,
             limit = 15,
             afterOffset = deltaAfterOffset,
-            knownEpoch = knownEpoch
+            knownEpoch = knownEpoch,
+            lastMessageId = deltaLastMessageId
         )
             .onSuccess { payload ->
                 if (fetchJob === selfJob &&
