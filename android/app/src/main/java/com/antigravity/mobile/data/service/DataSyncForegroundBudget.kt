@@ -2,6 +2,8 @@ package com.antigravity.mobile.data.service
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Tracks cumulative `FOREGROUND_SERVICE_TYPE_DATA_SYNC` runtime over a rolling 24-hour window
@@ -10,9 +12,15 @@ import android.content.SharedPreferences
  * Android 15+ (API 35+) enforces a hard 6-hour cumulative `dataSync` FGS limit per rolling 24h
  * window across all starts and process restarts, throwing `ForegroundServiceDidNotStopInTimeException`
  * if a service fails to stop or is immediately restarted once quota is exhausted.
+ *
+ * All [SharedPreferences] opens, reads, and writes are strictly offloaded to a single-threaded
+ * daemon IO executor backed by an in-memory mirror so main-thread lifecycle hooks
+ * (`ChatViewModelSession`, `LiveActivityNotificationManager`, `AgentTaskForegroundService`)
+ * never trigger StrictMode `DiskReadViolation` / `DiskWriteViolation` or `QueuedWork` stalls.
  */
 internal object DataSyncForegroundBudget {
     internal const val PREFS_NAME = "mgy_fgs_data_sync_budget"
+    internal const val IO_THREAD_NAME = "mgy-fgs-budget-io"
     private const val KEY_SEGMENTS = "usage_segments_v1"
     private const val KEY_COOLDOWN_UNTIL_MS = "cooldown_until_wall_ms_v1"
 
@@ -31,7 +39,113 @@ internal object DataSyncForegroundBudget {
 
     internal data class UsageSegment(val startWallMs: Long, val endWallMs: Long)
 
+    private val diskExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, IO_THREAD_NAME).apply { isDaemon = true }
+    }
     private val lock = Any()
+    private val preloadStarted = AtomicBoolean(false)
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var appPrefs: SharedPreferences? = null
+
+    @Volatile
+    private var persistenceLoaded: Boolean = false
+
+    private val memSegments = ArrayList<UsageSegment>()
+    private var memCooldownUntilMs: Long = 0L
+    private var lastMutationNowWallMs: Long = 0L
+
+    /**
+     * Captures the ApplicationContext and starts a non-blocking background preload of persisted
+     * 24h usage segments and cooldown state so main-thread callers never perform disk I/O.
+     */
+    fun init(context: Context) {
+        ensurePreloadStarted(context)
+    }
+
+    private fun resolveContext(context: Context?): Context? {
+        val candidate = context?.applicationContext ?: context
+        if (candidate != null && appContext == null) {
+            appContext = candidate
+        }
+        return appContext ?: candidate
+    }
+
+    private fun ensurePreloadStarted(context: Context?) {
+        val ctx = resolveContext(context) ?: return
+        if (persistenceLoaded) return
+        if (preloadStarted.compareAndSet(false, true)) {
+            diskExecutor.execute {
+                loadFromDiskOnIoThread(ctx)
+            }
+        }
+    }
+
+    private fun openPrefsOnIoThread(ctx: Context): SharedPreferences {
+        return appPrefs ?: ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+            appPrefs = it
+        }
+    }
+
+    private fun loadFromDiskOnIoThread(ctx: Context) {
+        try {
+            val sp = openPrefsOnIoThread(ctx)
+            val diskSegments = parseSegments(sp.getString(KEY_SEGMENTS, null))
+            val diskCooldown = sp.getLong(KEY_COOLDOWN_UNTIL_MS, 0L)
+            synchronized(lock) {
+                if (diskSegments.isNotEmpty()) {
+                    val merged = ArrayList<UsageSegment>(diskSegments.size + memSegments.size)
+                    merged.addAll(diskSegments)
+                    merged.addAll(memSegments)
+                    merged.sortWith(compareBy<UsageSegment>({ it.startWallMs }, { it.endWallMs }))
+                    memSegments.clear()
+                    memSegments.addAll(
+                        if (merged.size > MAX_STORED_SEGMENTS) {
+                            merged.takeLast(MAX_STORED_SEGMENTS)
+                        } else {
+                            merged
+                        }
+                    )
+                }
+                if (diskCooldown > memCooldownUntilMs) {
+                    memCooldownUntilMs = diskCooldown
+                }
+                persistenceLoaded = true
+            }
+        } catch (_: Throwable) {
+            synchronized(lock) {
+                persistenceLoaded = true
+            }
+        }
+    }
+
+    private fun persistOnIoThread(ctx: Context) {
+        try {
+            val sp = openPrefsOnIoThread(ctx)
+            val serializedSegments: String
+            val cooldownToPersist: Long
+            synchronized(lock) {
+                val snapshotNow = lastMutationNowWallMs
+                if (snapshotNow > 0L) {
+                    val (pruned, _) = pruneAndComputeUsedMs(memSegments, snapshotNow)
+                    memSegments.clear()
+                    memSegments.addAll(pruned)
+                    memCooldownUntilMs = effectiveCooldownUntilMs(memCooldownUntilMs, snapshotNow)
+                }
+                serializedSegments = serializeSegments(memSegments)
+                cooldownToPersist = memCooldownUntilMs
+            }
+            sp.edit()
+                .putString(KEY_SEGMENTS, serializedSegments)
+                .putLong(KEY_COOLDOWN_UNTIL_MS, cooldownToPersist)
+                .commit()
+        } catch (_: Throwable) {
+            // Preserve in-memory budget tracking even if disk persistence fails.
+        }
+    }
 
     internal fun parseSegments(raw: String?): List<UsageSegment> {
         if (raw.isNullOrBlank()) return emptyList()
@@ -101,21 +215,20 @@ internal object DataSyncForegroundBudget {
         return totalUsedMs < MAX_CUMULATIVE_24H_BUDGET_MS
     }
 
-    private fun prefs(context: Context): SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
     fun canStartForeground(context: Context, nowWallMs: Long = System.currentTimeMillis()): Boolean {
+        ensurePreloadStarted(context)
+        val segmentsSnapshot: List<UsageSegment>
+        val cooldownSnapshot: Long
         synchronized(lock) {
-            val sp = prefs(context)
-            val segments = parseSegments(sp.getString(KEY_SEGMENTS, null))
-            val cooldownUntil = sp.getLong(KEY_COOLDOWN_UNTIL_MS, 0L)
-            return canStartOrContinue(
-                segments = segments,
-                activeSessionElapsedMs = 0L,
-                cooldownUntilWallMs = cooldownUntil,
-                nowWallMs = nowWallMs
-            )
+            segmentsSnapshot = ArrayList(memSegments)
+            cooldownSnapshot = memCooldownUntilMs
         }
+        return canStartOrContinue(
+            segments = segmentsSnapshot,
+            activeSessionElapsedMs = 0L,
+            cooldownUntilWallMs = cooldownSnapshot,
+            nowWallMs = nowWallMs
+        )
     }
 
     fun canContinueForeground(
@@ -123,17 +236,19 @@ internal object DataSyncForegroundBudget {
         activeSessionElapsedMs: Long,
         nowWallMs: Long = System.currentTimeMillis()
     ): Boolean {
+        ensurePreloadStarted(context)
+        val segmentsSnapshot: List<UsageSegment>
+        val cooldownSnapshot: Long
         synchronized(lock) {
-            val sp = prefs(context)
-            val segments = parseSegments(sp.getString(KEY_SEGMENTS, null))
-            val cooldownUntil = sp.getLong(KEY_COOLDOWN_UNTIL_MS, 0L)
-            return canStartOrContinue(
-                segments = segments,
-                activeSessionElapsedMs = activeSessionElapsedMs,
-                cooldownUntilWallMs = cooldownUntil,
-                nowWallMs = nowWallMs
-            )
+            segmentsSnapshot = ArrayList(memSegments)
+            cooldownSnapshot = memCooldownUntilMs
         }
+        return canStartOrContinue(
+            segments = segmentsSnapshot,
+            activeSessionElapsedMs = activeSessionElapsedMs,
+            cooldownUntilWallMs = cooldownSnapshot,
+            nowWallMs = nowWallMs
+        )
     }
 
     fun recordForegroundSession(
@@ -142,27 +257,32 @@ internal object DataSyncForegroundBudget {
         nowWallMs: Long = System.currentTimeMillis(),
         cooldownMs: Long = 0L
     ) {
+        val ctx = resolveContext(context)
+        ensurePreloadStarted(ctx)
         val clampedDuration = durationMs.coerceIn(0L, ROLLING_WINDOW_MS)
         synchronized(lock) {
-            val sp = prefs(context)
-            val existing = parseSegments(sp.getString(KEY_SEGMENTS, null))
-            val (pruned, _) = pruneAndComputeUsedMs(existing, nowWallMs)
+            lastMutationNowWallMs = nowWallMs
+            val (pruned, _) = pruneAndComputeUsedMs(memSegments, nowWallMs)
             val updated = if (clampedDuration >= 1_000L) {
                 val start = (nowWallMs - clampedDuration).coerceAtLeast(1L)
-                (pruned + UsageSegment(start, nowWallMs)).takeLast(MAX_STORED_SEGMENTS)
+                val end = nowWallMs.coerceAtLeast(start + 1L)
+                (pruned + UsageSegment(start, end)).takeLast(MAX_STORED_SEGMENTS)
             } else {
                 pruned
             }
-            val currentCooldown = effectiveCooldownUntilMs(sp.getLong(KEY_COOLDOWN_UNTIL_MS, 0L), nowWallMs)
-            val nextCooldown = if (cooldownMs > 0L) {
+            memSegments.clear()
+            memSegments.addAll(updated)
+            val currentCooldown = effectiveCooldownUntilMs(memCooldownUntilMs, nowWallMs)
+            memCooldownUntilMs = if (cooldownMs > 0L) {
                 maxOf(currentCooldown, nowWallMs + cooldownMs)
             } else {
                 currentCooldown
             }
-            sp.edit()
-                .putString(KEY_SEGMENTS, serializeSegments(updated))
-                .putLong(KEY_COOLDOWN_UNTIL_MS, nextCooldown)
-                .apply()
+        }
+        if (ctx != null) {
+            diskExecutor.execute {
+                persistOnIoThread(ctx)
+            }
         }
     }
 
@@ -177,5 +297,22 @@ internal object DataSyncForegroundBudget {
             nowWallMs = nowWallMs,
             cooldownMs = SYSTEM_TIMEOUT_COOLDOWN_MS
         )
+    }
+
+    internal fun flushDiskForTest() {
+        diskExecutor.submit {}.get()
+    }
+
+    internal fun resetForTest() {
+        flushDiskForTest()
+        synchronized(lock) {
+            appContext = null
+            appPrefs = null
+            preloadStarted.set(false)
+            persistenceLoaded = false
+            memSegments.clear()
+            memCooldownUntilMs = 0L
+            lastMutationNowWallMs = 0L
+        }
     }
 }

@@ -440,6 +440,10 @@ class AgentTaskForegroundService : Service() {
             return until > 0L && SystemClock.elapsedRealtime() < until
         }
 
+        fun init(context: Context) {
+            DataSyncForegroundBudget.init(context)
+        }
+
         val isRunning: Boolean
             get() = instance?.let { it.isInForeground && !it.isStopping && !it.isTimedOut } == true
 

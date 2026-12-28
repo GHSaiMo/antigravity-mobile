@@ -2,6 +2,7 @@ package com.antigravity.mobile
 
 import android.app.Application
 import android.content.res.Configuration
+import com.antigravity.mobile.data.service.AgentTaskForegroundService
 import com.antigravity.mobile.data.service.AppUpdateInstaller
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayVersionGuard
@@ -26,6 +27,7 @@ class MultigravityApplication : Application() {
         KaTeXRenderEngine.init(this)
         FcmTokenManager.init(this)
         GatewayVersionGuard.init(this)
+        AgentTaskForegroundService.init(this)
         AppUpdateInstaller.init(this)
         // Warm EncryptedSharedPreferences (Keystore/Tink AEAD) and cached model catalog off the
         // Main thread so cold-start Activity.onCreate() avoids blocking on TEE IPC / disk JSON decode.

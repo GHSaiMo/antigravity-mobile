@@ -11,6 +11,8 @@ import android.content.Context
  * fallback watcher inside [LiveActivityNotificationManager].
  */
 object AgentTaskForegroundService {
+    fun init(context: Context) = Unit
+
     val isRunning: Boolean = false
 
     fun isForegroundFor(notifId: Int): Boolean = false
