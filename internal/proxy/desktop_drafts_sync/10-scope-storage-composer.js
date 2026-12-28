@@ -888,11 +888,18 @@
     return `${T.uploadErrPrefix} (${cleanName}): ${detail}`;
   }
 
+  const UPLOAD_CACHE_TTL_MS = 18 * 60 * 60 * 1000; // Shorter than Gateway's 24h orphan Inbox grace TTL
+
   async function uploadBytesAsAttachment(bytes, filename, mimeType) {
     if (!bytes || bytes.length === 0) return null;
     const sha = sha256Hex(bytes);
     if (uploadedBySha256.has(sha)) {
-      return { ...uploadedBySha256.get(sha), addedAtMs: Date.now() };
+      const cached = uploadedBySha256.get(sha);
+      const cachedAt = Number(cached && cached.addedAtMs) || 0;
+      if (cachedAt > 0 && Date.now() - cachedAt < UPLOAD_CACHE_TTL_MS) {
+        return { ...cached, addedAtMs: Date.now() };
+      }
+      uploadedBySha256.delete(sha);
     }
     if (uploadingBySha256.has(sha)) {
       return uploadingBySha256.get(sha);

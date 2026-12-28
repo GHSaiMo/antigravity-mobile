@@ -247,19 +247,23 @@ extension ChatView {
     
     func compressAndResizeImage(_ uiImage: UIImage) -> Data? {
         let maxDim: CGFloat = 2000
-        let size = uiImage.size
-        let targetImage: UIImage
-        if size.width > maxDim || size.height > maxDim {
-            let ratio = min(maxDim / size.width, maxDim / size.height)
-            let newSize = CGSize(width: size.width * ratio, height: size.height * ratio)
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1.0
-            let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
-            targetImage = renderer.image { _ in
-                uiImage.draw(in: CGRect(origin: .zero, size: newSize))
-            }
-        } else {
-            targetImage = uiImage
+        let pixelWidth = max(1, (uiImage.size.width * uiImage.scale).rounded())
+        let pixelHeight = max(1, (uiImage.size.height * uiImage.scale).rounded())
+        let longest = max(pixelWidth, pixelHeight)
+        let ratio = longest > maxDim ? (maxDim / longest) : 1.0
+        let newSize = CGSize(
+            width: max(1, (pixelWidth * ratio).rounded()),
+            height: max(1, (pixelHeight * ratio).rounded())
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        format.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
+        let targetImage = renderer.image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: newSize))
+            uiImage.draw(in: CGRect(origin: .zero, size: newSize))
         }
         return targetImage.jpegData(compressionQuality: 0.65)
     }

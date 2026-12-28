@@ -44,6 +44,23 @@ const (
 	imgFmtSVG     detectedImageFormat = "svg"
 )
 
+func canonicalImageMime(f detectedImageFormat) string {
+	switch f {
+	case imgFmtPNG:
+		return "image/png"
+	case imgFmtJPEG:
+		return "image/jpeg"
+	case imgFmtGIF:
+		return "image/gif"
+	case imgFmtWebP:
+		return "image/webp"
+	case imgFmtBMP:
+		return "image/bmp"
+	default:
+		return ""
+	}
+}
+
 func detectImageFormatFromHead(head []byte) detectedImageFormat {
 	switch {
 	case bytes.HasPrefix(head, pngMagic):
@@ -287,11 +304,20 @@ func decodeBase64MediaData(raw string) ([]byte, error) {
 }
 
 // validateInlineMediaImages checks inline images in SendUserCascadeMessage (media[].inlineData
-// and legacy images[].base64Data) and rejects corrupt or truncated images before forwarding upstream.
+// and legacy images[].base64Data) and rejects corrupt or truncated images before forwarding upstream,
+// normalizing mismatched raster mimeType headers (e.g. PNG bytes labeled as image/jpeg) to match magic bytes.
 func validateInlineMediaImages(rawMap map[string]interface{}) error {
+	_, err := validateAndNormalizeInlineMediaImages(rawMap)
+	return err
+}
+
+// validateAndNormalizeInlineMediaImages validates inline images and reports whether any
+// media[].mimeType / images[].mimeType field was corrected to match detected image magic bytes.
+func validateAndNormalizeInlineMediaImages(rawMap map[string]interface{}) (bool, error) {
 	if rawMap == nil {
-		return nil
+		return false, nil
 	}
+	modified := false
 	fields := [...]struct {
 		listKey string
 		dataKey string
@@ -323,10 +349,10 @@ func validateInlineMediaImages(rawMap map[string]interface{}) error {
 
 			decoded, err := decodeBase64MediaData(b64)
 			if err != nil {
-				return err
+				return modified, err
 			}
 			if len(decoded) == 0 {
-				return errors.New("图片数据为空，请重新选择")
+				return modified, errors.New("图片数据为空，请重新选择")
 			}
 
 			detected := detectImageFormatFromHead(decoded)
@@ -335,10 +361,14 @@ func validateInlineMediaImages(rawMap map[string]interface{}) error {
 			if detected != imgFmtUnknown || (len(decoded) >= minInlineStrictCheckBytes && isStrictRasterImageMimeOrExt("", lowerMime)) {
 				strict := detected != imgFmtUnknown || isStrictRasterImageMimeOrExt("", lowerMime)
 				if err := validateImageStream(bytes.NewReader(decoded), int64(len(decoded)), "", lowerMime, strict); err != nil {
-					return err
+					return modified, err
 				}
+			}
+			if canonical := canonicalImageMime(detected); canonical != "" && lowerMime != canonical {
+				m["mimeType"] = canonical
+				modified = true
 			}
 		}
 	}
-	return nil
+	return modified, nil
 }

@@ -1769,3 +1769,42 @@ func TestMarkDraftSent_InlineMediaScreenshotMatchesSHA256AndClearsDraft(t *testi
 		t.Fatalf("expected diverged newer draft to be preserved, got %+v", got3.Draft)
 	}
 }
+
+func TestCloudDraftSendMissingInboxAttachmentReturns409DraftStale(t *testing.T) {
+	_, _ = setupIsolatedDraftEnv(t)
+
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("upstream should not be called when cloud draft attachment is missing from inbox: %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+
+	const cid = "cid-cloud-missing-inbox"
+	const scope = "conv:" + cid
+	const deadID = "a3a8aa77a9cf88ae"
+
+	putRec := doDraftPut(t, p, map[string]any{
+		"scopeKey":    scope,
+		"baseRev":     0,
+		"deviceId":    "ios-alex",
+		"deviceLabel": "iPhone",
+		"text":        "check screenshots",
+		"attachments": []map[string]any{
+			{"attachmentId": deadID, "kind": "image", "filename": "draft_a3a8aa77.jpg", "mimeType": "image/jpeg"},
+		},
+	})
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT draft failed: %d %s", putRec.Code, putRec.Body.String())
+	}
+
+	// Send with useCloudDraft=true when attachment deadID was already pruned from Inbox -> MUST return 409 draft_stale
+	// (not 400 invalid_attachments) so mobile/web clients fall back cleanly to full payload.
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","draftScopeKey":"`+scope+`","useCloudDraft":true,"draftRev":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || rec.Header().Get(HeaderMgyError) != ErrCodeDraftStale {
+		t.Fatalf("expected 409 draft_stale for pruned cloud draft attachment, got %d hdr=%q body=%s",
+			rec.Code, rec.Header().Get(HeaderMgyError), rec.Body.String())
+	}
+}

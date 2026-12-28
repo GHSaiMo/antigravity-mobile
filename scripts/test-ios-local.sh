@@ -119,7 +119,7 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/conversation-navigator-scroll-policy-tests"
 "$TMP_DIR/conversation-navigator-scroll-policy-tests"
 
-echo "▶ [11/12] ControlDeepLinkPolicy regression tests"
+echo "▶ [11/13] ControlDeepLinkPolicy regression tests"
 swiftc -parse-as-library -D ACTIVITY_EXTENSION \
   ios/Multigravity/Services/ControlDeepLinkPolicy.swift \
   ios/Multigravity/Models/QuotaWidgetShared.swift \
@@ -127,14 +127,21 @@ swiftc -parse-as-library -D ACTIVITY_EXTENSION \
   -o "$TMP_DIR/control-deeplink-policy-tests"
 "$TMP_DIR/control-deeplink-policy-tests"
 
+echo "▶ [12/13] ImageAttachmentRecoveryPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/ImageAttachmentRecoveryPolicy.swift \
+  ios/Tests/ImageAttachmentRecoveryPolicyTests.swift \
+  -o "$TMP_DIR/image-attachment-recovery-policy-tests"
+"$TMP_DIR/image-attachment-recovery-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 11 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 12 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [12/12] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [13/13] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -153,4 +160,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (11 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (12 regression suites + unsigned xcodebuild, zero DerivedData retained)."

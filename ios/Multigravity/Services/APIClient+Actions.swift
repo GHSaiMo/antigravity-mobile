@@ -25,6 +25,13 @@ extension APIClient {
         return sendMessageDefaultTimeout
     }
 
+    public nonisolated static func isMissingInboxAttachmentError(_ error: Error) -> Bool {
+        if case APIError.serverError(let statusCode, let message) = error, statusCode == 400 || statusCode == 404 {
+            return ImageAttachmentRecoveryPolicy.isMissingInboxAttachmentMessage(message)
+        }
+        return ImageAttachmentRecoveryPolicy.isMissingInboxAttachmentMessage(error.localizedDescription)
+    }
+
     // Send a message to cascade
     public func sendMessage(
         cascadeId: String,
@@ -100,16 +107,22 @@ extension APIClient {
                     timeoutInterval: rpcTimeout
                 )
                 return
-            } catch APIError.serverError(let statusCode, let body) where statusCode == 409 && !body.localizedCaseInsensitiveContains("draft_in_flight") {
-                // Cloud draft rev changed or already cleared (409 draft_stale): fall through to standard payload seamlessly.
-                // Never bypass 409 draft_in_flight, which means another send of this exact cloud draft is already executing.
+            } catch APIError.serverError(let statusCode, let body) where (statusCode == 409 && !body.localizedCaseInsensitiveContains("draft_in_flight"))
+                || (statusCode == 400 && ImageAttachmentRecoveryPolicy.isMissingInboxAttachmentMessage(body)) {
+                // Cloud draft rev changed, cleared (409 draft_stale), or referenced an expired Inbox file:
+                // fall through to standard payload seamlessly. Never bypass 409 draft_in_flight.
             }
         }
 
         // Only media[] is stored by language_server (and read by the model); sending the legacy
         // images[] copy as well would double the upload. Already-uploaded draft photos travel as
         // lightweight mediaAttachmentIds[] and are hydrated on the gateway host from Inbox SSD.
-        let mediaPayloads = images?.isEmpty == false ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") } : nil
+        let mediaPayloads = images?.isEmpty == false ? images?.map { data in
+            MediaDataPayload(
+                inlineData: data.base64EncodedString(),
+                mimeType: ImageAttachmentRecoveryPolicy.detectImageMimeAndExtension(for: data).mimeType
+            )
+        } : nil
         let req = SendUserCascadeMessageRequest(
             cascadeId: cascadeId,
             text: text,

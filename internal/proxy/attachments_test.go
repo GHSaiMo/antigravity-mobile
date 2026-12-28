@@ -2,7 +2,13 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -838,5 +844,94 @@ func TestExceedsRelayRawDownloadLimit(t *testing.T) {
 	}
 	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=-1048576", limit) {
 		t.Error("150MB file must remain blocked on relay even with suffix Range header")
+	}
+}
+
+func makeDistinctValidPNG(t *testing.T, seed byte) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{R: seed, G: 255 - seed, B: seed / 2, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestAttachmentUploadAndHydrationNormalizeMislabeledImageMime(t *testing.T) {
+	inbox := setupInbox(t)
+	pngBytes := makeDistinctValidPNG(t, 42)
+
+	// Upload real PNG bytes using a mislabeled .jpg filename (as older mobile clients did).
+	att := decodeAttachment(t, upload(t, "draft_deadbeef.jpg", pngBytes))
+	if att.Mime != "image/png" {
+		t.Fatalf("HandleAttachmentUpload Mime = %q, want image/png", att.Mime)
+	}
+
+	// Hydrating from Inbox disk (where extension is still .jpg) must sniff magic bytes and emit image/png.
+	msg := map[string]interface{}{
+		"cascadeId":          "cid-mime-fix",
+		"mediaAttachmentIds": []interface{}{att.ID},
+	}
+	changed, ids, err := hydrateMediaAttachmentIDs(msg, inbox, false)
+	if err != nil || !changed || len(ids) != 1 {
+		t.Fatalf("hydrateMediaAttachmentIDs: changed=%v ids=%v err=%v", changed, ids, err)
+	}
+	media, _ := msg["media"].([]interface{})
+	if len(media) != 1 {
+		t.Fatalf("expected 1 hydrated media item, got %d", len(media))
+	}
+	m0, _ := media[0].(map[string]interface{})
+	if got := m0["mimeType"]; got != "image/png" {
+		t.Fatalf("hydrated media[0].mimeType = %v, want image/png", got)
+	}
+}
+
+func TestValidateAndNormalizeInlineMediaImagesFixesMislabeledMime(t *testing.T) {
+	pngBytes := makeDistinctValidPNG(t, 99)
+	rawMap := map[string]interface{}{
+		"media": []interface{}{
+			map[string]interface{}{
+				"inlineData": base64.StdEncoding.EncodeToString(pngBytes),
+				"mimeType":   "image/jpeg",
+			},
+		},
+	}
+	modified, err := validateAndNormalizeInlineMediaImages(rawMap)
+	if err != nil {
+		t.Fatalf("validateAndNormalizeInlineMediaImages err: %v", err)
+	}
+	if !modified {
+		t.Fatalf("expected modified=true when PNG bytes were mislabeled image/jpeg")
+	}
+	m0 := rawMap["media"].([]interface{})[0].(map[string]interface{})
+	if m0["mimeType"] != "image/png" {
+		t.Fatalf("normalized mimeType = %v, want image/png", m0["mimeType"])
+	}
+}
+
+func TestHydrateMediaAttachmentIDsAllowsUpTo24AndWrapsMissingError(t *testing.T) {
+	inbox := setupInbox(t)
+	var ids []interface{}
+	for i := 0; i < 15; i++ {
+		att := decodeAttachment(t, upload(t, fmt.Sprintf("shot_%02d.png", i), makeDistinctValidPNG(t, byte(i+1))))
+		ids = append(ids, att.ID)
+	}
+	msg := map[string]interface{}{
+		"cascadeId":          "cid-15-shots",
+		"mediaAttachmentIds": ids,
+	}
+	changed, hydrated, err := hydrateMediaAttachmentIDs(msg, inbox, false)
+	if err != nil || !changed || len(hydrated) != 15 {
+		t.Fatalf("expected 15 screenshots to hydrate cleanly (aligned with 24 cap), got changed=%v len=%d err=%v", changed, len(hydrated), err)
+	}
+
+	missingMsg := map[string]interface{}{
+		"cascadeId":          "cid-missing",
+		"mediaAttachmentIds": []interface{}{"a3a8aa77a9cf88ae"},
+	}
+	_, _, missErr := hydrateMediaAttachmentIDs(missingMsg, inbox, false)
+	if !errors.Is(missErr, ErrAttachmentNotFoundInInbox) {
+		t.Fatalf("expected ErrAttachmentNotFoundInInbox, got %v", missErr)
 	}
 }

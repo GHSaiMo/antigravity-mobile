@@ -87,7 +87,7 @@ extension APIClient {
             body["media"] = images.map { data in
                 [
                     "inlineData": data.base64EncodedString(),
-                    "mimeType": "image/jpeg"
+                    "mimeType": ImageAttachmentRecoveryPolicy.detectImageMimeAndExtension(for: data).mimeType
                 ]
             }
         }

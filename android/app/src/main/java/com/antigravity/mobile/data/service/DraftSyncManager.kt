@@ -144,6 +144,38 @@ class DraftSyncManager(
         }
     }
 
+    fun evictStaleAttachmentIds(
+        localId: String,
+        staleIds: Set<String>,
+        localShas: Set<String> = emptySet()
+    ) {
+        val normIds = staleIds.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val normShas = localShas.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        if (localId.isNotBlank()) {
+            scopeKeyFor(localId)?.let { sk ->
+                serverSyncedTextHashByScope.remove(sk)
+                serverSyncedAttIdsByScope.remove(sk)
+            }
+            val metas = prefs.loadDraftImageMetas(localId)
+            if (metas.isNotEmpty()) {
+                var changed = false
+                val updated = metas.map { meta ->
+                    val mid = meta.attachmentId?.trim()?.lowercase().orEmpty()
+                    val msha = meta.sha256.trim().lowercase()
+                    if ((mid.isNotEmpty() && normIds.contains(mid)) || (msha.isNotEmpty() && normShas.contains(msha))) {
+                        changed = true
+                        meta.copy(attachmentId = null, gatewayPath = "", isThumbOnly = false)
+                    } else {
+                        meta
+                    }
+                }
+                if (changed) {
+                    prefs.saveDraftImageMetas(localId, updated)
+                }
+            }
+        }
+    }
+
     fun resolveCloudDraftSend(
         scopeKey: String?,
         text: String,

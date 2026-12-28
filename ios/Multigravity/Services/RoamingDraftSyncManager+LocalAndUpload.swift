@@ -222,7 +222,8 @@ extension RoamingDraftSyncManager {
             }
         }
 
-        // Preserve existing records for remaining images, and reuse cached uploads by SHA-256.
+        // Preserve existing records for remaining images, and reuse fresh cached uploads by SHA-256.
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         var nextRecords: [DraftImageAttachmentRecord] = []
         var missingUploads: [(data: Data, hash: String)] = []
         var seenHashes = Set<String>()
@@ -232,15 +233,23 @@ extension RoamingDraftSyncManager {
             if let existing = prevRecords.first(where: { $0.localHash == hash }) {
                 nextRecords.append(existing)
                 removed.removeAll { $0 == existing.attachment.attachmentId.lowercased() }
-            } else if let knownRec = imageRecordByLocalHash[hash] {
+            } else if let knownRec = imageRecordByLocalHash[hash],
+                      ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: knownRec.attachment.addedAtMs, nowMs: nowMs) {
                 nextRecords.append(knownRec)
                 removed.removeAll { $0 == knownRec.attachment.attachmentId.lowercased() }
-            } else if let uploaded = uploadedImageByLocalHash[hash] {
+            } else if let uploaded = uploadedImageByLocalHash[hash],
+                      ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: uploaded.addedAtMs, nowMs: nowMs) {
                 let rec = DraftImageAttachmentRecord(localHash: hash, attachment: uploaded, isThumbnailOnly: false)
                 nextRecords.append(rec)
                 imageRecordByLocalHash[hash] = rec
                 removed.removeAll { $0 == uploaded.attachmentId.lowercased() }
             } else {
+                if imageRecordByLocalHash[hash] != nil {
+                    imageRecordByLocalHash.removeValue(forKey: hash)
+                }
+                if uploadedImageByLocalHash[hash] != nil {
+                    uploadedImageByLocalHash.removeValue(forKey: hash)
+                }
                 missingUploads.append((data, hash))
             }
         }
@@ -599,12 +608,21 @@ extension RoamingDraftSyncManager {
         var mediaAttachmentIds: [String] = []
         var seenMediaIds = Set<String>()
 
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let allowMediaAttachmentIds = forBtw ? supportsBtwMediaAttachmentIds : supportsCloudDraftSend
         for imgData in images {
             let hash = Self.sha256Hex(imgData)
-            var record = scopeRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash]
+            var record = scopeRecords.first(where: { $0.localHash == hash })
+            if record == nil,
+               let cachedRec = imageRecordByLocalHash[hash],
+               ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: cachedRec.attachment.addedAtMs, nowMs: nowMs) {
+                record = cachedRec
+            }
+            let freshUploaded = uploadedImageByLocalHash[hash].flatMap { att in
+                ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: att.addedAtMs, nowMs: nowMs) ? att : nil
+            }
             var uploadedAttId = record?.attachment.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                ?? uploadedImageByLocalHash[hash]?.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                ?? freshUploaded?.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
             // Only await in-flight eager upload or emit `mediaAttachmentIds` when the connected
             // gateway supports cloud-draft / mediaAttachmentIds hydration (v1.3.3+). Older gateways
@@ -727,11 +745,12 @@ extension RoamingDraftSyncManager {
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let ns = storageNamespace
         let devId = self.deviceId
-        let displayName = "draft_\(localHash.prefix(8)).jpg"
+        let detectedFormat = ImageAttachmentRecoveryPolicy.detectImageMimeAndExtension(for: imageData)
+        let displayName = "draft_\(localHash.prefix(8)).\(detectedFormat.fileExtension)"
 
         let uploadTask = Task<RoamingDraftAttachment?, Never> {
             let tmpURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("mgy_roam_img_\(UUID().uuidString).jpg")
+                .appendingPathComponent("mgy_roam_img_\(UUID().uuidString).\(detectedFormat.fileExtension)")
             do {
                 try imageData.write(to: tmpURL, options: .atomic)
             } catch {
@@ -751,13 +770,13 @@ extension RoamingDraftSyncManager {
                 CacheManager.shared.storeMediaData(
                     imageData,
                     forKeys: [uploaded.id.lowercased(), uploaded.path, resolvedRawURL, attURL],
-                    preferredExtension: imgExt.isEmpty ? "jpg" : imgExt
+                    preferredExtension: imgExt.isEmpty ? detectedFormat.fileExtension : imgExt
                 )
                 return RoamingDraftAttachment(
                     attachmentId: uploaded.id.lowercased(),
                     kind: "image",
                     filename: uploaded.name.isEmpty ? displayName : uploaded.name,
-                    mimeType: uploaded.mime.isEmpty ? "image/jpeg" : uploaded.mime,
+                    mimeType: uploaded.mime.isEmpty ? detectedFormat.mimeType : uploaded.mime,
                     sizeBytes: uploaded.size,
                     sha256: uploaded.sha256.lowercased(),
                     gatewayPath: uploaded.path,

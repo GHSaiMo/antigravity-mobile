@@ -593,8 +593,14 @@ const LocalQueueManager = {
         };
         if (Array.isArray(item.media) && item.media.length > 0) {
           payload.media = item.media.map(raw => {
+            const isDataUrl = /^data:/i.test(raw);
             const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
-            return { inlineData: cleaned, mimeType: "image/jpeg" };
+            const mimeMatch = isDataUrl ? raw.match(/^data:([^;]+);/i) : null;
+            const fallback = (mimeMatch && mimeMatch[1]) ? mimeMatch[1] : "image/jpeg";
+            const mimeType = typeof inferImageMimeFromBase64Prefix === "function"
+              ? inferImageMimeFromBase64Prefix(cleaned, fallback)
+              : fallback;
+            return { inlineData: cleaned, mimeType };
           });
         }
         const sendHeaders = { "X-Client-Message-Id": clientMsgId };
@@ -802,8 +808,14 @@ const LocalQueueManager = {
           for (const it of items) {
             if (Array.isArray(it.media)) {
               for (const raw of it.media) {
+                const isDataUrl = /^data:/i.test(raw);
                 const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
-                mergedMedia.push({ inlineData: cleaned, mimeType: "image/jpeg" });
+                const mimeMatch = isDataUrl ? raw.match(/^data:([^;]+);/i) : null;
+                const fallback = (mimeMatch && mimeMatch[1]) ? mimeMatch[1] : "image/jpeg";
+                const mimeType = typeof inferImageMimeFromBase64Prefix === "function"
+                  ? inferImageMimeFromBase64Prefix(cleaned, fallback)
+                  : fallback;
+                mergedMedia.push({ inlineData: cleaned, mimeType });
               }
             }
           }
@@ -930,7 +942,10 @@ const LocalQueueManager = {
           if (!b64 || existingBase64.has(b64)) continue;
           existingBase64.add(b64);
           const mimeMatch = isDataUrl ? raw.match(/^data:([^;]+);/i) : null;
-          const mimeType = mimeMatch && mimeMatch[1] ? mimeMatch[1] : "image/jpeg";
+          const fallbackMime = mimeMatch && mimeMatch[1] ? mimeMatch[1] : "image/jpeg";
+          const mimeType = typeof inferImageMimeFromBase64Prefix === "function"
+            ? inferImageMimeFromBase64Prefix(b64, fallbackMime)
+            : fallbackMime;
           pendingImages.push({
             id: `queue-img-${Date.now()}-${idx}`,
             attachmentId: "",

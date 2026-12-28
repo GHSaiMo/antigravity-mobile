@@ -790,7 +790,12 @@ extension APIClient {
         baseURL: URL
     ) async throws -> BtwStartResponse {
         let mediaPayloads = (images?.isEmpty == false)
-            ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") }
+            ? images?.map { data in
+                MediaDataPayload(
+                    inlineData: data.base64EncodedString(),
+                    mimeType: ImageAttachmentRecoveryPolicy.detectImageMimeAndExtension(for: data).mimeType
+                )
+            }
             : nil
         let attRefs = (attachmentIds?.isEmpty == false)
             ? attachmentIds?.map { AttachmentRef(id: $0) }
@@ -832,7 +837,12 @@ extension APIClient {
         baseURL: URL
     ) async throws {
         let mediaPayloads = (images?.isEmpty == false)
-            ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") }
+            ? images?.map { data in
+                MediaDataPayload(
+                    inlineData: data.base64EncodedString(),
+                    mimeType: ImageAttachmentRecoveryPolicy.detectImageMimeAndExtension(for: data).mimeType
+                )
+            }
             : nil
         let attRefs = (attachmentIds?.isEmpty == false)
             ? attachmentIds?.map { AttachmentRef(id: $0) }

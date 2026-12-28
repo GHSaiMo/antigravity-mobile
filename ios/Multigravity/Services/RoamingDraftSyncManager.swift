@@ -296,6 +296,70 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
     }
 
+    /// Evicts stale/expired attachment IDs (e.g. after gateway `not found in inbox`) across all
+    /// upload caches and scope records so subsequent sends re-upload or inline fresh image bytes.
+    public func evictStaleAttachmentIds(
+        _ ids: Set<String>,
+        localHashes: Set<String> = [],
+        scopeKey: String? = nil
+    ) {
+        let normIds = Set(ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
+        let normHashes = Set(localHashes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
+        guard !normIds.isEmpty || !normHashes.isEmpty || scopeKey != nil else { return }
+
+        var affectedScopes: Set<String> = []
+        if let sk = scopeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !sk.isEmpty {
+            affectedScopes.insert(sk)
+        }
+
+        uploadedImageByLocalHash = uploadedImageByLocalHash.filter { hash, att in
+            let id = att.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !normIds.contains(id) && !normHashes.contains(hash.lowercased())
+        }
+        imageRecordByLocalHash = imageRecordByLocalHash.filter { hash, rec in
+            let id = rec.attachment.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !normIds.contains(id) && !normHashes.contains(hash.lowercased())
+        }
+        for (sk, recs) in imageRecordsByScope {
+            let filtered = recs.filter { rec in
+                let id = rec.attachment.attachmentId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return !normIds.contains(id) && !normHashes.contains(rec.localHash.lowercased())
+            }
+            if filtered.count != recs.count {
+                affectedScopes.insert(sk)
+                if filtered.isEmpty {
+                    imageRecordsByScope.removeValue(forKey: sk)
+                } else {
+                    imageRecordsByScope[sk] = filtered
+                }
+            }
+        }
+        for hash in normHashes {
+            inFlightImageUploads[hash]?.cancel()
+            inFlightImageUploads.removeValue(forKey: hash)
+        }
+        for sk in affectedScopes {
+            serverSyncedTextHashByScope.removeValue(forKey: sk)
+            serverSyncedAttIdsByScope.removeValue(forKey: sk)
+            lastPushedSignatureByScope.removeValue(forKey: sk)
+        }
+        schedulePersistState()
+    }
+
+    /// Clears persisted uploaded-image ID caches when the user clears local caches in Settings,
+    /// without discarding active text drafts.
+    public func clearUploadedImageCache() {
+        for task in inFlightImageUploads.values { task.cancel() }
+        inFlightImageUploads.removeAll()
+        uploadedImageByLocalHash.removeAll()
+        imageRecordByLocalHash.removeAll()
+        imageRecordsByScope.removeAll()
+        serverSyncedTextHashByScope.removeAll()
+        serverSyncedAttIdsByScope.removeAll()
+        lastPushedSignatureByScope.removeAll()
+        schedulePersistState()
+    }
+
     public func clearAllStorage() {
         switchStorageNamespace("")
         persistTask?.cancel()
@@ -365,14 +429,19 @@ public final class RoamingDraftSyncManager: ObservableObject {
             for (k, v) in state.removedAttachmentIdsByScope where self.removedAttachmentIdsByScope[k] == nil {
                 self.removedAttachmentIdsByScope[k] = v
             }
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             for (k, v) in state.imageRecordsByScope where self.imageRecordsByScope[k] == nil {
                 self.imageRecordsByScope[k] = v
                 for rec in v where self.imageRecordByLocalHash[rec.localHash] == nil {
-                    self.imageRecordByLocalHash[rec.localHash] = rec
+                    if ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: rec.attachment.addedAtMs, nowMs: nowMs) {
+                        self.imageRecordByLocalHash[rec.localHash] = rec
+                    }
                 }
             }
             for (k, v) in state.uploadedImageByLocalHash where self.uploadedImageByLocalHash[k] == nil {
-                self.uploadedImageByLocalHash[k] = v
+                if ImageAttachmentRecoveryPolicy.isUploadedCacheEntryFresh(addedAtMs: v.addedAtMs, nowMs: nowMs) {
+                    self.uploadedImageByLocalHash[k] = v
+                }
             }
             self.knownActiveServerScopes.formUnion(state.knownActiveServerScopes)
             for (k, v) in state.richTextByScope where self.richTextByScope[k] == nil {

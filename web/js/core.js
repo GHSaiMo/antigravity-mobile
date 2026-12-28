@@ -1426,6 +1426,7 @@ function handleFilesSelected(files) {
                 gatewayPath: descriptor.gatewayPath,
                 estimatedTokens: descriptor.estimatedTokens,
                 base64Data: "",
+                _uploadBlob: upload,
                 previewUrl,
                 thumbUrl: `/api/v1/attachments/${encodeURIComponent(data.id)}?preview=thumb`,
                 uploading: false,

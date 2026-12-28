@@ -689,6 +689,20 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("圖片") && (lower.contains("損壞") || lower.contains("截斷")) ||
             lower.contains("invalid_attachments") {
             let strippedReason = stripLeadingErrorCodeTag(cleanRaw)
+            if ImageAttachmentRecoveryPolicy.isMissingInboxAttachmentMessage(cleanRaw) {
+                let copy = Self.localizedExpiredAttachmentCopy()
+                return FriendlyErrorGuide(
+                    category: .attachmentInvalid,
+                    severity: .warning,
+                    title: copy.title,
+                    summary: !strippedReason.isEmpty ? "\(copy.summary)\n\(strippedReason)" : copy.summary,
+                    checks: copy.checks,
+                    primaryAction: .retry,
+                    secondaryAction: .dismiss,
+                    technicalDetail: techDetail,
+                    showsLinkDiagnostics: false
+                )
+            }
             let reasonLine = !strippedReason.isEmpty && !strippedReason.lowercased().hasPrefix("http ") && strippedReason.lowercased() != code
                 ? strippedReason
                 : String(localized: "本条消息附带的图片、文件或斜杠命令未通过网关校验。")
@@ -1671,6 +1685,131 @@ public nonisolated enum ErrorDiagnostics {
             s = String(s.prefix(260)) + "…"
         }
         return s
+    }
+
+    private static func localizedExpiredAttachmentCopy() -> (title: String, summary: String, checks: [String]) {
+        switch AppUILanguage.current {
+        case .zhHans:
+            return (
+                "附件缓存已过期或电脑端文件已清理",
+                "本条消息引用的已上传图片或文件已不在电脑端收件箱中（并非文件格式错误）。",
+                ["点击重试或移除该图片/文件后重新添加再发送", "若刚切换过电脑主机或清理过 ~/Multigravity/Inbox，重新选择附件即可恢复"]
+            )
+        case .zhHant:
+            return (
+                "附件快取已過期或電腦端檔案已清理",
+                "本則訊息引用的已上傳圖片或檔案已不在電腦端收件匣中（並非檔案格式錯誤）。",
+                ["點擊重試或移除該圖片／檔案後重新加入再傳送", "若剛切換過電腦主機或清理過 ~/Multigravity/Inbox，重新選擇附件即可恢復"]
+            )
+        case .ja:
+            return (
+                "添付キャッシュが期限切れか PC 側で削除されました",
+                "このメッセージが参照するアップロード済み画像・ファイルは PC 側の受信トレイに存在しません（ファイル形式エラーではありません）。",
+                ["再試行するか、添付を一度外して選び直してから送信してください", "接続先 PC の切替や ~/Multigravity/Inbox の削除後は添付を選び直してください"]
+            )
+        case .ru:
+            return (
+                "Кэш вложения устарел или файл удалён на ПК",
+                "Файл или скриншот, на который ссылается это сообщение, больше не найден во входящих на компьютере (это не ошибка формата файла).",
+                ["Нажмите «Повторить» или удалите вложение и прикрепите его заново", "Если вы очищали ~/Multigravity/Inbox или меняли хост, просто выберите вложения повторно"]
+            )
+        case .ko:
+            return (
+                "첨부 파일 캐시가 만료되었거나 PC에서 삭제되었습니다",
+                "이 메시지가 참조하는 업로드된 이미지나 파일이 PC 받은 파일함에 더 이상 없습니다(파일 형식 오류가 아닙니다).",
+                ["다시 시도하거나 첨부 파일을 제거한 뒤 다시 선택해 전송해 주세요", "~/Multigravity/Inbox를 비웠거나 호스트를 전환했다면 첨부 파일을 다시 선택해 주세요"]
+            )
+        case .de:
+            return (
+                "Anhang-Cache abgelaufen oder auf dem PC gelöscht",
+                "Das hochgeladene Bild bzw. die Datei befindet sich nicht mehr im Posteingang des Computers (kein Dateiformatfehler).",
+                ["Tippe auf „Erneut versuchen“ oder entferne den Anhang und wähle ihn neu aus", "Nach dem Leeren von ~/Multigravity/Inbox oder Hostwechsel bitte neu anhängen"]
+            )
+        case .fr:
+            return (
+                "Cache de pièce jointe expiré sur l'ordinateur",
+                "L'image ou le fichier référencé n'est plus dans la boîte de réception du PC (il ne s'agit pas d'une erreur de format).",
+                ["Réessayez ou retirez puis rajoutez la pièce jointe avant d'envoyer", "Si ~/Multigravity/Inbox a été nettoyé ou l'hôte changé, sélectionnez à nouveau le fichier"]
+            )
+        case .es:
+            return (
+                "Caché del adjunto caducada en el equipo",
+                "La imagen o archivo referenciado ya no está en la bandeja de entrada del ordenador (no es un error de formato).",
+                ["Pulsa Reintentar o quita el adjunto y vuelve a seleccionarlo", "Si vaciaste ~/Multigravity/Inbox o cambiaste de equipo, adjúntalo de nuevo"]
+            )
+        case .ptBR:
+            return (
+                "Cache do anexo expirado no computador",
+                "A imagem ou arquivo referenciado não está mais na caixa de entrada do computador (não é erro de formato).",
+                ["Toque em Tentar novamente ou remova e selecione o anexo de novo", "Se ~/Multigravity/Inbox foi limpo ou o host trocado, anexe novamente"]
+            )
+        case .tr:
+            return (
+                "Ek önbelleği bilgisayarda süresi dolmuş veya silinmiş",
+                "Bu mesajın başvurduğu yüklenmiş görsel veya dosya artık bilgisayar gelen kutusunda yok (dosya biçimi hatası değildir).",
+                ["Yeniden deneyin veya eki kaldırıp tekrar seçerek gönderin", "~/Multigravity/Inbox temizlendiyse veya ana bilgisayar değiştiyse eki yeniden seçin"]
+            )
+        case .vi:
+            return (
+                "Bộ nhớ đệm tệp đính kèm đã hết hạn trên máy tính",
+                "Ảnh hoặc tệp được tham chiếu không còn trong hộp thư đến trên máy tính (không phải lỗi định dạng tệp).",
+                ["Nhấn Thử lại hoặc gỡ tệp đính kèm rồi chọn lại để gửi", "Nếu bạn vừa dọn ~/Multigravity/Inbox hoặc đổi máy chủ, hãy chọn lại tệp"]
+            )
+        case .id:
+            return (
+                "Cache lampiran kedaluwarsa di komputer",
+                "Gambar atau file yang direferensikan sudah tidak ada di kotak masuk komputer (bukan kesalahan format file).",
+                ["Ketuk Coba lagi atau hapus lalu pilih ulang lampiran sebelum mengirim", "Jika ~/Multigravity/Inbox baru dibersihkan atau host diganti, pilih ulang lampiran"]
+            )
+        case .th:
+            return (
+                "แคชไฟล์แนบหมดอายุหรือถูกลบบนคอมพิวเตอร์แล้ว",
+                "รูปภาพหรือไฟล์ที่อ้างอิงไม่อยู่ในกล่องขาเข้าบนคอมพิวเตอร์แล้ว (ไม่ใช่ข้อผิดพลาดของรูปแบบไฟล์)",
+                ["แตะลองอีกครั้ง หรือลบไฟล์แนบแล้วเลือกใหม่ก่อนส่ง", "หากเพิ่งล้าง ~/Multigravity/Inbox หรือเปลี่ยนโฮสต์ ให้เลือกไฟล์แนบใหม่อีกครั้ง"]
+            )
+        case .it:
+            return (
+                "Cache dell'allegato scaduta sul computer",
+                "L'immagine o il file indicato non è più nella casella in arrivo del computer (non è un errore di formato).",
+                ["Tocca Riprova oppure rimuovi e riseleziona l'allegato prima di inviare", "Se ~/Multigravity/Inbox è stata svuotata o hai cambiato host, allega di nuovo il file"]
+            )
+        case .pl:
+            return (
+                "Pamięć podręczna załącznika wygasła na komputerze",
+                "Obraz lub plik wskazywany przez wiadomość nie znajduje się już w skrzynce odbiorczej komputera (to nie błąd formatu).",
+                ["Dotknij Ponów lub usuń załącznik i dodaj go ponownie przed wysłaniem", "Jeśli wyczyszczono ~/Multigravity/Inbox lub zmieniono hosta, wybierz plik ponownie"]
+            )
+        case .ar:
+            return (
+                "انتهت صلاحية ذاكرة المرفق أو تم حذفه على الكمبيوتر",
+                "الصورة أو الملف المشار إليه لم يعد موجوداً في صندوق الوارد على الكمبيوتر (ليس خطأ في تنسيق الملف).",
+                ["اضغط إعادة المحاولة أو أزل المرفق وأعد إضافته قبل الإرسال", "إذا تم تنظيف ~/Multigravity/Inbox أو تغيير المضيف، أعد اختيار المرفق"]
+            )
+        case .uk:
+            return (
+                "Кеш вкладення застарів або файл видалено на ПК",
+                "Зображення чи файл, на який посилається повідомлення, більше немає у вхідних на комп'ютері (це не помилка формату).",
+                ["Натисніть «Повторити» або видаліть вкладення й додайте його знову", "Якщо очищали ~/Multigravity/Inbox або змінювали хост, виберіть файли повторно"]
+            )
+        case .he:
+            return (
+                "מטמון הקובץ המצורף פג תוקף או נמחק במחשב",
+                "התמונה או הקובץ שההודעה מפנה אליהם כבר אינם בתיבת הדואר הנכנס במחשב (זו אינה שגיאת פורמט).",
+                ["הקש נסה שוב או הסר את הקובץ המצורף ובחר אותו מחדש לפני השליחה", "אם ניקית את ~/Multigravity/Inbox או החלפת מארח, פשוט צרף שוב"]
+            )
+        case .ms:
+            return (
+                "Cache lampiran telah tamat tempoh pada komputer",
+                "Imej atau fail yang dirujuk tiada lagi dalam peti masuk komputer (bukan ralat format fail).",
+                ["Ketik Cuba semula atau buang dan pilih semula lampiran sebelum menghantar", "Jika ~/Multigravity/Inbox dibersihkan atau hos ditukar, pilih semula lampiran"]
+            )
+        case .en:
+            return (
+                "Cached attachment expired on desktop",
+                "An uploaded screenshot or file referenced by this message is no longer in the desktop inbox (this is not a file format error).",
+                ["Tap Retry, or remove and re-attach the screenshot/file before sending", "If ~/Multigravity/Inbox was cleaned or you switched hosts, simply re-select the attachment"]
+            )
+        }
     }
 
     private static func localizedDictationRateLimitedTitle() -> String {

@@ -57,6 +57,17 @@ const (
 
 var attachmentIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
+// ErrAttachmentNotFoundInInbox indicates a client-referenced attachment ID is missing or expired in host Inbox.
+var ErrAttachmentNotFoundInInbox = errors.New("attachment not found in inbox")
+
+type attachmentNotFoundError struct {
+	id  string
+	msg string
+}
+
+func (e *attachmentNotFoundError) Error() string { return e.msg }
+func (e *attachmentNotFoundError) Unwrap() error { return ErrAttachmentNotFoundInInbox }
+
 // attachmentExts maps known file extensions (lower-case, without dot) to their human category.
 var attachmentExts = buildAttachmentExts()
 
@@ -579,7 +590,7 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 
 	hasher := sha256.New()
 	body := http.MaxBytesReader(w, r.Body, maxBytes)
-	head := &headCapture{limit: 8}
+	head := &headCapture{limit: 16}
 	n, err := io.Copy(io.MultiWriter(tmp, hasher, head), body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -609,10 +620,14 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 
 	// Antigravity 2.36.0 parity: validate uploaded image integrity before committing to inbox
 	// so corrupt or truncated images cannot enter a conversation and break subsequent turns.
-	if imgErr := validateUploadedImageFile(tmpPath, name, mimeForName(name)); imgErr != nil {
+	resolvedMime := mimeForName(name)
+	if imgErr := validateUploadedImageFile(tmpPath, name, resolvedMime); imgErr != nil {
 		slog.Warn("[Attachments] rejected invalid uploaded image", "name", name, "size", n, "err", imgErr)
 		writeAttachmentError(w, http.StatusBadRequest, "invalid_image", imgErr.Error())
 		return
+	}
+	if canonicalMime := canonicalImageMime(detectImageFormatFromHead(head.buf)); canonicalMime != "" {
+		resolvedMime = canonicalMime
 	}
 
 	sum := hex.EncodeToString(hasher.Sum(nil))
@@ -639,11 +654,14 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		committed = true
-		att = Attachment{ID: id, Path: finalPath, Name: name, Size: n, Mime: mimeForName(name), Kind: kind}
+		att = Attachment{ID: id, Path: finalPath, Name: name, Size: n, Mime: resolvedMime, Kind: kind}
 	} else {
 		// Touch so TTL cleanup keeps a re-uploaded file alive.
 		now := time.Now()
 		_ = os.Chtimes(att.Path, now, now)
+		if canonicalMime := canonicalImageMime(detectImageFormatFromHead(head.buf)); canonicalMime != "" {
+			att.Mime = canonicalMime
+		}
 	}
 	att.SHA256 = sum
 	att.Line = attachmentLine(att)
@@ -698,7 +716,7 @@ func resolveAttachmentRefs(ids []string) ([]Attachment, error) {
 		seen[id] = true
 		a, ok := findAttachment(inbox, id)
 		if !ok {
-			return nil, fmt.Errorf("附件不存在或已过期: %s", id)
+			return nil, &attachmentNotFoundError{id: id, msg: fmt.Sprintf("附件不存在或已过期: %s", id)}
 		}
 		total += a.Size
 		if isLargeMediaKind(a.Kind) {
@@ -1053,7 +1071,7 @@ func cleanupStagedMediaPaths(rawMap map[string]interface{}) {
 }
 
 const (
-	maxHydratedMediaItems = 12
+	maxHydratedMediaItems = maxAttachmentsPerMsg
 	maxHydratedImageBytes = 20 * 1024 * 1024 // 20 MiB per inline image
 )
 
@@ -1082,7 +1100,7 @@ func hydrateMediaAttachmentIDs(rawMap map[string]interface{}, inbox string, mark
 		}
 		att, ok := findAttachment(inbox, cleanID)
 		if !ok {
-			return nil, fmt.Errorf("media attachment %s not found in inbox", cleanID)
+			return nil, &attachmentNotFoundError{id: cleanID, msg: fmt.Sprintf("media attachment %s not found in inbox", cleanID)}
 		}
 		info, statErr := os.Stat(att.Path)
 		if statErr != nil {
@@ -1113,13 +1131,22 @@ func hydrateMediaAttachmentIDs(rawMap map[string]interface{}, inbox string, mark
 		if len(rawBytes) == 0 {
 			return nil, fmt.Errorf("media attachment %s is empty", cleanID)
 		}
-		detectedMime := strings.ToLower(strings.TrimSpace(http.DetectContentType(rawBytes)))
-		mimeType := strings.TrimSpace(att.Mime)
-		if mimeType == "" || strings.EqualFold(mimeType, "application/octet-stream") || !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
-			if strings.HasPrefix(detectedMime, "image/") {
-				mimeType = detectedMime
+		detectedFmt := detectImageFormatFromHead(rawBytes)
+		mimeType := canonicalImageMime(detectedFmt)
+		if mimeType == "" {
+			sniffed := strings.ToLower(strings.TrimSpace(http.DetectContentType(rawBytes)))
+			if strings.HasPrefix(sniffed, "image/") {
+				mimeType = sniffed
+			}
+		}
+		if mimeType == "" {
+			cand := strings.TrimSpace(att.Mime)
+			if detectedFmt == imgFmtISOBMFF && strings.HasPrefix(strings.ToLower(cand), "image/") {
+				mimeType = cand
+			} else if detectedFmt == imgFmtISOBMFF {
+				mimeType = "image/heic"
 			} else {
-				return nil, fmt.Errorf("media attachment %s content is not a supported image (%s)", cleanID, detectedMime)
+				return nil, fmt.Errorf("media attachment %s content is not a supported image (%s)", cleanID, strings.ToLower(strings.TrimSpace(http.DetectContentType(rawBytes))))
 			}
 		}
 		hydratedIDs = append(hydratedIDs, cleanID)

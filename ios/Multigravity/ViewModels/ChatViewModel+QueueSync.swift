@@ -811,24 +811,60 @@ extension ChatViewModel {
                 }
                 if isSupersededOrCancelled() { return }
 
+                var usedInlineFallback = hasRPCImages
                 let attemptSend: () async throws -> Void = {
-                    try await self.apiClient.sendMessage(
-                        cascadeId: targetCascadeId,
-                        text: text,
-                        model: currentModel,
-                        images: hasRPCImages ? rpcImages : nil,
-                        deliveryStrategy: 2,
-                        cascadeConfigRaw: capturedConfigRaw,
-                        clientMessageId: queueClientMsgId,
-                        attachmentIds: hasRPCAttachments ? attachmentIds : nil,
-                        mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
-                        slashCommands: hasSlash ? cleanSlashes : nil,
-                        contextItems: hasContextItems ? currentContextItems : nil,
-                        draftScopeKey: isDraftSend ? originScopeKey : nil,
-                        useCloudDraft: cloudDraftDesc != nil,
-                        draftRev: cloudDraftDesc?.rev,
-                        baseURL: url
-                    )
+                    do {
+                        try await self.apiClient.sendMessage(
+                            cascadeId: targetCascadeId,
+                            text: text,
+                            model: currentModel,
+                            images: hasRPCImages ? rpcImages : nil,
+                            deliveryStrategy: 2,
+                            cascadeConfigRaw: capturedConfigRaw,
+                            clientMessageId: queueClientMsgId,
+                            attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                            mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
+                            slashCommands: hasSlash ? cleanSlashes : nil,
+                            contextItems: hasContextItems ? currentContextItems : nil,
+                            draftScopeKey: isDraftSend ? originScopeKey : nil,
+                            useCloudDraft: cloudDraftDesc != nil,
+                            draftRev: cloudDraftDesc?.rev,
+                            baseURL: url
+                        )
+                    } catch {
+                        guard (hasRPCMediaAttachments || cloudDraftDesc != nil),
+                              !sendImages.isEmpty,
+                              APIClient.isMissingInboxAttachmentError(error) else {
+                            throw error
+                        }
+                        let staleIds = ImageAttachmentRecoveryPolicy
+                            .extractMissingAttachmentIDs(from: error.localizedDescription)
+                            .union(mediaAttachmentIds)
+                        let localHashes = Set(sendImages.map(RoamingDraftSyncManager.sha256Hex))
+                        RoamingDraftSyncManager.shared.evictStaleAttachmentIds(
+                            staleIds,
+                            localHashes: localHashes,
+                            scopeKey: originScopeKey
+                        )
+                        usedInlineFallback = true
+                        try await self.apiClient.sendMessage(
+                            cascadeId: targetCascadeId,
+                            text: text,
+                            model: currentModel,
+                            images: sendImages,
+                            deliveryStrategy: 2,
+                            cascadeConfigRaw: capturedConfigRaw,
+                            clientMessageId: queueClientMsgId,
+                            attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                            mediaAttachmentIds: nil,
+                            slashCommands: hasSlash ? cleanSlashes : nil,
+                            contextItems: hasContextItems ? currentContextItems : nil,
+                            draftScopeKey: isDraftSend ? originScopeKey : nil,
+                            useCloudDraft: false,
+                            draftRev: nil,
+                            baseURL: url
+                        )
+                    }
                 }
 
                 var finalError: Error? = nil
@@ -854,7 +890,7 @@ extension ChatViewModel {
                     if isDraftSend {
                         let sendDelete = ChatMessageMergePolicy.shouldSendExplicitDraftDeleteOnSuccess(
                             isDraftSend: isDraftSend,
-                            hasInlineFallbackImages: hasRPCImages,
+                            hasInlineFallbackImages: usedInlineFallback,
                             isNewConversationSend: false
                         )
                         RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: sendDelete)
@@ -1077,22 +1113,55 @@ extension ChatViewModel {
                 }
                 
                 if needsSeparateSend {
-                    try await apiClient.sendMessage(
-                        cascadeId: newCascadeId,
-                        text: text,
-                        model: activeModel,
-                        images: hasRPCImages ? rpcImages : nil,
-                        cascadeConfigRaw: cascadeConfigRaw,
-                        clientMessageId: clientMessageId,
-                        attachmentIds: hasRPCAttachments ? attachmentIds : nil,
-                        mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
-                        slashCommands: hasSlash ? cleanSlashes : nil,
-                        contextItems: hasContextItems ? currentContextItems : nil,
-                        draftScopeKey: originScopeKey,
-                        useCloudDraft: cloudDraftDesc != nil,
-                        draftRev: cloudDraftDesc?.rev,
-                        baseURL: url
-                    )
+                    do {
+                        try await apiClient.sendMessage(
+                            cascadeId: newCascadeId,
+                            text: text,
+                            model: activeModel,
+                            images: hasRPCImages ? rpcImages : nil,
+                            cascadeConfigRaw: cascadeConfigRaw,
+                            clientMessageId: clientMessageId,
+                            attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                            mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
+                            slashCommands: hasSlash ? cleanSlashes : nil,
+                            contextItems: hasContextItems ? currentContextItems : nil,
+                            draftScopeKey: originScopeKey,
+                            useCloudDraft: cloudDraftDesc != nil,
+                            draftRev: cloudDraftDesc?.rev,
+                            baseURL: url
+                        )
+                    } catch {
+                        guard (hasRPCMediaAttachments || cloudDraftDesc != nil),
+                              !sendImages.isEmpty,
+                              APIClient.isMissingInboxAttachmentError(error) else {
+                            throw error
+                        }
+                        let staleIds = ImageAttachmentRecoveryPolicy
+                            .extractMissingAttachmentIDs(from: error.localizedDescription)
+                            .union(mediaAttachmentIds)
+                        let localHashes = Set(sendImages.map(RoamingDraftSyncManager.sha256Hex))
+                        RoamingDraftSyncManager.shared.evictStaleAttachmentIds(
+                            staleIds,
+                            localHashes: localHashes,
+                            scopeKey: originScopeKey
+                        )
+                        try await apiClient.sendMessage(
+                            cascadeId: newCascadeId,
+                            text: text,
+                            model: activeModel,
+                            images: sendImages,
+                            cascadeConfigRaw: cascadeConfigRaw,
+                            clientMessageId: clientMessageId,
+                            attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                            mediaAttachmentIds: nil,
+                            slashCommands: hasSlash ? cleanSlashes : nil,
+                            contextItems: hasContextItems ? currentContextItems : nil,
+                            draftScopeKey: originScopeKey,
+                            useCloudDraft: false,
+                            draftRev: nil,
+                            baseURL: url
+                        )
+                    }
                 }
                 RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: true)
                 PendingOptimisticSendStore.shared.markDispatched(cascadeId: newCascadeId, messageId: optId)
@@ -1115,27 +1184,63 @@ extension ChatViewModel {
                 }
             } else {
                 let directDeliveryStrategy: Int? = (effectiveDeliveryOverride == .immediate || (self.isImmediateDeliveryStrategy && wasBusyOrQueuedBeforeSend)) ? 1 : nil
-                try await apiClient.sendMessage(
-                    cascadeId: cascadeId,
-                    text: text,
-                    model: activeModel,
-                    images: hasRPCImages ? rpcImages : nil,
-                    deliveryStrategy: directDeliveryStrategy,
-                    cascadeConfigRaw: cascadeConfigRaw,
-                    clientMessageId: clientMessageId,
-                    attachmentIds: hasRPCAttachments ? attachmentIds : nil,
-                    mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
-                    slashCommands: hasSlash ? cleanSlashes : nil,
-                    contextItems: hasContextItems ? currentContextItems : nil,
-                    draftScopeKey: isDraftSend ? originScopeKey : nil,
-                    useCloudDraft: cloudDraftDesc != nil,
-                    draftRev: cloudDraftDesc?.rev,
-                    baseURL: url
-                )
+                var usedInlineFallback = hasRPCImages
+                do {
+                    try await apiClient.sendMessage(
+                        cascadeId: cascadeId,
+                        text: text,
+                        model: activeModel,
+                        images: hasRPCImages ? rpcImages : nil,
+                        deliveryStrategy: directDeliveryStrategy,
+                        cascadeConfigRaw: cascadeConfigRaw,
+                        clientMessageId: clientMessageId,
+                        attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                        mediaAttachmentIds: hasRPCMediaAttachments ? mediaAttachmentIds : nil,
+                        slashCommands: hasSlash ? cleanSlashes : nil,
+                        contextItems: hasContextItems ? currentContextItems : nil,
+                        draftScopeKey: isDraftSend ? originScopeKey : nil,
+                        useCloudDraft: cloudDraftDesc != nil,
+                        draftRev: cloudDraftDesc?.rev,
+                        baseURL: url
+                    )
+                } catch {
+                    guard (hasRPCMediaAttachments || cloudDraftDesc != nil),
+                          !sendImages.isEmpty,
+                          APIClient.isMissingInboxAttachmentError(error) else {
+                        throw error
+                    }
+                    let staleIds = ImageAttachmentRecoveryPolicy
+                        .extractMissingAttachmentIDs(from: error.localizedDescription)
+                        .union(mediaAttachmentIds)
+                    let localHashes = Set(sendImages.map(RoamingDraftSyncManager.sha256Hex))
+                    RoamingDraftSyncManager.shared.evictStaleAttachmentIds(
+                        staleIds,
+                        localHashes: localHashes,
+                        scopeKey: originScopeKey
+                    )
+                    usedInlineFallback = true
+                    try await apiClient.sendMessage(
+                        cascadeId: cascadeId,
+                        text: text,
+                        model: activeModel,
+                        images: sendImages,
+                        deliveryStrategy: directDeliveryStrategy,
+                        cascadeConfigRaw: cascadeConfigRaw,
+                        clientMessageId: clientMessageId,
+                        attachmentIds: hasRPCAttachments ? attachmentIds : nil,
+                        mediaAttachmentIds: nil,
+                        slashCommands: hasSlash ? cleanSlashes : nil,
+                        contextItems: hasContextItems ? currentContextItems : nil,
+                        draftScopeKey: isDraftSend ? originScopeKey : nil,
+                        useCloudDraft: false,
+                        draftRev: nil,
+                        baseURL: url
+                    )
+                }
                 if isDraftSend {
                     let sendDelete = ChatMessageMergePolicy.shouldSendExplicitDraftDeleteOnSuccess(
                         isDraftSend: isDraftSend,
-                        hasInlineFallbackImages: hasRPCImages,
+                        hasInlineFallbackImages: usedInlineFallback,
                         isNewConversationSend: false
                     )
                     RoamingDraftSyncManager.shared.markDraftSent(scopeKey: originScopeKey, sendDeleteRequest: sendDelete)
@@ -1190,6 +1295,17 @@ extension ChatViewModel {
                     }
                 }
             } else {
+                if APIClient.isMissingInboxAttachmentError(error) {
+                    let staleIds = ImageAttachmentRecoveryPolicy
+                        .extractMissingAttachmentIDs(from: errorDesc)
+                        .union(mediaAttachmentIds)
+                    let localHashes = Set(sendImages.map(RoamingDraftSyncManager.sha256Hex))
+                    RoamingDraftSyncManager.shared.evictStaleAttachmentIds(
+                        staleIds,
+                        localHashes: localHashes,
+                        scopeKey: originScopeKey
+                    )
+                }
                 errorMessage = errorDesc
                 isRunning = false
                 isAwaitingResponse = false

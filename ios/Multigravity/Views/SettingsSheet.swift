@@ -1275,6 +1275,7 @@ public struct SettingsSheet: View {
             Button("清空", role: .destructive) {
                 CacheManager.shared.clearCache()
                 DocumentCacheManager.shared.clearCache()
+                RoamingDraftSyncManager.shared.clearUploadedImageCache()
                 AppSettings.purgeTransientRenderingCaches(includeSessions: false)
                 localCacheBytes = 0
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()

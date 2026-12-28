@@ -391,18 +391,48 @@ extension ChatViewModel {
             let requestedModel = (explicitModel?.isEmpty == false)
                 ? explicitModel!
                 : (activeModel.isEmpty ? activeModelEnum : activeModel)
-            let res = try await apiClient.startBtwSideQuestion(
-                parentCascadeId: cascadeId,
-                question: trimmedQ,
-                quote: (trimmedQuote?.isEmpty == false) ? trimmedQuote : nil,
-                stepIndex: stepIndex,
-                model: requestedModel,
-                images: rpcImages.isEmpty ? nil : rpcImages,
-                attachmentIds: resolvedAttachmentIds.isEmpty ? nil : resolvedAttachmentIds,
-                mediaAttachmentIds: mediaAttachmentIds.isEmpty ? nil : mediaAttachmentIds,
-                contextItems: contextItems.isEmpty ? nil : contextItems,
-                baseURL: url
-            )
+            let res: BtwStartResponse
+            do {
+                res = try await apiClient.startBtwSideQuestion(
+                    parentCascadeId: cascadeId,
+                    question: trimmedQ,
+                    quote: (trimmedQuote?.isEmpty == false) ? trimmedQuote : nil,
+                    stepIndex: stepIndex,
+                    model: requestedModel,
+                    images: rpcImages.isEmpty ? nil : rpcImages,
+                    attachmentIds: resolvedAttachmentIds.isEmpty ? nil : resolvedAttachmentIds,
+                    mediaAttachmentIds: mediaAttachmentIds.isEmpty ? nil : mediaAttachmentIds,
+                    contextItems: contextItems.isEmpty ? nil : contextItems,
+                    baseURL: url
+                )
+            } catch {
+                guard !mediaAttachmentIds.isEmpty,
+                      !images.isEmpty,
+                      APIClient.isMissingInboxAttachmentError(error) else {
+                    throw error
+                }
+                let staleIds = ImageAttachmentRecoveryPolicy
+                    .extractMissingAttachmentIDs(from: error.localizedDescription)
+                    .union(mediaAttachmentIds)
+                let localHashes = Set(images.map(RoamingDraftSyncManager.sha256Hex))
+                RoamingDraftSyncManager.shared.evictStaleAttachmentIds(
+                    staleIds,
+                    localHashes: localHashes,
+                    scopeKey: RoamingDraftSyncManager.scopeKey(forLocalKey: self.draftKey)
+                )
+                res = try await apiClient.startBtwSideQuestion(
+                    parentCascadeId: cascadeId,
+                    question: trimmedQ,
+                    quote: (trimmedQuote?.isEmpty == false) ? trimmedQuote : nil,
+                    stepIndex: stepIndex,
+                    model: requestedModel,
+                    images: images,
+                    attachmentIds: resolvedAttachmentIds.isEmpty ? nil : resolvedAttachmentIds,
+                    mediaAttachmentIds: nil,
+                    contextItems: contextItems.isEmpty ? nil : contextItems,
+                    baseURL: url
+                )
+            }
             let fallbackBaseTitle: String = {
                 if !trimmedQ.isEmpty { return trimmedQ }
                 if let q = trimmedQuote, !q.isEmpty { return q }

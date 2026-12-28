@@ -545,18 +545,32 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		}
 
 		// Uploaded file attachments: replace the "attachments" id list with a path block in the text.
-		// Defer MarkAttachmentsSentInInbox until after validateInlineMediaImages succeeds.
+		// Defer MarkAttachmentsSentInInbox until after validateAndNormalizeInlineMediaImages succeeds.
 		attachmentsApplied, hMediaIDs, attErr := applyAttachmentsToMessageDetailedForLang(rawMap, false, resolveRequestUILang(r))
 		hydratedMediaIDs = hMediaIDs
 		if attErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage attachment resolution failed", "err", attErr)
+			if cloudDraftHydrated && errors.Is(attErr, ErrAttachmentNotFoundInInbox) {
+				// Cloud draft referenced an attachment already pruned from host Inbox: return 409 draft_stale
+				// so clients transparently fall back to the full payload instead of failing hard with HTTP 400.
+				w.Header().Set(HeaderMgyError, ErrCodeDraftStale)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"code":  ErrCodeDraftStale,
+					"error": attErr.Error(),
+				})
+				return
+			}
 			writeAttachmentError(w, http.StatusBadRequest, ErrCodeInvalidAttachments, attErr.Error())
 			return
 		}
 
 		// Antigravity 2.36.0 parity: reject corrupt or truncated inline images before forwarding
-		// upstream so a bad image cannot poison subsequent turns in the conversation.
-		if imgErr := validateInlineMediaImages(rawMap); imgErr != nil {
+		// upstream so a bad image cannot poison subsequent turns in the conversation, and
+		// normalize mislabeled raster MIME types to match actual magic bytes.
+		inlineMediaNormalized, imgErr := validateAndNormalizeInlineMediaImages(rawMap)
+		if imgErr != nil {
 			cleanupStagedMediaPaths(rawMap)
 			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid inline image", "cascadeId", shortCascadeID(cascadeID), "err", imgErr)
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
@@ -730,7 +744,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || rawScopeNormalized || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped || blankMediaItemsStripped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || inlineMediaNormalized || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || rawScopeNormalized || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped || blankMediaItemsStripped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.

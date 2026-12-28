@@ -75,7 +75,98 @@ function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList, opts =
   return { mediaPayload, mediaAttachmentIds, attachmentRefs };
 }
 
-async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, headers = {}, rpcOpts = {}) {
+function isMissingInboxAttachmentError(err) {
+  const msg = String(err?.rawMessage || err?.message || err || "").toLowerCase();
+  if (!msg) return false;
+  return (
+    msg.includes("not found in inbox") ||
+    msg.includes("附件不存在或已过期") ||
+    msg.includes("附件不存在或已過期") ||
+    msg.includes("attachment not found or expired") ||
+    msg.includes("вложение не найдено или устарело") ||
+    msg.includes("添付ファイルが存在しないか期限切れ")
+  );
+}
+
+function inferImageMimeFromBase64Prefix(b64, fallback = "image/jpeg") {
+  const s = String(b64 || "").trim();
+  if (s.startsWith("iVBORw0KGgo")) return "image/png";
+  if (s.startsWith("/9j/")) return "image/jpeg";
+  if (s.startsWith("R0lGOD")) return "image/gif";
+  if (s.startsWith("UklGR")) return "image/webp";
+  if (s.startsWith("Qk")) return "image/bmp";
+  return fallback || "image/jpeg";
+}
+
+async function blobToBase64InlineMedia(blob, fallbackMime) {
+  if (!blob || typeof FileReader === "undefined") return null;
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(String(e.target?.result || ""));
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
+  const commaIdx = dataUrl.indexOf(",");
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : "";
+  if (!b64) return null;
+  return {
+    inlineData: b64,
+    mimeType: inferImageMimeFromBase64Prefix(b64, blob.type || fallbackMime || "image/jpeg"),
+  };
+}
+
+async function buildInlineMediaRecoveryList(imagesList) {
+  const recovered = [];
+  for (const img of (imagesList || [])) {
+    if (!img) continue;
+    if (img.base64Data) {
+      recovered.push({
+        inlineData: img.base64Data,
+        mimeType: inferImageMimeFromBase64Prefix(img.base64Data, img.mimeType || "image/jpeg"),
+      });
+      continue;
+    }
+    if (img._uploadBlob) {
+      const item = await blobToBase64InlineMedia(img._uploadBlob, img.mimeType).catch(() => null);
+      if (item) {
+        recovered.push(item);
+        continue;
+      }
+    }
+    if (img.previewUrl && String(img.previewUrl).startsWith("blob:")) {
+      try {
+        const resp = await fetch(img.previewUrl);
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const item = await blobToBase64InlineMedia(blob, img.mimeType);
+          if (item) recovered.push(item);
+        }
+      } catch (_) {}
+    }
+  }
+  return recovered;
+}
+
+async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, headers = {}, rpcOpts = {}, imagesToSend = null) {
+  const sendFullWithStaleRecovery = async () => {
+    try {
+      return await rpc("SendUserCascadeMessage", fullPayload, headers, rpcOpts);
+    } catch (err) {
+      const hasMediaIds = Array.isArray(fullPayload.mediaAttachmentIds) && fullPayload.mediaAttachmentIds.length > 0;
+      if (!hasMediaIds || !isMissingInboxAttachmentError(err) || !Array.isArray(imagesToSend) || imagesToSend.length === 0) {
+        throw err;
+      }
+      const recoveredMedia = await buildInlineMediaRecoveryList(imagesToSend);
+      if (recoveredMedia.length === 0) throw err;
+      for (const img of imagesToSend) {
+        if (img && img.attachmentId) img.attachmentId = "";
+      }
+      const retryPayload = { ...fullPayload, media: recoveredMedia };
+      delete retryPayload.mediaAttachmentIds;
+      return await rpc("SendUserCascadeMessage", retryPayload, headers, rpcOpts);
+    }
+  };
+
   if (cloudDraft && cloudDraft.scopeKey && cloudDraft.rev > 0) {
     const cloudPayload = {
       cascadeId: fullPayload.cascadeId,
@@ -96,12 +187,12 @@ async function sendUserCascadeMessageWithCloudFallback(fullPayload, cloudDraft, 
       const msg = String(err?.message || "").toLowerCase();
       const isDraftInFlight = code === "draft_in_flight" || msg.includes("draft_in_flight");
       if (isDraftInFlight) throw err;
-      const isDraftStale = st === 409 || code === "draft_stale" || msg.includes("draft_stale");
+      const isDraftStale = st === 409 || code === "draft_stale" || msg.includes("draft_stale") || (st === 400 && isMissingInboxAttachmentError(err));
       if (!isDraftStale) throw err;
-      // 409 draft_stale: fall back transparently to full payload once.
+      // 409 draft_stale or pruned cloud-draft attachment: fall back transparently to full payload once.
     }
   }
-  return await rpc("SendUserCascadeMessage", fullPayload, headers, rpcOpts);
+  return await sendFullWithStaleRecovery();
 }
 
 function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
@@ -458,7 +549,7 @@ async function sendMessage(options = null) {
               hasInlineImages: mediaPayload.length > 0,
             })
           : null;
-        await sendUserCascadeMessageWithCloudFallback(sendPayload, cloudDraft);
+        await sendUserCascadeMessageWithCloudFallback(sendPayload, cloudDraft, {}, {}, imagesToSend);
         if (draftScopeKey) {
           const submittedAttIds = [
             ...mediaAttachmentIds,
@@ -713,7 +804,7 @@ async function sendMessage(options = null) {
         return;
       }
       try {
-        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts, imagesToSend);
       } catch (firstErr) {
         if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
           return;
@@ -723,7 +814,7 @@ async function sendMessage(options = null) {
         if (LocalQueueManager.isCancelled(queueClientMsgId)) {
           return;
         }
-        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts);
+        await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, sendHeaders, rpcOpts, imagesToSend);
       }
       if (!LocalQueueManager.isCancelled(queueClientMsgId)) {
         LocalQueueManager.markDelivered(queueClientMsgId);
@@ -918,7 +1009,7 @@ async function sendMessage(options = null) {
       payload.attachments = attachmentRefs;
     }
 
-    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, { "X-Client-Message-Id": clientMsgId });
+    await sendUserCascadeMessageWithCloudFallback(payload, cloudDraftDesc, { "X-Client-Message-Id": clientMsgId }, {}, imagesToSend);
     if (typeof revokeMediaBlobUrl === "function") {
       for (const item of attachmentsToSend) {
         if (item && item.previewUrl) revokeMediaBlobUrl(item.previewUrl);
