@@ -363,11 +363,13 @@ func applyRemotesProbe(c *Compatibility, probe remotesServiceProbeResult) {
 }
 
 type compatState struct {
-	mu      sync.RWMutex
-	current Compatibility
-	methods map[string]bool // scanned methods from language_server binary (nil when unknown)
-	key     string          // identity of the instance the result belongs to
-	ready   bool
+	mu               sync.RWMutex
+	current          Compatibility
+	methods          map[string]bool // scanned methods from language_server binary (nil when unknown)
+	key              string          // identity of the instance the result belongs to
+	ready            bool
+	gen              uint64
+	runtimeOverrides map[string]bool // runtime-observed overrides (true=unavailable, false=available) for the active upstream epoch
 }
 
 func cloneCompatibility(v Compatibility) Compatibility {
@@ -378,6 +380,56 @@ func cloneCompatibility(v Compatibility) Compatibility {
 		v.MissingRPCs = append([]string(nil), v.MissingRPCs...)
 	}
 	return v
+}
+
+func applyFeatureOverride(c *Compatibility, featureID string, unavailable bool) {
+	if c == nil || featureID == "" {
+		return
+	}
+	idx := -1
+	for i, id := range c.Unavailable {
+		if id == featureID {
+			idx = i
+			break
+		}
+	}
+	if unavailable {
+		c.Checked = true
+		if idx < 0 {
+			c.Unavailable = append(c.Unavailable, featureID)
+		}
+		return
+	}
+	if idx < 0 {
+		return
+	}
+	next := make([]string, 0, len(c.Unavailable)-1)
+	next = append(next, c.Unavailable[:idx]...)
+	next = append(next, c.Unavailable[idx+1:]...)
+	c.Unavailable = next
+}
+
+func (c *compatState) currentGen() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.gen
+}
+
+// beginRefresh advances the compatibility generation for a new background refresh.
+// When clearPrev is true (switching to a different upstream instance), it also resets
+// any cached scan result and runtime overrides from the previous upstream.
+func (c *compatState) beginRefresh(clearPrev bool) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	if clearPrev {
+		c.current = Compatibility{}
+		c.methods = nil
+		c.key = ""
+		c.ready = false
+		c.runtimeOverrides = nil
+	}
+	return c.gen
 }
 
 func (c *compatState) get() (Compatibility, bool) {
@@ -392,6 +444,21 @@ func (c *compatState) set(key string, v Compatibility) {
 
 func (c *compatState) setWithMethods(key string, v Compatibility, methods map[string]bool) {
 	c.mu.Lock()
+	c.setWithMethodsLocked(key, v, methods)
+	c.mu.Unlock()
+}
+
+func (c *compatState) setWithMethodsForGen(gen uint64, key string, v Compatibility, methods map[string]bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gen {
+		return false
+	}
+	c.setWithMethodsLocked(key, v, methods)
+	return true
+}
+
+func (c *compatState) setWithMethodsLocked(key string, v Compatibility, methods map[string]bool) {
 	var copied map[string]bool
 	if len(methods) > 0 {
 		copied = make(map[string]bool, len(methods))
@@ -399,8 +466,18 @@ func (c *compatState) setWithMethods(key string, v Compatibility, methods map[st
 			copied[k] = val
 		}
 	}
-	c.current, c.methods, c.key, c.ready = cloneCompatibility(v), copied, key, true
-	c.mu.Unlock()
+	merged := cloneCompatibility(v)
+	if c.key == "" || c.key == key {
+		// Preserve runtime-discovered feature availability (e.g. remotes/environments/voice_call)
+		// recorded while the initial async compatibility probe was still in flight.
+		for featID, unavail := range c.runtimeOverrides {
+			applyFeatureOverride(&merged, featID, unavail)
+		}
+	} else {
+		// Switched to a different upstream process/binary identity: drop stale overrides.
+		c.runtimeOverrides = nil
+	}
+	c.current, c.methods, c.key, c.ready = merged, copied, key, true
 }
 
 func (c *compatState) hasMethod(method string) (known bool, present bool) {
@@ -424,6 +501,11 @@ func (p *Proxy) hasUpstreamLSRPC(method string) (known bool, present bool) {
 func (c *compatState) setFeatureUnavailable(featureID string, unavailable bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if c.runtimeOverrides == nil {
+		c.runtimeOverrides = make(map[string]bool)
+	}
+	c.runtimeOverrides[featureID] = unavailable
 
 	cur := cloneCompatibility(c.current)
 	if !c.ready {
@@ -529,6 +611,10 @@ func (p *Proxy) isRemotesUnavailable() bool {
 // refreshCompatibility inspects the instance (once per PID/version/binary) and stores the verdict.
 // It is cheap to call repeatedly and never blocks request handling.
 func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
+	p.refreshCompatibilityForGen(info, p.compat.currentGen())
+}
+
+func (p *Proxy) refreshCompatibilityForGen(info inspector.InstanceInfo, gen uint64) {
 	details := lookupProcessDetails(info.PID)
 	version := info.Version
 	if version == "" {
@@ -554,7 +640,9 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	if details.ExecutablePath == "" || stamp == "" {
 		result := unknownCompatibility(version)
 		applyVoiceRelayProbe(&result, voiceProbe)
-		p.compat.set(key, result)
+		if !p.compat.setWithMethodsForGen(gen, key, result, nil) {
+			return
+		}
 		if voiceProbe == voiceRelayDisabled {
 			slog.Info("[Compat] ℹ️  无法定位 language_server 二进制，但探测到上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI 模式）", "version", version)
 		} else {
@@ -577,14 +665,18 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	if err != nil {
 		result := unknownCompatibility(version)
 		applyVoiceRelayProbe(&result, voiceProbe)
-		p.compat.set(key, result)
+		if !p.compat.setWithMethodsForGen(gen, key, result, nil) {
+			return
+		}
 		slog.Warn("[Compat] 读取 language_server 方法清单失败，跳过升级自检", "err", err)
 		return
 	}
 	result := evaluateCompatibility(methods, version)
 	applyVoiceRelayProbe(&result, voiceProbe)
 	applyRemotesProbe(&result, remotesProbe)
-	p.compat.setWithMethods(key, result, methods)
+	if !p.compat.setWithMethodsForGen(gen, key, result, methods) {
+		return
+	}
 
 	label := version
 	if label == "" {

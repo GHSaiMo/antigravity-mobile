@@ -522,6 +522,58 @@ func TestMarkRemotesUnavailableAndAvailable(t *testing.T) {
 	}
 }
 
+func TestRefreshCompatibilityPreservesRuntimeOverridesAndDropsStaleGen(t *testing.T) {
+	withSeams(t, inspector.ProcessDetails{Version: "2.43.1"}, nil, nil, nil)
+	probeStarted := make(chan struct{})
+	releaseProbe := make(chan struct{})
+	probeVoiceRelay = func(_ *http.Client, _ int, _ string) voiceRelayProbeResult {
+		close(probeStarted)
+		<-releaseProbe
+		return voiceRelayDisabled
+	}
+
+	p := &Proxy{}
+	gen1 := p.compat.beginRefresh(false)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.refreshCompatibilityForGen(inspector.InstanceInfo{PID: 8080, Port: 33175}, gen1)
+	}()
+
+	<-probeStarted
+	// Runtime request discovers remotes & environments are unavailable while async compat probe is in flight.
+	p.markRemotesUnavailable()
+	p.markEnvironmentsUnavailable()
+	close(releaseProbe)
+	<-done
+
+	if !p.isRemotesUnavailable() || !p.isEnvironmentsUnavailable() {
+		c, _ := p.compat.get()
+		t.Fatalf("expected async refreshCompatibility to preserve runtime overrides, got %+v", c)
+	}
+	c, _ := p.compat.get()
+	sort.Strings(c.Unavailable)
+	want := strings.Join([]string{FeatureEnvironments, FeatureRemotes, FeatureVoiceCall}, ",")
+	if strings.Join(c.Unavailable, ",") != want {
+		t.Fatalf("expected unavailable=%q, got %v", want, c.Unavailable)
+	}
+
+	// Switching to a new upstream resets previous overrides and discards stale generation writes.
+	gen2 := p.compat.beginRefresh(true)
+	if p.isRemotesUnavailable() || p.isEnvironmentsUnavailable() {
+		t.Fatalf("expected beginRefresh(true) to clear previous upstream unavailability")
+	}
+	if p.compat.setWithMethodsForGen(gen1, "stale-key", Compatibility{Checked: true, CoreOK: true, Unavailable: []string{FeatureRemotes}}, nil) {
+		t.Fatalf("expected stale generation write to be rejected")
+	}
+	if !p.compat.setWithMethodsForGen(gen2, "new-key", Compatibility{Checked: true, CoreOK: true}, nil) {
+		t.Fatalf("expected current generation write to succeed")
+	}
+	if p.isRemotesUnavailable() {
+		t.Fatalf("expected new upstream to start with remotes available")
+	}
+}
+
 // 真实二进制：本机装了 Antigravity 才跑，用来确认扫描器对真实的 150MB 文件有效，且当前 2.22.0 满足全部依赖。
 func TestScanRealLanguageServerWhenInstalled(t *testing.T) {
 	var candidates = []string{

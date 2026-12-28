@@ -1067,8 +1067,9 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 
 	// 升级自检：读取这个实例的二进制方法清单，判断哪些功能可用（后台执行，不阻塞切换）
 	if !sameProcessInstance {
+		compatGen := p.compat.beginRefresh(upstreamSwitched || reconnectedNewInstance)
 		safeGo("proxy.refreshCompatibility", func() {
-			p.refreshCompatibility(info)
+			p.refreshCompatibilityForGen(info, compatGen)
 		})
 	}
 
