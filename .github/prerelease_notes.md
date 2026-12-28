@@ -12,6 +12,10 @@
 
 ### 🔥 本次 `v1.4.0-beta.9` 核心新增与修复（较 `v1.4.0-beta.8`）
 
+- **Web 预览缩放、全表面点图预览与宽表格桌面横滚增强（Web / 网关内嵌前端，`v263`）**：
+  - 统一网页与图片预览的 `Ctrl/Cmd + 滚轮` 缩放交互体验；
+  - 统一全站各图片表面与沙箱 `iframe` 内的点击大图预览能力；
+  - 为宽 Markdown 表格新增桌面端鼠标与键盘横向滚动支持。
 - **全端对齐三态排序「最近更新 / 最近提问 / 手动排序」与双向同步（Go 网关 / Desktop / Web / iOS / Android，`#277`）**：
   - 将 `/gateway/conversation-order` 的 `orderMode` 扩展为三态（`activity` / `last_prompt` / `creation`），在桌面端 Web 原生侧栏、Web PWA、iOS 与 Android 全端对齐排序选项与 20 语种标签并实现双向同步；移动端在「最近更新 / 最近提问」模式下继续将待确认/运行中会话置顶优先呈现。
 - **全端外接键盘快捷键、`/` 与 `@` 浮层 `Tab`/方向键补全与统一 `Ctrl/Cmd+Enter` 发送（Web / iOS / Android）**：
@@ -32,7 +36,7 @@
 - **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.9`（`linux/amd64` + `linux/arm64`）
 - **Android**：`1.4.0-beta.9`（`versionCode 124`）
 - **iOS / watchOS**：`1.4.0`（Build `158`，`MGYReleaseVersion = 1.4.0-beta.9`，最低支持 iOS 17.0 / watchOS 11.0）
-- **Web / PWA**：Service Worker `v260`
+- **Web / PWA**：Service Worker `v263`
 
 ---
 
@@ -46,6 +50,10 @@
 
 ### 🔥 What's New & Fixed in `v1.4.0-beta.9` (since `v1.4.0-beta.8`)
 
+- **Web Preview Zoom, Unified Click-to-Preview & Wide Markdown Table Horizontal Scroll (Web / Embedded Gateway UI, `v263`)**:
+  - Unified `Ctrl/Cmd + wheel` zoom across webpage and image preview surfaces;
+  - Unified click-to-preview across all image surfaces and sandboxed iframes;
+  - Added desktop mouse and keyboard horizontal scrolling for wide Markdown tables.
 - **3-State Sort By Alignment & Bidirectional Sync Across All Clients (Gateway / Desktop / Web / iOS / Android, `#277`)**:
   - Extended `/gateway/conversation-order` `orderMode` to 3 states (`Last Updated` / `Last Prompt` / `Manual Order`) with bidirectional Desktop Web sidebar sync and unified 20-locale labels across iOS, Android, Web PWA, and Desktop Web (mobile retains priority pinning for pending-approval and running sessions under `Last Updated` / `Last Prompt`).
 - **External Keyboard Shortcuts, `/` & `@` Picker `Tab`/Arrow Navigation & Unified `Ctrl/Cmd+Enter` Send (Web / iOS / Android)**:
@@ -66,4 +74,4 @@
 - **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.9` (`linux/amd64` + `linux/arm64`)
 - **Android**: `1.4.0-beta.9` (`versionCode 124`)
 - **iOS / watchOS**: `1.4.0` (Build `158`, `MGYReleaseVersion = 1.4.0-beta.9`, iOS 17.0+ / watchOS 11.0+)
-- **Web / PWA**: Service Worker `v260`
+- **Web / PWA**: Service Worker `v263`
