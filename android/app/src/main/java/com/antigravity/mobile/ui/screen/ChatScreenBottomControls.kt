@@ -1164,7 +1164,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             var isInputBoxHoldingLocal by remember { mutableStateOf(false) }
                             var inlineInputLineCount by remember(cascadeId) { mutableStateOf(1) }
                             val holdDensity = LocalDensity.current
-                            val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
+                            val cancelDragThresholdPx = with(holdDensity) { 96.dp.toPx() }
                             val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
                             val isWeChatFeatureEnabled = enableVoiceMode && enableWeChatHoldToTalk
                             val suppressDraftTextBox = composerState.suppressDraftTextBox

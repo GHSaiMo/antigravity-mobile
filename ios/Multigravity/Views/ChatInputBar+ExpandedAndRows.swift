@@ -1071,6 +1071,8 @@ struct ChatClassicInputTextAndSendRow: View {
     private var isHoldVoiceReady: Bool {
         !isInputFocused
             && viewModel.inputText.isEmpty
+            && AppSettings.shared.enableVoiceMode
+            && !AppSettings.shared.isDemoMode
             && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating
@@ -1413,6 +1415,8 @@ struct ChatFloatingInputTextRow: View {
     private var isHoldVoiceReady: Bool {
         !isInputFocused
             && viewModel.inputText.isEmpty
+            && AppSettings.shared.enableVoiceMode
+            && !AppSettings.shared.isDemoMode
             && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating

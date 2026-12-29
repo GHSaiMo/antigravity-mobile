@@ -280,7 +280,7 @@ private final class HoldToDictateTouchCatcherView: UIView {
     }
 
     @objc private func applicationWillResignActive(_ notification: Notification) {
-        cancelActiveGestureIfNeeded(stopDictation: true)
+        cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: false)
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -291,6 +291,22 @@ private final class HoldToDictateTouchCatcherView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private func isActivelyDictatingFromInputBox() -> Bool {
+        guard let manager = dictationManager else { return false }
+        return manager.isDictating && manager.triggerSource == .inputBox
+    }
+
+    private func notifyHoldingCleared(deferAsync: Bool) {
+        guard let callback = onHoldingChanged else { return }
+        if deferAsync {
+            DispatchQueue.main.async {
+                callback(false)
+            }
+        } else {
+            callback(false)
+        }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -327,9 +343,11 @@ private final class HoldToDictateTouchCatcherView: UIView {
                 holdWorkItem?.cancel()
                 holdWorkItem = nil
             }
-        } else {
+        } else if let manager = dictationManager,
+                  manager.isDictating,
+                  manager.triggerSource == .inputBox {
             let shouldCancel = dy < cancelDragThreshold
-            if let manager = dictationManager, manager.isCancellingHold != shouldCancel {
+            if manager.isCancellingHold != shouldCancel {
                 lightHaptic.impactOccurred()
                 manager.isCancellingHold = shouldCancel
             }
@@ -348,7 +366,7 @@ private final class HoldToDictateTouchCatcherView: UIView {
 
     override func willMove(toWindow newWindow: UIWindow?) {
         if newWindow == nil {
-            cancelActiveGestureIfNeeded(stopDictation: true)
+            cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: true)
         }
         super.willMove(toWindow: newWindow)
     }
@@ -356,21 +374,26 @@ private final class HoldToDictateTouchCatcherView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window == nil else { return }
-        cancelActiveGestureIfNeeded(stopDictation: true)
+        cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: true)
     }
 
-    private func cancelActiveGestureIfNeeded(stopDictation: Bool) {
+    private func cancelActiveGestureIfNeeded(cancelDictation: Bool, deferStateReset: Bool) {
         holdWorkItem?.cancel()
         holdWorkItem = nil
-        if activeTouch != nil {
-            let wasHold = hasTriggeredHold || (dictationManager?.isDictating == true && dictationManager?.triggerSource == .inputBox)
-            activeTouch = nil
-            hasTriggeredHold = false
-            cancelledBeforeTrigger = false
-            onHoldingChanged?(false)
-            if stopDictation && wasHold {
-                dictationManager?.stop()
-            }
+        guard activeTouch != nil || hasTriggeredHold else { return }
+        let isDictatingHere = isActivelyDictatingFromInputBox()
+        let wasHold = hasTriggeredHold || isDictatingHere
+        activeTouch = nil
+        hasTriggeredHold = false
+        cancelledBeforeTrigger = false
+        notifyHoldingCleared(deferAsync: deferStateReset)
+        guard cancelDictation && wasHold else { return }
+        if isDictatingHere {
+            // System interruptions / backgrounding / view teardown must always cancel
+            // instead of committing partial speech or ignoring an active slide-to-cancel state.
+            dictationManager?.cancel()
+        } else if dictationManager?.isCancellingHold == true {
+            dictationManager?.isCancellingHold = false
         }
     }
 
@@ -378,10 +401,13 @@ private final class HoldToDictateTouchCatcherView: UIView {
         holdWorkItem?.cancel()
         holdWorkItem = nil
 
-        let wasHold = hasTriggeredHold || (dictationManager?.isDictating == true && dictationManager?.triggerSource == .inputBox)
+        let isDictatingHere = isActivelyDictatingFromInputBox()
+        let wasHold = hasTriggeredHold || isDictatingHere
         let wasMovedBeforeTrigger = cancelledBeforeTrigger
         let dy = touch.location(in: nil).y - startGlobalPoint.y
-        let shouldCancel = (dictationManager?.isCancellingHold == true) || (wasHold && dy < cancelDragThreshold)
+        let shouldCancel = cancelledBySystem
+            || (dictationManager?.isCancellingHold == true)
+            || (wasHold && dy < cancelDragThreshold)
 
         activeTouch = nil
         hasTriggeredHold = false
@@ -389,11 +415,17 @@ private final class HoldToDictateTouchCatcherView: UIView {
         onHoldingChanged?(false)
 
         if wasHold {
-            mediumHaptic.impactOccurred()
-            if shouldCancel {
-                dictationManager?.cancel()
-            } else {
-                dictationManager?.stop()
+            if isDictatingHere {
+                if !cancelledBySystem {
+                    mediumHaptic.impactOccurred()
+                }
+                if shouldCancel {
+                    dictationManager?.cancel()
+                } else {
+                    dictationManager?.stop()
+                }
+            } else if dictationManager?.isCancellingHold == true {
+                dictationManager?.isCancellingHold = false
             }
         } else if !cancelledBySystem && !wasMovedBeforeTrigger {
             onTapFocus?()
