@@ -142,3 +142,83 @@ func TestDetectLocalProxy_SystemProxyAndPortPriority(t *testing.T) {
 		t.Fatalf("env override = %v, want http://127.0.0.1:9999", got)
 	}
 }
+
+func TestResolveFallbackProxyForURL(t *testing.T) {
+	clearProxyEnv(t)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+
+	origSys := systemProxyDetector
+	origDial := proxyPortDialer
+	t.Cleanup(func() {
+		systemProxyDetector = origSys
+		proxyPortDialer = origDial
+		resetLocalProxyCacheForTest()
+	})
+
+	resetLocalProxyCacheForTest()
+	systemProxyDetector = func() *url.URL {
+		return parseWindowsProxyServer("127.0.0.1:7890")
+	}
+	proxyPortDialer = func(addr string, _ time.Duration) bool {
+		return addr == "127.0.0.1:7890"
+	}
+
+	// 1. Public HTTPS and WSS URLs fall back to detected system/local proxy when no env proxy is set.
+	for _, target := range []string{
+		"https://dispatcher.multigravity.app/api/tunnel/register",
+		"wss://r-a0eb7ed6.jp2.multigravity.app/_mgy_tunnel",
+		"http://example.com/healthz",
+	} {
+		got := ResolveFallbackProxyForURL(target)
+		if got == nil || got.String() != "http://127.0.0.1:7890" {
+			t.Fatalf("ResolveFallbackProxyForURL(%q) = %v, want http://127.0.0.1:7890", target, got)
+		}
+	}
+
+	// 2. Non-public targets (loopback, RFC 1918 LAN, link-local, Tailscale CGNAT, localhost, *.local) never use proxy.
+	for _, target := range []string{
+		"http://127.0.0.1:58900/api/tunnel/register",
+		"http://localhost:58900/healthz",
+		"ws://[::1]:58900/_mgy_tunnel",
+		"http://192.168.50.9:58900",
+		"http://10.0.0.5:58900",
+		"http://172.16.1.8:58900",
+		"http://100.127.136.64:58900",
+		"http://169.254.1.1:58900",
+		"http://nas.local:58900",
+		"ftp://example.com/file",
+	} {
+		if got := ResolveFallbackProxyForURL(target); got != nil {
+			t.Fatalf("ResolveFallbackProxyForURL(%q) = %v, want nil for non-public target", target, got)
+		}
+	}
+
+	// 3. NO_PROXY exclusions are strictly honored (suffix, port-scoped, CIDR, and wildcard).
+	t.Setenv("NO_PROXY", ".multigravity.app,203.0.113.0/24,example.org:8443")
+	if got := ResolveFallbackProxyForURL("https://dispatcher.multigravity.app/api/tunnel/register"); got != nil {
+		t.Fatalf("expected NO_PROXY suffix match to return nil, got %v", got)
+	}
+	if got := ResolveFallbackProxyForURL("https://203.0.113.42/healthz"); got != nil {
+		t.Fatalf("expected NO_PROXY CIDR match to return nil, got %v", got)
+	}
+	if got := ResolveFallbackProxyForURL("https://example.org:8443/api"); got != nil {
+		t.Fatalf("expected NO_PROXY port match to return nil, got %v", got)
+	}
+	if got := ResolveFallbackProxyForURL("https://example.org:443/api"); got == nil || got.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("expected non-matching port to still use proxy, got %v", got)
+	}
+
+	t.Setenv("NO_PROXY", "*")
+	if got := ResolveFallbackProxyForURL("https://example.com/api"); got != nil {
+		t.Fatalf("expected NO_PROXY=* to return nil, got %v", got)
+	}
+
+	// 4. Explicit HTTPS_PROXY env takes priority over system/local proxy.
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9999")
+	got := ResolveFallbackProxyForURL("wss://r-a0eb7ed6.jp2.multigravity.app/_mgy_tunnel")
+	if got == nil || got.String() != "http://127.0.0.1:9999" {
+		t.Fatalf("env HTTPS_PROXY priority = %v, want http://127.0.0.1:9999", got)
+	}
+}

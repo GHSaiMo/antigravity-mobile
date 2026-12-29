@@ -3,8 +3,10 @@ package relay
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1396,5 +1398,198 @@ func TestPoolProvider_Auth401TriggersImmediateTokenRefreshAndCooldown(t *testing
 	pool2.Stop()
 	if got := stormCalls.Load(); got != 1 {
 		t.Fatalf("expected cooldown to cap 401 refreshes to 1, got %d", got)
+	}
+}
+
+func TestPoolProvider_ProbeAndDialFallbackToDetectedLocalProxy(t *testing.T) {
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(k, "")
+	}
+
+	secret := "proxy-fallback-secret-0123456789abcdef"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"relay.multigravity.app"},
+		AllowedSuffixes: []string{".jiuge.space"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	relayTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "relay.multigravity.app"
+		srv.ServeHTTP(w, r)
+	}))
+	defer relayTS.Close()
+	relayAddr := strings.TrimPrefix(relayTS.URL, "http://")
+
+	// Start a closed local listener to simulate an unreachable direct target.
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := deadLn.Addr().String()
+	_ = deadLn.Close()
+
+	// Local test proxy: forwards plain HTTP GET (/healthz) and HTTP CONNECT (WebSocket) to relayTS.
+	var httpProxyHits atomic.Int32
+	var connectProxyHits atomic.Int32
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			connectProxyHits.Add(1)
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "hijack unsupported", http.StatusInternalServerError)
+				return
+			}
+			upstreamConn, dialErr := net.DialTimeout("tcp", relayAddr, 3*time.Second)
+			if dialErr != nil {
+				http.Error(w, dialErr.Error(), http.StatusBadGateway)
+				return
+			}
+			clientConn, rw, hjErr := hj.Hijack()
+			if hjErr != nil {
+				_ = upstreamConn.Close()
+				return
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
+			_ = rw.Flush()
+			go func() {
+				defer upstreamConn.Close()
+				defer clientConn.Close()
+				_, _ = io.Copy(upstreamConn, rw)
+			}()
+			go func() {
+				defer upstreamConn.Close()
+				defer clientConn.Close()
+				_, _ = io.Copy(clientConn, upstreamConn)
+			}()
+			return
+		}
+
+		httpProxyHits.Add(1)
+		upURL := relayTS.URL + r.URL.Path
+		if r.URL.RawQuery != "" {
+			upURL += "?" + r.URL.RawQuery
+		}
+		upReq, reqErr := http.NewRequestWithContext(r.Context(), r.Method, upURL, nil)
+		if reqErr != nil {
+			http.Error(w, reqErr.Error(), http.StatusBadRequest)
+			return
+		}
+		resp, doErr := http.DefaultClient.Do(upReq)
+		if doErr != nil {
+			http.Error(w, doErr.Error(), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer proxySrv.Close()
+
+	proxyURL, err := url.Parse(proxySrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	origResolve := resolveRelayFallbackProxyFn
+	t.Cleanup(func() { resolveRelayFallbackProxyFn = origResolve })
+	resolveRelayFallbackProxyFn = func(rawURL string) *url.URL {
+		return proxyURL
+	}
+
+	tok, err := SignToken(secret, TokenClaims{
+		Version:   1,
+		ShortID:   "a1f2a3b4",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    "r-a1f2a3b4.jiuge.space",
+		Region:    "jp",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+
+	node := NodeConfig{
+		ID:        "jp2-proxy",
+		Region:    "jp",
+		Priority:  10,
+		Endpoint:  "ws://" + deadAddr + TunnelUpgradePath,
+		HealthURL: "http://" + deadAddr + "/healthz",
+		Subdomain: "r-a1f2a3b4.jiuge.space",
+		URL:       "https://r-a1f2a3b4.jiuge.space",
+		Token:     tok,
+	}
+
+	ln := NewStreamListener()
+	defer ln.Close()
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes:        []NodeConfig{node},
+		Listener:     ln,
+		ConnsPerNode: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	// 1. probeNode must fall back to detected local proxy when direct probe fails.
+	probeRes := pool.probeNode(context.Background(), node, 0)
+	if !probeRes.ok {
+		t.Fatalf("expected probeNode to succeed via local proxy fallback, got %+v", probeRes)
+	}
+	if httpProxyHits.Load() == 0 {
+		t.Fatalf("expected HTTP healthz probe to traverse fallback proxy")
+	}
+
+	// 2. dialSlot must fall back to detected local proxy when direct WebSocket dial fails.
+	wsc, sess, _, dialErr := pool.dialSlot(context.Background(), node, "gen1", 0)
+	if dialErr != nil {
+		t.Fatalf("expected dialSlot to succeed via local proxy fallback, got %v", dialErr)
+	}
+	_ = sess.Close()
+	_ = wsc.Close()
+	if connectProxyHits.Load() == 0 {
+		t.Fatalf("expected WebSocket dialSlot to traverse fallback CONNECT proxy")
+	}
+
+	// 3. Single-node Client.connectAndServe must also fall back to detected local proxy when direct dial fails.
+	hitsBeforeClient := connectProxyHits.Load()
+	clientCtx, cancelClient := context.WithCancel(context.Background())
+	defer cancelClient()
+	connectedCh := make(chan struct{}, 1)
+	cli, err := NewClient(ClientConfig{
+		RelayEndpoint: node.Endpoint,
+		Token:         tok,
+		LocalAddr:     "127.0.0.1:58900",
+		PublicURL:     node.URL,
+		Subdomain:     node.Subdomain,
+		OnConnected: func() {
+			select {
+			case connectedCh <- struct{}{}:
+			default:
+			}
+			cancelClient()
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- cli.connectAndServe(clientCtx)
+	}()
+	select {
+	case <-connectedCh:
+	case cliErr := <-errCh:
+		t.Fatalf("expected Client.connectAndServe to connect via local proxy fallback, got early return: %v", cliErr)
+	case <-time.After(5 * time.Second):
+		cancelClient()
+		t.Fatal("timed out waiting for Client.connectAndServe to connect via local proxy fallback")
+	}
+	<-errCh
+	if connectProxyHits.Load() <= hitsBeforeClient {
+		t.Fatalf("expected Client.connectAndServe to traverse fallback CONNECT proxy")
 	}
 }

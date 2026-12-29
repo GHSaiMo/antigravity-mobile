@@ -1,12 +1,20 @@
 package tunnel
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,6 +360,166 @@ func TestTunnelCache_NormalizesRelayNodesOnlyPayload(t *testing.T) {
 	}
 	if !loaded.Reused {
 		t.Fatal("expected Reused=true for cached tunnel result")
+	}
+}
+
+func TestRegisterOrFetchTunnel_FallsBackToLocalProxyOnDirectFailure(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(k, "")
+	}
+
+	var proxyHits atomic.Int32
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		if r.Method != http.MethodPost {
+			t.Errorf("unexpected method via proxy: %s", r.Method)
+		}
+		if r.URL.Path != "/api/tunnel/register" {
+			t.Errorf("unexpected path via proxy: %s", r.URL.Path)
+		}
+		if got := r.Header.Get("X-Invite-Code"); got != "INVITE-SECRET-42" {
+			t.Errorf("expected X-Invite-Code header, got %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"mode":"relay_v1","url":"https://a0eb7ed6.multigravity.app","subdomain":"r-a0eb7ed6.jp2.multigravity.app","token":"tok-relay-proxy","relay_endpoint":"wss://r-a0eb7ed6.jp2.multigravity.app/_mgy_tunnel"}`))
+	}))
+	defer proxySrv.Close()
+
+	proxyURL, err := url.Parse(proxySrv.URL)
+	if err != nil {
+		t.Fatalf("parse proxy URL: %v", err)
+	}
+	proxyURL.User = url.UserPassword("proxyuser", "PROXY_SUPER_SECRET_99")
+
+	var directHits atomic.Int32
+	origDirect := registerDirectTransportFn
+	origFallback := registerFallbackProxyFn
+	t.Cleanup(func() {
+		registerDirectTransportFn = origDirect
+		registerFallbackProxyFn = origFallback
+	})
+
+	registerDirectTransportFn = func() *http.Transport {
+		tr := newRegisterTransport(nil)
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			directHits.Add(1)
+			return nil, errors.New("net/http: TLS handshake timeout")
+		}
+		return tr
+	}
+	registerFallbackProxyFn = func(rawURL string) *url.URL {
+		return proxyURL
+	}
+
+	var logBuf bytes.Buffer
+	origLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(origLogger) })
+
+	res, err := RegisterOrFetchTunnelWithOptions(context.Background(), "http://dispatcher.multigravity.app", "INVITE-SECRET-42", RegisterOptions{
+		SkipCache: true,
+	})
+	if err != nil {
+		t.Fatalf("RegisterOrFetchTunnelWithOptions failed despite working fallback proxy: %v", err)
+	}
+	if directHits.Load() != 1 {
+		t.Fatalf("expected 1 direct attempt before proxy fallback, got %d", directHits.Load())
+	}
+	if proxyHits.Load() != 1 {
+		t.Fatalf("expected 1 fallback proxy attempt, got %d", proxyHits.Load())
+	}
+	if res.Token != "tok-relay-proxy" || res.URL != "https://a0eb7ed6.multigravity.app" {
+		t.Fatalf("unexpected tunnel result: %+v", res)
+	}
+	if strings.Contains(logBuf.String(), "PROXY_SUPER_SECRET_99") || strings.Contains(logBuf.String(), "INVITE-SECRET-42") {
+		t.Fatalf("fallback log leaked secret material: %s", logBuf.String())
+	}
+}
+
+func TestRegisterOrFetchTunnel_NoProxyFallbackOnHTTPStatus(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(k, "")
+	}
+
+	workerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden invite", http.StatusForbidden)
+	}))
+	defer workerSrv.Close()
+
+	var fallbackLookups atomic.Int32
+	origFallback := registerFallbackProxyFn
+	t.Cleanup(func() { registerFallbackProxyFn = origFallback })
+	registerFallbackProxyFn = func(rawURL string) *url.URL {
+		fallbackLookups.Add(1)
+		u, _ := url.Parse("http://127.0.0.1:7890")
+		return u
+	}
+
+	_, err := RegisterOrFetchTunnelWithOptions(context.Background(), workerSrv.URL, "", RegisterOptions{SkipCache: true})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 403") {
+		t.Fatalf("expected HTTP 403 error, got %v", err)
+	}
+	if fallbackLookups.Load() != 0 {
+		t.Fatalf("must not invoke local proxy fallback when direct request received an HTTP response (got %d calls)", fallbackLookups.Load())
+	}
+}
+
+func TestRegisterOrFetchTunnel_RespectsExplicitEnvProxy(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+
+	// Point explicit HTTP_PROXY to a closed local port so the first attempt fails via env proxy.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAddr := ln.Addr().String()
+	_ = ln.Close()
+	t.Setenv("HTTP_PROXY", "http://"+closedAddr)
+
+	var fallbackLookups atomic.Int32
+	origFallback := registerFallbackProxyFn
+	t.Cleanup(func() { registerFallbackProxyFn = origFallback })
+	registerFallbackProxyFn = func(rawURL string) *url.URL {
+		fallbackLookups.Add(1)
+		u, _ := url.Parse("http://127.0.0.1:7890")
+		return u
+	}
+
+	_, err = RegisterOrFetchTunnelWithOptions(context.Background(), "http://dispatcher.multigravity.app", "", RegisterOptions{SkipCache: true})
+	if err == nil {
+		t.Fatal("expected error when explicit HTTP_PROXY is unreachable")
+	}
+	if fallbackLookups.Load() != 0 {
+		t.Fatalf("expected no secondary fallback lookup when explicit env proxy was already applied, got %d", fallbackLookups.Load())
+	}
+}
+
+func TestRegisterFirstAttemptTimeout(t *testing.T) {
+	if got := registerFirstAttemptTimeout(context.Background(), false); got != registerHTTPTimeout {
+		t.Fatalf("allowFallback=false timeout = %v, want %v", got, registerHTTPTimeout)
+	}
+	if got := registerFirstAttemptTimeout(context.Background(), true); got != registerDirectFirstTimeout {
+		t.Fatalf("no-deadline fallback timeout = %v, want %v", got, registerDirectFirstTimeout)
+	}
+
+	ctx6, cancel6 := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel6()
+	got6 := registerFirstAttemptTimeout(ctx6, true)
+	if got6 < 2500*time.Millisecond || got6 > 3100*time.Millisecond {
+		t.Fatalf("6s ctx first attempt timeout = %v, want ~3s (half of remaining budget)", got6)
+	}
+
+	ctx30, cancel30 := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel30()
+	if got30 := registerFirstAttemptTimeout(ctx30, true); got30 != registerDirectFirstTimeout {
+		t.Fatalf("30s ctx first attempt timeout = %v, want capped %v", got30, registerDirectFirstTimeout)
 	}
 }
 
