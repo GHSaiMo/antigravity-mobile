@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | **日本語** | [Türkçe](installation_and_testing_guide_tr.md)
 
-本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.3.9`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
+本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.4.0`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
 
 ---
 
@@ -151,7 +151,7 @@ mgy version
 mgy service status
 ```
 
-[正式版 · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+[正式版 · v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 
 ### シナリオ 2：クリーン状態での初回起動
 
@@ -215,7 +215,7 @@ Get-Content .\uninstall.ps1
 
 ## 5. 公式リリース配布アセット一覧
 
-**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+**[v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.4.0)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
 
 自己署名用ファイルは Beta の Assets に `*-unsigned.ipa` がある場合のみ入手できます。自己署名版では公式の APNs 通知とライブアクティビティのリモート更新は使えません。 [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_ja.md)
 
@@ -223,7 +223,7 @@ Google Play 版はストア更新、システムの写真選択、標準の FCM 
 
 | ファイル名 | 対象プラットフォーム | 備考 |
 | :--- | :--- | :--- |
-| `Multigravity-v1.3.9.apk` | Android | 独立プライベート署名 Direct APK（アプリ内 SHA-256 更新＆Obtainium 対応） |
+| `Multigravity-v1.4.0.apk` | Android | 独立プライベート署名 Direct APK（アプリ内 SHA-256 更新＆Obtainium 対応） |
 | `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | 単一アーキテクチャバイナリ |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | 単一アーキテクチャバイナリ |

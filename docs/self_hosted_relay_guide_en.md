@@ -9,7 +9,7 @@ If you want all remote Multigravity traffic to route **exclusively through your 
 - **Completely detached from official relays**: Once configured, your desktop `mgy` gateway stops contacting the official dispatcher and skips downloading `cloudflared`, and your phone will never phone home to the official relay pool even when offline;
 - **Mandatory zero-knowledge E2EE (`mgy-e2ee-v1`)**: Your VPS only forwards AES-256-GCM ciphertext; any plaintext request arriving over the relay is rejected by your desktop gateway with `HTTP 426`.
 
-> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8` (latest stable **`v1.3.9`** recommended).
+> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8` (latest stable **`v1.4.0`** recommended).
 
 > For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
 

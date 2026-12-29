@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | **繁體中文** | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
-本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.3.9`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
+本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.4.0`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
 
 ---
 
@@ -151,7 +151,7 @@ mgy version
 mgy service status
 ```
 
-[正式版 · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+[正式版 · v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 
 ### 情境二：純淨首次啟動（Clean Slate Test）
 
@@ -215,7 +215,7 @@ Get-Content .\uninstall.ps1
 
 ## 5. 官方版本發布資產規範
 
-**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+**[v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.4.0)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
 
 只有 Beta 頁面的 Assets 列出 `*-unsigned.ipa` 時才提供自行簽署的安裝包。自行簽署的版本無法使用官方 APNs 推播和遠端即時動態更新。 [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_zh_hant.md)
 
@@ -223,7 +223,7 @@ Google Play 版由商店更新，使用系統相簿與標準 FCM 通知。Direct
 
 | 資產檔名 | 目標平台 | 說明 |
 | :--- | :--- | :--- |
-| `Multigravity-v1.3.9.apk` | Android | 獨立私有正式簽章 Direct 直裝包（內建 SHA-256 校驗應用內更新與 Obtainium） |
+| `Multigravity-v1.4.0.apk` | Android | 獨立私有正式簽章 Direct 直裝包（內建 SHA-256 校驗應用內更新與 Obtainium） |
 | `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | 單架構輕量執行檔 |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | 單架構輕量執行檔 |

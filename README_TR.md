@@ -11,7 +11,7 @@ Multigravity, Google Antigravity için bağımsız geliştirilen MIT lisanslı a
 
 **iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
-[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Kararlı sürüm v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/tr.html)
+[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Kararlı sürüm v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/tr.html)
 
 > Henüz sunucunuz yok mu? Mobil uygulamada çevrimdışı demo modunu deneyin.
 

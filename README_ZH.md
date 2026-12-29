@@ -11,7 +11,7 @@ Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity（反重�
 
 **iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
-[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / 正式版 v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/zh.html)
+[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / 正式版 v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/zh.html)
 
 > 还没有主机？打开手机 App 的离线演示即可试用。
 

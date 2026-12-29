@@ -9,7 +9,7 @@ Tüm uzak Multigravity trafiğinizin **yalnızca kendi sunucunuz (VPS / bulut su
 - **Resmi relay'lerden tamamen bağımsız**: Yapılandırıldıktan sonra masaüstü `mgy` gateway'iniz resmi dağıtıcıyla iletişimi keser ve `cloudflared` indirmez; telefonunuz çevrimdışı olsa bile resmi relay havuzuna bağlanmaz;
 - **Zorunlu sıfır bilgi E2EE (`mgy-e2ee-v1`)**: VPS'iniz yalnızca AES-256-GCM şifreli metin iletir; relay üzerinden gelen herhangi bir düz metin istek masaüstü gateway'iniz tarafından `HTTP 426` ile reddedilir.
 
-> **Sürüm gereksinimleri**: Masaüstü gateway `mgy >= v1.2.8` ve iOS / Android uygulaması `>= v1.2.8` (en son kararlı **`v1.3.9`** önerilir).
+> **Sürüm gereksinimleri**: Masaüstü gateway `mgy >= v1.2.8` ve iOS / Android uygulaması `>= v1.2.8` (en son kararlı **`v1.4.0`** önerilir).
 
 > Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
 

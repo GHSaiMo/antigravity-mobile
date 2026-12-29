@@ -26,7 +26,7 @@
   </sub>
 </p>
 
-> [**v1.3.9** · Stable / 正式版 / 正式版 / 安定版 / Kararlı sürüm](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Rolling Beta / 滚动测试](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
+> [**v1.4.0** · Stable / 正式版 / 正式版 / 安定版 / Kararlı sürüm](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Rolling Beta / 滚动测试](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
 >
 > **iOS 17+ · watchOS 11+ · Android 8.0+** · macOS (Intel / Apple Silicon / Universal) · Linux (x86_64 / ARM64) · Windows x64.
 >

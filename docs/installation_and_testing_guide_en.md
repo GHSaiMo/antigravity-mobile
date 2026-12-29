@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **English** | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
-This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.3.9`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
+This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.4.0`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
 
 ---
 
@@ -151,7 +151,7 @@ mgy version
 mgy service status
 ```
 
-[Stable · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+[Stable · v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 
 ### Scenario 2: Clean-Slate First Run
 
@@ -215,7 +215,7 @@ Edit `~/.zshrc` or `~/.bashrc` and remove the `# Multigravity CLI PATH` and `exp
 
 ## 5. Official Release Asset Matrix
 
-**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+**[v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.4.0)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
 
 Self-signing is available only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs push and remote Live Activity updates. [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_en.md)
 
@@ -223,7 +223,7 @@ Google Play handles updates, uses the system picker and standard notifications v
 
 | Asset | Target Platform | Notes |
 | :--- | :--- | :--- |
-| `Multigravity-v1.3.9.apk` | Android | Direct release APK signed with our private release key (in-app SHA-256 updater & Obtainium supported) |
+| `Multigravity-v1.4.0.apk` | Android | Direct release APK signed with our private release key (in-app SHA-256 updater & Obtainium supported) |
 | `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | Single-arch binary |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | Single-arch binary |

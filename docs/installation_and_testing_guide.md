@@ -2,7 +2,7 @@
 
 > 🌐 **简体中文** | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
-本文档系统介绍 **Multigravity (`mgy`)** 网关（当前稳定版本 **`v1.3.9`**）在 **macOS / Linux / Windows** 下的完整生命周期管理，包括**一键安装与升级、配置与数据目录规范、本地自测方案、后台自启守护、纯净卸载与常见故障排查**。
+本文档系统介绍 **Multigravity (`mgy`)** 网关（当前稳定版本 **`v1.4.0`**）在 **macOS / Linux / Windows** 下的完整生命周期管理，包括**一键安装与升级、配置与数据目录规范、本地自测方案、后台自启守护、纯净卸载与常见故障排查**。
 
 ---
 
@@ -158,7 +158,7 @@ mgy version
 mgy service status
 ```
 
-[正式版 · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+[正式版 · v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 
 ### 场景二：纯净首次启动（Clean Slate Test）
 
@@ -226,7 +226,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## 5. 官方版本发布资产规范
 
-**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+**[v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.4.0)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
 
 仅当 Beta 页的 Assets 列出 `*-unsigned.ipa` 时才有自签包。自签版无法使用官方 APNs 推送和远程实时活动更新。 [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide.md)
 
@@ -234,7 +234,7 @@ Google Play 版通过商店更新，使用系统相册和标准 FCM 通知。Dir
 
 | 资产文件名 | 目标平台 | 说明 |
 | :--- | :--- | :--- |
-| `Multigravity-v1.3.9.apk` | Android | 独立私有正式签名 Direct 直装包（支持应用内 SHA-256 校验覆盖升级与 Obtainium） |
+| `Multigravity-v1.4.0.apk` | Android | 独立私有正式签名 Direct 直装包（支持应用内 SHA-256 校验覆盖升级与 Obtainium） |
 | `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | 单架构轻量二进制 |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | 单架构轻量二进制 |

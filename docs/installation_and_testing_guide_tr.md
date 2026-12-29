@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | **Türkçe**
 
-Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaüstü/sunucu gateway'inin (güncel kararlı sürüm: **`v1.3.9`**) tam yaşam döngüsünü kapsar: tek satırlık kurulum ve kendi kendini güncelleme, yapılandırma düzeni, yerel doğrulama akışları, arka plan servisleri, temiz kaldırma ve sorun giderme.
+Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaüstü/sunucu gateway'inin (güncel kararlı sürüm: **`v1.4.0`**) tam yaşam döngüsünü kapsar: tek satırlık kurulum ve kendi kendini güncelleme, yapılandırma düzeni, yerel doğrulama akışları, arka plan servisleri, temiz kaldırma ve sorun giderme.
 
 ---
 
@@ -151,7 +151,7 @@ mgy version
 mgy service status
 ```
 
-[Kararlı sürüm · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+[Kararlı sürüm · v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
 
 ### Senaryo 2: Sıfırdan İlk Çalıştırma
 
@@ -215,7 +215,7 @@ Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kon
 
 ## 5. Resmi Sürüm Paket Matrisi
 
-**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+**[v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.4.0)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
 
 Yalnızca Beta sayfasındaki Assets bölümünde `*-unsigned.ipa` varsa kendiniz imzalayabilirsiniz. Bu sürümlerde resmî APNs bildirimleri ve uzaktan Canlı Etkinlik güncellemeleri yoktur. [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_tr.md)
 
@@ -223,7 +223,7 @@ Google Play sürümü mağazadan güncellenir, sistem seçicisini ve standart FC
 
 | Paket | Hedef Platform | Notlar |
 | :--- | :--- | :--- |
-| `Multigravity-v1.3.9.apk` | Android | Özel release anahtarımızla imzalı doğrudan sürüm APK'sı (uygulama içi SHA-256 güncelleyici ve Obtainium destekli) |
+| `Multigravity-v1.4.0.apk` | Android | Özel release anahtarımızla imzalı doğrudan sürüm APK'sı (uygulama içi SHA-256 güncelleyici ve Obtainium destekli) |
 | `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | Tek mimari ikili dosya |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | Tek mimari ikili dosya |

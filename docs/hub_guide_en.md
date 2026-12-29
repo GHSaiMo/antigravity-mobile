@@ -6,7 +6,7 @@
 
 At the same time, every ordinary `mgy` host attached to the Hub **retains its full standalone gateway functionality**: another phone can still pair with and connect to that individual machine directly with zero conflict.
 
-> **Recommended version**: Update all participating hosts to the latest stable release **`v1.3.9`**.
+> **Recommended version**: Update all participating hosts to the latest stable release **`v1.4.0`**.
 
 > For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
 
@@ -222,7 +222,7 @@ mgy hub -headless -no-discovery \
 ## 7. FAQ & Troubleshooting
 
 - **`mgy hub` or `mgy hub scan` cannot discover other `mgy` hosts on the LAN?**
-  1. Ensure target machines run the latest stable `mgy` (`v1.3.9`) without `-host 127.0.0.1` or `-no-discovery`;
+  1. Ensure target machines run the latest stable `mgy` (`v1.4.0`) without `-host 127.0.0.1` or `-no-discovery`;
   2. Confirm both machines are on the same L2 subnet and router/office Wi-Fi **AP Isolation (Client Isolation)** is disabled;
   3. Verify macOS **Local Network** permission or Windows Firewall allows `mgy` (TCP `58900` and UDP `58901`), and check whether TUN proxy tools (Clash/Surge) hijack LAN routes;
   4. Even when UDP broadcast is blocked, pair directly by IP: `mgy hub pair 192.168.50.99`.
