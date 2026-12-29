@@ -5,6 +5,7 @@ package inspector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,11 +24,12 @@ const (
 	winStillActive             = 259
 	winErrAccessDenied         = syscall.Errno(5)
 
-	winCmdlineVerifiedTTL    = 5 * time.Minute
-	winNoCmdlineVerifiedTTL  = 5 * time.Minute
-	winNoCmdlineOpaqueTTL    = 2 * time.Minute
-	winMissingPIDTTL         = 15 * time.Second
-	winPIDCmdCacheCap        = 256
+	winCmdlineVerifiedTTL   = 5 * time.Minute
+	winNoCmdlineVerifiedTTL = 5 * time.Minute
+	winNoCmdlineOpaqueTTL   = 2 * time.Minute
+	winMissingPIDTTL        = 15 * time.Second
+	winBatchFailWindow      = 30 * time.Second
+	winPIDCmdCacheCap       = 256
 )
 
 type winPIDProbe struct {
@@ -47,6 +49,22 @@ func (p winPIDProbe) sameIdentity(other winPIDProbe) bool {
 	return true
 }
 
+type winPIDFlightKey struct {
+	pid           int
+	accessDenied  bool
+	hasCreateTime bool
+	createTime    uint64
+}
+
+func flightKeyForProbe(pid int, p winPIDProbe) winPIDFlightKey {
+	return winPIDFlightKey{
+		pid:           pid,
+		accessDenied:  p.accessDenied,
+		hasCreateTime: p.hasCreateTime,
+		createTime:    p.createTime,
+	}
+}
+
 type winPIDCmdCacheKind uint8
 
 const (
@@ -56,13 +74,14 @@ const (
 )
 
 type winPIDCmdCacheEntry struct {
-	kind          winPIDCmdCacheKind
-	cmdline       string
-	accessDenied  bool
-	hasCreateTime bool
-	createTime    uint64
-	writtenSeq    uint64
-	expiresAt     time.Time
+	kind           winPIDCmdCacheKind
+	cmdline        string
+	executablePath string
+	accessDenied   bool
+	hasCreateTime  bool
+	createTime     uint64
+	writtenSeq     uint64
+	expiresAt      time.Time
 }
 
 func (e winPIDCmdCacheEntry) matchesProbe(p winPIDProbe) bool {
@@ -73,6 +92,42 @@ func (e winPIDCmdCacheEntry) matchesProbe(p winPIDProbe) bool {
 		return e.createTime == p.createTime
 	}
 	return true
+}
+
+type winPIDBackoffEntry struct {
+	accessDenied     bool
+	hasCreateTime    bool
+	createTime       uint64
+	consecutiveFails int
+	lastFailAt       time.Time
+	backoffUntil     time.Time
+}
+
+func (e winPIDBackoffEntry) matchesProbe(p winPIDProbe) bool {
+	if !p.alive || e.accessDenied != p.accessDenied || e.hasCreateTime != p.hasCreateTime {
+		return false
+	}
+	if e.hasCreateTime {
+		return e.createTime == p.createTime
+	}
+	return true
+}
+
+type winDetailFlight struct {
+	done    chan struct{}
+	details ProcessDetails
+}
+
+type winBatchFlight struct {
+	done    chan struct{}
+	cmdline string
+}
+
+type winQueryResult struct {
+	rows     []winProcDetail
+	ok       bool
+	timedOut bool
+	semBusy  bool
 }
 
 type winProcDetail struct {
@@ -92,9 +147,28 @@ var (
 	winPIDCmdCache   = make(map[int]winPIDCmdCacheEntry)
 	winPIDQuerySeq   atomic.Uint64
 
+	// Separate failure/timeout backoff maps break WMI retry storms without poisoning winPIDCmdCache.
+	winBackoffMu         sync.Mutex
+	winDetailFailBackoff = make(map[int]winPIDBackoffEntry)
+	winBatchFailBackoff  = make(map[int]winPIDBackoffEntry)
+
+	// Per-(PID, process-identity) in-flight deduplication prevents concurrent PowerShell fan-out.
+	winDetailInflightMu sync.Mutex
+	winDetailInflight   = make(map[winPIDFlightKey]*winDetailFlight)
+
+	winBatchInflightMu sync.Mutex
+	winBatchInflight   = make(map[winPIDFlightKey]*winBatchFlight)
+
+	// Global semaphore serializing real PowerShell WMI invocations (concurrency = 1) with bounded
+	// wait so WMI timeouts cannot fan out into a process storm or stack callers indefinitely.
+	winQuerySem            = make(chan struct{}, 1)
+	winQueryExecTimeout    = 6 * time.Second
+	winQuerySemWaitTimeout = 3 * time.Second
+
 	// Optional race-safe test hooks for deterministic unit tests.
-	winProbePIDHook   atomic.Pointer[func(int) winPIDProbe]
-	winQueryBatchHook atomic.Pointer[func([]int) ([]winProcDetail, bool)]
+	winProbePIDHook     atomic.Pointer[func(int) winPIDProbe]
+	winQueryBatchHook   atomic.Pointer[func([]int) ([]winProcDetail, bool)]
+	winExecBatchCmdHook atomic.Pointer[func([]int) winQueryResult]
 )
 
 func probeWindowsPID(pid int) winPIDProbe {
@@ -232,92 +306,443 @@ func parseWindowsProcessBatchJSON(out []byte) ([]winProcDetail, bool) {
 	return nil, false
 }
 
-func queryWindowsProcessBatch(chunk []int) ([]winProcDetail, bool) {
-	if fn := winQueryBatchHook.Load(); fn != nil && *fn != nil {
-		return (*fn)(chunk)
+func pruneWinBackoffMapLocked(m map[int]winPIDBackoffEntry, now time.Time) {
+	if len(m) < winPIDCmdCacheCap {
+		return
 	}
+	for k, v := range m {
+		if (!v.backoffUntil.IsZero() && !now.Before(v.backoffUntil)) ||
+			(v.backoffUntil.IsZero() && now.Sub(v.lastFailAt) >= winBatchFailWindow) {
+			delete(m, k)
+		}
+	}
+	if len(m) < winPIDCmdCacheCap {
+		return
+	}
+	var victim int
+	var victimTime time.Time
+	first := true
+	for k, v := range m {
+		ts := v.backoffUntil
+		if ts.IsZero() {
+			ts = v.lastFailAt
+		}
+		if first || ts.Before(victimTime) {
+			victim = k
+			victimTime = ts
+			first = false
+		}
+	}
+	if !first {
+		delete(m, victim)
+	}
+}
+
+func isWinDetailBackedOff(pid int, probe winPIDProbe, now time.Time) bool {
+	winBackoffMu.Lock()
+	defer winBackoffMu.Unlock()
+	entry, ok := winDetailFailBackoff[pid]
+	if !ok {
+		return false
+	}
+	if !entry.matchesProbe(probe) || !now.Before(entry.backoffUntil) {
+		delete(winDetailFailBackoff, pid)
+		return false
+	}
+	return true
+}
+
+func recordWinDetailBackoff(now time.Time, pid int, probe winPIDProbe, ttl time.Duration) {
+	if !probe.alive || ttl <= 0 {
+		return
+	}
+	winBackoffMu.Lock()
+	if _, exists := winDetailFailBackoff[pid]; !exists {
+		pruneWinBackoffMapLocked(winDetailFailBackoff, now)
+	}
+	winDetailFailBackoff[pid] = winPIDBackoffEntry{
+		accessDenied:     probe.accessDenied,
+		hasCreateTime:    probe.hasCreateTime,
+		createTime:       probe.createTime,
+		consecutiveFails: 1,
+		lastFailAt:       now,
+		backoffUntil:     now.Add(ttl),
+	}
+	winBackoffMu.Unlock()
+}
+
+func isWinBatchBackedOff(pid int, probe winPIDProbe, now time.Time) bool {
+	winBackoffMu.Lock()
+	defer winBackoffMu.Unlock()
+	entry, ok := winBatchFailBackoff[pid]
+	if !ok {
+		return false
+	}
+	if !entry.matchesProbe(probe) {
+		delete(winBatchFailBackoff, pid)
+		return false
+	}
+	if entry.backoffUntil.IsZero() {
+		if now.Sub(entry.lastFailAt) >= winBatchFailWindow {
+			delete(winBatchFailBackoff, pid)
+		}
+		return false
+	}
+	if !now.Before(entry.backoffUntil) {
+		delete(winBatchFailBackoff, pid)
+		return false
+	}
+	return true
+}
+
+func recordWinBatchFailure(now time.Time, pid int, probe winPIDProbe, timedOut bool) {
+	if !probe.alive {
+		return
+	}
+	winBackoffMu.Lock()
+	prev, exists := winBatchFailBackoff[pid]
+	if !exists {
+		pruneWinBackoffMapLocked(winBatchFailBackoff, now)
+	}
+	fails := 1
+	if exists && prev.matchesProbe(probe) && now.Sub(prev.lastFailAt) < winBatchFailWindow {
+		fails = prev.consecutiveFails + 1
+	}
+	entry := winPIDBackoffEntry{
+		accessDenied:     probe.accessDenied,
+		hasCreateTime:    probe.hasCreateTime,
+		createTime:       probe.createTime,
+		consecutiveFails: fails,
+		lastFailAt:       now,
+	}
+	// Real 6s WMI timeouts immediately arm negative backoff; non-timeout errors allow one
+	// immediate transient retry (preserving TestWindowsCmdlineBatchTransientErrorDoesNotPoisonCache)
+	// before arming backoff on consecutive failures.
+	if timedOut || fails >= 2 {
+		entry.backoffUntil = now.Add(winMissingPIDTTL)
+	}
+	winBatchFailBackoff[pid] = entry
+	if timedOut {
+		if _, dExists := winDetailFailBackoff[pid]; !dExists {
+			pruneWinBackoffMapLocked(winDetailFailBackoff, now)
+		}
+		winDetailFailBackoff[pid] = winPIDBackoffEntry{
+			accessDenied:     probe.accessDenied,
+			hasCreateTime:    probe.hasCreateTime,
+			createTime:       probe.createTime,
+			consecutiveFails: 1,
+			lastFailAt:       now,
+			backoffUntil:     now.Add(winMissingPIDTTL),
+		}
+	}
+	winBackoffMu.Unlock()
+}
+
+func clearWinPIDBackoffs(pid int) {
+	winBackoffMu.Lock()
+	delete(winDetailFailBackoff, pid)
+	delete(winBatchFailBackoff, pid)
+	winBackoffMu.Unlock()
+}
+
+func clearWinDetailBackoff(pid int, probe winPIDProbe) {
+	winBackoffMu.Lock()
+	if cur, ok := winDetailFailBackoff[pid]; ok && (!probe.alive || cur.matchesProbe(probe)) {
+		delete(winDetailFailBackoff, pid)
+	}
+	winBackoffMu.Unlock()
+}
+
+func clearWinBatchBackoff(pid int, probe winPIDProbe) {
+	winBackoffMu.Lock()
+	if cur, ok := winBatchFailBackoff[pid]; ok && (!probe.alive || cur.matchesProbe(probe)) {
+		delete(winBatchFailBackoff, pid)
+	}
+	winBackoffMu.Unlock()
+}
+
+func acquireWinQuerySem(timeout time.Duration) bool {
+	select {
+	case winQuerySem <- struct{}{}:
+		return true
+	default:
+	}
+	if timeout <= 0 {
+		return false
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case winQuerySem <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func releaseWinQuerySem() {
+	<-winQuerySem
+}
+
+func execWindowsProcessBatchPowerShell(chunk []int) winQueryResult {
 	clauses := make([]string, len(chunk))
 	for idx, pid := range chunk {
 		clauses[idx] = fmt.Sprintf("ProcessId=%d", pid)
 	}
 	script := fmt.Sprintf(`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "%s" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress`, strings.Join(clauses, " OR "))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), winQueryExecTimeout)
 	out, err := procutil.HideWindow(exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)).Output()
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	cancel()
 	if err != nil {
-		return nil, false
+		return winQueryResult{ok: false, timedOut: timedOut}
 	}
-	return parseWindowsProcessBatchJSON(out)
+	rows, ok := parseWindowsProcessBatchJSON(out)
+	return winQueryResult{rows: rows, ok: ok}
+}
+
+func queryWindowsProcessBatchWithOutcome(chunk []int) winQueryResult {
+	if fn := winQueryBatchHook.Load(); fn != nil && *fn != nil {
+		rows, ok := (*fn)(chunk)
+		return winQueryResult{rows: rows, ok: ok}
+	}
+
+	if !acquireWinQuerySem(winQuerySemWaitTimeout) {
+		return winQueryResult{ok: false, semBusy: true}
+	}
+	defer releaseWinQuerySem()
+
+	if fn := winExecBatchCmdHook.Load(); fn != nil && *fn != nil {
+		return (*fn)(chunk)
+	}
+	return execWindowsProcessBatchPowerShell(chunk)
+}
+
+func queryWindowsProcessBatch(chunk []int) ([]winProcDetail, bool) {
+	res := queryWindowsProcessBatchWithOutcome(chunk)
+	return res.rows, res.ok
+}
+
+func cachedDetailsFromWinPIDCache(pid int, probe winPIDProbe, now time.Time) (ProcessDetails, bool, bool) {
+	winPIDCmdCacheMu.RLock()
+	entry, hasEntry := winPIDCmdCache[pid]
+	winPIDCmdCacheMu.RUnlock()
+	if !hasEntry {
+		return ProcessDetails{}, false, false
+	}
+	if !entry.matchesProbe(probe) {
+		return ProcessDetails{}, false, true
+	}
+	if !now.Before(entry.expiresAt) {
+		return ProcessDetails{}, false, false
+	}
+	switch entry.kind {
+	case winPIDCmdResolved:
+		if entry.cmdline != "" || entry.executablePath != "" {
+			return ProcessDetails{
+				ExecutablePath: entry.executablePath,
+				Version:        VersionFromCommandLine(entry.cmdline),
+				CommandLine:    entry.cmdline,
+			}, true, false
+		}
+	case winPIDCmdAbsent:
+		return ProcessDetails{}, true, false
+	case winPIDCmdEmpty:
+		// If batch lookup already resolved ExecutablePath with an empty CommandLine, reuse it.
+		// When both are empty, allow one LookupProcessDetails attempt so transient empty WMI rows
+		// can be repaired; repeated empty results arm winDetailFailBackoff.
+		if entry.executablePath != "" {
+			return ProcessDetails{ExecutablePath: entry.executablePath}, true, false
+		}
+	}
+	return ProcessDetails{}, false, false
 }
 
 func lookupProcessDetails(pid int) ProcessDetails {
+	if pid == os.Getpid() && winProbePIDHook.Load() == nil && winQueryBatchHook.Load() == nil && winExecBatchCmdHook.Load() == nil {
+		cmd := selfProcessCmdline()
+		exe, _ := os.Executable()
+		exe = strings.TrimSpace(exe)
+		if exe != "" || cmd != "" {
+			return ProcessDetails{
+				ExecutablePath: exe,
+				Version:        VersionFromCommandLine(cmd),
+				CommandLine:    cmd,
+			}
+		}
+	}
+
 	querySeq := winPIDQuerySeq.Add(1)
 	beforeProbe := probeWindowsPID(pid)
 	if !beforeProbe.alive {
 		evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
 			return exists && prev.writtenSeq <= querySeq && !probeWindowsPID(pid).alive
 		})
+		clearWinPIDBackoffs(pid)
 		return ProcessDetails{}
 	}
-	rows, ok := queryWindowsProcessBatch([]int{pid})
-	if !ok || len(rows) == 0 {
+
+	now := time.Now()
+	if cached, hit, staleIdentity := cachedDetailsFromWinPIDCache(pid, beforeProbe, now); hit {
+		return cached
+	} else if staleIdentity {
+		evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
+			return exists && prev.writtenSeq <= querySeq && !prev.matchesProbe(beforeProbe)
+		})
+	}
+	if isWinDetailBackedOff(pid, beforeProbe, now) {
 		return ProcessDetails{}
 	}
+
+	flightKey := flightKeyForProbe(pid, beforeProbe)
+	winDetailInflightMu.Lock()
+	if existing, ok := winDetailInflight[flightKey]; ok {
+		winDetailInflightMu.Unlock()
+		<-existing.done
+		return existing.details
+	}
+	flight := &winDetailFlight{done: make(chan struct{})}
+	winDetailInflight[flightKey] = flight
+	winDetailInflightMu.Unlock()
+
+	var result ProcessDetails
+	defer func() {
+		flight.details = result
+		winDetailInflightMu.Lock()
+		delete(winDetailInflight, flightKey)
+		winDetailInflightMu.Unlock()
+		close(flight.done)
+	}()
+
+	// Re-check caches after acquiring leadership in case a previous flight just populated them.
+	recheckNow := time.Now()
+	if cached, hit, _ := cachedDetailsFromWinPIDCache(pid, beforeProbe, recheckNow); hit {
+		result = cached
+		return result
+	}
+	if isWinDetailBackedOff(pid, beforeProbe, recheckNow) {
+		return ProcessDetails{}
+	}
+
+	qRes := queryWindowsProcessBatchWithOutcome([]int{pid})
+	if !qRes.ok {
+		if !qRes.semBusy {
+			afterProbe := probeWindowsPID(pid)
+			if !afterProbe.alive {
+				evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
+					return exists && prev.writtenSeq <= querySeq && !probeWindowsPID(pid).alive
+				})
+				clearWinPIDBackoffs(pid)
+			} else if afterProbe.sameIdentity(beforeProbe) {
+				failNow := time.Now()
+				recordWinDetailBackoff(failNow, pid, afterProbe, winMissingPIDTTL)
+				if qRes.timedOut {
+					recordWinBatchFailure(failNow, pid, afterProbe, true)
+				}
+			}
+		}
+		return ProcessDetails{}
+	}
+
 	var info winProcDetail
 	found := false
-	for _, r := range rows {
+	for _, r := range qRes.rows {
 		if r.ProcessID == pid || r.ProcessID == 0 {
 			info = r
 			found = true
 			break
 		}
 	}
-	if !found {
-		return ProcessDetails{}
-	}
+
 	afterProbe := probeWindowsPID(pid)
 	if !afterProbe.alive || !afterProbe.sameIdentity(beforeProbe) {
 		evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
 			return exists && prev.writtenSeq <= querySeq && (!afterProbe.alive || !prev.matchesProbe(afterProbe))
 		})
+		if !afterProbe.alive {
+			clearWinPIDBackoffs(pid)
+		}
 		return ProcessDetails{}
 	}
+
+	if !found {
+		cacheNow := time.Now()
+		winPIDCmdCacheMu.Lock()
+		storeWinPIDCmdCacheLocked(cacheNow, pid, winPIDCmdCacheEntry{
+			kind:          winPIDCmdAbsent,
+			accessDenied:  afterProbe.accessDenied,
+			hasCreateTime: afterProbe.hasCreateTime,
+			createTime:    afterProbe.createTime,
+			writtenSeq:    querySeq,
+			expiresAt:     cacheNow.Add(winMissingPIDTTL),
+		})
+		winPIDCmdCacheMu.Unlock()
+		return ProcessDetails{}
+	}
+
 	cmd := strings.TrimSpace(info.CommandLine)
+	exe := strings.TrimSpace(info.ExecutablePath)
+	if cmd == "" && exe == "" {
+		recordWinDetailBackoff(time.Now(), pid, afterProbe, winMissingPIDTTL)
+		return ProcessDetails{}
+	}
+
+	clearWinDetailBackoff(pid, afterProbe)
+	cacheNow := time.Now()
+	var entry winPIDCmdCacheEntry
 	if cmd != "" {
 		ttl := 30 * time.Second
 		if afterProbe.hasCreateTime {
 			ttl = winCmdlineVerifiedTTL
 		}
-		now := time.Now()
-		winPIDCmdCacheMu.Lock()
-		won := storeWinPIDCmdCacheLocked(now, pid, winPIDCmdCacheEntry{
-			kind:          winPIDCmdResolved,
-			cmdline:       cmd,
-			accessDenied:  afterProbe.accessDenied,
-			hasCreateTime: afterProbe.hasCreateTime,
-			createTime:    afterProbe.createTime,
-			writtenSeq:    querySeq,
-			expiresAt:     now.Add(ttl),
-		})
-		sameIdentity := won
-		if !won {
-			// A newer concurrent lookup for the same live process committed first; keep its
-			// cache entry, but still return the valid details we resolved for this process.
-			if prev, exists := winPIDCmdCache[pid]; exists && prev.matchesProbe(afterProbe) {
-				sameIdentity = true
-			}
+		entry = winPIDCmdCacheEntry{
+			kind:           winPIDCmdResolved,
+			cmdline:        cmd,
+			executablePath: exe,
+			accessDenied:   afterProbe.accessDenied,
+			hasCreateTime:  afterProbe.hasCreateTime,
+			createTime:     afterProbe.createTime,
+			writtenSeq:     querySeq,
+			expiresAt:      cacheNow.Add(ttl),
 		}
-		winPIDCmdCacheMu.Unlock()
-		if !sameIdentity {
-			return ProcessDetails{}
+	} else {
+		ttl := winNoCmdlineOpaqueTTL
+		if afterProbe.hasCreateTime {
+			ttl = winNoCmdlineVerifiedTTL
+		}
+		entry = winPIDCmdCacheEntry{
+			kind:           winPIDCmdEmpty,
+			executablePath: exe,
+			accessDenied:   afterProbe.accessDenied,
+			hasCreateTime:  afterProbe.hasCreateTime,
+			createTime:     afterProbe.createTime,
+			writtenSeq:     querySeq,
+			expiresAt:      cacheNow.Add(ttl),
 		}
 	}
-	return ProcessDetails{
-		ExecutablePath: info.ExecutablePath,
+
+	winPIDCmdCacheMu.Lock()
+	won := storeWinPIDCmdCacheLocked(cacheNow, pid, entry)
+	sameIdentity := won
+	if !won {
+		// A newer concurrent lookup for the same live process committed first; keep its
+		// cache entry, but still return the valid details we resolved for this process.
+		if prev, exists := winPIDCmdCache[pid]; exists && prev.matchesProbe(afterProbe) {
+			sameIdentity = true
+		}
+	}
+	winPIDCmdCacheMu.Unlock()
+	if !sameIdentity {
+		return ProcessDetails{}
+	}
+
+	result = ProcessDetails{
+		ExecutablePath: exe,
 		Version:        VersionFromCommandLine(cmd),
 		CommandLine:    cmd,
 	}
+	return result
 }
 
 func lookupProcessCmdlinesBatch(pids []int) map[int]string {
@@ -360,6 +785,7 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 					return exists && prev.writtenSeq <= querySeq && !probeWindowsPID(pid).alive
 				})
 			}
+			clearWinPIDBackoffs(pid)
 			continue
 		}
 
@@ -381,6 +807,10 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 			}
 		}
 
+		if isWinBatchBackedOff(pid, probe, now) {
+			continue
+		}
+
 		probes[pid] = probe
 		needQuery = append(needQuery, pid)
 	}
@@ -389,21 +819,119 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		return res
 	}
 
-	const chunkSize = 32
-	for start := 0; start < len(needQuery); start += chunkSize {
-		end := start + chunkSize
-		if end > len(needQuery) {
-			end = len(needQuery)
-		}
-		chunk := needQuery[start:end]
+	type batchWaiter struct {
+		pid    int
+		flight *winBatchFlight
+	}
+	type batchLeader struct {
+		key    winPIDFlightKey
+		flight *winBatchFlight
+	}
 
-		rows, ok := queryWindowsProcessBatch(chunk)
+	var (
+		waitFlights []batchWaiter
+		leadPIDs    []int
+		leadFlights = make(map[int]batchLeader, len(needQuery))
+	)
+
+	winBatchInflightMu.Lock()
+	for _, pid := range needQuery {
+		key := flightKeyForProbe(pid, probes[pid])
+		if existing, ok := winBatchInflight[key]; ok {
+			waitFlights = append(waitFlights, batchWaiter{pid: pid, flight: existing})
+			continue
+		}
+		fl := &winBatchFlight{done: make(chan struct{})}
+		winBatchInflight[key] = fl
+		leadPIDs = append(leadPIDs, pid)
+		leadFlights[pid] = batchLeader{key: key, flight: fl}
+	}
+	winBatchInflightMu.Unlock()
+
+	finishLead := func(pid int, cmd string) {
+		lead, ok := leadFlights[pid]
 		if !ok {
+			return
+		}
+		delete(leadFlights, pid)
+		lead.flight.cmdline = cmd
+		winBatchInflightMu.Lock()
+		delete(winBatchInflight, lead.key)
+		winBatchInflightMu.Unlock()
+		close(lead.flight.done)
+	}
+	defer func() {
+		// Panic safety net: always unblock any followers waiting on unfinished lead PIDs.
+		if len(leadFlights) == 0 {
+			return
+		}
+		winBatchInflightMu.Lock()
+		for pid, lead := range leadFlights {
+			delete(winBatchInflight, lead.key)
+			delete(leadFlights, pid)
+			close(lead.flight.done)
+		}
+		winBatchInflightMu.Unlock()
+	}()
+
+	// Re-check caches/backoff for lead PIDs after acquiring leadership in case a previous flight
+	// just populated them, then execute all lead chunks before waiting on any followers (preventing
+	// cross-batch wait cycles).
+	recheckNow := time.Now()
+	var toQuery []int
+	for _, pid := range leadPIDs {
+		probe := probes[pid]
+		winPIDCmdCacheMu.RLock()
+		entry, hasEntry := winPIDCmdCache[pid]
+		winPIDCmdCacheMu.RUnlock()
+		if hasEntry && recheckNow.Before(entry.expiresAt) && entry.matchesProbe(probe) {
+			cmd := ""
+			if entry.kind == winPIDCmdResolved && entry.cmdline != "" {
+				cmd = entry.cmdline
+				res[pid] = cmd
+			}
+			finishLead(pid, cmd)
+			continue
+		}
+		if isWinBatchBackedOff(pid, probe, recheckNow) {
+			finishLead(pid, "")
+			continue
+		}
+		toQuery = append(toQuery, pid)
+	}
+
+	const chunkSize = 32
+	for start := 0; start < len(toQuery); start += chunkSize {
+		end := start + chunkSize
+		if end > len(toQuery) {
+			end = len(toQuery)
+		}
+		chunk := toQuery[start:end]
+
+		qRes := queryWindowsProcessBatchWithOutcome(chunk)
+		if !qRes.ok {
+			if !qRes.semBusy {
+				failNow := time.Now()
+				for _, pid := range chunk {
+					afterProbe := probeWindowsPID(pid)
+					if !afterProbe.alive {
+						evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
+							return exists && prev.writtenSeq <= querySeq && !probeWindowsPID(pid).alive
+						})
+						clearWinPIDBackoffs(pid)
+					} else if afterProbe.sameIdentity(probes[pid]) {
+						recordWinBatchFailure(failNow, pid, afterProbe, qRes.timedOut)
+					}
+				}
+			}
+			for _, pid := range chunk {
+				finishLead(pid, "")
+			}
 			continue
 		}
 
-		byPID := make(map[int]winProcDetail, len(rows))
-		for _, r := range rows {
+		byPID := make(map[int]winProcDetail, len(qRes.rows))
+		for _, r := range qRes.rows {
 			if r.ProcessID > 0 {
 				byPID[r.ProcessID] = r
 			}
@@ -412,6 +940,7 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		cacheNow := time.Now()
 		toStore := make(map[int]winPIDCmdCacheEntry, len(chunk))
 		detailsToStore := make(map[int]ProcessDetails)
+		resolvedForChunk := make(map[int]string, len(chunk))
 
 		for _, pid := range chunk {
 			beforeProbe := probes[pid]
@@ -423,8 +952,13 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 				evictWindowsPIDCacheIfMatching(pid, func(prev winPIDCmdCacheEntry, exists bool) bool {
 					return exists && prev.writtenSeq <= querySeq && (!afterProbe.alive || !prev.matchesProbe(afterProbe))
 				})
+				if !afterProbe.alive {
+					clearWinPIDBackoffs(pid)
+				}
 				continue
 			}
+
+			clearWinBatchBackoff(pid, afterProbe)
 
 			r, foundRow := byPID[pid]
 			if !foundRow {
@@ -440,20 +974,23 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 			}
 
 			cmd := strings.TrimSpace(r.CommandLine)
+			exe := strings.TrimSpace(r.ExecutablePath)
 			if cmd != "" {
 				res[pid] = cmd
+				resolvedForChunk[pid] = cmd
 				ttl := 30 * time.Second
 				if afterProbe.hasCreateTime {
 					ttl = winCmdlineVerifiedTTL
 				}
 				toStore[pid] = winPIDCmdCacheEntry{
-					kind:          winPIDCmdResolved,
-					cmdline:       cmd,
-					accessDenied:  afterProbe.accessDenied,
-					hasCreateTime: afterProbe.hasCreateTime,
-					createTime:    afterProbe.createTime,
-					writtenSeq:    querySeq,
-					expiresAt:     cacheNow.Add(ttl),
+					kind:           winPIDCmdResolved,
+					cmdline:        cmd,
+					executablePath: exe,
+					accessDenied:   afterProbe.accessDenied,
+					hasCreateTime:  afterProbe.hasCreateTime,
+					createTime:     afterProbe.createTime,
+					writtenSeq:     querySeq,
+					expiresAt:      cacheNow.Add(ttl),
 				}
 			} else {
 				// Process exists in WMI but CommandLine is empty (typical for SYSTEM / elevated
@@ -464,18 +1001,19 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 					ttl = winNoCmdlineVerifiedTTL
 				}
 				toStore[pid] = winPIDCmdCacheEntry{
-					kind:          winPIDCmdEmpty,
-					accessDenied:  afterProbe.accessDenied,
-					hasCreateTime: afterProbe.hasCreateTime,
-					createTime:    afterProbe.createTime,
-					writtenSeq:    querySeq,
-					expiresAt:     cacheNow.Add(ttl),
+					kind:           winPIDCmdEmpty,
+					executablePath: exe,
+					accessDenied:   afterProbe.accessDenied,
+					hasCreateTime:  afterProbe.hasCreateTime,
+					createTime:     afterProbe.createTime,
+					writtenSeq:     querySeq,
+					expiresAt:      cacheNow.Add(ttl),
 				}
 			}
 
-			if r.ExecutablePath != "" || cmd != "" {
+			if exe != "" || cmd != "" {
 				detailsToStore[pid] = ProcessDetails{
-					ExecutablePath: r.ExecutablePath,
+					ExecutablePath: exe,
 					Version:        VersionFromCommandLine(cmd),
 					CommandLine:    cmd,
 				}
@@ -503,6 +1041,17 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 			}
 			procDetailsCacheMu.Unlock()
 			winPIDCmdCacheMu.Unlock()
+		}
+
+		for _, pid := range chunk {
+			finishLead(pid, resolvedForChunk[pid])
+		}
+	}
+
+	for _, w := range waitFlights {
+		<-w.flight.done
+		if w.flight.cmdline != "" {
+			res[w.pid] = w.flight.cmdline
 		}
 	}
 
