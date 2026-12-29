@@ -57,10 +57,16 @@ internal suspend fun ApiClient.createScheduledPromptImpl(
     slashCommands: List<String>,
     contextItems: List<ContextMentionItem>,
     draftScopeKey: String?,
-    clientMessageId: String?
+    clientMessageId: String?,
+    createNew: Boolean = false,
+    workspaceUri: String? = null,
+    projectId: String? = null,
+    cloud: Boolean = false,
+    backend: String? = null
 ): Result<ScheduledPromptMutationResponse> = withContext(Dispatchers.IO) {
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
     val url = "$baseUrl/gateway/scheduled-prompts"
+    val cleanCid = cascadeId.trim()
     val cleanSlashes = slashCommands.map { it.trim() }.filter { it.isNotEmpty() }
     val cleanScope = draftScopeKey?.trim()?.takeIf { it.isNotEmpty() }
     val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
@@ -68,7 +74,17 @@ internal suspend fun ApiClient.createScheduledPromptImpl(
     val cleanTrigger = triggerKind.trim().ifEmpty { "custom" }
 
     val payload = buildJsonObject {
-        put("cascadeId", cascadeId)
+        if (createNew || cleanCid.isEmpty()) {
+            put("createNew", true)
+            workspaceUri?.trim()?.let { put("workspaceUri", it) }
+            projectId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("projectId", it) }
+            if (cloud) {
+                put("cloud", true)
+            }
+            backend?.trim()?.takeIf { it.isNotEmpty() }?.let { put("backend", it) }
+        } else {
+            put("cascadeId", cleanCid)
+        }
         put("deliverAtMs", deliverAtMs)
         put("triggerKind", cleanTrigger)
         put("items", buildSendMessageItems(text, cleanSlashes))

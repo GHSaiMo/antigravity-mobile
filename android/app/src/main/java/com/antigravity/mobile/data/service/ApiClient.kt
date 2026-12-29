@@ -1393,7 +1393,12 @@ class ApiClient(
         slashCommands: List<String> = emptyList(),
         contextItems: List<ContextMentionItem> = emptyList(),
         draftScopeKey: String? = null,
-        clientMessageId: String? = null
+        clientMessageId: String? = null,
+        createNew: Boolean = false,
+        workspaceUri: String? = null,
+        projectId: String? = null,
+        cloud: Boolean = false,
+        backend: String? = null
     ) : Result<ScheduledPromptMutationResponse> = createScheduledPromptImpl(
         cascadeId = cascadeId,
         deliverAtMs = deliverAtMs,
@@ -1407,7 +1412,12 @@ class ApiClient(
         slashCommands = slashCommands,
         contextItems = contextItems,
         draftScopeKey = draftScopeKey,
-        clientMessageId = clientMessageId
+        clientMessageId = clientMessageId,
+        createNew = createNew,
+        workspaceUri = workspaceUri,
+        projectId = projectId,
+        cloud = cloud,
+        backend = backend
     )
     suspend fun updateScheduledPrompt(
         id: String,

@@ -1452,8 +1452,13 @@
   function captureComposerForSchedule(cascadeId) {
     const cid = String(cascadeId || getActiveCascadeId() || "").trim();
     const activeLk = cid || getActiveLocalKey();
-    const resumed = cid ? (resumedScopeByLocalKey.get(cid) || "") : "";
+    const resumed = activeLk ? (resumedScopeByLocalKey.get(activeLk) || "") : "";
     const scopeKey = resumed || (cid ? ("conv:" + cid) : getActiveEffectiveScopeKey());
+    const resolvedProjectId = !cid
+      ? (scopeKey && scopeKey.startsWith("new:project:") && scopeKey.slice(12) !== "outside-of-project"
+          ? scopeKey.slice(12)
+          : getActiveProjectId())
+      : "";
     const snap = readLiveEditorSnapshot();
     const text = snap ? String(snap.text || "").trim() : "";
     const hasContextMentions = Boolean(snap && hasNonAutoContextMentions(snap.editorStateJson));
@@ -1501,6 +1506,7 @@
 
     return {
       cascadeId: cid,
+      projectId: resolvedProjectId,
       scopeKey,
       text,
       syncedAttachments,
@@ -1512,7 +1518,7 @@
   function clearComposerAfterScheduled(cascadeId, scopeKeyOverride) {
     const cid = String(cascadeId || getActiveCascadeId() || "").trim();
     const activeLk = cid || getActiveLocalKey();
-    const resumed = cid ? (resumedScopeByLocalKey.get(cid) || "") : "";
+    const resumed = activeLk ? (resumedScopeByLocalKey.get(activeLk) || "") : "";
     const candidateScopes = [];
     const pushScope = (s) => {
       const clean = String(s || "").trim();
@@ -1520,13 +1526,17 @@
     };
     pushScope(scopeKeyOverride);
     pushScope(resumed);
-    if (cid) pushScope("conv:" + cid);
+    if (cid) {
+      pushScope("conv:" + cid);
+    } else {
+      pushScope(getActiveEffectiveScopeKey());
+    }
 
     if (candidateScopes.length > 0) {
       markScopesSentLocally(candidateScopes, activeLk, resumed, false, false);
     }
-    if (cid) {
-      try { writeLocalDraftEntry(cid, null); } catch (_) {}
+    if (activeLk) {
+      try { writeLocalDraftEntry(activeLk, null); } catch (_) {}
     }
     if (!cid || getActiveCascadeId() === cid) {
       applyTextToLiveEditor("", { userInitiated: true, keepFocus: false });

@@ -1523,8 +1523,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 		status, _ := s["status"].(string)
 		stepCount := summaryStepCount(s["stepCount"])
+		hasScheduled := p.HasScheduledPrompts(id)
 
-		if !isCloud && !isSummaryArchived(s) && stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
+		if !isCloud && !isSummaryArchived(s) && !hasScheduled && stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
 			isRecent := false
 			if modStr, ok := s["lastModifiedTime"].(string); ok {
 				if t, err := parseTime(modStr); err == nil && time.Since(t) < 15*time.Minute {

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -55,6 +56,317 @@ func normalizeGitHubSlug(raw string) string {
 		return ""
 	}
 	return owner + "/" + repo
+}
+
+// ScheduledCascadeCreateParams captures target workspace/project/cloud context
+// so a scheduled prompt created from a new/fresh chat can materialize a shell cascade
+// upfront and transparently recreate it on 404 if upstream dropped an empty cascade.
+type ScheduledCascadeCreateParams struct {
+	WorkspaceURI  string `json:"workspaceUri,omitempty"`
+	ProjectID     string `json:"projectId,omitempty"`
+	EnvironmentID string `json:"environmentId,omitempty"`
+	Cloud         bool   `json:"cloud,omitempty"`
+	Backend       string `json:"backend,omitempty"`
+}
+
+type resolvedCascadeCreateSpec struct {
+	wsURI         string
+	projectID     string
+	environmentID string
+	isCloudCreate bool
+	reqBackend    string
+}
+
+func (s resolvedCascadeCreateSpec) toParams() ScheduledCascadeCreateParams {
+	return ScheduledCascadeCreateParams{
+		WorkspaceURI:  s.wsURI,
+		ProjectID:     s.projectID,
+		EnvironmentID: s.environmentID,
+		Cloud:         s.isCloudCreate,
+		Backend:       s.reqBackend,
+	}
+}
+
+// validateAndResolveCascadeCreateParams applies the exact same workspace/project/cloud
+// validation and normalization rules as HandleCreateCascade without contacting upstream.
+func (p *Proxy) validateAndResolveCascadeCreateParams(params ScheduledCascadeCreateParams) (resolvedCascadeCreateSpec, int, error) {
+	wsURI := strings.TrimSpace(params.WorkspaceURI)
+	projectID := strings.TrimSpace(params.ProjectID)
+	envID := strings.TrimSpace(params.EnvironmentID)
+	reqBackend := strings.TrimSpace(params.Backend)
+	isCloudCreate := params.Cloud || isCloudBackendType(reqBackend)
+	if isCloudCreate && !isCloudBackendType(reqBackend) {
+		if activeCloud := p.CloudBackend(); activeCloud != "" {
+			reqBackend = activeCloud
+		} else {
+			reqBackend = backendTypeRemoteAICode
+		}
+	}
+	if isCloudCreate && (strings.HasPrefix(wsURI, "cloud://") || isCloudSandboxHomeURI(wsURI)) {
+		wsURI = ""
+	}
+	if strings.HasPrefix(wsURI, "project://") {
+		if projectID == "" {
+			projectID = strings.TrimSpace(strings.TrimPrefix(wsURI, "project://"))
+		}
+		wsURI = ""
+	}
+	var validWSPath string
+	if !isCloudCreate && wsURI != "" && wsURI != "file://" {
+		if isRemoteURI(wsURI) {
+			if !isSafeRemoteSearchPath(wsURI) {
+				return resolvedCascadeCreateSpec{}, http.StatusForbidden, fmt.Errorf("Forbidden: invalid remote workspace URI")
+			}
+			matchedProjectID := p.FindProjectIDForWorkspaces([]string{wsURI})
+			if matchedProjectID == "" {
+				return resolvedCascadeCreateSpec{}, http.StatusForbidden, fmt.Errorf("Forbidden: unregistered remote workspace URI")
+			}
+			if projectID == "" {
+				projectID = matchedProjectID
+			}
+		} else {
+			resolvedWS, wsErr := validateWorkspaceDir(wsURI, false)
+			if wsErr != nil && !hasExplicitAllowedWorkspaceRoots() {
+				// Cold-start fallback: refresh discovered projects (ReadProjects RPC / state.vscdb / trajectories)
+				// so a registered workspace outside $HOME is recognized even before GET /gateway/projects.
+				if projects, err := p.GetProjects(); err == nil && len(projects) > 0 {
+					paths := make([]string, 0, len(projects))
+					for _, prj := range projects {
+						if isRemoteURI(prj.URI) {
+							continue
+						}
+						if prj.Path != "" {
+							paths = append(paths, prj.Path)
+						} else if prj.URI != "" {
+							paths = append(paths, prj.URI)
+						}
+					}
+					syncDiscoveredWorkspaceRoots(paths)
+				}
+				resolvedWS, wsErr = validateWorkspaceDir(wsURI, false)
+			}
+			if wsErr != nil {
+				return resolvedCascadeCreateSpec{}, http.StatusForbidden, wsErr
+			}
+			validWSPath = resolvedWS
+			if !strings.HasPrefix(wsURI, "file://") {
+				wsURI = filePathToURI(resolvedWS)
+			}
+		}
+	}
+
+	if projectID == "" && wsURI != "" {
+		candidates := []string{wsURI}
+		if validWSPath != "" {
+			if canonURI := filePathToURI(validWSPath); canonURI != wsURI {
+				candidates = append(candidates, canonURI)
+			}
+		}
+		projectID = p.FindProjectIDForWorkspaces(candidates)
+	}
+	if projectID == "" && validWSPath != "" {
+		wsURI = filePathToURI(validWSPath)
+	}
+
+	return resolvedCascadeCreateSpec{
+		wsURI:         wsURI,
+		projectID:     projectID,
+		environmentID: envID,
+		isCloudCreate: isCloudCreate,
+		reqBackend:    reqBackend,
+	}, http.StatusOK, nil
+}
+
+// materializeEmptyCascade creates an empty upstream cascade via StartCascade, applies initial
+// lastUserViewTime / planExecute annotations, and records the requested model config.
+func (p *Proxy) materializeEmptyCascade(
+	ctx context.Context,
+	spec resolvedCascadeCreateSpec,
+	requestedModel string,
+	clientMsgID string,
+) (cascadeID string, errCode string, httpStatus int, err error) {
+	port, token, _ := p.ensureActiveUpstream(ctx)
+	if port == 0 {
+		return "", ErrCodeUpstreamUnavailable, http.StatusServiceUnavailable, fmt.Errorf("Antigravity desktop not available")
+	}
+
+	startPayload := map[string]interface{}{}
+	if spec.isCloudCreate {
+		startPayload["source"] = "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT"
+		startPayload["workspaceUris"] = []string{}
+		startPayload["backend"] = spec.reqBackend
+		if spec.projectID != "" && spec.projectID != "outside-of-project" {
+			envCfg := map[string]interface{}{
+				"projectId": spec.projectID,
+			}
+			if spec.environmentID != "" {
+				envCfg["environmentId"] = spec.environmentID
+			} else {
+				envCfg["defaultProjectEnvironment"] = map[string]interface{}{}
+			}
+			startPayload["projectEnvConfig"] = envCfg
+		}
+	} else if spec.projectID != "" {
+		startPayload["source"] = "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT"
+		startPayload["workspaceUris"] = []string{}
+		envCfg := map[string]interface{}{
+			"projectId": spec.projectID,
+		}
+		if spec.environmentID != "" {
+			envCfg["environmentId"] = spec.environmentID
+		} else {
+			envCfg["defaultProjectEnvironment"] = map[string]interface{}{}
+		}
+		startPayload["projectEnvConfig"] = envCfg
+	} else if spec.wsURI == "" || spec.wsURI == "file://" {
+		startPayload["source"] = "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT"
+		startPayload["workspaceUris"] = []string{}
+		startPayload["projectEnvConfig"] = map[string]interface{}{
+			"projectId":                 "outside-of-project",
+			"defaultProjectEnvironment": map[string]interface{}{},
+		}
+	} else {
+		startPayload["source"] = "CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE"
+		startPayload["workspaceUris"] = []string{spec.wsURI}
+	}
+
+	p.ensureLiveModels(ctx)
+	isCLI := p.IsCLIUpstream()
+	allowSynth := p.allowSyntheticOrchestrator()
+	reqModel := strings.TrimSpace(requestedModel)
+	if reqModel == "" {
+		reqModel = liveModels.defaultSendableModelID("gemini-3.8-flash-high")
+	}
+	resolvedModel := liveModels.resolveSendableModelForUpstream(reqModel, isCLI)
+	logModelDowngrade("StartCascade", "", resolvedModel)
+	modelEnum := resolvedModel.Enum
+	if resolvedModel.Downgraded && resolvedModel.CanonicalName != "" {
+		reqModel = resolvedModel.CanonicalName
+	}
+	if modelEnum != "" {
+		startPayload["requestedModel"] = modelEnum
+	}
+
+	startBytes, _ := json.Marshal(startPayload)
+	startURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StartCascade")
+	httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, startURL, bytes.NewReader(startBytes))
+	if reqErr != nil {
+		return "", ErrCodeUpstreamProxyError, http.StatusInternalServerError, reqErr
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		httpReq.Header.Set("x-codeium-csrf-token", token)
+	}
+
+	client := p.mediumClient
+	if client == nil {
+		client = p.shortClient
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	startResp, doErr := client.Do(httpReq)
+	if doErr != nil {
+		return "", ErrCodeUpstreamProxyError, http.StatusBadGateway, fmt.Errorf("Failed to call StartCascade: %v", doErr)
+	}
+	defer startResp.Body.Close()
+
+	if startResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(startResp.Body, 256*1024))
+		classified := classifyUpstreamErrorHeader(startResp.StatusCode, b)
+		if classified == "" {
+			classified = ErrCodeUpstreamProxyError
+		}
+		return "", classified, startResp.StatusCode, fmt.Errorf("Upstream StartCascade error (%d): %s", startResp.StatusCode, strings.TrimSpace(string(b)))
+	}
+
+	var startResult struct {
+		CascadeID string `json:"cascadeId"`
+	}
+	if decErr := json.NewDecoder(startResp.Body).Decode(&startResult); decErr != nil || strings.TrimSpace(startResult.CascadeID) == "" {
+		return "", ErrCodeUpstreamProxyError, http.StatusBadGateway, fmt.Errorf("Upstream StartCascade returned empty cascadeId")
+	}
+
+	cascadeID = strings.TrimSpace(startResult.CascadeID)
+	if spec.isCloudCreate {
+		p.NoteCloudCascade(cascadeID, spec.reqBackend)
+	}
+	if clientMsgID != "" {
+		p.setCascadeDedup(clientMsgID, cascadeID)
+	}
+	if spec.projectID != "" && spec.projectID != "outside-of-project" {
+		defaultProjectActivity.RecordProject(spec.projectID, nil, time.Now().UTC())
+		p.invalidateProjectsListCache()
+	} else if !spec.isCloudCreate && spec.wsURI != "" && spec.wsURI != "file://" {
+		defaultProjectActivity.RecordProject("", []string{spec.wsURI}, time.Now().UTC())
+		p.invalidateProjectsListCache()
+	}
+	slog.Info(fmt.Sprintf("[Proxy] ✨ 新建定时空壳会话: %s (cloud=%t)", shortCascadeID(cascadeID), spec.isCloudCreate))
+
+	annotations := map[string]interface{}{
+		"lastUserViewTime": time.Now().UTC().Format("2006-01-02T15:04:05.999Z"),
+	}
+	wantPlanExecute := false
+	isServerManagedOrch := !allowSynth && (isBareOrchestratorAnchor(reqModel) || isBareOrchestratorAnchor(modelEnum))
+	if allowSynth {
+		if orchSpec, isOrchSpec := resolveOrchestratorSpec(reqModel); isOrchSpec && orchSpec.PlannerEnum != "" && orchSpec.ExecutionEnum != "" {
+			annotations["planExecute"] = true
+			wantPlanExecute = true
+			SetCascadePlanExecute(cascadeID, true)
+		} else {
+			annotations["planExecute"] = false
+			SetCascadePlanExecute(cascadeID, false)
+		}
+	} else if isServerManagedOrch {
+		SetCascadePlanExecute(cascadeID, false)
+	} else {
+		annotations["planExecute"] = false
+		SetCascadePlanExecute(cascadeID, false)
+	}
+	_, hasPlanExecAnnotation := annotations["planExecute"]
+	annPayload := map[string]interface{}{
+		"cascadeId":        cascadeID,
+		"mergeAnnotations": true,
+		"annotations":      annotations,
+	}
+	if annBytes, mErr := json.Marshal(annPayload); mErr == nil {
+		annURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations")
+		if annReq, rErr := http.NewRequestWithContext(ctx, http.MethodPost, annURL, bytes.NewReader(annBytes)); rErr == nil {
+			annReq.Header.Set("Content-Type", "application/json")
+			annReq.Header.Set("Connect-Protocol-Version", "1")
+			if token != "" {
+				annReq.Header.Set("x-codeium-csrf-token", token)
+			}
+			if annResp, dErr := client.Do(annReq); dErr == nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(annResp.Body, 4096))
+				annResp.Body.Close()
+				if hasPlanExecAnnotation && annResp.StatusCode >= 200 && annResp.StatusCode < 300 {
+					SetCascadePlanExecuteSynced(cascadeID, wantPlanExecute)
+				}
+			}
+		}
+	}
+
+	if modelEnum != "" {
+		var cfgObj interface{}
+		if cfg := p.GetCascadeConfigContext(ctx, cascadeID, port, token); len(cfg) > 0 {
+			_ = json.Unmarshal(cfg, &cfgObj)
+		}
+		canonicalName := resolvedModel.CanonicalName
+		if canonicalName == "" {
+			canonicalName = reqModel
+		}
+		cfgObj = applyModelToCascadeConfigForMode(cfgObj, modelEnum, canonicalName, allowSynth)
+		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
+		recordedName := effectiveCascadeModelName(cfgObj, canonicalName)
+		if cfgBytes, mErr := json.Marshal(cfgObj); mErr == nil {
+			SetCascadeModel(cascadeID, recordedName, cfgBytes)
+		}
+	}
+
+	p.invalidateAllTrajectories()
+	return cascadeID, "", http.StatusOK, nil
 }
 
 // CreateCascadeRequest represents payload to start a new cascade.

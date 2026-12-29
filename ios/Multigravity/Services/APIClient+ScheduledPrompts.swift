@@ -27,7 +27,7 @@ extension APIClient {
         return try JSONDecoder().decode(ScheduledPromptsResponse.self, from: data)
     }
 
-    /// Create a gateway-persisted one-shot scheduled prompt inside an existing conversation.
+    /// Create a gateway-persisted one-shot scheduled prompt inside an existing or new/fresh conversation.
     public func createScheduledPrompt(
         cascadeId: String,
         deliverAtMs: Int64,
@@ -41,6 +41,11 @@ extension APIClient {
         contextItems: [ContextMentionItem] = [],
         slashCommands: [SlashCommandOption] = [],
         draftScopeKey: String? = nil,
+        createNew: Bool = false,
+        workspaceUri: String? = nil,
+        projectId: String? = nil,
+        cloud: Bool = false,
+        backend: String? = nil,
         baseURL: URL
     ) async throws -> ScheduledPromptItem {
         let endpoint = baseURL.appendingPathComponent("gateway/scheduled-prompts")
@@ -51,10 +56,27 @@ extension APIClient {
         request.timeoutInterval = 25.0
 
         var body: [String: Any] = [
-            "cascadeId": cascadeId,
             "deliverAtMs": deliverAtMs,
             "triggerKind": triggerKind
         ]
+        let cleanCid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if createNew || cleanCid.isEmpty {
+            body["createNew"] = true
+            if let ws = workspaceUri?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                body["workspaceUri"] = ws
+            }
+            if let pid = projectId?.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty {
+                body["projectId"] = pid
+            }
+            if cloud {
+                body["cloud"] = true
+            }
+            if let bk = backend?.trimmingCharacters(in: .whitespacesAndNewlines), !bk.isEmpty {
+                body["backend"] = bk
+            }
+        } else {
+            body["cascadeId"] = cleanCid
+        }
 
         var items: [[String: Any]] = []
         for cmd in slashCommands {
@@ -168,12 +190,13 @@ extension APIClient {
         return item
     }
 
-    /// Dispatch a scheduled/missed/failed prompt immediately.
+    /// Dispatch a scheduled/missed/failed prompt immediately. Returns the resolved cascadeId (may differ if a dropped 0-step shell was recreated).
+    @discardableResult
     public func sendScheduledPromptNow(
         id: String,
         cascadeId: String,
         baseURL: URL
-    ) async throws {
+    ) async throws -> String? {
         var comps = URLComponents(
             url: baseURL.appendingPathComponent("gateway/scheduled-prompts/\(id)/send-now"),
             resolvingAgainstBaseURL: false
@@ -196,6 +219,8 @@ extension APIClient {
             let fallback = String(data: data, encoding: .utf8) ?? "Failed to send scheduled prompt"
             throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: decodedErr ?? fallback)
         }
+        let res = try? JSONDecoder().decode(ScheduledPromptMutationResponse.self, from: data)
+        return res?.cascadeId
     }
 
     /// Cancel and delete a scheduled prompt on the gateway.

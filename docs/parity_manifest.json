@@ -1183,11 +1183,11 @@
     },
     "/gateway/scheduled-prompts": {
       "category": "composer",
-      "desktop_web": "exempt",
+      "desktop_web": "supported",
       "web_pwa": "supported",
       "ios": "supported",
       "android": "supported",
-      "note": "Gateway-persisted one-shot scheduled prompts inside existing conversations (CRUD, send-now, 20m host-sleep grace window, and Errors triage integration) across Web PWA, iOS, and Android; Desktop Web schedules via Web PWA or native upstream automations."
+      "note": "Gateway-persisted one-shot scheduled prompts for existing and new/fresh conversations (atomic shell materialization, 404 recreate fallback, CRUD, send-now, 20m host-sleep grace window, and Errors triage integration) across Desktop Web, Web PWA, iOS, and Android."
     },
     "/gateway/search/code": {
       "category": "search",

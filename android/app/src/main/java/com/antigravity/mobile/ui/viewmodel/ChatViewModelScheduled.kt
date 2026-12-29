@@ -3,8 +3,10 @@ package com.antigravity.mobile.ui.viewmodel
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.CockpitQuotaResponse
 import com.antigravity.mobile.data.model.ModelDefaults
+import com.antigravity.mobile.data.model.ProjectItem
 import com.antigravity.mobile.data.model.ScheduledPromptItem
 import com.antigravity.mobile.data.model.UploadState
+import com.antigravity.mobile.data.service.updateCascadePermissionPreset
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -105,9 +107,20 @@ internal suspend fun ChatViewModel.schedulePrompt(
 ): Result<ScheduledPromptItem> {
     val state = _uiState.value
     val cid = state.cascadeId
-    if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) {
+    if (!state.parentConversationId.isNullOrBlank()) {
         return Result.failure(IllegalStateException("请先在当前对话发送首条消息后再预约定时发送".loc))
     }
+    val isNewChat = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+    val draftSession = if (isNewChat) prefs?.getLocalDraftSession(cid) else null
+    val project = if (isNewChat) (currentDraftProject ?: draftSession?.project ?: ProjectItem.PURE_CHAT) else null
+    val isPure = project?.isPureChat ?: true
+    val targetProjectId = if (isNewChat && project != null) {
+        if (isPure) "outside-of-project" else (project.rawId ?: (if (project.id != project.uri) project.id else null))
+    } else null
+    val targetWorkspaceUri = if (isNewChat && project != null) {
+        if (isPure) "" else project.uri
+    } else null
+    val capturedDraftPermMode = if (isNewChat) state.localDraftPermissionMode?.takeIf { it.isNotBlank() } else null
 
     val images = if (consumeComposerDraft) state.selectedImages else emptyList()
     val files = if (consumeComposerDraft) state.selectedFiles else emptyList()
@@ -128,14 +141,14 @@ internal suspend fun ChatViewModel.schedulePrompt(
     val startGen = sessionGeneration
     val resolvedImages = resolveImagePayloadsForSend(images)
     val attachmentIds = files.mapNotNull { it.attachmentId }
-    val draftScopeKey = if (consumeComposerDraft) draftSyncManager?.scopeKeyFor(cid) else null
+    val draftScopeKey = if (consumeComposerDraft && cid.isNotBlank()) draftSyncManager?.scopeKeyFor(cid) else null
     val clientMsgId = "mgy-sched-${UUID.randomUUID()}"
     val resolvedModel = model?.trim()?.takeIf { it.isNotEmpty() }
     val resolvedModelName = targetModelName?.trim()?.takeIf { it.isNotEmpty() }
         ?: resolvedModel?.let { ModelDefaults.displayName(it, currentModelCatalog?.models.orEmpty()) }
 
     val result = apiClient.createScheduledPrompt(
-        cascadeId = cid,
+        cascadeId = if (isNewChat) "" else cid,
         deliverAtMs = deliverAtMs,
         triggerKind = triggerKind,
         text = trimmed,
@@ -147,43 +160,116 @@ internal suspend fun ChatViewModel.schedulePrompt(
         slashCommands = slashes.map { it.name },
         contextItems = ctxItems,
         draftScopeKey = draftScopeKey,
-        clientMessageId = clientMsgId
+        clientMessageId = clientMsgId,
+        createNew = isNewChat,
+        workspaceUri = targetWorkspaceUri,
+        projectId = targetProjectId,
+        cloud = isNewChat && (project?.isCloud == true),
+        backend = if (isNewChat) project?.backend else null
     )
 
     return result.mapCatching { resp ->
         val created = resp.item ?: throw IllegalStateException(resp.error?.ifBlank { null } ?: "定时发送预约失败".loc)
+        val materializedCid = resp.cascadeId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: created.cascadeId.trim().ifEmpty { cid }
+        val updatedPerm = if (isNewChat && capturedDraftPermMode != null && materializedCid.isNotEmpty()) {
+            apiClient.updateCascadePermissionPreset(materializedCid, capturedDraftPermMode).getOrNull()
+        } else null
+
         withContext(Dispatchers.Main.immediate) {
             if (sessionGeneration == startGen && _uiState.value.cascadeId == cid) {
-                if (consumeComposerDraft) {
-                    val submittedAttIds = buildSet {
+                val submittedAttIds = if (consumeComposerDraft) {
+                    buildSet {
                         images.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
                             .forEach { add(it) }
                         files.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
                             .forEach { add(it) }
                     }
-                    prefs?.clearDraftText(cid)
-                    prefs?.clearDraftImages(cid)
-                    prefs?.clearDraftFiles(cid)
+                } else emptySet()
+
+                if (isNewChat && materializedCid.isNotEmpty()) {
+                    materializedProject = currentDraftProject ?: project
+                    currentDraftProject = null
+                    prefs?.let { p ->
+                        if (cid.isNotBlank()) {
+                            p.deleteLocalDraftSession(cid)
+                            p.clearDraftText(cid)
+                            p.clearDraftImages(cid)
+                            p.clearDraftFiles(cid)
+                        }
+                        p.clearDraftText(materializedCid)
+                        p.clearDraftImages(materializedCid)
+                        p.clearDraftFiles(materializedCid)
+                        p.setLastViewTime(materializedCid, System.currentTimeMillis())
+                    }
                     draftSyncManager?.onLocalDraftSent(
-                        draftScopeKey,
-                        newCascadeId = cid,
-                        submittedText = trimmed,
-                        submittedAttachmentIds = submittedAttIds
+                        scopeKey = draftScopeKey,
+                        newCascadeId = materializedCid,
+                        sendRemoteTombstone = cid.startsWith("local_draft_"),
+                        submittedText = if (consumeComposerDraft) trimmed else null,
+                        submittedAttachmentIds = if (consumeComposerDraft) submittedAttIds else null
                     )
-                    _inputText.value = ""
-                }
-                _uiState.update { cur ->
-                    val merged = ScheduledPromptItem.sortItems(
-                        cur.scheduledMessages.filterNot { it.id == created.id } + created
-                    )
-                    cur.copy(
-                        scheduledMessages = merged,
-                        scheduledGraceWindowSec = resp.graceWindowSec.takeIf { it > 0 } ?: cur.scheduledGraceWindowSec,
-                        selectedImages = if (consumeComposerDraft) emptyList() else cur.selectedImages,
-                        selectedFiles = if (consumeComposerDraft) emptyList() else cur.selectedFiles,
-                        selectedSlashCommands = if (consumeComposerDraft) emptyList() else cur.selectedSlashCommands,
-                        selectedContextItems = if (consumeComposerDraft) emptyList() else cur.selectedContextItems
-                    )
+                    ChatScrollBookmarkStore.clear(materializedCid)
+                    if (consumeComposerDraft) {
+                        _inputText.value = ""
+                    }
+                    val previewTitle = if (trimmed.isNotEmpty()) {
+                        if (trimmed.length > 48) trimmed.take(45) + "..." else trimmed
+                    } else if (isPure) {
+                        if (project?.isCloud == true) "云端对话".loc else "新对话".loc
+                    } else {
+                        project?.name ?: "新对话".loc
+                    }
+                    val wsName = if (isPure) "Chat" else (project?.name ?: "Chat")
+                    _uiState.update { cur ->
+                        val merged = ScheduledPromptItem.sortItems(
+                            cur.scheduledMessages.filterNot { it.id == created.id } + created
+                        )
+                        cur.copy(
+                            cascadeId = materializedCid,
+                            title = previewTitle,
+                            workspaceName = wsName,
+                            isNewConversation = false,
+                            permissionState = updatedPerm ?: cur.permissionState,
+                            localDraftPermissionMode = if (updatedPerm != null) null else cur.localDraftPermissionMode,
+                            scheduledMessages = merged,
+                            scheduledGraceWindowSec = resp.graceWindowSec.takeIf { it > 0 } ?: cur.scheduledGraceWindowSec,
+                            selectedImages = if (consumeComposerDraft) emptyList() else cur.selectedImages,
+                            selectedFiles = if (consumeComposerDraft) emptyList() else cur.selectedFiles,
+                            selectedSlashCommands = if (consumeComposerDraft) emptyList() else cur.selectedSlashCommands,
+                            selectedContextItems = if (consumeComposerDraft) emptyList() else cur.selectedContextItems
+                        )
+                    }
+                    draftSyncManager?.setActiveComposer(materializedCid)
+                    refreshActiveDraftConflict()
+                    wsClient.connect(materializedCid)
+                    ensureWebSocketObserving()
+                } else {
+                    if (consumeComposerDraft) {
+                        prefs?.clearDraftText(cid)
+                        prefs?.clearDraftImages(cid)
+                        prefs?.clearDraftFiles(cid)
+                        draftSyncManager?.onLocalDraftSent(
+                            draftScopeKey,
+                            newCascadeId = cid,
+                            submittedText = trimmed,
+                            submittedAttachmentIds = submittedAttIds
+                        )
+                        _inputText.value = ""
+                    }
+                    _uiState.update { cur ->
+                        val merged = ScheduledPromptItem.sortItems(
+                            cur.scheduledMessages.filterNot { it.id == created.id } + created
+                        )
+                        cur.copy(
+                            scheduledMessages = merged,
+                            scheduledGraceWindowSec = resp.graceWindowSec.takeIf { it > 0 } ?: cur.scheduledGraceWindowSec,
+                            selectedImages = if (consumeComposerDraft) emptyList() else cur.selectedImages,
+                            selectedFiles = if (consumeComposerDraft) emptyList() else cur.selectedFiles,
+                            selectedSlashCommands = if (consumeComposerDraft) emptyList() else cur.selectedSlashCommands,
+                            selectedContextItems = if (consumeComposerDraft) emptyList() else cur.selectedContextItems
+                        )
+                    }
                 }
                 saveSessionToCache()
                 notifyConversationUpdated()
@@ -263,16 +349,23 @@ internal fun ChatViewModel.sendScheduledPromptNow(
         try {
             val res = apiClient.sendScheduledPromptNow(id = item.id, cascadeId = cid)
             if (sessionGeneration != startGen || _uiState.value.cascadeId != cid) return@launch
-            res.onSuccess {
+            res.onSuccess { resp ->
+                val resolvedCid = resp.cascadeId?.trim()?.takeIf { it.isNotEmpty() } ?: cid
+                val switched = resolvedCid != cid
                 _uiState.update { cur ->
                     cur.copy(
+                        cascadeId = resolvedCid,
                         scheduledMessages = cur.scheduledMessages.filterNot { it.id == item.id },
                         isRunning = true,
                         isAwaitingResponse = true
                     )
                 }
+                if (switched) {
+                    wsClient.connect(resolvedCid)
+                    ensureWebSocketObserving()
+                }
                 awaitingStartedAtMs = System.currentTimeMillis()
-                apiClient.invalidateMessagesEtagCache(cid)
+                apiClient.invalidateMessagesEtagCache(resolvedCid)
                 saveSessionToCache()
                 notifyConversationUpdated()
                 onFeedback?.invoke("已立即发送".loc)

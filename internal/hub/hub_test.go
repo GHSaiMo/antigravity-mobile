@@ -2785,3 +2785,100 @@ func TestProbeCascadeOwner_NoDataRaceOnConcurrentHitAndNodeFailure(t *testing.T)
 		t.Fatalf("expected miss-503-cid not to be negatively cached when a node failed")
 	}
 }
+
+func TestHub_ScheduledPromptsNewChatRoutingAndIndexing(t *testing.T) {
+	testutil.TempHome(t)
+
+	const remoteNewCID = "bbbbbbbb-1111-2222-3333-444444444499"
+	var receivedCreate map[string]any
+	var remoteListCalls atomic.Int32
+	var mu sync.Mutex
+
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gateway/scheduled-prompts" && r.Method == http.MethodPost:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			receivedCreate = body
+			mu.Unlock()
+			writeJSON(w, http.StatusCreated, map[string]any{
+				"ok":        true,
+				"cascadeId": remoteNewCID,
+				"item": map[string]any{
+					"id":          "sched-remote-1",
+					"cascadeId":   remoteNewCID,
+					"text":        "Run remote build",
+					"deliverAtMs": time.Now().Add(time.Hour).UnixMilli(),
+					"status":      "scheduled",
+				},
+			})
+		case r.URL.Path == "/gateway/scheduled-prompts" && r.Method == http.MethodGet:
+			remoteListCalls.Add(1)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"items": []map[string]any{
+					{
+						"id":        "sched-remote-1",
+						"cascadeId": remoteNewCID,
+						"text":      "Run remote build",
+						"status":    "scheduled",
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer remoteSrv.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("local handler should not receive remote project scheduled create: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-sched-new",
+		HubName:          "HubSchedNew",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + remoteSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	encodedPID := EncodeNodeProjectID("m1", "proj-remote-42")
+	createBody, _ := json.Marshal(map[string]any{
+		"createNew":   true,
+		"projectId":   encodedPID,
+		"deliverAtMs": time.Now().Add(time.Hour).UnixMilli(),
+		"text":        "Run remote build",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(createBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from Hub new-chat scheduled prompt, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	mu.Lock()
+	gotPID, _ := receivedCreate["projectId"].(string)
+	mu.Unlock()
+	if gotPID != "proj-remote-42" {
+		t.Fatalf("expected decoded projectId=proj-remote-42 forwarded to m1, got %q", gotPID)
+	}
+
+	// Subsequent GET with newly minted cascadeId must route directly to m1 via Hub indexCascade.
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/gateway/scheduled-prompts?cascadeId="+remoteNewCID, nil))
+	if listRec.Code != http.StatusOK || remoteListCalls.Load() != 1 {
+		t.Fatalf("expected GET routed to m1 (code=%d calls=%d body=%s)", listRec.Code, remoteListCalls.Load(), listRec.Body.String())
+	}
+}

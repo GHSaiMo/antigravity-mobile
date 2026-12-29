@@ -400,10 +400,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         )
     }
 
-    val canScheduleInCurrentChat = uiState.cascadeId.isNotBlank() &&
-        !uiState.cascadeId.startsWith("local_draft_") &&
-        !uiState.cascadeId.startsWith("draft_") &&
-        uiState.parentConversationId.isNullOrBlank()
+    val canScheduleInCurrentChat = uiState.parentConversationId.isNullOrBlank()
 
     // "+" attachment panel (camera, recent photos & videos, add file, scheduled prompt) — classic sheet when Glass Popover is OFF
     if (showAttachmentSheet && !useGlassAttachmentPopover) {
