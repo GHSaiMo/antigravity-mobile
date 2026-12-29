@@ -1331,6 +1331,10 @@ extension MarkdownContentView {
 
         var currentIndex = attr.startIndex
         let iconOffset: CGFloat = (size <= 13) ? -2.2 : -2.0
+        // Always assign the surrounding text font to NSTextAttachment runs (`\u{FFFC}`); without an
+        // explicit `.font`, TextKit 1 defaults them to Helvetica 12pt and collapses the preceding
+        // pure-CJK fallback line's fragment height/baseline to 12pt when the attachment wraps.
+        let attachmentFont = UIFont.systemFont(ofSize: size, weight: uiBaseWeight)
         for op in prepared.overlays {
             switch op {
             case .icon(let iconName, let idx):
@@ -1343,11 +1347,14 @@ extension MarkdownContentView {
                     att.image = img
                     att.bounds = CGRect(x: 0, y: iconOffset, width: iconDim, height: iconDim)
                     let attStr = NSMutableAttributedString(attachment: att)
-                    attStr.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: attStr.length))
+                    attStr.addAttributes([
+                        .font: attachmentFont,
+                        .paragraphStyle: paragraphStyle
+                    ], range: NSRange(location: 0, length: attStr.length))
                     result.append(attStr)
                     // Word Joiners around the thin space prevent the file icon from orphaning alone at line end.
                     result.append(NSAttributedString(string: "\u{2060}\u{2009}\u{2060}", attributes: [
-                        .font: UIFont.systemFont(ofSize: size, weight: uiBaseWeight),
+                        .font: attachmentFont,
                         .paragraphStyle: paragraphStyle
                     ]))
                 }
@@ -1366,8 +1373,11 @@ extension MarkdownContentView {
                     height: formula.height
                 )
                 let attStr = NSMutableAttributedString(attachment: att)
-                attStr.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: attStr.length))
-                attStr.addAttribute(.mgyInlineMathMeta, value: meta, range: NSRange(location: 0, length: attStr.length))
+                attStr.addAttributes([
+                    .font: attachmentFont,
+                    .paragraphStyle: paragraphStyle,
+                    .mgyInlineMathMeta: meta
+                ], range: NSRange(location: 0, length: attStr.length))
                 if formula.isMonochrome {
                     attStr.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(location: 0, length: attStr.length))
                 }
