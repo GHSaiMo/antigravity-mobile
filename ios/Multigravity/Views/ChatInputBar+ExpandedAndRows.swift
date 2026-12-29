@@ -1072,6 +1072,7 @@ struct ChatClassicInputTextAndSendRow: View {
         !isInputFocused
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
+            && !AppSettings.shared.isDemoMode
             && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating
@@ -1161,6 +1162,7 @@ struct ChatClassicInputTextAndSendRow: View {
                         isExpanded: false,
                         isActiveHost: !expandedComposerState.isExpandedHostActive,
                         isHiddenInComposer: isWeChatVoiceBarVisible,
+                        isHoldToDictateIntercepting: isHoldVoiceReady || isHoldingInputBox,
                         maxCollapsedLines: 5,
                         fontSize: 16,
                         textContainerInset: UIEdgeInsets(
@@ -1212,7 +1214,10 @@ struct ChatClassicInputTextAndSendRow: View {
                                 dictationManager: dictationManager,
                                 isHoldingLocal: $isHoldingInputBoxLocal,
                                 onTapFocus: { isInputFocused = true },
-                                onStartDictation: { onStartDictation(.inputBox, true) }
+                                onStartDictation: {
+                                    isInputFocused = false
+                                    onStartDictation(.inputBox, true)
+                                }
                             )
                         }
                     }
@@ -1411,6 +1416,7 @@ struct ChatFloatingInputTextRow: View {
         !isInputFocused
             && viewModel.inputText.isEmpty
             && AppSettings.shared.enableVoiceMode
+            && !AppSettings.shared.isDemoMode
             && !isWeChatFeatureEnabled
             && !voiceCall.isInCall
             && !dictationManager.isDictating
@@ -1496,6 +1502,7 @@ struct ChatFloatingInputTextRow: View {
                         isExpanded: false,
                         isActiveHost: !expandedComposerState.isExpandedHostActive,
                         isHiddenInComposer: isWeChatVoiceBarVisible,
+                        isHoldToDictateIntercepting: isHoldVoiceReady || isHoldingInputBox,
                         maxCollapsedLines: hasTopAttachments ? 4 : 5,
                         fontSize: 16,
                         textContainerInset: UIEdgeInsets(
@@ -1542,7 +1549,10 @@ struct ChatFloatingInputTextRow: View {
                                 dictationManager: dictationManager,
                                 isHoldingLocal: $isHoldingInputBoxLocal,
                                 onTapFocus: { isInputFocused = true },
-                                onStartDictation: { onStartDictation(.inputBox, true) }
+                                onStartDictation: {
+                                    isInputFocused = false
+                                    onStartDictation(.inputBox, true)
+                                }
                             )
                         }
                     }

@@ -390,3 +390,47 @@ test("Web dictation replace:true preserves restored cross-turn punctuation and r
   sockets[1].onmessage({ data: JSON.stringify({ type: "complete" }) });
   obj.stopDictation({ immediate: true });
 });
+
+test("Hold-to-talk cancel threshold (-96) and voice-mode gating stay aligned across Web, iOS, and Android", () => {
+  const webPhase3 = fs.readFileSync(new URL("./js/phase3/03-suggestions-dictation-fork.js", import.meta.url), "utf8");
+  const webHtml = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const webSw = fs.readFileSync(new URL("./sw.js", import.meta.url), "utf8");
+  const iosRows = fs.readFileSync(new URL("../ios/Multigravity/Views/ChatInputBar+ExpandedAndRows.swift", import.meta.url), "utf8");
+  const iosVoice = fs.readFileSync(new URL("../ios/Multigravity/Views/ChatInputBar+VoiceAndChips.swift", import.meta.url), "utf8");
+  const androidControls = fs.readFileSync(
+    new URL("../android/app/src/main/java/com/antigravity/mobile/ui/screen/ChatScreenBottomControls.kt", import.meta.url),
+    "utf8",
+  );
+
+  // Web: both overlay and inline mic use -96px threshold and preserve voiceEnabled gating
+  assert.match(webPhase3, /const shouldCancel = dy < -96;/);
+  assert.match(webPhase3, /const shouldCancel = \(e\.clientY - startY\) < -96;/);
+  assert.doesNotMatch(webPhase3, /dy < -44|\(e\.clientY - startY\) < -44/);
+  assert.match(webPhase3, /const isHoldReady = voiceEnabled && !inVoiceCall && !isFocused && isEmpty;/);
+
+  // Web SW immutable version parity for phase3.js
+  const htmlVer = webHtml.match(/\/js\/phase3\.js\?v=(\d+)/);
+  const swVer = webSw.match(/\/js\/phase3\.js\?v=(\d+)/);
+  assert.ok(htmlVer && swVer, "index.html and sw.js must both reference versioned /js/phase3.js");
+  assert.equal(htmlVer[1], swVer[1], "index.html and sw.js phase3.js version must match");
+  assert.ok(Number(htmlVer[1]) >= 54, "phase3.js version must be bumped to >= 54");
+
+  // iOS: both Classic and Floating input rows keep enableVoiceMode + !isDemoMode gating
+  const holdReadyMatches = iosRows.match(/private var isHoldVoiceReady: Bool \{[\s\S]*?\n    \}/g) || [];
+  assert.equal(holdReadyMatches.length, 2, "expected Classic and Floating isHoldVoiceReady properties");
+  for (const block of holdReadyMatches) {
+    assert.match(block, /AppSettings\.shared\.enableVoiceMode/, "isHoldVoiceReady must stay gated by enableVoiceMode");
+    assert.match(block, /!AppSettings\.shared\.isDemoMode/, "isHoldVoiceReady must stay disabled in Demo Mode");
+    assert.match(block, /!isWeChatFeatureEnabled/, "isHoldVoiceReady must stay disabled when standalone hold-to-talk bar is enabled");
+  }
+
+  // iOS: all 3 hold-to-talk surfaces use -96pt and TouchCatcher cancels on system interruption
+  const iosThresholds = iosVoice.match(/private let cancelDragThreshold: CGFloat = -96/g) || [];
+  assert.equal(iosThresholds.length, 3, "expected -96pt cancelDragThreshold across overlay, inline mic, and WeChat bar");
+  assert.doesNotMatch(iosVoice, /cancelDragThreshold: CGFloat = -44/);
+  assert.match(iosVoice, /cancelledBySystem\s*\|\|\s*\(dictationManager\?\.isCancellingHold == true\)/);
+  assert.match(iosVoice, /cancelActiveGestureIfNeeded\(cancelDictation: true, deferStateReset: true\)/);
+
+  // Android: cancelDragThresholdPx aligned to 96.dp
+  assert.match(androidControls, /val cancelDragThresholdPx = with\(holdDensity\) \{ 96\.dp\.toPx\(\) \}/);
+});
