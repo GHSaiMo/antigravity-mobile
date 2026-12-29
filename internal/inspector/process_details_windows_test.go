@@ -22,6 +22,11 @@ func resetWinPIDCmdCachesForTest(t *testing.T) {
 		clear(procDetailsCache)
 		procDetailsCacheMu.Unlock()
 		winPIDCmdCacheMu.Unlock()
+
+		winBackoffMu.Lock()
+		clear(winDetailFailBackoff)
+		clear(winBatchFailBackoff)
+		winBackoffMu.Unlock()
 	}
 	clearCaches()
 	t.Cleanup(clearCaches)
@@ -34,6 +39,18 @@ func hookWinPIDProbesForTest(t *testing.T, probeFn func(int) winPIDProbe, queryF
 	t.Cleanup(func() {
 		winProbePIDHook.Store(prevProbe)
 		winQueryBatchHook.Store(prevQuery)
+	})
+}
+
+func hookWinExecBatchCmdForTest(t *testing.T, probeFn func(int) winPIDProbe, execFn func([]int) winQueryResult) {
+	t.Helper()
+	prevProbe := winProbePIDHook.Swap(&probeFn)
+	prevQuery := winQueryBatchHook.Swap(nil)
+	prevExec := winExecBatchCmdHook.Swap(&execFn)
+	t.Cleanup(func() {
+		winProbePIDHook.Store(prevProbe)
+		winQueryBatchHook.Store(prevQuery)
+		winExecBatchCmdHook.Store(prevExec)
 	})
 }
 
@@ -588,5 +605,445 @@ func TestWindowsLookupProcessDetailsRecycledPIDBeforeCacheStoreDropsStaleDetails
 	procDetailsCacheMu.RUnlock()
 	if !hasDet || cachedDet.details.ExecutablePath != `C:\new.exe` || cachedDet.details.Version != "2.0.0" {
 		t.Fatalf("stale LookupProcessDetails corrupted procDetailsCache: has=%v entry=%+v", hasDet, cachedDet)
+	}
+}
+
+func TestWindowsLookupProcessDetailsWithCacheDedupeAndBackoff(t *testing.T) {
+	t.Run("winPIDCmdCache fast-path preserves ExecutablePath after procDetailsCache expires", func(t *testing.T) {
+		resetWinPIDCmdCachesForTest(t)
+
+		pid := syntheticTestPIDs(970000, 1)[0]
+		var calls atomic.Int64
+		hookWinPIDProbesForTest(t,
+			func(p int) winPIDProbe {
+				if p == pid {
+					return winPIDProbe{alive: true, hasCreateTime: true, createTime: 1111}
+				}
+				return winPIDProbe{}
+			},
+			func(chunk []int) ([]winProcDetail, bool) {
+				calls.Add(1)
+				return []winProcDetail{{
+					ProcessID:      pid,
+					ExecutablePath: `C:\Antigravity\language_server.exe`,
+					CommandLine:    `language_server.exe --override_ide_version 2.43.1`,
+				}}, true
+			},
+		)
+
+		gotBatch := lookupProcessCmdlinesBatch([]int{pid})
+		if gotBatch[pid] != `language_server.exe --override_ide_version 2.43.1` || calls.Load() != 1 {
+			t.Fatalf("batch lookup = %+v calls=%d", gotBatch, calls.Load())
+		}
+
+		// Simulate 30s procDetailsCache expiry while 5m winPIDCmdCache is still valid.
+		procDetailsCacheMu.Lock()
+		delete(procDetailsCache, pid)
+		procDetailsCacheMu.Unlock()
+
+		details := LookupProcessDetails(pid)
+		if calls.Load() != 1 {
+			t.Fatalf("expected LookupProcessDetails to hit winPIDCmdCache with 0 extra queries, got calls=%d", calls.Load())
+		}
+		if details.ExecutablePath != `C:\Antigravity\language_server.exe` ||
+			details.Version != "2.43.1" ||
+			details.CommandLine != `language_server.exe --override_ide_version 2.43.1` {
+			t.Fatalf("LookupProcessDetails lost fields on winPIDCmdCache hit: %+v", details)
+		}
+	})
+
+	t.Run("concurrent LookupProcessDetails for same PID coalesces into single query", func(t *testing.T) {
+		resetWinPIDCmdCachesForTest(t)
+
+		pid := syntheticTestPIDs(971000, 1)[0]
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var enteredOnce sync.Once
+		var calls atomic.Int64
+
+		hookWinPIDProbesForTest(t,
+			func(p int) winPIDProbe {
+				if p == pid {
+					return winPIDProbe{alive: true, hasCreateTime: true, createTime: 2222}
+				}
+				return winPIDProbe{}
+			},
+			func(chunk []int) ([]winProcDetail, bool) {
+				calls.Add(1)
+				enteredOnce.Do(func() { close(entered) })
+				<-release
+				return []winProcDetail{{
+					ProcessID:      pid,
+					ExecutablePath: `C:\Antigravity\language_server.exe`,
+					CommandLine:    `language_server.exe --override_ide_version 2.43.1`,
+				}}, true
+			},
+		)
+
+		const workers = 8
+		results := make([]ProcessDetails, workers)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for i := 0; i < workers; i++ {
+			idx := i
+			go func() {
+				defer wg.Done()
+				results[idx] = LookupProcessDetails(pid)
+			}()
+		}
+
+		<-entered
+		// Give sibling goroutines time to attach to winDetailInflight.
+		time.Sleep(25 * time.Millisecond)
+		close(release)
+		wg.Wait()
+
+		if calls.Load() != 1 {
+			t.Fatalf("expected 8 concurrent LookupProcessDetails calls to coalesce into 1 query, got %d", calls.Load())
+		}
+		for i, got := range results {
+			if got.ExecutablePath != `C:\Antigravity\language_server.exe` || got.Version != "2.43.1" {
+				t.Fatalf("worker %d got unexpected details: %+v", i, got)
+			}
+		}
+	})
+
+	t.Run("negative backoff breaks failure, empty-row, and absent-row loops and resets on PID recycle", func(t *testing.T) {
+		resetWinPIDCmdCachesForTest(t)
+
+		pids := syntheticTestPIDs(972000, 3)
+		pidFail, pidEmpty, pidAbsent := pids[0], pids[1], pids[2]
+
+		var mu sync.Mutex
+		probes := map[int]winPIDProbe{
+			pidFail:   {alive: true, hasCreateTime: true, createTime: 3001},
+			pidEmpty:  {alive: true, hasCreateTime: true, createTime: 3002},
+			pidAbsent: {alive: true, hasCreateTime: true, createTime: 3003},
+		}
+		var failRecover atomic.Bool
+		var failCalls, emptyCalls, absentCalls atomic.Int64
+
+		hookWinPIDProbesForTest(t,
+			func(p int) winPIDProbe {
+				mu.Lock()
+				defer mu.Unlock()
+				return probes[p]
+			},
+			func(chunk []int) ([]winProcDetail, bool) {
+				switch chunk[0] {
+				case pidFail:
+					failCalls.Add(1)
+					if !failRecover.Load() {
+						return nil, false
+					}
+					return []winProcDetail{{
+						ProcessID:      pidFail,
+						ExecutablePath: `C:\recovered.exe`,
+						CommandLine:    `recovered.exe --override_ide_version 2.44.0`,
+					}}, true
+				case pidEmpty:
+					emptyCalls.Add(1)
+					return []winProcDetail{{ProcessID: pidEmpty, ExecutablePath: "", CommandLine: ""}}, true
+				case pidAbsent:
+					absentCalls.Add(1)
+					return nil, true
+				default:
+					return nil, false
+				}
+			},
+		)
+
+		// 1. Query failure arms backoff so subsequent calls make 0 queries.
+		for i := 0; i < 5; i++ {
+			if d := LookupProcessDetails(pidFail); d != (ProcessDetails{}) {
+				t.Fatalf("failed lookup %d returned %+v", i, d)
+			}
+		}
+		if failCalls.Load() != 1 {
+			t.Fatalf("expected failure backoff to cap queries at 1, got %d", failCalls.Load())
+		}
+
+		// Recycling pidFail (CreationTime changes) immediately invalidates backoff and recovers.
+		failRecover.Store(true)
+		mu.Lock()
+		probes[pidFail] = winPIDProbe{alive: true, hasCreateTime: true, createTime: 9001}
+		mu.Unlock()
+		if d := LookupProcessDetails(pidFail); d.Version != "2.44.0" || failCalls.Load() != 2 {
+			t.Fatalf("recycled PID failed to bypass stale backoff: d=%+v calls=%d", d, failCalls.Load())
+		}
+
+		// 2. Persistent empty row (both ExecutablePath and CommandLine empty) backs off after 1 attempt.
+		for i := 0; i < 5; i++ {
+			if d := LookupProcessDetails(pidEmpty); d != (ProcessDetails{}) {
+				t.Fatalf("empty lookup %d returned %+v", i, d)
+			}
+		}
+		if emptyCalls.Load() != 1 {
+			t.Fatalf("expected persistent empty row to back off after 1 attempt, got %d", emptyCalls.Load())
+		}
+
+		// 3. Absent row (ok=true, 0 rows) caches winPIDCmdAbsent for both detail & batch lookups.
+		for i := 0; i < 5; i++ {
+			if d := LookupProcessDetails(pidAbsent); d != (ProcessDetails{}) {
+				t.Fatalf("absent lookup %d returned %+v", i, d)
+			}
+		}
+		if got := lookupProcessCmdlinesBatch([]int{pidAbsent}); len(got) != 0 {
+			t.Fatalf("batch lookup for cached absent PID returned %+v", got)
+		}
+		if absentCalls.Load() != 1 {
+			t.Fatalf("expected absent PID to cache across detail & batch with 1 call, got %d", absentCalls.Load())
+		}
+	})
+}
+
+func TestWindowsCmdlineBatchInflightCoalescingAndOverlappingBatches(t *testing.T) {
+	resetWinPIDCmdCachesForTest(t)
+
+	pids := syntheticTestPIDs(975000, 3)
+	pidA, pidB, pidC := pids[0], pids[1], pids[2]
+
+	enteredA := make(chan struct{})
+	releaseA := make(chan struct{})
+	var onceA sync.Once
+	var totalCalls atomic.Int64
+	var perPIDCalls sync.Map
+
+	hookWinPIDProbesForTest(t,
+		func(p int) winPIDProbe {
+			return winPIDProbe{alive: true, hasCreateTime: true, createTime: uint64(p) * 7}
+		},
+		func(chunk []int) ([]winProcDetail, bool) {
+			totalCalls.Add(1)
+			var out []winProcDetail
+			hasA := false
+			for _, pid := range chunk {
+				val, _ := perPIDCalls.LoadOrStore(pid, new(atomic.Int64))
+				val.(*atomic.Int64).Add(1)
+				if pid == pidA {
+					hasA = true
+				}
+				out = append(out, winProcDetail{
+					ProcessID:      pid,
+					ExecutablePath: `C:\app.exe`,
+					CommandLine:    "app.exe --pid",
+				})
+			}
+			if hasA {
+				onceA.Do(func() { close(enteredA) })
+				<-releaseA
+			}
+			return out, true
+		},
+	)
+
+	// 8 concurrent callers for pidA + overlapping batches [pidA, pidB] and [pidB, pidC].
+	const sameWorkers = 6
+	var wg sync.WaitGroup
+	wg.Add(sameWorkers + 2)
+	results := make([]map[int]string, sameWorkers+2)
+
+	for i := 0; i < sameWorkers; i++ {
+		idx := i
+		go func() {
+			defer wg.Done()
+			results[idx] = lookupProcessCmdlinesBatch([]int{pidA})
+		}()
+	}
+	<-enteredA
+	time.Sleep(20 * time.Millisecond)
+
+	go func() {
+		defer wg.Done()
+		results[sameWorkers] = lookupProcessCmdlinesBatch([]int{pidA, pidB})
+	}()
+	go func() {
+		defer wg.Done()
+		results[sameWorkers+1] = lookupProcessCmdlinesBatch([]int{pidB, pidC})
+	}()
+	time.Sleep(25 * time.Millisecond)
+	close(releaseA)
+	wg.Wait()
+
+	for i, m := range results[:sameWorkers] {
+		if m[pidA] != "app.exe --pid" {
+			t.Fatalf("same-PID worker %d got %+v", i, m)
+		}
+	}
+	if results[sameWorkers][pidA] != "app.exe --pid" || results[sameWorkers][pidB] != "app.exe --pid" {
+		t.Fatalf("overlapping batch 1 got %+v", results[sameWorkers])
+	}
+	if results[sameWorkers+1][pidB] != "app.exe --pid" || results[sameWorkers+1][pidC] != "app.exe --pid" {
+		t.Fatalf("overlapping batch 2 got %+v", results[sameWorkers+1])
+	}
+
+	for _, pid := range []int{pidA, pidB, pidC} {
+		val, ok := perPIDCalls.Load(pid)
+		if !ok || val.(*atomic.Int64).Load() != 1 {
+			t.Fatalf("expected pid %d to be queried exactly once, got ok=%v count=%v (totalCalls=%d)", pid, ok, val, totalCalls.Load())
+		}
+	}
+}
+
+func TestWindowsCmdlineBatchRepeatedFailureAndTimeoutBackoff(t *testing.T) {
+	t.Run("consecutive non-timeout failures arm backoff on second failure without poisoning winPIDCmdCache", func(t *testing.T) {
+		resetWinPIDCmdCachesForTest(t)
+
+		pid := syntheticTestPIDs(978000, 1)[0]
+		var calls atomic.Int64
+		hookWinPIDProbesForTest(t,
+			func(p int) winPIDProbe {
+				if p == pid {
+					return winPIDProbe{alive: true, hasCreateTime: true, createTime: 5005}
+				}
+				return winPIDProbe{}
+			},
+			func(chunk []int) ([]winProcDetail, bool) {
+				calls.Add(1)
+				return nil, false
+			},
+		)
+
+		// Failure 1 allows 1 immediate retry (transient recovery), Failure 2 arms backoff.
+		_ = lookupProcessCmdlinesBatch([]int{pid})
+		_ = lookupProcessCmdlinesBatch([]int{pid})
+		for i := 0; i < 5; i++ {
+			_ = lookupProcessCmdlinesBatch([]int{pid})
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("expected consecutive failures to back off after 2 calls, got %d", calls.Load())
+		}
+		winPIDCmdCacheMu.RLock()
+		_, poisoned := winPIDCmdCache[pid]
+		winPIDCmdCacheMu.RUnlock()
+		if poisoned {
+			t.Fatalf("batch failure backoff must not poison winPIDCmdCache")
+		}
+	})
+
+	t.Run("real WMI timeout immediately backs off both batch and detail lookups", func(t *testing.T) {
+		resetWinPIDCmdCachesForTest(t)
+
+		pid := syntheticTestPIDs(979000, 1)[0]
+		var calls atomic.Int64
+		hookWinExecBatchCmdForTest(t,
+			func(p int) winPIDProbe {
+				if p == pid {
+					return winPIDProbe{alive: true, hasCreateTime: true, createTime: 6006}
+				}
+				return winPIDProbe{}
+			},
+			func(chunk []int) winQueryResult {
+				calls.Add(1)
+				return winQueryResult{ok: false, timedOut: true}
+			},
+		)
+
+		if got := lookupProcessCmdlinesBatch([]int{pid}); len(got) != 0 {
+			t.Fatalf("timed-out batch returned %+v", got)
+		}
+		// Subsequent batch AND detail calls must immediately observe the timeout backoff.
+		for i := 0; i < 4; i++ {
+			_ = lookupProcessCmdlinesBatch([]int{pid})
+			_ = LookupProcessDetails(pid)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("expected WMI timeout to back off immediately after 1 call across batch & detail, got %d", calls.Load())
+		}
+	})
+}
+
+func TestWindowsQuerySemSerializesAndBoundedWaitDoesNotPoisonOtherPIDs(t *testing.T) {
+	resetWinPIDCmdCachesForTest(t)
+
+	prevWait := winQuerySemWaitTimeout
+	winQuerySemWaitTimeout = 40 * time.Millisecond
+	t.Cleanup(func() { winQuerySemWaitTimeout = prevWait })
+
+	pids := syntheticTestPIDs(981000, 3)
+	pidSlow, pidBusy, pidOther := pids[0], pids[1], pids[2]
+
+	enteredSlow := make(chan struct{})
+	releaseSlow := make(chan struct{})
+	var onceSlow sync.Once
+	var active atomic.Int64
+	var maxActive atomic.Int64
+
+	hookWinExecBatchCmdForTest(t,
+		func(p int) winPIDProbe {
+			return winPIDProbe{alive: true, hasCreateTime: true, createTime: uint64(p) * 11}
+		},
+		func(chunk []int) winQueryResult {
+			cur := active.Add(1)
+			for {
+				prev := maxActive.Load()
+				if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			defer active.Add(-1)
+
+			if chunk[0] == pidSlow {
+				onceSlow.Do(func() { close(enteredSlow) })
+				<-releaseSlow
+			}
+			return winQueryResult{
+				rows: []winProcDetail{{
+					ProcessID:      chunk[0],
+					ExecutablePath: `C:\Antigravity\language_server.exe`,
+					CommandLine:    `language_server.exe --override_ide_version 2.43.1`,
+				}},
+				ok: true,
+			}
+		},
+	)
+
+	// 1. Start slow query holding winQuerySem.
+	slowDone := make(chan ProcessDetails, 1)
+	go func() {
+		slowDone <- LookupProcessDetails(pidSlow)
+	}()
+	<-enteredSlow
+
+	// 2. Innocent PID fails fast after ~40ms sem timeout WITHOUT waiting for pidSlow and WITHOUT backoff poison.
+	start := time.Now()
+	busyDetails := LookupProcessDetails(pidBusy)
+	elapsed := time.Since(start)
+	if busyDetails != (ProcessDetails{}) {
+		t.Fatalf("expected empty details on semBusy, got %+v", busyDetails)
+	}
+	if elapsed < 25*time.Millisecond || elapsed > 500*time.Millisecond {
+		t.Fatalf("semBusy wait duration out of expected bounded range: %v", elapsed)
+	}
+
+	// Release slow query; both pidBusy and pidOther must resolve immediately (not backed off by semBusy).
+	close(releaseSlow)
+	if d := <-slowDone; d.Version != "2.43.1" {
+		t.Fatalf("slow query returned %+v", d)
+	}
+
+	// Verify concurrent distinct PIDs still strictly serialize to concurrency <= 1.
+	var wg sync.WaitGroup
+	wg.Add(2)
+	var dBusy ProcessDetails
+	var mOther map[int]string
+	go func() {
+		defer wg.Done()
+		dBusy = LookupProcessDetails(pidBusy)
+	}()
+	go func() {
+		defer wg.Done()
+		mOther = lookupProcessCmdlinesBatch([]int{pidOther})
+	}()
+	wg.Wait()
+
+	if dBusy.Version != "2.43.1" || dBusy.ExecutablePath != `C:\Antigravity\language_server.exe` {
+		t.Fatalf("innocent PID was poisoned or failed after semBusy cleared: %+v", dBusy)
+	}
+	if mOther[pidOther] != `language_server.exe --override_ide_version 2.43.1` {
+		t.Fatalf("pidOther failed: %+v", mOther)
+	}
+	if maxActive.Load() > 1 {
+		t.Fatalf("winQuerySem failed to serialize queries: peak concurrency = %d, want <= 1", maxActive.Load())
 	}
 }
