@@ -275,7 +275,10 @@ fun McpSkillsSheet(
             try {
                 val tasksDeferred = async { apiClient.fetchGlobalBackgroundTasks() }
                 val mcpDeferred = async { apiClient.fetchMcpServerStates() }
-                val skillsDeferred = async { apiClient.fetchAllSkills() }
+                val scopedCid = currentConversationId?.trim()?.takeIf {
+                    it.isNotEmpty() && !it.startsWith("local_draft_") && !it.startsWith("draft_")
+                }
+                val skillsDeferred = async { apiClient.fetchAllSkills(cascadeId = scopedCid) }
                 val pluginsDeferred = async { apiClient.fetchPluginsCatalog() }
                 val automationsDeferred = async { apiClient.fetchAutomationsData() }
                 val memoriesDeferred = async { apiClient.fetchMemories() }
@@ -325,7 +328,9 @@ fun McpSkillsSheet(
                 }
                 skillsRes.onSuccess {
                     skills = it
-                    prefs.saveCachedSkills(it)
+                    if (scopedCid == null) {
+                        prefs.saveCachedSkills(it)
+                    }
                 }
                 if (mcpRes.isFailure && skillsRes.isFailure && mcpServers.isEmpty() && skills.isEmpty()) {
                     applyDemoData()

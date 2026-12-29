@@ -789,7 +789,7 @@ function openWorkflowForm(mode, item) {
   };
   workflowState.error = "";
   renderWorkflowSheet();
-  if (typeof ensureSlashCommands === "function" && (typeof slashState === "undefined" || !slashState.loaded)) {
+  if (typeof ensureSlashCommands === "function") {
     Promise.resolve(ensureSlashCommands()).then(() => {
       if (workflowState.formMode) renderWorkflowSheet();
     }).catch(() => {});
@@ -1116,7 +1116,7 @@ function openWorkflowAllSlashPicker(onPick) {
   }
   overlay.classList.remove("hidden");
   renderList();
-  if (typeof ensureSlashCommands === "function" && (typeof slashState === "undefined" || !slashState.loaded)) {
+  if (typeof ensureSlashCommands === "function") {
     Promise.resolve(ensureSlashCommands()).then(() => {
       if (!overlay.classList.contains("hidden")) renderList();
     }).catch(() => {});

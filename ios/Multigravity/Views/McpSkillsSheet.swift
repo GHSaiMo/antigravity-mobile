@@ -526,9 +526,14 @@ public struct McpSkillsSheet: View {
             return
         }
         
+        let scopedCid: String? = {
+            let trimmed = currentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("local_draft_"), !trimmed.hasPrefix("draft_") else { return nil }
+            return trimmed
+        }()
         async let fetchTasks = try? APIClient.shared.fetchGlobalBackgroundTasks(baseURL: url)
         async let fetchMcp = try? APIClient.shared.fetchMcpServerStates(baseURL: url)
-        async let fetchSkills = try? APIClient.shared.fetchAllSkills(baseURL: url)
+        async let fetchSkills = try? APIClient.shared.fetchAllSkills(baseURL: url, cascadeId: scopedCid)
         async let fetchPlugins = try? APIClient.shared.fetchPlugins(baseURL: url)
         async let fetchAutomations = try? APIClient.shared.fetchAutomations(baseURL: url)
         async let fetchMemories = try? APIClient.shared.fetchMemories(baseURL: url)
@@ -546,7 +551,9 @@ public struct McpSkillsSheet: View {
         }
         if let skillsResult {
             self.skills = skillsResult
-            CacheManager.shared.saveSkills(skillsResult)
+            if scopedCid == nil {
+                CacheManager.shared.saveSkills(skillsResult)
+            }
         }
         if let pluginsResult {
             self.plugins = pluginsResult.plugins

@@ -292,6 +292,7 @@ func (p *Proxy) materializeEmptyCascade(
 	if spec.isCloudCreate {
 		p.NoteCloudCascade(cascadeID, spec.reqBackend)
 	}
+	p.RecordCascadeWorkspaceScope(cascadeID, spec.projectID, nonEmptyStrings(spec.wsURI))
 	if clientMsgID != "" {
 		p.setCascadeDedup(clientMsgID, cascadeID)
 	}
@@ -641,6 +642,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	if isCloudCreate {
 		p.NoteCloudCascade(cascadeID, reqBackend)
 	}
+	p.RecordCascadeWorkspaceScope(cascadeID, projectID, nonEmptyStrings(wsURI))
 	if clientMsgID != "" {
 		p.setCascadeDedup(clientMsgID, cascadeID)
 	}

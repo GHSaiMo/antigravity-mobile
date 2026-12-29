@@ -1648,6 +1648,136 @@ func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
 	}
 }
 
+func TestHubSlashCommandsPreservesNodeNativeScopeParams(t *testing.T) {
+	testutil.TempHome(t)
+
+	var mu sync.Mutex
+	var m1Queries []string
+	var m1Bodies []map[string]any
+	var m1SkillHits int
+	var localBodies []map[string]any
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gateway/slash-commands":
+			mu.Lock()
+			m1Queries = append(m1Queries, r.URL.RawQuery)
+			if r.Method == http.MethodPost {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				m1Bodies = append(m1Bodies, body)
+			}
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, proxy.SlashCommandsResponse{
+				Commands: []proxy.SlashCommandOption{
+					{Name: "m1-ws-skill", Title: "M1 WS Skill", Kind: "skill"},
+				},
+			})
+		case "/api/exa.language_server_pb.LanguageServerService/GetAllSkills":
+			mu.Lock()
+			m1SkillHits++
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"skills": []any{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/slash-commands", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		localBodies = append(localBodies, body)
+		mu.Unlock()
+		writeJSON(w, http.StatusOK, proxy.SlashCommandsResponse{
+			Commands: []proxy.SlashCommandOption{
+				{Name: "local-ws-skill", Title: "Local WS Skill", Kind: "skill"},
+			},
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-slash-scope",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 44444},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.indexCascade("cid-m1", "m1")
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// 1. POST to remote node m1 carrying cascadeId, Hub-encoded projectId, Hub-hinted workspaceUri, and refresh=1.
+	encodedPID := EncodeNodeProjectID("m1", "proj-42")
+	hintedWS := "file:///Users/remote/app?mgy_node=m1"
+	postBody, _ := json.Marshal(map[string]any{
+		"cascadeId":    "cid-m1",
+		"projectId":    encodedPID,
+		"workspaceUri": hintedWS,
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/slash-commands?refresh=1", bytes.NewReader(postBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST remote slash-commands => %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. GET to remote node m1 with cascadeId + hinted workspaceUri.
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/gateway/slash-commands?cascadeId=cid-m1&workspaceUri="+url.QueryEscape(hintedWS), nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET remote slash-commands => %d %s", rec2.Code, rec2.Body.String())
+	}
+
+	// 3. POST to local node with Hub-encoded projectId strips local| prefix before hitting local proxy.
+	localBody, _ := json.Marshal(map[string]any{
+		"projectId":    EncodeNodeProjectID(LocalNodeID, "local-proj-7"),
+		"workspaceUri": "file:///Users/local/app?mgy_node=" + LocalNodeID,
+	})
+	rec3 := httptest.NewRecorder()
+	handler.ServeHTTP(rec3, httptest.NewRequest(http.MethodPost, "/gateway/slash-commands", bytes.NewReader(localBody)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("POST local slash-commands => %d %s", rec3.Code, rec3.Body.String())
+	}
+
+	// 4. POST /api/.../GetAllSkills with X-Mgy-Cascade-Id routes to m1.
+	req4 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllSkills", strings.NewReader(`{}`))
+	req4.Header.Set("Content-Type", "application/json")
+	req4.Header.Set("X-Mgy-Cascade-Id", "cid-m1")
+	rec4 := httptest.NewRecorder()
+	handler.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusOK {
+		t.Fatalf("POST GetAllSkills via X-Mgy-Cascade-Id => %d %s", rec4.Code, rec4.Body.String())
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(m1Bodies) != 1 {
+		t.Fatalf("expected 1 POST to m1, got %d", len(m1Bodies))
+	}
+	if m1Bodies[0]["cascadeId"] != "cid-m1" || m1Bodies[0]["projectId"] != "proj-42" || m1Bodies[0]["workspaceUri"] != "file:///Users/remote/app" {
+		t.Fatalf("m1 POST body lost/uncleaned scope params: %+v", m1Bodies[0])
+	}
+	if len(m1Queries) != 2 || m1Queries[0] != "refresh=1" {
+		t.Fatalf("unexpected m1 queries: %+v", m1Queries)
+	}
+	getQ, _ := url.ParseQuery(m1Queries[1])
+	if getQ.Get("cascadeId") != "cid-m1" || getQ.Get("workspaceUris") != "file:///Users/remote/app" {
+		t.Fatalf("m1 GET query lost/uncleaned scope params: %q", m1Queries[1])
+	}
+	if len(localBodies) != 1 || localBodies[0]["projectId"] != "local-proj-7" || localBodies[0]["workspaceUri"] != "file:///Users/local/app" {
+		t.Fatalf("local POST body did not strip Hub prefixes: %+v", localBodies)
+	}
+	if m1SkillHits != 1 {
+		t.Fatalf("expected GetAllSkills with X-Mgy-Cascade-Id to route to m1, hits=%d", m1SkillHits)
+	}
+}
+
 func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
 	testutil.TempHome(t)
 

@@ -454,15 +454,24 @@ public struct WorkflowTemplateSheet: View {
     private let cardSpacing: CGFloat = 10
     private let sectionSpacing: CGFloat = 14
 
+    public let cascadeId: String?
+    public let workspaceUri: String?
+    public let projectId: String?
     public let onSelectTemplate: (String) -> Void
 
     public init(
         initialEditing: Bool = false,
         slashCommands: [SlashCommandOption] = [],
+        cascadeId: String? = nil,
+        workspaceUri: String? = nil,
+        projectId: String? = nil,
         onSelectTemplate: @escaping (String) -> Void
     ) {
         self._isEditing = State(initialValue: initialEditing)
         self._availableSlashCommands = State(initialValue: slashCommands)
+        self.cascadeId = cascadeId
+        self.workspaceUri = workspaceUri
+        self.projectId = projectId
         self.onSelectTemplate = onSelectTemplate
     }
 
@@ -729,7 +738,12 @@ public struct WorkflowTemplateSheet: View {
                 async let refreshTask: Void = store.refresh()
                 if availableSlashCommands.isEmpty, let url = AppSettings.shared.serverURL {
                     isLoadingSlashCommands = true
-                    if let fetched = try? await APIClient.shared.fetchSlashCommands(baseURL: url), !fetched.isEmpty {
+                    if let fetched = try? await APIClient.shared.fetchSlashCommands(
+                        baseURL: url,
+                        cascadeId: cascadeId,
+                        workspaceUri: workspaceUri,
+                        projectId: projectId
+                    ), !fetched.isEmpty {
                         availableSlashCommands = fetched
                     }
                     isLoadingSlashCommands = false

@@ -191,9 +191,16 @@ extension ChatView {
         .sheet(isPresented: $showWorkflowTemplateSheet, onDismiss: {
             workflowSheetStartInEditMode = false
         }) {
+            let activeCid = (!viewModel.isDraftConversation && !viewModel.cascadeId.isEmpty) ? viewModel.cascadeId : nil
+            let draftProj = (activeCid == nil) ? (viewModel.draftProject ?? viewModel.draftSession?.project) : nil
+            let scopedWsUri = (draftProj?.isPureChat == false && !(draftProj?.uri.isEmpty ?? true)) ? draftProj?.uri : nil
+            let scopedPid = (draftProj?.isPureChat == false && !(draftProj?.rawId?.isEmpty ?? true)) ? draftProj?.rawId : nil
             WorkflowTemplateSheet(
                 initialEditing: workflowSheetStartInEditMode,
-                slashCommands: viewModel.slashCommands
+                slashCommands: viewModel.slashCommands,
+                cascadeId: activeCid,
+                workspaceUri: scopedWsUri,
+                projectId: scopedPid
             ) { templatePrompt in
                 viewModel.applyWorkflowTemplate(templatePrompt)
                 isInputFocused = true

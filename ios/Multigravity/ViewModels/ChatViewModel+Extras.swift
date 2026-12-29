@@ -117,6 +117,9 @@ extension ChatViewModel {
         self.workspaceName = isPure ? "Chat" : project.name
         self.workspaceUri = isPure ? nil : (project.uri.isEmpty ? nil : project.uri)
         self.currentTitle = isPure ? String(localized: "新对话") : project.displayName
+        self.slashCommandsLoadedScopeKey = ""
+        self.slashCommandsInFlightScopeKey = ""
+        self.slashCommands = []
         self.settings.recordLastUsedQuickNewWorkspace(project)
         self.gitBranch = nil
         self.uncommittedFileCount = 0
@@ -158,6 +161,7 @@ extension ChatViewModel {
             await self.refreshActionAvailability()
             await self.refreshProjectTrust()
         }
+        self.ensureSlashCommands()
     }
 
     // MARK: - 会话章节目录 TOC (Antigravity 2.30.0 GetChapterTitles)
@@ -407,17 +411,27 @@ extension ChatViewModel {
             slashCommandsLoadedScopeKey = scopedCacheKey
             return
         }
-        // 首帧先用同服务器缓存占位防抖动，同时仍继续向当前作用域节点拉取权威列表
-        if slashCommands.isEmpty,
-           let fallbackCached = Self.cachedSlashCommandsByServer[url.absoluteString],
-           !fallbackCached.isEmpty {
-            slashCommands = fallbackCached
+        // 切换作用域时先丢弃上一个工作区的局部技能，仅保留纯净全局缓存首帧防抖动
+        if slashCommandsLoadedScopeKey != scopedCacheKey {
+            if let globalFallback = Self.cachedSlashCommandsByServer[url.absoluteString], !globalFallback.isEmpty {
+                slashCommands = globalFallback
+            } else {
+                slashCommands = []
+            }
         }
-        guard !isLoadingSlashCommands else { return }
+        if isLoadingSlashCommands && slashCommandsInFlightScopeKey == scopedCacheKey {
+            return
+        }
+        slashCommandsInFlightScopeKey = scopedCacheKey
         isLoadingSlashCommands = true
         Task { @MainActor [weak self] in
             guard let self else { return }
-            defer { self.isLoadingSlashCommands = false }
+            defer {
+                if self.slashCommandsInFlightScopeKey == scopedCacheKey {
+                    self.slashCommandsInFlightScopeKey = ""
+                    self.isLoadingSlashCommands = false
+                }
+            }
             if let list = try? await self.apiClient.fetchSlashCommands(
                 baseURL: url,
                 cascadeId: scope.cascadeId,
@@ -426,7 +440,7 @@ extension ChatViewModel {
             ) {
                 if !list.isEmpty {
                     Self.cachedSlashCommandsByServer[scopedCacheKey] = list
-                    if Self.cachedSlashCommandsByServer[url.absoluteString] == nil || scope.scopeKey == "global" {
+                    if scope.scopeKey == "global" {
                         Self.cachedSlashCommandsByServer[url.absoluteString] = list
                     }
                 }

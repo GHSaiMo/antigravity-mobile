@@ -1304,7 +1304,7 @@ class ApiClient(
     suspend fun searchConversations(query: String) : Result<List<ConversationSearchResult>> = searchConversationsImpl(query)
     suspend fun exportConversationMarkdown(cascadeId: String) : Result<String> = exportConversationMarkdownImpl(cascadeId)
     suspend fun fetchMcpServerStates() : Result<List<McpServerState>> = fetchMcpServerStatesImpl()
-    suspend fun fetchAllSkills() : Result<List<SkillInfo>> = fetchAllSkillsImpl()
+    suspend fun fetchAllSkills(cascadeId: String? = null) : Result<List<SkillInfo>> = fetchAllSkillsImpl(cascadeId)
     suspend fun fetchAlertPreferences() : Result<AlertPreferencesPayload> = fetchAlertPreferencesImpl()
     suspend fun updateAlertPreference(key: String, value: Boolean) : Result<AlertPreferencesPayload> = updateAlertPreferenceImpl(key, value)
     suspend fun updateAlertPreference(key: String, value: Int) : Result<AlertPreferencesPayload> = updateAlertPreferenceImpl(key, value)
