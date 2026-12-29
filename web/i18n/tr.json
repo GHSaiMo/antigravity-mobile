@@ -3713,7 +3713,11 @@
     "{n} 字": "{n} karakter",
     "定时 {time}": "Zamanlı {time}",
     "Turbo 全自动 (无沙箱)": "Turbo (Sanal Alan Yok)",
-    "自动判断并放行常规命令": "Komutların çalıştırılmasına otomatik karar verir"
+    "自动判断并放行常规命令": "Komutların çalıştırılmasına otomatik karar verir",
+    "未找到目标文件": "Dosya bulunamadı",
+    "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Hedef dosya ana bilgisayarda bulunamadı. Taşınmış, temizlenmiş veya başka bir sohbete ya da çevrimdışı bir cihaza ait olabilir.",
+    "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Dosyanın bilgisayardaki orijinal yolunda hâlâ bulunduğunu ve silinmediğini, yeniden adlandırılmadığını veya temizlenmediğini doğrulayın",
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Başka bir sohbetten veya çok cihazlı Hub üzerinden başka bir bilgisayardaki dosyaya erişiyorsanız hedef cihazın çevrimiçi olduğunu doğrulayın ve mgy update çalıştırın"
   },
   "rules": [
     [

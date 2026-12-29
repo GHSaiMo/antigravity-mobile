@@ -644,3 +644,42 @@ test("upstream model stream idle timeout and network errors separate from local 
   assert.equal(gateway502.category, "gateway_timeout");
   assert.equal(gateway502.showsLinkDiagnostics, true);
 });
+
+test("404 file_not_found and hub_file_not_found_nodes map to file_not_found instead of conversation not_found", () => {
+  const ED = loadErrorDiagnostics();
+
+  const fileGuide = ED.diagnose({
+    statusCode: 404,
+    mgyError: "file_not_found",
+    rawMessage: "file not found",
+  });
+  assert.equal(fileGuide.category, "file_not_found");
+  assert.equal(fileGuide.severity, "warning");
+  assert.equal(fileGuide.title, "未找到目标文件");
+  assert.equal(fileGuide.showsLinkDiagnostics, false);
+
+  const hubGuide = ED.diagnose({
+    statusCode: 404,
+    mgyError: "hub_file_not_found_nodes",
+    rawMessage: "file not found on any online node",
+  });
+  assert.equal(hubGuide.category, "file_not_found");
+
+  const legacyGuide = ED.diagnose({
+    statusCode: 404,
+    rawMessage: "file not found",
+  });
+  assert.equal(legacyGuide.category, "file_not_found");
+
+  const report = ED.formatReport(fileGuide, []);
+  assert.match(report, /Category: file_not_found/);
+  assert.match(report, /do NOT re-pair/);
+
+  const conv404 = ED.diagnose({
+    statusCode: 404,
+    mgyError: "upstream_not_found",
+    rawMessage: "trajectory has been deleted",
+  });
+  assert.equal(conv404.category, "not_found");
+  assert.equal(conv404.title, "未找到目标会话或接口");
+});

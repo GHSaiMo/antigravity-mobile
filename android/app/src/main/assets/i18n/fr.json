@@ -3900,5 +3900,9 @@
   "排序方式": "Trier par",
   "最近更新": "Dernière mise à jour",
   "最近提问": "Dernier prompt",
-  "手动排序": "Ordre manuel"
+  "手动排序": "Ordre manuel",
+  "未找到目标文件": "Fichier introuvable",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Le fichier cible n'existe pas sur l'ordinateur hôte. Il a peut-être été déplacé, nettoyé ou appartient à une autre conversation ou à un appareil hors ligne.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Vérifiez que le fichier existe toujours à son emplacement d'origine sur l'ordinateur et n'a pas été supprimé, renommé ni nettoyé",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Si vous accédez à un fichier d'une autre conversation ou via un Hub multi-appareils, vérifiez que l'appareil cible est en ligne et exécutez mgy update"
 }

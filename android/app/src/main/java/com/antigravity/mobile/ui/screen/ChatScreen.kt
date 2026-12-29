@@ -1940,7 +1940,7 @@ fun ChatScreen(
     )
     effectsHost.ChatScreenLifecycleAndScrollEffects()
 
-    val handleFileOrLinkClick: (String, String) -> Unit = { uri, title ->
+    val handleFileOrLinkClickWithCascade: (String, String, String?) -> Unit = { uri, title, cascadeIdOverride ->
         dismissKeyboard()
         val clean = uri.trim()
         val lower = clean.lowercase()
@@ -2010,14 +2010,26 @@ fun ChatScreen(
                 }
                 is com.antigravity.mobile.data.service.LocalFileLinkRoute.DownloadAndPreview -> {
                     haptic.medium()
-                    viewModel.downloadAndPreviewDocument(route.uri, route.fileName, route.displayTitle)
+                    viewModel.downloadAndPreviewDocument(
+                        route.uri,
+                        route.fileName,
+                        route.displayTitle,
+                        cascadeIdOverride = cascadeIdOverride
+                    )
                 }
                 is com.antigravity.mobile.data.service.LocalFileLinkRoute.MarkdownViewer -> {
-                    viewModel.openMarkdownViewer(route.uri, route.title)
+                    viewModel.openMarkdownViewer(
+                        route.uri,
+                        route.title,
+                        cascadeIdOverride = cascadeIdOverride
+                    )
                 }
                 com.antigravity.mobile.data.service.LocalFileLinkRoute.BlockedOrIgnored -> Unit
             }
         }
+    }
+    val handleFileOrLinkClick: (String, String) -> Unit = { uri, title ->
+        handleFileOrLinkClickWithCascade(uri, title, null)
     }
 
     DisposableEffect(cascadeId, effectiveCascadeId) {
@@ -2156,6 +2168,7 @@ fun ChatScreen(
         requestStartDictation = requestStartDictation,
         toggleDictation = toggleDictation,
         handleFileOrLinkClick = handleFileOrLinkClick,
+        handleFileOrLinkClickWithCascade = handleFileOrLinkClickWithCascade,
         preserveScrollOnReturnState = preserveScrollOnReturnState,
         viewportShrinkScrollJobState = viewportShrinkScrollJobState,
         isInputFocusedState = isInputFocusedState,

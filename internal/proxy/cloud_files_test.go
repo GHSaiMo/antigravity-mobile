@@ -415,4 +415,55 @@ func TestCloudFilesContentAndRawReadFileFlow(t *testing.T) {
 			t.Fatalf("local cascade must never invoke upstream ReadFile")
 		}
 	})
+
+	// 9. Cross-session cloud <-> local file routing via explicit URI cascade ID and safe local fallback.
+	t.Run("cross_session_cloud_and_local_routing", func(t *testing.T) {
+		localBrainDir := filepath.Join(tmpHome, ".gemini", "antigravity", "brain", localID)
+		if err := os.MkdirAll(localBrainDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		localBrainImg := filepath.Join(localBrainDir, "local_shot.png")
+		if err := os.WriteFile(localBrainImg, pngBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		localHostDir := filepath.Join(tmpHome, "Pictures")
+		if err := os.MkdirAll(localHostDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		localHostImg := filepath.Join(localHostDir, "host_shot.png")
+		if err := os.WriteFile(localHostImg, pngBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		// 9a. Cloud session requesting local session's brain image serves from local disk without calling ReadFile.
+		beforeCalls := atomic.LoadInt32(&readFileCalls)
+		reqCloudToLocalBrain := httptest.NewRequest(http.MethodGet,
+			"/api/v1/files/raw?uri="+url.QueryEscape("file://"+filepath.ToSlash(localBrainImg))+"&cascade_id="+cloudID, nil)
+		rrCloudToLocalBrain := httptest.NewRecorder()
+		p.HandleFileRaw(rrCloudToLocalBrain, reqCloudToLocalBrain)
+		if rrCloudToLocalBrain.Code != http.StatusOK || string(rrCloudToLocalBrain.Body.Bytes()) != string(pngBytes) {
+			t.Fatalf("cloud->local brain raw expected 200, got %d: %s", rrCloudToLocalBrain.Code, rrCloudToLocalBrain.Body.String())
+		}
+		if atomic.LoadInt32(&readFileCalls) != beforeCalls {
+			t.Fatalf("cloud->local brain image must not invoke remote ReadFile")
+		}
+
+		// 9b. Cloud session requesting a safe local host file falls back to local disk when cloud ReadFile returns 404.
+		reqCloudToLocalHost := httptest.NewRequest(http.MethodGet,
+			"/api/v1/files/raw?uri="+url.QueryEscape("file://"+filepath.ToSlash(localHostImg))+"&cascade_id="+cloudID, nil)
+		rrCloudToLocalHost := httptest.NewRecorder()
+		p.HandleFileRaw(rrCloudToLocalHost, reqCloudToLocalHost)
+		if rrCloudToLocalHost.Code != http.StatusOK || string(rrCloudToLocalHost.Body.Bytes()) != string(pngBytes) {
+			t.Fatalf("cloud->local host fallback expected 200, got %d: %s", rrCloudToLocalHost.Code, rrCloudToLocalHost.Body.String())
+		}
+
+		// 9c. Local session requesting cloud session's /static/artifacts/<cloudID>/... routes to cloud ReadFile/snapshot.
+		reqLocalToCloudArtifact := httptest.NewRequest(http.MethodGet,
+			"/api/v1/files/content?uri="+url.QueryEscape("/static/artifacts/"+cloudID+"/walkthrough.md")+"&cascade_id="+localID, nil)
+		rrLocalToCloudArtifact := httptest.NewRecorder()
+		p.HandleFileContent(rrLocalToCloudArtifact, reqLocalToCloudArtifact)
+		if rrLocalToCloudArtifact.Code != http.StatusOK || !strings.Contains(rrLocalToCloudArtifact.Body.String(), "Latest Cloud Walkthrough") {
+			t.Fatalf("local->cloud artifact expected 200, got %d: %s", rrLocalToCloudArtifact.Code, rrLocalToCloudArtifact.Body.String())
+		}
+	})
 }

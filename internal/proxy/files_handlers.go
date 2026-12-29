@@ -120,22 +120,27 @@ func (p *Proxy) getFileContentForRequest(ctx context.Context, rawURI, cascadeID 
 		rawURI = "implementation_plan.md"
 	}
 
-	if p != nil && p.isCloudCascadeForFileRequest(ctx, cascadeID) && !isLocalInboxAttachmentURI(rawURI) {
-		res, err := p.getCloudFileContent(ctx, rawURI, cascadeID)
+	effectiveCID, _ := effectiveFileCascadeID(rawURI, cascadeID)
+
+	if p != nil && p.isCloudCascadeForFileRequest(ctx, effectiveCID) && !isLocalInboxAttachmentURI(rawURI) {
+		res, err := p.getCloudFileContent(ctx, rawURI, effectiveCID)
 		if err == nil {
 			return res, nil
 		}
-		if !errors.Is(err, errCloudUpstreamOffline) {
+		if !errors.Is(err, errCloudUpstreamOffline) &&
+			!errors.Is(err, errCloudFileNotFound) &&
+			!errors.Is(err, errCloudReadUnimplemented) {
 			return nil, err
 		}
-		// Only fall back to an existing safe local file when upstream is offline.
-		if localPath, localErr := p.resolveFilePathForRequest(ctx, rawURI, cascadeID); localErr == nil && isExistingReadableFile(localPath) {
+		// Fall back to an existing safe local file when the cloud session doesn't have the target
+		// (e.g. a local host file linked inside a cloud chat) or upstream is offline.
+		if localPath, localErr := p.resolveFilePathForRequest(ctx, rawURI, effectiveCID); localErr == nil && isExistingReadableFile(localPath) {
 			return readFileContentFromResolvedPath(localPath)
 		}
 		return nil, err
 	}
 
-	filePath, err := p.resolveFilePathForRequest(ctx, rawURI, cascadeID)
+	filePath, err := p.resolveFilePathForRequest(ctx, rawURI, effectiveCID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve file path: %w", err)
 	}
@@ -382,19 +387,22 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawTarget := uri
+	if rawTarget == "" {
+		rawTarget = "implementation_plan.md"
+	}
+	effectiveCID, _ := effectiveFileCascadeID(rawTarget, cascadeID)
+
 	cloudStartedAt := time.Now()
-	if p != nil && p.isCloudCascadeForFileRequest(r.Context(), cascadeID) && !isLocalInboxAttachmentURI(uri) {
-		rawTarget := uri
-		if rawTarget == "" {
-			rawTarget = "implementation_plan.md"
+	if p != nil && p.isCloudCascadeForFileRequest(r.Context(), effectiveCID) && !isLocalInboxAttachmentURI(uri) {
+		if p.tryServeCloudFileRaw(w, r, rawTarget, effectiveCID, fileLabel, relay, startedAt) {
+			return
 		}
-		p.serveCloudFileRaw(w, r, rawTarget, cascadeID, fileLabel, relay, startedAt)
-		return
 	}
 	cloudElapsed := time.Since(cloudStartedAt)
 
 	resolveStartedAt := time.Now()
-	filePath, err := p.resolveFilePathForRequest(r.Context(), uri, cascadeID)
+	filePath, err := p.resolveFilePathForRequest(r.Context(), uri, effectiveCID)
 	if err != nil {
 		if errors.Is(err, errAccessRestricted) {
 			slog.Info("[Files] denied raw download", "file", fileLabel, "relay", relay)

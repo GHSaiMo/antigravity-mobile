@@ -27,7 +27,7 @@ const (
 	nodeURIQueryParam   = "mgy_node"
 )
 
-var brainCascadeRe = regexp.MustCompile(`(?i)(?:/brain/|/static/artifacts/)([0-9a-fA-F-]{8,64})(?:/|$)`)
+var brainCascadeRe = regexp.MustCompile(`(?i)(?:[/\\]brain[/\\]|/static/artifacts/)([a-zA-Z0-9][a-zA-Z0-9_-]{0,127})(?:[/\\]|$)`)
 
 // EncodeNodeProjectID wraps a remote node's project ID so colliding IDs across nodes stay unique
 // and carry lossless routing metadata.
@@ -867,6 +867,19 @@ func (h *Hub) uploadFileToRemoteNode(ctx context.Context, node NodeConfig, local
 // Phase 2C: Cross-Node File & Artifact Reading
 // =========================================================================
 
+func stripCascadeIDFromQuery(q url.Values) string {
+	cloned := make(url.Values, len(q))
+	for k, vals := range q {
+		if strings.EqualFold(k, "cascade_id") || strings.EqualFold(k, "cascadeId") {
+			continue
+		}
+		cp := make([]string, len(vals))
+		copy(cp, vals)
+		cloned[k] = cp
+	}
+	return cloned.Encode()
+}
+
 func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	startedAt := time.Now()
 	q := r.URL.Query()
@@ -891,31 +904,63 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		}
 	}
 
-	// Resolve by explicit cascade_id / cascadeId query param
+	// Priority 2: File URI's own /brain/<cascadeId>/ or /static/artifacts/<cascadeId>/ owner
+	// MUST take precedence over the caller's active conversation cascade_id query param so
+	// cross-session links (e.g. clicking Node B's brain image from a chat on Node A) route to
+	// the file's actual owning node.
 	if targetNodeID == "" {
-		if cid := extractCascadeIDFromQuery(q); cid != "" {
-			if nid, ok := h.lookupCascadeNode(cid); ok {
-				targetNodeID = nid
+		candidates := make([]string, 0, 3)
+		if rawURI != "" {
+			candidates = append(candidates, rawURI)
+			if unescaped, err := url.PathUnescape(rawURI); err == nil && unescaped != rawURI {
+				candidates = append(candidates, unescaped)
+			}
+		}
+		candidates = append(candidates, r.URL.Path)
+		for _, candidate := range candidates {
+			matches := brainCascadeRe.FindAllStringSubmatch(candidate, -1)
+			for _, m := range matches {
+				if len(m) >= 2 {
+					if nid, ok := h.lookupCascadeNode(m[1]); ok {
+						targetNodeID = nid
+						if curCID := extractCascadeIDFromQuery(q); curCID != "" && !strings.EqualFold(curCID, m[1]) {
+							q.Del("cascadeId")
+							q.Set("cascade_id", m[1])
+							queryModified = true
+						}
+						break
+					}
+				}
+			}
+			if targetNodeID != "" {
+				break
 			}
 		}
 	}
 
-	// Resolve by /brain/<cascadeId>/ or /static/artifacts/<cascadeId>/ pattern
-	if targetNodeID == "" {
-		for _, candidate := range []string{rawURI, r.URL.Path} {
-			if m := brainCascadeRe.FindStringSubmatch(candidate); len(m) >= 2 {
-				if nid, ok := h.lookupCascadeNode(m[1]); ok {
-					targetNodeID = nid
-					break
+	// Priority 3: File URI's unique workspace owner (e.g. file:///D:/RepoOnNode2/img.png)
+	// also takes precedence over the caller's active session cascade_id.
+	if targetNodeID == "" && rawURI != "" {
+		if nid, ok := h.lookupUniqueWorkspaceNode(rawURI); ok {
+			targetNodeID = nid
+			if curCID := extractCascadeIDFromQuery(q); curCID != "" {
+				if cidNode, ok := h.lookupCascadeNode(curCID); ok && !strings.EqualFold(cidNode, nid) {
+					q.Del("cascade_id")
+					q.Del("cascadeId")
+					queryModified = true
 				}
 			}
 		}
 	}
 
-	// Resolve by unique workspace prefix match
-	if targetNodeID == "" && rawURI != "" {
-		if nid, ok := h.lookupUniqueWorkspaceNode(rawURI); ok {
-			targetNodeID = nid
+	// Priority 4 (weak hint): caller's active session cascade_id. Used as primary preference,
+	// with safe 404 fallback to other online nodes if the requested file belongs to another node.
+	weakCascadeNodeID := ""
+	if targetNodeID == "" {
+		if cid := extractCascadeIDFromQuery(q); cid != "" {
+			if nid, ok := h.lookupCascadeNode(cid); ok {
+				weakCascadeNodeID = nid
+			}
 		}
 	}
 
@@ -926,7 +971,7 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		r.URL.RawQuery = enc
 	}
 
-	// Known remote node -> forward directly (fail closed if disabled/removed instead of falling through to local!).
+	// Strong target (explicit ?node= / ?mgy_node= or URI-owned brain/workspace): fail closed if unavailable.
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
 		node, ok := h.lookupNode(targetNodeID)
 		if !ok || !node.Enabled {
@@ -940,13 +985,240 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		return
 	}
 
-	// Known local node -> serve locally (fail closed on headless Hub).
 	if strings.EqualFold(targetNodeID, LocalNodeID) {
 		if h.opts.Headless || local == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
 			return
 		}
 		local.ServeHTTP(w, r)
+		return
+	}
+
+	remoteNodes := h.filteredRemoteNodes()
+
+	// Helper to probe a list of remote nodes in parallel and serve the first 200/206 match.
+	probeRemoteNodes := func(nodes []NodeConfig, probeRawQuery string) bool {
+		if len(nodes) == 0 {
+			return false
+		}
+		probeCtx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
+		defer cancel()
+
+		type fileProbeHit struct {
+			node        NodeConfig
+			probeMethod string
+			code        int
+			header      http.Header
+			body        []byte
+		}
+		hitCh := make(chan fileProbeHit, len(nodes))
+		var wg sync.WaitGroup
+		for _, n := range nodes {
+			wg.Add(1)
+			go func(node NodeConfig) {
+				defer wg.Done()
+				probeMethod := http.MethodGet
+				if r.URL.Path == "/api/v1/files/raw" || r.Method == http.MethodHead {
+					probeMethod = http.MethodHead
+				}
+				cleanQuery, qErr := sanitizeNodeQuery(probeRawQuery)
+				if qErr != nil {
+					return
+				}
+				code, hdr, body, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, cleanQuery, nil, "")
+				if err == nil && (code == http.StatusOK || code == http.StatusPartialContent) {
+					select {
+					case hitCh <- fileProbeHit{
+						node:        node,
+						probeMethod: probeMethod,
+						code:        code,
+						header:      hdr,
+						body:        body,
+					}:
+						cancel()
+					default:
+					}
+				}
+			}(n)
+		}
+		go func() {
+			wg.Wait()
+			close(hitCh)
+		}()
+
+		hit, ok := <-hitCh
+		if !ok {
+			return false
+		}
+
+		// Reuse the winning GET probe response directly when it fits cleanly within the 32 MiB
+		// read limit and the client did not send Range or conditional validation headers, avoiding
+		// downloading the exact same remote file twice.
+		canReuseProbeBody := hit.probeMethod == http.MethodGet &&
+			r.Method == http.MethodGet &&
+			r.Header.Get("Range") == "" &&
+			r.Header.Get("If-None-Match") == "" &&
+			r.Header.Get("If-Modified-Since") == "" &&
+			len(hit.body) < 32<<20
+		if canReuseProbeBody {
+			copyRemoteResponseHeaders(w.Header(), hit.header, r.URL.Path, true)
+			w.Header().Set("Content-Length", strconv.Itoa(len(hit.body)))
+			w.WriteHeader(hit.code)
+			_, _ = w.Write(hit.body)
+		} else {
+			fwdQuery := overrideQuery
+			if probeRawQuery != r.URL.RawQuery {
+				pq := probeRawQuery
+				fwdQuery = &pq
+			}
+			h.forwardHTTPToNode(w, r, hit.node, "", fwdQuery, nil, nil)
+		}
+		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+			slog.Warn("[Hub][Files] slow probed remote file forward", "path", r.URL.Path, "node", hit.node.ID, "ms", elapsed.Milliseconds())
+		}
+		return true
+	}
+
+	// Helper to try serving from local handler without failing the request on 404.
+	tryLocal := func(reqToUse *http.Request) (handled bool, recorded404 *httptest.ResponseRecorder) {
+		if h.opts.Headless || local == nil {
+			return false, nil
+		}
+		if reqToUse.URL.Path == "/api/v1/files/raw" {
+			// Fast path: avoid buffering large raw files when present locally.
+			if localPath, err := proxy.ResolveLocalFilePath(rawURI, reqToUse.URL.Query().Get("cascade_id")); err == nil {
+				if st, sErr := os.Stat(localPath); sErr == nil && st.Mode().IsRegular() {
+					local.ServeHTTP(w, reqToUse)
+					return true, nil
+				}
+			}
+			headReq := cloneLocalRequest(reqToUse, nil)
+			headReq.Method = http.MethodHead
+			rec := httptest.NewRecorder()
+			local.ServeHTTP(rec, headReq)
+			if rec.Code != http.StatusNotFound {
+				local.ServeHTTP(w, reqToUse)
+				return true, nil
+			}
+			return false, rec
+		}
+		rec := httptest.NewRecorder()
+		local.ServeHTTP(rec, cloneLocalRequest(reqToUse, nil))
+		if rec.Code == http.StatusNotModified {
+			copyResponseHeaders(w.Header(), rec.Header(), false)
+			w.WriteHeader(rec.Code)
+			return true, nil
+		}
+		if rec.Code != http.StatusNotFound {
+			copyResponseHeaders(w.Header(), rec.Header(), true)
+			w.Header().Set("Content-Length", strconv.Itoa(rec.Body.Len()))
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return true, nil
+		}
+		return false, rec
+	}
+
+	// Weak target from query cascade_id: prefer the conversation's node first, but if that node
+	// reports 404 (file not found — NEVER 403/5xx), fall back to other online nodes without the
+	// caller's mismatched cascade_id so cross-session/cross-node absolute paths still resolve.
+	if weakCascadeNodeID != "" {
+		fallbackQuery := stripCascadeIDFromQuery(q)
+		if strings.EqualFold(weakCascadeNodeID, LocalNodeID) {
+			if h.opts.Headless || local == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
+				return
+			}
+			if len(remoteNodes) == 0 {
+				local.ServeHTTP(w, r)
+				return
+			}
+			if handled, rec404 := tryLocal(r); handled {
+				return
+			} else if probeRemoteNodes(remoteNodes, fallbackQuery) {
+				return
+			} else if rec404 != nil && r.URL.Path != "/api/v1/files/raw" {
+				copyResponseHeaders(w.Header(), rec404.Header(), true)
+				w.Header().Set("Content-Length", strconv.Itoa(rec404.Body.Len()))
+				w.WriteHeader(rec404.Code)
+				_, _ = w.Write(rec404.Body.Bytes())
+				return
+			}
+			local.ServeHTTP(w, r)
+			return
+		}
+
+		primaryNode, ok := h.lookupNode(weakCascadeNodeID)
+		if !ok || !primaryNode.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", weakCascadeNodeID))
+			return
+		}
+		otherRemotes := make([]NodeConfig, 0, len(remoteNodes))
+		for _, n := range remoteNodes {
+			if !strings.EqualFold(n.ID, primaryNode.ID) {
+				otherRemotes = append(otherRemotes, n)
+			}
+		}
+		canTryLocal := !h.opts.Headless && local != nil
+		if !canTryLocal && len(otherRemotes) == 0 {
+			h.forwardHTTPToNode(w, r, primaryNode, "", overrideQuery, nil, nil)
+			if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+				slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", primaryNode.ID, "ms", elapsed.Milliseconds())
+			}
+			return
+		}
+
+		probeCtx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
+		probeMethod := http.MethodGet
+		if r.URL.Path == "/api/v1/files/raw" || r.Method == http.MethodHead {
+			probeMethod = http.MethodHead
+		}
+		cleanQuery, qErr := sanitizeNodeQuery(r.URL.RawQuery)
+		var (
+			pCode int
+			pHdr  http.Header
+			pBody []byte
+			pErr  error
+		)
+		if qErr == nil {
+			pCode, pHdr, pBody, pErr = h.doNodeRequest(probeCtx, h.listClient, primaryNode, probeMethod, r.URL.Path, cleanQuery, nil, "")
+		} else {
+			pErr = qErr
+		}
+		cancel()
+
+		if pErr == nil && pCode == http.StatusNotFound {
+			if canTryLocal {
+				localFallbackReq := cloneLocalRequest(r, nil)
+				localFallbackReq.URL.RawQuery = fallbackQuery
+				if handled, _ := tryLocal(localFallbackReq); handled {
+					return
+				}
+			}
+			if probeRemoteNodes(otherRemotes, fallbackQuery) {
+				return
+			}
+		}
+
+		canReusePrimaryBody := pErr == nil &&
+			probeMethod == http.MethodGet &&
+			r.Method == http.MethodGet &&
+			r.Header.Get("Range") == "" &&
+			r.Header.Get("If-None-Match") == "" &&
+			r.Header.Get("If-Modified-Since") == "" &&
+			(pCode == http.StatusOK || pCode == http.StatusPartialContent) &&
+			len(pBody) < 32<<20
+		if canReusePrimaryBody {
+			copyRemoteResponseHeaders(w.Header(), pHdr, r.URL.Path, true)
+			w.Header().Set("Content-Length", strconv.Itoa(len(pBody)))
+			w.WriteHeader(pCode)
+			_, _ = w.Write(pBody)
+			return
+		}
+		h.forwardHTTPToNode(w, r, primaryNode, "", overrideQuery, nil, nil)
+		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+			slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", primaryNode.ID, "ms", elapsed.Milliseconds())
+		}
 		return
 	}
 
@@ -983,7 +1255,6 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 	}
 
 	// Fallback parallel probe across online remote nodes
-	remoteNodes := h.filteredRemoteNodes()
 	if len(remoteNodes) == 0 {
 		if h.opts.Headless || local == nil {
 			writeJSONError(w, http.StatusNotFound, "file not found on any online node")
@@ -993,72 +1264,7 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		return
 	}
 
-	probeCtx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
-	defer cancel()
-
-	type fileProbeHit struct {
-		node        NodeConfig
-		probeMethod string
-		code        int
-		header      http.Header
-		body        []byte
-	}
-	hitCh := make(chan fileProbeHit, len(remoteNodes))
-	var wg sync.WaitGroup
-	for _, n := range remoteNodes {
-		wg.Add(1)
-		go func(node NodeConfig) {
-			defer wg.Done()
-			probeMethod := http.MethodGet
-			if r.URL.Path == "/api/v1/files/raw" || r.Method == http.MethodHead {
-				probeMethod = http.MethodHead
-			}
-			cleanQuery, qErr := sanitizeNodeQuery(r.URL.RawQuery)
-			if qErr != nil {
-				return
-			}
-			code, hdr, body, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, cleanQuery, nil, "")
-			if err == nil && (code == http.StatusOK || code == http.StatusPartialContent) {
-				select {
-				case hitCh <- fileProbeHit{
-					node:        node,
-					probeMethod: probeMethod,
-					code:        code,
-					header:      hdr,
-					body:        body,
-				}:
-					cancel()
-				default:
-				}
-			}
-		}(n)
-	}
-	go func() {
-		wg.Wait()
-		close(hitCh)
-	}()
-
-	if hit, ok := <-hitCh; ok {
-		// Reuse the winning GET probe response directly when it fits cleanly within the 32 MiB
-		// read limit and the client did not send Range or conditional validation headers, avoiding
-		// downloading the exact same remote file twice.
-		canReuseProbeBody := hit.probeMethod == http.MethodGet &&
-			r.Method == http.MethodGet &&
-			r.Header.Get("Range") == "" &&
-			r.Header.Get("If-None-Match") == "" &&
-			r.Header.Get("If-Modified-Since") == "" &&
-			len(hit.body) < 32<<20
-		if canReuseProbeBody {
-			copyRemoteResponseHeaders(w.Header(), hit.header, r.URL.Path, true)
-			w.Header().Set("Content-Length", strconv.Itoa(len(hit.body)))
-			w.WriteHeader(hit.code)
-			_, _ = w.Write(hit.body)
-		} else {
-			h.forwardHTTPToNode(w, r, hit.node, "", overrideQuery, nil, nil)
-		}
-		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
-			slog.Warn("[Hub][Files] slow probed remote file forward", "path", r.URL.Path, "node", hit.node.ID, "ms", elapsed.Milliseconds())
-		}
+	if probeRemoteNodes(remoteNodes, r.URL.RawQuery) {
 		return
 	}
 

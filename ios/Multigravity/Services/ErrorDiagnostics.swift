@@ -13,6 +13,7 @@ public nonisolated struct FriendlyErrorGuide: Identifiable, Sendable, Equatable 
         case protocolMismatch = "protocol_mismatch"
         case policyBlocked = "policy_blocked"
         case fileAccessRestricted = "file_access_restricted"
+        case fileNotFound = "file_not_found"
         case cfAccessRejected = "cf_access_rejected"
         case authExpired = "auth_expired"
         case notFound = "not_found"
@@ -205,6 +206,8 @@ public nonisolated enum ErrorDiagnostics {
         "marketplace_disabled",
         "admin_policy_blocked",
         "file_access_restricted",
+        "file_not_found",
+        "hub_file_not_found_nodes",
         "payload_too_large",
         "too_large",
         "relay_response_too_large",
@@ -388,6 +391,7 @@ public nonisolated enum ErrorDiagnostics {
         }
         let recordedCode = resolvedCode
             ?? (guide.category == .fileAccessRestricted ? "file_access_restricted" : nil)
+            ?? (guide.category == .fileNotFound ? "file_not_found" : nil)
             ?? (guide.category == .gatewayValidation ? "gateway_validation" : nil)
         recordStructuredContext(
             StructuredErrorContext(
@@ -910,6 +914,34 @@ public nonisolated enum ErrorDiagnostics {
                 secondaryAction: isUpstreamAuth ? .openSettings : .retry,
                 technicalDetail: techDetail,
                 showsLinkDiagnostics: true
+            )
+        }
+
+        // 8b. File not found (HTTP 404 [file_not_found] / [hub_file_not_found_nodes])
+        if code == "file_not_found" ||
+            code == "hub_file_not_found_nodes" ||
+            (statusCode == 404 && (
+                lower.contains("file_not_found") ||
+                lower.contains("hub_file_not_found_nodes") ||
+                lower.contains("file not found") ||
+                lower.contains("找不到该文件") ||
+                lower.contains("找不到該檔案") ||
+                lower.contains("文件不存在") ||
+                lower.contains("檔案不存在")
+            )) {
+            return FriendlyErrorGuide(
+                category: .fileNotFound,
+                severity: .warning,
+                title: String(localized: "未找到目标文件"),
+                summary: String(localized: "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。"),
+                checks: [
+                    String(localized: "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理"),
+                    String(localized: "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .dismiss,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
             )
         }
 
@@ -1793,6 +1825,8 @@ public nonisolated enum ErrorDiagnostics {
             "marketplace_disabled",
             "admin_policy_blocked",
             "file_access_restricted",
+            "file_not_found",
+            "hub_file_not_found_nodes",
             "payload_too_large",
             "too_large",
             "relay_response_too_large",
@@ -2274,6 +2308,11 @@ public enum LinkDiagnosticRunner {
             return [
                 "Device pairing is valid (do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes Windows `file:///X:/` drive path handling).",
                 "Inspect `mgy service logs` for `[Files] denied` to see the exact blocked path, and confirm it sits inside `$HOME`, a registered workspace, temp dir, or `ALLOWED_WORKSPACE_ROOTS` (and is not a sensitive secret/config path)."
+            ]
+        case .fileNotFound:
+            return [
+                "The requested file returned HTTP 404 (not a missing conversation or auth error — do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes cross-session / multi-node Hub and cloud-to-local file routing).",
+                "Inspect `mgy service logs` for `[Files] raw open failed` or `[Hub][Files]` to see which node/path missed, and verify the target file still exists on disk or that the owning Hub node is online."
             ]
         case .rollingLimit5h, .rateLimited, .upstreamOverloaded, .policyBlocked:
             if guide.category == .rateLimited &&

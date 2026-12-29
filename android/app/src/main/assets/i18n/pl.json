@@ -3900,5 +3900,9 @@
   "排序方式": "Sortuj według",
   "最近更新": "Ostatnia aktualizacja",
   "最近提问": "Ostatni prompt",
-  "手动排序": "Ręczna kolejność"
+  "手动排序": "Ręczna kolejność",
+  "未找到目标文件": "Nie znaleziono pliku",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Plik docelowy nie istnieje na komputerze hosta. Mógł zostać przeniesiony, usunięty lub należy do innej rozmowy albo urządzenia offline.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Upewnij się, że plik nadal istnieje w pierwotnej ścieżce na komputerze i nie został usunięty, przemianowany ani wyczyszczony",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Jeśli otwierasz plik z innej rozmowy lub przez Hub wielourządzeniowy, sprawdź, czy docelowe urządzenie jest online, i uruchom mgy update"
 }

@@ -1091,7 +1091,10 @@ func (p *Proxy) getCloudFileContent(ctx context.Context, rawURI, cascadeID strin
 	return res, nil
 }
 
-func (p *Proxy) serveCloudFileRaw(w http.ResponseWriter, r *http.Request, rawURI, cascadeID, fileLabel string, relay bool, startedAt time.Time) {
+// tryServeCloudFileRaw attempts to serve rawURI from the cloud cascade's remote workspace.
+// Returns true when a response has been written to w, or false when the file was not found on
+// the cloud backend (or upstream is offline) AND an existing safe local file can serve it instead.
+func (p *Proxy) tryServeCloudFileRaw(w http.ResponseWriter, r *http.Request, rawURI, cascadeID, fileLabel string, relay bool, startedAt time.Time) bool {
 	wsURIs := p.cloudCascadeWorkspaceURIs(r.Context(), cascadeID)
 	artifacts := cachedCloudTrajectoryArtifacts(cascadeID)
 	candidates, err := buildCloudReadURICandidates(rawURI, cascadeID, wsURIs, artifacts)
@@ -1100,10 +1103,10 @@ func (p *Proxy) serveCloudFileRaw(w http.ResponseWriter, r *http.Request, rawURI
 			slog.Info("[Files] denied cloud raw download", "file", fileLabel, "relay", relay)
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 			http.Error(w, "access to file is restricted", http.StatusForbidden)
-			return
+			return true
 		}
 		http.Error(w, fmt.Sprintf("failed to resolve file path: %v", err), http.StatusBadRequest)
-		return
+		return true
 	}
 
 	forceDownload := r.URL.Query().Get("download") == "1"
@@ -1131,39 +1134,46 @@ func (p *Proxy) serveCloudFileRaw(w http.ResponseWriter, r *http.Request, rawURI
 		if errors.As(err, &tooLarge) {
 			if enforceRawFileTransferLimits(w, r, tooLarge.observedBytes, forceDownload, true) {
 				slog.Warn("[Files] cloud raw rejected by transfer limit", "file", fileLabel, "bytes", tooLarge.observedBytes, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
-				return
+				return true
 			}
 			http.Error(w, tooLarge.Error(), http.StatusRequestEntityTooLarge)
-			return
+			return true
 		}
 		if errors.Is(err, errAccessRestricted) {
 			slog.Info("[Files] denied cloud raw download", "file", fileLabel, "relay", relay)
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 			http.Error(w, "access to file is restricted", http.StatusForbidden)
-			return
+			return true
+		}
+		if errors.Is(err, errCloudFileNotFound) || errors.Is(err, errCloudReadUnimplemented) || errors.Is(err, errCloudUpstreamOffline) {
+			if localPath, localErr := p.resolveFilePathForRequest(r.Context(), rawURI, cascadeID); localErr == nil && isExistingReadableFile(localPath) {
+				return false
+			}
 		}
 		if errors.Is(err, errCloudFileNotFound) {
 			slog.Warn("[Files] cloud raw not found", "file", fileLabel, "status", http.StatusNotFound, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
+			w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 			http.Error(w, "file not found", http.StatusNotFound)
-			return
+			return true
 		}
 		slog.Warn("[Files] cloud raw failed", "file", fileLabel, "relay", relay, "ms", time.Since(startedAt).Milliseconds(), "err", logx.SanitizeDiagnosticLine(err.Error()))
+		w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 		http.Error(w, "file not found", http.StatusNotFound)
-		return
+		return true
 	}
 
 	if isKeyExtensionPath(readRes.Filename) && isPrivateKeyBytes(readRes.Data) {
 		slog.Info("[Files] denied cloud raw download of private key header", "file", fileLabel)
 		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, "access to file is restricted", http.StatusForbidden)
-		return
+		return true
 	}
 
 	fileSize := int64(len(readRes.Data))
 	w.Header().Set("X-File-Size", fmt.Sprintf("%d", fileSize))
 	if enforceRawFileTransferLimits(w, r, fileSize, forceDownload, true) {
 		slog.Warn("[Files] cloud raw rejected by transfer limit", "file", fileLabel, "bytes", fileSize, "relay", relay, "download", forceDownload, "ms", time.Since(startedAt).Milliseconds())
-		return
+		return true
 	}
 
 	applySafeFileServeHeaders(w, readRes.Filename, "", forceDownload)
@@ -1175,4 +1185,5 @@ func (p *Proxy) serveCloudFileRaw(w http.ResponseWriter, r *http.Request, rawURI
 	if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold {
 		slog.Warn("[Files] cloud raw slow", "file", fileLabel, "bytes", fileSize, "relay", relay, "ms", elapsed.Milliseconds())
 	}
+	return true
 }

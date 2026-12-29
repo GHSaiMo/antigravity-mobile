@@ -3900,5 +3900,9 @@
   "排序方式": "Sắp xếp theo",
   "最近更新": "Cập nhật gần đây",
   "最近提问": "Prompt gần nhất",
-  "手动排序": "Thứ tự thủ công"
+  "手动排序": "Thứ tự thủ công",
+  "未找到目标文件": "Không tìm thấy tệp",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Tệp đích không tồn tại trên máy tính. Tệp có thể đã bị di chuyển, dọn dẹp hoặc thuộc cuộc trò chuyện khác / thiết bị đang ngoại tuyến.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Xác nhận tệp vẫn còn ở đường dẫn gốc trên máy tính và chưa bị xóa, đổi tên hoặc dọn dẹp",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Nếu truy cập tệp từ cuộc trò chuyện khác hoặc máy tính khác qua Hub nhiều thiết bị, hãy đảm bảo thiết bị đích đang trực tuyến và chạy mgy update để cập nhật gateway"
 }

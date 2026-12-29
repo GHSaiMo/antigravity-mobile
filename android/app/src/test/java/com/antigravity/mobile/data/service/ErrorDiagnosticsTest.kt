@@ -872,4 +872,48 @@ class ErrorDiagnosticsTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun `404 file_not_found and hub_file_not_found_nodes map to FILE_NOT_FOUND instead of NOT_FOUND`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hans")
+
+            val resp = fakeResponse(404, "file not found", "file_not_found")
+            val formatted = ErrorDiagnostics.formatHttpResponseError(resp)
+            assertTrue("Expected formatted error to contain 未找到目标文件: $formatted", formatted.contains("未找到目标文件"))
+            assertFalse("Must not mislabel file_not_found as 未找到目标会话或接口: $formatted", formatted.contains("未找到目标会话或接口"))
+
+            val guide = ErrorDiagnostics.diagnose("下载文档失败: $formatted")
+            assertEquals(ErrorCategory.FILE_NOT_FOUND, guide.category)
+            assertEquals(ErrorSeverity.WARNING, guide.severity)
+            assertEquals("未找到目标文件", guide.title)
+            assertEquals(ErrorSuggestedAction.RETRY, guide.primaryAction)
+            assertEquals(ErrorSuggestedAction.DISMISS, guide.secondaryAction)
+            assertFalse(guide.showsLinkDiagnostics)
+
+            val hubGuide = ErrorDiagnostics.diagnose(404, "hub_file_not_found_nodes", "file not found on any online node")
+            assertEquals(ErrorCategory.FILE_NOT_FOUND, hubGuide.category)
+
+            val legacyGuide = ErrorDiagnostics.diagnose(404, null, "file not found")
+            assertEquals(ErrorCategory.FILE_NOT_FOUND, legacyGuide.category)
+
+            val report = ErrorDiagnostics.formatReport(guide, emptyList())
+            assertTrue(report.contains("Category: file_not_found"))
+            assertTrue(report.contains("do NOT re-pair"))
+
+            // Genuine missing conversation 404 still maps to NOT_FOUND.
+            val conv404 = ErrorDiagnostics.diagnose(404, "upstream_not_found", "trajectory has been deleted")
+            assertEquals(ErrorCategory.NOT_FOUND, conv404.category)
+            assertEquals("未找到目标会话或接口", conv404.title)
+
+            // English & Japanese localized labels.
+            L10n.setLanguagePreference("en")
+            assertEquals("File not found", ErrorDiagnostics.diagnose(404, "file_not_found", "file not found").title)
+            L10n.setLanguagePreference("ja")
+            assertEquals("対象ファイルが見つかりません", ErrorDiagnostics.diagnose(404, "file_not_found", "file not found").title)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

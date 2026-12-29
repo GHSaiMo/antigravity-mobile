@@ -3900,5 +3900,9 @@
   "排序方式": "Sort By",
   "最近更新": "Last Updated",
   "最近提问": "Last Prompt",
-  "手动排序": "Manual Order"
+  "手动排序": "Manual Order",
+  "未找到目标文件": "File not found",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "The target file does not exist on the host computer. It may have been moved, cleaned up, or belong to another conversation or an offline device.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Confirm the file still exists at its original path on the host and was not deleted, renamed, or cleaned up",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "If accessing a file from another conversation or multi-device Hub node, confirm that device is online and run mgy update on the gateway"
 }

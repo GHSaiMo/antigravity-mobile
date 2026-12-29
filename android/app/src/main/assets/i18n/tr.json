@@ -3900,5 +3900,9 @@
   "排序方式": "Sıralama",
   "最近更新": "Son Güncelleme",
   "最近提问": "Son İstem",
-  "手动排序": "Manuel Sıra"
+  "手动排序": "Manuel Sıra",
+  "未找到目标文件": "Dosya bulunamadı",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Hedef dosya ana bilgisayarda bulunamadı. Taşınmış, temizlenmiş veya başka bir sohbete ya da çevrimdışı bir cihaza ait olabilir.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Dosyanın bilgisayardaki orijinal yolunda hâlâ bulunduğunu ve silinmediğini, yeniden adlandırılmadığını veya temizlenmediğini doğrulayın",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Başka bir sohbetten veya çok cihazlı Hub üzerinden başka bir bilgisayardaki dosyaya erişiyorsanız hedef cihazın çevrimiçi olduğunu doğrulayın ve mgy update çalıştırın"
 }

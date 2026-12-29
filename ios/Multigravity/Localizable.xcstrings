@@ -508868,6 +508868,506 @@
           }
         }
       }
+    },
+    "未找到目标文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يتم العثور على الملف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei nicht gefunden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File not found"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo no encontrado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichier introuvable"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקובץ לא נמצא"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File tidak ditemukan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File non trovato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象ファイルが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대상 파일을 찾을 수 없음"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail tidak ditemui"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie znaleziono pliku"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo não encontrado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл не найден"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่พบไฟล์เป้าหมาย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya bulunamadı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл не знайдено"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tìm thấy tệp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到目标文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到目標檔案"
+          }
+        }
+      }
+    },
+    "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف المستهدف غير موجود على جهاز الكمبيوتر. ربما تم نقله أو تنظيفه أو أنه يتبع محادثة أخرى أو جهازاً غير متصل بالإنترنت."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zieldatei existiert nicht auf dem Host-Computer. Sie wurde möglicherweise verschoben, bereinigt oder gehört zu einem anderen Chat oder einem Offline-Gerät."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The target file does not exist on the host computer. It may have been moved, cleaned up, or belong to another conversation or an offline device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo de destino no existe en el ordenador anfitrión. Puede haberse movido, limpiado o pertenecer a otra conversación o a un dispositivo sin conexión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier cible n'existe pas sur l'ordinateur hôte. Il a peut-être été déplacé, nettoyé ou appartient à une autre conversation ou à un appareil hors ligne."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קובץ היעד אינו קיים במחשב המארח. ייתכן שהועבר, נוקה, או שייך לשיחה אחרת או למכשיר לא מקוון."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File tujuan tidak ada di komputer host. File mungkin sudah dipindahkan, dibersihkan, atau milik percakapan lain maupun perangkat yang sedang offline."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il file di destinazione non esiste sul computer host. Potrebbe essere stato spostato, ripulito o appartenere a un'altra conversazione o a un dispositivo offline."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象ファイルがPC側に存在しません。移動・削除されたか、別の会話またはオフライン端末のファイルである可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대상 파일이 컴퓨터에 없습니다. 이동·정리되었거나 다른 대화 또는 오프라인 기기의 파일일 수 있습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail sasaran tidak wujud pada komputer hos. Ia mungkin telah dipindahkan, dibersihkan, atau milik perbualan lain atau peranti yang luar talian."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plik docelowy nie istnieje na komputerze hosta. Mógł zostać przeniesiony, usunięty lub należy do innej rozmowy albo urządzenia offline."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O arquivo de destino não existe no computador host. Ele pode ter sido movido, limpo ou pertencer a outra conversa ou a um dispositivo offline."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Целевой файл отсутствует на компьютере. Возможно, он был перемещён, очищен или относится к другому диалогу либо офлайн-устройству."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่พบไฟล์เป้าหมายบนเครื่องคอมพิวเตอร์ ไฟล์อาจถูกย้าย ถูกลบ หรือเป็นของบทสนทนาอื่นหรืออุปกรณ์ที่ออฟไลน์อยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hedef dosya ana bilgisayarda bulunamadı. Taşınmış, temizlenmiş veya başka bir sohbete ya da çevrimdışı bir cihaza ait olabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цільовий файл відсутній на комп'ютері. Можливо, його перемістили, очистили або він належить іншому діалогу чи офлайн-пристрою."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp đích không tồn tại trên máy tính. Tệp có thể đã bị di chuyển, dọn dẹp hoặc thuộc cuộc trò chuyện khác / thiết bị đang ngoại tuyến."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標檔案在電腦端不存在，可能已被移動、清理，或屬於其他對話／離線裝置。"
+          }
+        }
+      }
+    },
+    "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأكد من أن الملف لا يزال موجوداً في مساره الأصلي على الكمبيوتر ولم يتم حذفه أو إعادة تسميته أو تنظيفه"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfen Sie, ob die Datei noch am ursprünglichen Pfad auf dem Computer vorhanden ist und nicht gelöscht, umbenannt oder bereinigt wurde"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm the file still exists at its original path on the host and was not deleted, renamed, or cleaned up"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma que el archivo sigue existiendo en su ruta original en el ordenador y que no fue eliminado, renombrado ni limpiado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que le fichier existe toujours à son emplacement d'origine sur l'ordinateur et n'a pas été supprimé, renommé ni nettoyé"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ודא שהקובץ עדיין קיים בנתיב המקורי במחשב ולא נמחק, שונה שמו או נוקה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastikan file masih ada di lokasi aslinya di komputer dan belum dihapus, diganti nama, atau dibersihkan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica che il file esista ancora nel percorso originale sul computer e non sia stato eliminato, rinominato o ripulito"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側の元のパスにファイルがまだ存在し、削除・リネーム・クリーンアップされていないか確認してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 원래 경로에 파일이 아직 존재하며 삭제·이름 변경·정리되지 않았는지 확인하세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sahkan fail masih wujud pada laluan asalnya di komputer dan tidak dipadam, dinamakan semula atau dibersihkan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upewnij się, że plik nadal istnieje w pierwotnej ścieżce na komputerze i nie został usunięty, przemianowany ani wyczyszczony"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirme que o arquivo ainda existe no caminho original no computador e não foi excluído, renomeado ou limpo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убедитесь, что файл всё ещё находится по исходному пути на компьютере и не был удалён, переименован или очищен"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบว่าไฟล์ยังคงอยู่ที่ตำแหน่งเดิมบนคอมพิวเตอร์ และไม่ได้ถูกลบ เปลี่ยนชื่อ หรือทำความสะอาดไปแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosyanın bilgisayardaki orijinal yolunda hâlâ bulunduğunu ve silinmediğini, yeniden adlandırılmadığını veya temizlenmediğini doğrulayın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переконайтеся, що файл усе ще є за початковим шляхом на комп'ютері й не був видалений, перейменований чи очищений"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận tệp vẫn còn ở đường dẫn gốc trên máy tính và chưa bị xóa, đổi tên hoặc dọn dẹp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認該檔案在電腦原路徑下仍然存在，未被刪除、重新命名或清理"
+          }
+        }
+      }
+    },
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إذا كنت تصل إلى ملف من محادثة أخرى أو عبر Hub متعدد الأجهزة، فتأكد من اتصال الجهاز المستهدف بالإنترنت وشغّل mgy update لتحديث البوابة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Sie auf eine Datei aus einem anderen Chat oder über einen Multi-Device-Hub zugreifen, stellen Sie sicher, dass das Zielgerät online ist, und führen Sie mgy update aus"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If accessing a file from another conversation or multi-device Hub node, confirm that device is online and run mgy update on the gateway"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si accedes a un archivo de otra conversación o mediante un Hub multidispositivo, verifica que el dispositivo de destino esté en línea y ejecuta mgy update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si vous accédez à un fichier d'une autre conversation ou via un Hub multi-appareils, vérifiez que l'appareil cible est en ligne et exécutez mgy update"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם אתה ניגש לקובץ משיחה אחרת או ממחשב אחר דרך Hub רב-מכשירים, ודא שמכשיר היעד מקוון והרץ mgy update לעדכון השער"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika mengakses file dari percakapan lain atau perangkat lain melalui Hub, pastikan perangkat tujuan online dan jalankan mgy update"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se accedi a un file da un'altra conversazione o tramite Hub multi-dispositivo, verifica che il dispositivo di destinazione sia online ed esegui mgy update"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の会話やマルチデバイス Hub 経由で他のPCのファイルにアクセスする場合は、対象端末がオンラインか確認し mgy update でゲートウェイを更新してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 대화나 멀티 기기 Hub를 통해 다른 컴퓨터의 파일에 접근하는 경우 대상 기기가 온라인인지 확인하고 mgy update로 게이트웨이를 업데이트하세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika mengakses fail daripada perbualan lain atau komputer lain melalui Hub berbilang peranti, pastikan peranti sasaran dalam talian dan jalankan mgy update"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli otwierasz plik z innej rozmowy lub przez Hub wielourządzeniowy, sprawdź, czy docelowe urządzenie jest online, i uruchom mgy update"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se estiver acessando um arquivo de outra conversa ou de outro dispositivo via Hub, confirme se o dispositivo está online e execute mgy update"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При доступе к файлу из другого диалога или через мультиустройственный Hub убедитесь, что целевое устройство в сети, и выполните mgy update"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากเข้าถึงไฟล์จากบทสนทนาอื่นหรือคอมพิวเตอร์อีกเครื่องผ่าน Hub หลายอุปกรณ์ โปรดตรวจสอบว่าอุปกรณ์ปลายทางออนไลน์และรัน mgy update เพื่ออัปเดตเกตเวย์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka bir sohbetten veya çok cihazlı Hub üzerinden başka bir bilgisayardaki dosyaya erişiyorsanız hedef cihazın çevrimiçi olduğunu doğrulayın ve mgy update çalıştırın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо ви відкриваєте файл з іншого діалогу або через мультипристроєвий Hub, переконайтеся, що цільовий пристрій у мережі, і виконайте mgy update"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu truy cập tệp từ cuộc trò chuyện khác hoặc máy tính khác qua Hub nhiều thiết bị, hãy đảm bảo thiết bị đích đang trực tuyến và chạy mgy update để cập nhật gateway"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若跨對話或多裝置 Hub 存取其他電腦上的檔案，請確認目標裝置在線並執行 mgy update 升級閘道"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

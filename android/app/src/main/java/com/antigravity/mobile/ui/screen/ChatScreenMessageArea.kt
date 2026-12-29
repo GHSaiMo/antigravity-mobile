@@ -483,6 +483,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                             val latestUiState by rememberUpdatedState(uiState)
                             val latestViewModel by rememberUpdatedState(viewModel)
                             val latestHandleFileOrLinkClick by rememberUpdatedState(handleFileOrLinkClick)
+                            val latestHandleFileOrLinkClickWithCascade by rememberUpdatedState(handleFileOrLinkClickWithCascade)
                             val latestNarrationPlayer by rememberUpdatedState(narrationPlayer)
                             val latestContext by rememberUpdatedState(context)
                             val latestRequestCancelExecution by rememberUpdatedState(requestCancelExecution)
@@ -1028,6 +1029,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                 }
 
                                 if (branchOrigin != null && branchOrigin.isSideQuestion && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+                                    val sharedParentCascadeId = branchOrigin.parentCascadeId.trim().takeIf { it.isNotEmpty() }
                                     itemsIndexed(
                                         sharedPrefixMessages,
                                         key = { idx, _ -> renderedLayout.sharedPrefixRenderKeys[idx] },
@@ -1039,6 +1041,16 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             }
                                         }
                                     ) { _, sharedMsg ->
+                                        val sharedOnPlanClick = remember(sharedParentCascadeId) {
+                                            { uri: String, title: String ->
+                                                latestHandleFileOrLinkClickWithCascade(uri, title, sharedParentCascadeId)
+                                            }
+                                        }
+                                        val sharedUrlResolver = remember(sharedParentCascadeId) {
+                                            { raw: String ->
+                                                latestViewModel.resolveMediaUrl(raw, cascadeIdOverride = sharedParentCascadeId)
+                                            }
+                                        }
                                         val sharedTS = sharedTSMap[sharedMsg.id]
                                         val sharedLeadingCIs = if (sharedMsg.id == leadingCIAnchorMessageId) leadingCIRuns else emptyList()
                                         val sharedAttachedCIs = ciRunsByMessageId[sharedMsg.id].orEmpty()
@@ -1082,8 +1094,8 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                     isActiveToolBatch = false,
                                                     isActivePlan = false,
                                                     isScheduledTaskPrompt = uiState.isScheduledTaskPromptMessage(sharedMsg),
-                                                    onPlanClick = stableOnPlanClick,
-                                                    urlResolver = stableUrlResolver,
+                                                    onPlanClick = sharedOnPlanClick,
+                                                    urlResolver = sharedUrlResolver,
                                                     onImageClick = stableOnImageClick,
                                                     onImageGroupClick = stableOnImageGroupClick,
                                                     onSubagentClick = openSubagent,

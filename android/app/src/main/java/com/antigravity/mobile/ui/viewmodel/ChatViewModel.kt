@@ -104,7 +104,8 @@ enum class MessageDeliveryStatus {
 data class FailedDocumentDownload(
     val uri: String,
     val fileName: String,
-    val displayTitle: String
+    val displayTitle: String,
+    val cascadeIdOverride: String? = null
 )
 
 data class ChatUiState(
@@ -1208,7 +1209,8 @@ class ChatViewModel(
         downloadAndPreviewDocument(
             uri = failed.uri,
             fileName = failed.fileName,
-            displayTitle = failed.displayTitle
+            displayTitle = failed.displayTitle,
+            cascadeIdOverride = failed.cascadeIdOverride
         )
     }
 
