@@ -22,8 +22,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/hashicorp/yamux"
-
-	"antigravity-mobile/internal/config"
 )
 
 const (
@@ -732,22 +730,29 @@ func (p *PoolProvider) probeOnceWithClient(ctx context.Context, client *http.Cli
 	return elapsed, true
 }
 
-// resolveRelayFallbackProxyFn is a test seam for local/system proxy fallback resolution.
-var resolveRelayFallbackProxyFn = config.ResolveFallbackProxyForURL
+var (
+	fallbackProxyResolverMu sync.RWMutex
+	fallbackProxyResolver   func(rawURL string) *url.URL = defaultEnvFallbackProxy
+)
 
-func resolveRelayFallbackProxy(rawURL string) *url.URL {
-	if resolveRelayFallbackProxyFn == nil {
-		return nil
+// SetFallbackProxyResolver registers an optional fallback proxy resolver (e.g. OS/local
+// proxy detection from internal/config) used when direct relay probing or dialing fails.
+// Keeping this decoupled preserves standalone cmd/relay Docker builds.
+func SetFallbackProxyResolver(fn func(rawURL string) *url.URL) {
+	fallbackProxyResolverMu.Lock()
+	if fn == nil {
+		fallbackProxyResolver = defaultEnvFallbackProxy
+	} else {
+		fallbackProxyResolver = fn
 	}
-	return resolveRelayFallbackProxyFn(rawURL)
+	fallbackProxyResolverMu.Unlock()
 }
 
-func hasEnvProxyForURL(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
+func defaultEnvFallbackProxy(rawURL string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return nil
 	}
-	// http.ProxyFromEnvironment checks http/https schemes; normalize wss/ws for lookup.
 	switch strings.ToLower(u.Scheme) {
 	case "wss":
 		u.Scheme = "https"
@@ -755,7 +760,24 @@ func hasEnvProxyForURL(rawURL string) bool {
 		u.Scheme = "http"
 	}
 	proxyURL, err := http.ProxyFromEnvironment(&http.Request{URL: u})
-	return err == nil && proxyURL != nil
+	if err != nil || proxyURL == nil {
+		return nil
+	}
+	return proxyURL
+}
+
+func resolveRelayFallbackProxy(rawURL string) *url.URL {
+	fallbackProxyResolverMu.RLock()
+	fn := fallbackProxyResolver
+	fallbackProxyResolverMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(rawURL)
+}
+
+func hasEnvProxyForURL(rawURL string) bool {
+	return defaultEnvFallbackProxy(rawURL) != nil
 }
 
 func (p *PoolProvider) supervise(ctx context.Context, done chan struct{}) {

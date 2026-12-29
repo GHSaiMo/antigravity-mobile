@@ -36,6 +36,10 @@ import (
 	"antigravity-mobile/internal/securefile"
 )
 
+func init() {
+	relay.SetFallbackProxyResolver(config.ResolveFallbackProxyForURL)
+}
+
 // PinnedCloudflaredVersion is the verified official cloudflared release version.
 const PinnedCloudflaredVersion = "2026.11.1"
 

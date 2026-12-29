@@ -1494,11 +1494,13 @@ func TestPoolProvider_ProbeAndDialFallbackToDetectedLocalProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	origResolve := resolveRelayFallbackProxyFn
-	t.Cleanup(func() { resolveRelayFallbackProxyFn = origResolve })
-	resolveRelayFallbackProxyFn = func(rawURL string) *url.URL {
+	fallbackProxyResolverMu.RLock()
+	origResolve := fallbackProxyResolver
+	fallbackProxyResolverMu.RUnlock()
+	t.Cleanup(func() { SetFallbackProxyResolver(origResolve) })
+	SetFallbackProxyResolver(func(rawURL string) *url.URL {
 		return proxyURL
-	}
+	})
 
 	tok, err := SignToken(secret, TokenClaims{
 		Version:   1,
