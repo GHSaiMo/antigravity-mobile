@@ -19,6 +19,14 @@
       "android": "exempt",
       "note": "Read-only shadow diagnostics panel surfaced in Web PWA Context Audit sheet; mobile receives threshold alerts via push."
     },
+    "/api/v1/auth/device-pair-session": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Mobile-delegated short-lived (180s) one-time pairing QR/link issuance, status polling, cancellation, and 10m targeted revoke for root paired iOS and Android apps; Web PWA and Desktop Web are intentionally forbidden from delegated issuance to prevent browser session chaining."
+    },
     "/api/v1/auth/e2ee/upgrade": {
       "category": "auth",
       "desktop_web": "exempt",

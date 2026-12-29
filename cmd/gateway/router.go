@@ -356,6 +356,8 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("/api/v1/auth/unpair", authHandler.HandleUnpair)
 	rootMux.HandleFunc("/api/v1/auth/logout", authHandler.HandleLogout)
 	rootMux.HandleFunc("/api/v1/auth/session", authHandler.HandleNewPairingSession)
+	rootMux.HandleFunc("/api/v1/auth/device-pair-session", authHandler.HandleDevicePairSession)
+	rootMux.HandleFunc("/api/v1/auth/device-pair-session/", authHandler.HandleDevicePairSession)
 	rootMux.HandleFunc("/api/v1/auth/endpoints", authHandler.HandleEndpoints)
 	rootMux.HandleFunc("POST /api/v1/auth/e2ee/upgrade", authHandler.HandleE2EEUpgrade)
 	rootMux.HandleFunc("POST /api/v1/auth/ws-ticket", authHandler.HandleWSTicket)

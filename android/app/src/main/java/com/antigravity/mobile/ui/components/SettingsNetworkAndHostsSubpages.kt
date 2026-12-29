@@ -1347,6 +1347,8 @@ internal fun abbreviatePairedDeviceId(raw: String): String {
 @Composable
 internal fun PairedHostsSubpageContent(
     prefs: PreferencesManager,
+    connectionManager: ConnectionManager? = null,
+    linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot? = null,
     onAddGateway: () -> Unit,
     onSwitchDone: () -> Unit,
     onUnpairActive: () -> Unit
@@ -1358,13 +1360,48 @@ internal fun PairedHostsSubpageContent(
     val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
     val emptyActiveId = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
     val emptySummaries = remember { kotlinx.coroutines.flow.MutableStateFlow<Map<String, com.antigravity.mobile.data.model.GatewaySummarySnapshot>>(emptyMap()) }
+    val emptyStatuses = remember { kotlinx.coroutines.flow.MutableStateFlow<Map<String, com.antigravity.mobile.data.service.EndpointHealthStatus>>(emptyMap()) }
     val profiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
     val activeId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
     val summaries by (gwStore?.summariesFlow ?: emptySummaries).collectAsState()
+    val endpointStatuses by (connectionManager?.endpointStatuses ?: emptyStatuses).collectAsState()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
+    val activeGatewayBaseUrl by prefs.gatewayBaseUrlFlow.collectAsState()
 
     var renamingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
     var renameText by remember { mutableStateOf("") }
     var removingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
+    var showSharePairDialog by remember { mutableStateOf(false) }
+
+    val isActiveHostConnected = remember(prefs.isPaired(), isDemoMode, linkSnapshot, endpointStatuses, activeGatewayBaseUrl) {
+        if (!prefs.isPaired() || isDemoMode) {
+            false
+        } else {
+            val linkConnected = linkSnapshot != null &&
+                com.antigravity.mobile.data.service.LinkHealth.evaluate(linkSnapshot, System.currentTimeMillis()) ==
+                com.antigravity.mobile.data.service.LinkHealthState.CONNECTED
+            val endpointReachable = activeGatewayBaseUrl?.let { url ->
+                endpointStatuses[url]?.isReachable == true
+            } ?: false
+            linkConnected || endpointReachable
+        }
+    }
+    val activeProfile = profiles.firstOrNull { it.id == activeId }
+    val activeHostName = activeProfile?.resolvedDisplayName ?: when (prefs.gatewayPlatform?.lowercase()) {
+        "windows", "win" -> "Windows 网关".loc
+        "darwin", "macos", "mac" -> "Mac 网关".loc
+        "linux" -> "Linux 网关".loc
+        else -> "电脑网关".loc
+    }
+    val activeHostIcon = pairedHostPlatformIcon(activeProfile?.platform ?: prefs.gatewayPlatform)
+    val activeRouteDesc = remember(activeGatewayBaseUrl) {
+        val url = activeGatewayBaseUrl.orEmpty()
+        if (url.contains("multigravity.app", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+            "${"已连接".loc} · ${"E2EE 端到端加密".loc}"
+        } else {
+            "${"已连接".loc} · ${"局域网直连".loc}"
+        }
+    }
 
     LaunchedEffect(profiles.size) {
         if (profiles.size > 1) {
@@ -1385,9 +1422,9 @@ internal fun PairedHostsSubpageContent(
         SettingsSection(
             title = if (isMulti) "已配对主机（%d）".loc(profiles.size) else "已配对主机".loc,
             footer = if (isMulti) {
-                "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。".loc
+                "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。".loc
             } else {
-                "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。".loc
+                "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。".loc
             }
         ) {
             Column(
@@ -1656,6 +1693,30 @@ internal fun PairedHostsSubpageContent(
                                     onDismissRequest = { menuExpanded = false },
                                     containerColor = colors.surface
                                 ) {
+                                    if (isActive && !isDemoMode) {
+                                        DropdownMenuItem(
+                                            enabled = isActiveHostConnected,
+                                            text = {
+                                                Text(
+                                                    "配对其他设备".loc,
+                                                    color = if (isActiveHostConnected) colors.textPrimary else colors.textSecondary
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.QrCode2,
+                                                    contentDescription = null,
+                                                    tint = if (isActiveHostConnected) colors.accentIndigo else colors.textSecondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                haptic.light()
+                                                showSharePairDialog = true
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("重命名主机".loc, color = colors.textPrimary) },
                                         leadingIcon = {
@@ -1716,53 +1777,112 @@ internal fun PairedHostsSubpageContent(
         }
 
         SettingsSection(
-            title = "",
+            title = "配对与扩展".loc,
             footer = if (isMulti) {
-                "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。".loc
+                "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。".loc
             } else {
-                "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。".loc
+                "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。".loc
             }
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .clickable {
-                        haptic.light()
-                        onAddGateway()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.AddCircle,
-                    contentDescription = null,
-                    tint = colors.accentIndigo,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "添加新主机".loc,
-                    color = colors.accentIndigo,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "扫码或链接配对".loc,
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (prefs.isPaired() && !isDemoMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = isActiveHostConnected) {
+                                haptic.light()
+                                showSharePairDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCode2,
+                            contentDescription = null,
+                            tint = if (isActiveHostConnected) colors.accentIndigo else colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "配对其他设备".loc,
+                            color = if (isActiveHostConnected) colors.textPrimary else colors.textSecondary,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (isActiveHostConnected) "生成二维码或链接".loc else "主机离线".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = null,
+                            tint = colors.textSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onAddGateway()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddCircle,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "添加新主机".loc,
+                        color = colors.accentIndigo,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "扫码或链接配对".loc,
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showSharePairDialog) {
+        ShareDevicePairingDialog(
+            apiClient = gwStore?.runtimeApiClient(),
+            hostDisplayName = activeHostName,
+            hostPlatformIcon = activeHostIcon,
+            routeDescription = activeRouteDesc,
+            onDismiss = { showSharePairDialog = false }
+        )
     }
 
     renamingTarget?.let { target ->

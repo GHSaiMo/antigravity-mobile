@@ -52,6 +52,10 @@ type PairedDevice struct {
 	E2EEKeyB64 string `json:"e2ee_key_b64,omitempty"`
 	// E2EEReady indicates this device has negotiated an E2EE session key and can safely use relay_v1.
 	E2EEReady bool `json:"e2ee_ready,omitempty"`
+	// IssuedByDeviceID records the root mobile device that authorized this device via delegated pairing.
+	// Empty means paired directly on the desktop host (`mgy pair`).
+	IssuedByDeviceID   string `json:"issued_by_device_id,omitempty"`
+	IssuedByDeviceName string `json:"issued_by_device_name,omitempty"`
 }
 
 // lastSeenUpdate is a lightweight event sent to the AuthStore's background worker.

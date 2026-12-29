@@ -1289,6 +1289,10 @@ class ApiClient(
         baseUrlOverride: String? = null,
         tokenOverride: String? = null
     ) : Result<Unit> = unpairImpl(baseUrlOverride, tokenOverride)
+    suspend fun createDelegatedPairSession(): Result<DelegatedPairSessionResponse> = createDelegatedPairSessionImpl()
+    suspend fun pollDelegatedPairSession(sessionId: String): Result<DelegatedPairSessionOutcome> = pollDelegatedPairSessionImpl(sessionId)
+    suspend fun cancelDelegatedPairSession(sessionId: String) = cancelDelegatedPairSessionImpl(sessionId)
+    suspend fun revokeDelegatedPairedDevice(sessionId: String): Result<Unit> = revokeDelegatedPairedDeviceImpl(sessionId)
     suspend fun getRevertPreview(cascadeId: String, stepIndex: Int) : Result<RevertPreviewResponse> = getRevertPreviewImpl(cascadeId, stepIndex)
     suspend fun executeRevert(cascadeId: String, stepIndex: Int, conversationOnly: Boolean = false) : Result<Unit> = executeRevertImpl(cascadeId, stepIndex, conversationOnly)
     fun resetCompatRefreshThrottle() = resetCompatRefreshThrottleImpl()

@@ -108,6 +108,7 @@ public struct SettingsSheet: View {
     
     private var pairedHostsDestinationView: some View {
         PairedHostsSettingsView(
+            linkMonitor: linkMonitor,
             onAddGateway: {
                 if let onAddGateway {
                     onAddGateway()

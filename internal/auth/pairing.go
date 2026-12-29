@@ -13,6 +13,13 @@ import (
 // DefaultPairingTTL is the default validity duration for a pairing session (5 minutes).
 const DefaultPairingTTL = 5 * time.Minute
 
+// DelegatedPairingTTL is the tighter validity duration for mobile-delegated pairing sessions (3 minutes).
+const DelegatedPairingTTL = 3 * time.Minute
+
+// DelegatedRevokeWindow bounds how long after a delegated pairing succeeds the issuing phone
+// may directly revoke that single newly paired device without desktop admin access.
+const DelegatedRevokeWindow = 10 * time.Minute
+
 const (
 	// pairingRetentionTTL bounds how long finished (paired/expired) pairing session outcomes
 	// remain queryable by session_id for two-step `mgy pair --wait-session <id>` callers.
@@ -24,10 +31,12 @@ const (
 type PairingSessionStatus string
 
 const (
-	PairingStatusPending PairingSessionStatus = "pending"
-	PairingStatusPaired  PairingSessionStatus = "paired"
-	PairingStatusExpired PairingSessionStatus = "expired"
-	PairingStatusFailed  PairingSessionStatus = "failed"
+	PairingStatusPending  PairingSessionStatus = "pending"
+	PairingStatusPaired   PairingSessionStatus = "paired"
+	PairingStatusExpired  PairingSessionStatus = "expired"
+	PairingStatusFailed   PairingSessionStatus = "failed"
+	PairingStatusCanceled PairingSessionStatus = "canceled"
+	PairingStatusRevoked  PairingSessionStatus = "revoked"
 )
 
 // PairedDeviceSummary carries strictly non-secret metadata for a device that completed pairing.
@@ -45,14 +54,17 @@ type PairingSessionOutcome struct {
 	Status    PairingSessionStatus `json:"status"`
 	ExpiresAt time.Time            `json:"expires_at"`
 	Device    *PairedDeviceSummary `json:"device,omitempty"`
+	Revoked   bool                 `json:"revoked,omitempty"`
 }
 
 // PairingSession represents an active in-memory pairing code session.
 type PairingSession struct {
-	SessionID string    `json:"session_id"`
-	Code      string    `json:"code"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
+	SessionID        string    `json:"session_id"`
+	Code             string    `json:"code"`
+	CreatedAt        time.Time `json:"created_at"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	IssuerDeviceID   string    `json:"issuer_device_id,omitempty"`
+	IssuerDeviceName string    `json:"issuer_device_name,omitempty"`
 }
 
 // IsExpired reports whether the session has passed its expiration time.
@@ -82,6 +94,7 @@ func (r *pairingSessionRecord) outcomeLocked() PairingSessionOutcome {
 		SessionID: r.session.SessionID,
 		Status:    r.status,
 		ExpiresAt: r.session.ExpiresAt,
+		Revoked:   r.status == PairingStatusRevoked,
 	}
 	if r.device != nil {
 		cp := *r.device
@@ -158,6 +171,189 @@ func (pm *PairingManager) GenerateSession(ttl time.Duration) (*PairingSession, e
 	pm.latestSession = session
 
 	return session, nil
+}
+
+// GenerateDelegatedSession generates a short-lived one-time pairing session issued by an
+// already-paired root mobile device. Any previous unconsumed pending delegated sessions created
+// by the same issuerDeviceID are atomically canceled so a phone holds at most one active code.
+func (pm *PairingManager) GenerateDelegatedSession(ttl time.Duration, issuerDeviceID, issuerDeviceName string) (*PairingSession, error) {
+	issuerDeviceID = strings.TrimSpace(issuerDeviceID)
+	if issuerDeviceID == "" {
+		return nil, fmt.Errorf("issuer device id is required")
+	}
+	if ttl <= 0 {
+		ttl = DelegatedPairingTTL
+	}
+
+	code, err := randomHex(32)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate random pairing code: %w", err)
+	}
+	idHex, err := randomHex(12)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate random pairing session id: %w", err)
+	}
+
+	now := time.Now()
+	session := &PairingSession{
+		SessionID:        "ps_" + idHex,
+		Code:             code,
+		CreatedAt:        now,
+		ExpiresAt:        now.Add(ttl),
+		IssuerDeviceID:   issuerDeviceID,
+		IssuerDeviceName: strings.TrimSpace(issuerDeviceName),
+	}
+
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	if pm.byID == nil {
+		pm.byID = make(map[string]*pairingSessionRecord)
+	}
+	pm.pruneLocked(now)
+
+	// Cancel any existing unconsumed delegated sessions issued by this same device.
+	for _, rec := range pm.byID {
+		if rec.session.IssuerDeviceID == issuerDeviceID && rec.status == PairingStatusPending && !rec.consuming {
+			delete(pm.sessions, rec.session.Code)
+			rec.status = PairingStatusCanceled
+			rec.finishedAt = now
+			rec.closeDoneLocked()
+		}
+	}
+
+	pm.evictIfAtCapacityLocked(now)
+
+	pm.sessions[code] = session
+	pm.byID[session.SessionID] = &pairingSessionRecord{
+		session: session,
+		status:  PairingStatusPending,
+		done:    make(chan struct{}),
+	}
+	return session, nil
+}
+
+// GetDelegatedSessionOutcome returns the current state of sessionID if and only if it belongs
+// to issuerDeviceID. Returns (_, false) when unknown, evicted, or owned by another device.
+func (pm *PairingManager) GetDelegatedSessionOutcome(sessionID, issuerDeviceID string) (PairingSessionOutcome, bool) {
+	sessionID = strings.TrimSpace(sessionID)
+	issuerDeviceID = strings.TrimSpace(issuerDeviceID)
+	if sessionID == "" || issuerDeviceID == "" {
+		return PairingSessionOutcome{}, false
+	}
+
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	now := time.Now()
+	pm.pruneLocked(now)
+
+	rec, ok := pm.byID[sessionID]
+	if !ok || rec.session.IssuerDeviceID != issuerDeviceID {
+		return PairingSessionOutcome{}, false
+	}
+	if rec.status == PairingStatusPending && !rec.consuming && now.After(rec.session.ExpiresAt) {
+		delete(pm.sessions, rec.session.Code)
+		rec.status = PairingStatusExpired
+		rec.finishedAt = now
+		rec.closeDoneLocked()
+	}
+	return rec.outcomeLocked(), true
+}
+
+// WaitDelegatedSession waits until sessionID (owned by issuerDeviceID) transitions out of pending,
+// expires, or ctx ends.
+func (pm *PairingManager) WaitDelegatedSession(ctx context.Context, sessionID, issuerDeviceID string) (PairingSessionOutcome, bool) {
+	if _, ok := pm.GetDelegatedSessionOutcome(sessionID, issuerDeviceID); !ok {
+		return PairingSessionOutcome{}, false
+	}
+	return pm.WaitSession(ctx, sessionID)
+}
+
+// CancelDelegatedSession invalidates an unconsumed delegated pairing session owned by issuerDeviceID.
+// Returns (found, canceled). Already-finished sessions return (true, false) without mutating them.
+func (pm *PairingManager) CancelDelegatedSession(sessionID, issuerDeviceID string) (bool, bool) {
+	sessionID = strings.TrimSpace(sessionID)
+	issuerDeviceID = strings.TrimSpace(issuerDeviceID)
+	if sessionID == "" || issuerDeviceID == "" {
+		return false, false
+	}
+
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	now := time.Now()
+	pm.pruneLocked(now)
+
+	rec, ok := pm.byID[sessionID]
+	if !ok || rec.session.IssuerDeviceID != issuerDeviceID {
+		return false, false
+	}
+	if rec.status != PairingStatusPending || rec.consuming {
+		return true, false
+	}
+	delete(pm.sessions, rec.session.Code)
+	rec.status = PairingStatusCanceled
+	rec.finishedAt = now
+	rec.closeDoneLocked()
+	return true, true
+}
+
+// LookupDelegatedPairedDeviceForRevoke checks whether sessionID belongs to issuerDeviceID,
+// completed pairing within maxWindow, and returns the newly paired device_id for targeted revocation.
+// errCode is empty on success, "already_revoked" if already revoked, "not_found" if unknown/foreign,
+// "not_paired" if not paired, or "window_expired" if past maxWindow.
+func (pm *PairingManager) LookupDelegatedPairedDeviceForRevoke(sessionID, issuerDeviceID string, maxWindow time.Duration) (deviceID string, errCode string) {
+	sessionID = strings.TrimSpace(sessionID)
+	issuerDeviceID = strings.TrimSpace(issuerDeviceID)
+	if sessionID == "" || issuerDeviceID == "" {
+		return "", "not_found"
+	}
+	if maxWindow <= 0 {
+		maxWindow = DelegatedRevokeWindow
+	}
+
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	now := time.Now()
+	pm.pruneLocked(now)
+
+	rec, ok := pm.byID[sessionID]
+	if !ok || rec.session.IssuerDeviceID != issuerDeviceID {
+		return "", "not_found"
+	}
+	if rec.status == PairingStatusRevoked {
+		if rec.device != nil {
+			return rec.device.DeviceID, "already_revoked"
+		}
+		return "", "already_revoked"
+	}
+	if rec.status != PairingStatusPaired || rec.device == nil || strings.TrimSpace(rec.device.DeviceID) == "" {
+		return "", "not_paired"
+	}
+	if !rec.finishedAt.IsZero() && now.Sub(rec.finishedAt) > maxWindow {
+		return "", "window_expired"
+	}
+	return rec.device.DeviceID, ""
+}
+
+// MarkSessionRevoked records that the newly paired device minted by sessionID was revoked by its issuer.
+func (pm *PairingManager) MarkSessionRevoked(sessionID string) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	rec, ok := pm.byID[sessionID]
+	if !ok {
+		return
+	}
+	rec.status = PairingStatusRevoked
+	rec.finishedAt = time.Now()
+	rec.closeDoneLocked()
 }
 
 // LatestSession returns the most recently generated unexpired session, if any.

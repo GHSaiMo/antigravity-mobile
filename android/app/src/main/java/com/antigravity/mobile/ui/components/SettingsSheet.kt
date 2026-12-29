@@ -1029,6 +1029,8 @@ fun SettingsSheet(
                                         )
                                         SettingsSubpage.PAIRED_HOSTS -> PairedHostsSubpageContent(
                                             prefs = prefs,
+                                            connectionManager = resolvedConnectionManager,
+                                            linkSnapshot = linkSnapshot,
                                             onAddGateway = {
                                                 onAddGateway?.invoke() ?: dismissWithAnimation()
                                             },

@@ -98,8 +98,9 @@ type AuthHandler struct {
 	pairLimiter      *RateLimiter // isolated per-IP limiter for POST /api/v1/auth/pair and /api/v1/e2ee/pair
 	pairGlobalMu     sync.Mutex   // non-evictable global pairing window so IP floods cannot evict or bypass it
 	pairGlobalHits   []time.Time
-	sessionLimiter   *RateLimiter // isolated limiter for POST /api/v1/auth/session
-	wsTicketLimiter  *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
+	sessionLimiter          *RateLimiter // isolated limiter for POST /api/v1/auth/session
+	delegatedSessionLimiter *RateLimiter // isolated limiter for mobile-delegated /api/v1/auth/device-pair-session
+	wsTicketLimiter         *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
 }
 
 // NewAuthHandler creates a new AuthHandler.
@@ -114,8 +115,9 @@ func NewAuthHandler(store *AuthStore, pairingMgr *PairingManager, host string, p
 		limiter:          NewRateLimiter(),
 		endpointsLimiter: NewRateLimiter(),
 		pairLimiter:      NewRateLimiter(),
-		sessionLimiter:   NewRateLimiter(),
-		wsTicketLimiter:  NewRateLimiter(),
+		sessionLimiter:          NewRateLimiter(),
+		delegatedSessionLimiter: NewRateLimiter(),
+		wsTicketLimiter:         NewRateLimiter(),
 		host:             host,
 		port:             port,
 		localHTTPPort:    localHTTPPort,
@@ -139,6 +141,9 @@ func (h *AuthHandler) Close() {
 	}
 	if h.sessionLimiter != nil {
 		h.sessionLimiter.Close()
+	}
+	if h.delegatedSessionLimiter != nil {
+		h.delegatedSessionLimiter.Close()
 	}
 	if h.wsTicketLimiter != nil {
 		h.wsTicketLimiter.Close()
@@ -1240,6 +1245,10 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 		LastSeenIP: cleanIP,
 		DeviceKey:  deviceKey,
 	}
+	if consumedSession != nil && strings.TrimSpace(consumedSession.IssuerDeviceID) != "" {
+		device.IssuedByDeviceID = strings.TrimSpace(consumedSession.IssuerDeviceID)
+		device.IssuedByDeviceName = strings.TrimSpace(consumedSession.IssuerDeviceName)
+	}
 
 	resp := PairResponse{
 		DeviceID:    deviceID,
@@ -1288,6 +1297,16 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 
 	pairedOK = true
 	if consumedSession != nil {
+		if strings.TrimSpace(consumedSession.IssuerDeviceID) != "" {
+			auditInfo("MOBILE_DELEGATED_PAIR_SUCCESS",
+				"session_id", consumedSession.SessionID,
+				"issuer_device_id", consumedSession.IssuerDeviceID,
+				"issuer_device_name", consumedSession.IssuerDeviceName,
+				"new_device_id", device.DeviceID,
+				"new_device_name", device.DeviceName,
+				"new_platform", device.Platform,
+				"ip", cleanIP)
+		}
 		h.pairingMgr.MarkSessionPaired(consumedSession.SessionID, PairedDeviceSummary{
 			DeviceID:   device.DeviceID,
 			DeviceName: device.DeviceName,
@@ -1688,81 +1707,7 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	lanHost := h.resolveLANHost()
-	h.mu.RLock()
-	primaryHost := h.host
-	port := h.port
-	localHTTPPort := h.localHTTPPort
-	ssl := h.ssl
-	cfURL := h.cfURL
-	origDDNSHost := h.ddnsHost
-	origRelayURL := h.relayURL
-	nativeTLSPort := h.nativeTLSPort
-	h.mu.RUnlock()
-	if isPlaceholderCustomMgyURL(cfURL) {
-		cfURL = ""
-	}
-	relayHost := parseRelayHostname(origRelayURL, cfURL)
-
-	var ddnsHost string
-	var lanPort int
-	if cfURL != "" {
-		if u, err := url.Parse(cfURL); err == nil && u.Hostname() != "" {
-			if localHTTPPort > 0 {
-				lanPort = localHTTPPort
-			} else if !ssl && port > 0 {
-				lanPort = port
-			}
-			primaryHost = u.Hostname()
-			port = 443
-			ssl = true
-			if u.Port() != "" {
-				if p, err := strconv.Atoi(u.Port()); err == nil {
-					port = p
-				}
-			}
-			// Retain LAN host for dual-routing URI so mobile can pair over Wi-Fi or cloud tunnel.
-			relayHost = ""
-			ddnsHost = ""
-			if origDDNSHost != "" {
-				if dHost, dPort, dSSL, _, ok := ResolveCustomDomainEndpoint(origDDNSHost, lanPort, false, nativeTLSPort); ok && dSSL && !strings.EqualFold(dHost, primaryHost) {
-					ddnsHost = formatCustomDomainParam(dHost, dPort, dSSL)
-				}
-			}
-		}
-	} else if ssl {
-		// Cert is issued for DDNS_HOST only; IP literals fail iOS ATS/trust.
-		lanHost = ""
-		ddnsHost = origDDNSHost
-	} else if origDDNSHost != "" {
-		// Custom domain / DDNS fronting local HTTP gateway (e.g. reverse proxy on 443 or native TLS on 58943):
-		// promote the public HTTPS domain to primary host while keeping LAN as a fast Wi-Fi candidate.
-		if dHost, dPort, dSSL, _, ok := ResolveCustomDomainEndpoint(origDDNSHost, port, ssl, nativeTLSPort); ok && dSSL {
-			if localHTTPPort > 0 {
-				lanPort = localHTTPPort
-			} else {
-				lanPort = port
-			}
-			primaryHost = dHost
-			port = dPort
-			ssl = true
-			ddnsHost = ""
-		} else {
-			ddnsHost = origDDNSHost
-		}
-	}
-
-	uri := GenerateMultiHostPairingURI(MultiHostPairingParams{
-		PrimaryHost: primaryHost,
-		Port:        port,
-		Code:        session.Code,
-		SSL:         ssl,
-		LANHost:     lanHost,
-		LANPort:     lanPort,
-		DDNSHost:    ddnsHost,
-		RelayHost:   relayHost,
-		E2EEPubKey:  h.E2EEPubKey(),
-	})
+	artifacts := h.buildPairingSessionArtifacts(session)
 
 	quiet := isQuietPairingRequest(r)
 
@@ -1771,14 +1716,14 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		"session_id": session.SessionID,
 		"code":       session.Code,
 		"expires_at": session.ExpiresAt,
-		"uri":        uri,
-		"endpoints":  h.GetEndpointsForDevice(h.E2EEPubKey() != ""),
+		"uri":        artifacts.URI,
+		"endpoints":  artifacts.Endpoints,
 	})
 
 	// Print the exact same pairing URI to gateway console/log unless the caller requested quiet mode
 	// (e.g. `mgy pair --json` from desktop companion wrappers).
 	if !quiet {
-		PrintRawPairingQRCode(session.Code, uri)
+		PrintRawPairingQRCode(session.Code, artifacts.URI)
 	}
 }
 

@@ -1375,6 +1375,131 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Multigravity ميزة Face ID للتحقق من هويتك قبل إنشاء رمز QR للإقران لمرة واحدة لجهاز آخر."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity nutzt Face ID zur Identitätsprüfung, bevor ein einmaliger Kopplungs-QR-Code für ein anderes Gerät erzeugt wird."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity uses Face ID to verify your identity before generating a one-time pairing QR code for another device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa Face ID para verificar tu identidad antes de generar un código QR de vinculación de un solo uso para otro dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity utilise Face ID pour vérifier votre identité avant de générer un QR code d'appairage à usage unique pour un autre appareil."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity משתמש ב-Face ID כדי לאמת את זהותך לפני יצירת קוד QR חד-פעמי לצימוד מכשיר אחר."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menggunakan Face ID untuk memverifikasi identitas Anda sebelum membuat kode QR pemasangan sekali pakai untuk perangkat lain."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity utilizza Face ID per verificare la tua identità prima di generare un codice QR di associazione monouso per un altro dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity は、他のデバイスとペアリングするための使い捨て QR コードを生成する前に Face ID で本人確認を行います。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity는 다른 기기 페어링용 일회성 QR 코드를 생성하기 전에 Face ID로 본인 확인을 수행합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity menggunakan Face ID untuk mengesahkan identiti anda sebelum menjana kod QR pemadanan sekali guna untuk peranti lain."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity używa Face ID do potwierdzenia Twojej tożsamości przed wygenerowaniem jednorazowego kodu QR do parowania innego urządzenia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Multigravity usa o Face ID para verificar sua identidade antes de gerar um QR code de pareamento único para outro dispositivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity использует Face ID для подтверждения вашей личности перед созданием одноразового QR-кода сопряжения для другого устройства."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity ใช้ Face ID เพื่อยืนยันตัวตนก่อนสร้างคิวอาร์โค้ดจับคู่แบบใช้ครั้งเดียวสำหรับอุปกรณ์อื่น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, başka bir cihaz için tek kullanımlık eşleştirme QR kodu oluşturmadan önce kimliğinizi Face ID ile doğrular."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity використовує Face ID для підтвердження вашої особи перед створенням одноразового QR-коду сполучення для іншого пристрою."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity sử dụng Face ID để xác minh danh tính trước khi tạo mã QR ghép nối dùng một lần cho thiết bị khác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 使用面容 ID 验证您的身份，以生成供其他设备配对的一次性二维码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 使用 Face ID 驗證您的身分，以產生供其他裝置配對的一次性 QR Code。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

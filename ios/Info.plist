@@ -71,6 +71,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Multigravity uses the camera to scan pairing QR codes and capture photos to send to your agent.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Multigravity uses Face ID to verify your identity before generating a one-time pairing QR code for another device.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Multigravity uses the microphone for voice messages and real-time voice conversations with your agent.</string>
 	<key>NSLocalNetworkUsageDescription</key>

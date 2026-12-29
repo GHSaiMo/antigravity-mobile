@@ -1025,17 +1025,66 @@ struct NetworkDiagnosticsSettingsView: View {
 struct PairedHostsSettingsView: View {
     @State private var store = GatewayProfileStore.shared
     @State private var settings = AppSettings.shared
+    @State private var connectionManager = ConnectionManager.shared
     @State private var watchBridge = WatchPairingBridge.shared
+    let linkMonitor: ConversationEventsClient?
     let onAddGateway: () -> Void
     let onDismissSettings: () -> Void
+
+    init(
+        linkMonitor: ConversationEventsClient? = nil,
+        onAddGateway: @escaping () -> Void,
+        onDismissSettings: @escaping () -> Void
+    ) {
+        self.linkMonitor = linkMonitor
+        self.onAddGateway = onAddGateway
+        self.onDismissSettings = onDismissSettings
+    }
 
     @State private var gatewayToRename: GatewayProfile? = nil
     @State private var gatewayRenameText: String = ""
     @State private var showRenameAlert: Bool = false
     @State private var gatewayToRemove: GatewayProfile? = nil
     @State private var showRemoveAlert: Bool = false
+    @State private var showSharePairSheet: Bool = false
     @State private var copiedToastText: String? = nil
     @State private var toastTask: Task<Void, Never>? = nil
+
+    private var isActiveHostConnected: Bool {
+        guard settings.isPaired, !settings.isDemoMode, let activeURL = settings.serverURL else {
+            return false
+        }
+        if let monitor = linkMonitor, monitor.isStarted {
+            if monitor.linkState(at: Date()) == .connected {
+                return true
+            }
+        }
+        if let st = connectionManager.endpointStatus(for: activeURL.absoluteString), st.isReachable {
+            return true
+        }
+        return false
+    }
+
+    private var activeHostDisplayName: String {
+        store.activeProfile?.resolvedDisplayName ?? settings.gatewayPlatformDisplayName
+    }
+
+    private var activeHostPlatformIcon: String {
+        store.activeProfile?.platformIconName ?? "desktopcomputer"
+    }
+
+    private var activeRouteDescription: String {
+        guard let url = settings.serverURL else {
+            return String(localized: "已连接")
+        }
+        let route = AppSettings.classifyRoute(
+            url: url,
+            lanURL: settings.lanServerURL,
+            customURL: settings.customServerURL
+        )
+        let routeName = route.shortLabel
+        return "\(String(localized: "已连接")) · \(routeName)"
+    }
 
     private var cameraRestricted: Bool {
         AVCaptureDevice.authorizationStatus(for: .video) == .restricted
@@ -1063,8 +1112,8 @@ struct PairedHostsSettingsView: View {
                 header: Text(isMulti ? String(localized: "已配对主机（\(profiles.count)）", locale: AppUILanguage.westernDigitLocale) : String(localized: "已配对主机")),
                 footer: Text(
                     isMulti
-                        ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。")
-                        : String(localized: "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。")
+                        ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。")
+                        : String(localized: "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。")
                 )
             ) {
                 if profiles.isEmpty && settings.isPaired {
@@ -1077,12 +1126,46 @@ struct PairedHostsSettingsView: View {
             }
 
             Section(
+                header: Text("配对与扩展"),
                 footer: Text(
                     isMulti
-                        ? String(localized: "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。")
-                        : String(localized: "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。")
+                        ? String(localized: "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。")
+                        : String(localized: "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。")
                 )
             ) {
+                if settings.isPaired && !settings.isDemoMode {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showSharePairSheet = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "qrcode")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(isActiveHostConnected ? .indigo : .secondary)
+                                .frame(width: 22)
+                            Text("配对其他设备")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(isActiveHostConnected ? .primary : .secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(isActiveHostConnected ? String(localized: "生成二维码或链接") : String(localized: "主机离线"))
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Color(uiColor: .tertiaryLabel))
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isActiveHostConnected)
+                }
+
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onAddGateway()
@@ -1168,6 +1251,15 @@ struct PairedHostsSettingsView: View {
         .onDisappear {
             toastTask?.cancel()
             toastTask = nil
+        }
+        .sheet(isPresented: $showSharePairSheet) {
+            ShareDevicePairingSheet(
+                hostDisplayName: activeHostDisplayName,
+                hostPlatformIcon: activeHostPlatformIcon,
+                routeDescription: activeRouteDescription
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         .alert("重命名主机", isPresented: $showRenameAlert) {
             TextField("输入主机名称", text: $gatewayRenameText)
@@ -1293,6 +1385,16 @@ struct PairedHostsSettingsView: View {
                 .accessibilityHidden(true)
                 .overlay {
                     Menu {
+                        if isActive && !settings.isDemoMode {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                showSharePairSheet = true
+                            } label: {
+                                Label(String(localized: "配对其他设备"), systemImage: "qrcode")
+                            }
+                            .disabled(!isActiveHostConnected)
+                        }
+
                         Button {
                             gatewayToRename = profile
                             gatewayRenameText = profile.resolvedDisplayName

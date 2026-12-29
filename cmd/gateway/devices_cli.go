@@ -911,6 +911,13 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 		if name == "" {
 			name = i18n.Cat("gateway.devices_cli.unknown_device")
 		}
+		if dev.IssuedByDeviceID != "" {
+			via := strings.TrimSpace(dev.IssuedByDeviceName)
+			if via == "" {
+				via = dev.IssuedByDeviceID
+			}
+			name = fmt.Sprintf("%s [via %s]", name, via)
+		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", dev.DeviceID, name, dev.Platform, created, lastSeen, lastIP)
 	}
 	_ = w.Flush()
