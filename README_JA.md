@@ -49,7 +49,7 @@ Multigravity は LAN、Tailscale、IPv6、自分で運用できる中継経由�
   <img src="images/ja/hero.jpg" alt="Multigravity — Google Antigravity のネイティブモバイルコンパニオン" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/6b28a2e4-6e12-4282-a2e7-f5a1bb96b1e0
+https://github.com/user-attachments/assets/b282e7eb-9bc7-4581-95f7-ef401ad98abd
 
 <details>
 <summary>画面例</summary>

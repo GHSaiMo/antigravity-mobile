@@ -49,7 +49,7 @@ Multigravity bersambung ke ruang kerja melalui LAN, Tailscale, IPv6 atau geganti
   <img src="images/ms/hero.jpg" alt="Multigravity — Aplikasi Pendamping Mudah Alih Asli untuk Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/8d749764-5300-45be-bdee-d72bfb8e5019
+https://github.com/user-attachments/assets/37d2d008-9788-4080-9147-0afcea886e17
 
 <details>
 <summary>Tangkapan skrin</summary>

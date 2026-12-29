@@ -49,7 +49,7 @@ Multigravity 通过局域网、Tailscale、IPv6 或可自建的中继访问自�
   <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生移动伴侣" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/4efff5ed-fe08-47ca-a999-93bfef2e124a
+https://github.com/user-attachments/assets/dc8c53d1-d073-4f67-8588-2b6677cc88f5
 
 <details>
 <summary>界面截图</summary>

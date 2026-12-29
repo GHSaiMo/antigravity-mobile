@@ -49,7 +49,7 @@ Multigravity erreicht Ihren Arbeitsbereich über LAN, Tailscale, IPv6 oder ein s
   <img src="images/de/hero.jpg" alt="Multigravity — Der native Mobil-Begleiter für Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/fae53b66-1f58-4f8c-95a4-d66463e3ce33
+https://github.com/user-attachments/assets/3471c236-1395-433b-8b04-08cf5d2398a2
 
 <details>
 <summary>Bildschirmfotos</summary>

@@ -49,7 +49,7 @@ Multigravity łączy się z obszarem roboczym przez LAN, Tailscale, IPv6 lub wł
   <img src="images/pl/hero.jpg" alt="Multigravity — Natywny towarzysz mobilny dla Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/9398a127-a7ad-4058-9d91-11bc7a4593d2
+https://github.com/user-attachments/assets/cf27b112-5909-475d-9a91-ad13a531be84
 
 <details>
 <summary>Zrzuty ekranu</summary>

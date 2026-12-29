@@ -49,7 +49,7 @@ Multigravity подключается к вашей рабочей област�
   <img src="images/ru/hero.jpg" alt="Multigravity — нативный мобильный компаньон для Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/a6bf97b8-64af-4312-85d0-89b48f3103a4
+https://github.com/user-attachments/assets/24dbf8dd-7a2f-48d6-9d6f-27ec19b69ada
 
 <details>
 <summary>Снимки экрана</summary>

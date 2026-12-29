@@ -49,7 +49,7 @@ Multigravity accede al tuo ambiente via LAN, Tailscale, IPv6 o un relay che puoi
   <img src="images/it/hero.jpg" alt="Multigravity — Il compagno mobile nativo per Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/57b8cbc6-64c2-4f97-a59f-db17f21d192c
+https://github.com/user-attachments/assets/615dca81-b3dc-4f03-8950-02b90a320414
 
 <details>
 <summary>Schermate</summary>

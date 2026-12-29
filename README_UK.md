@@ -49,7 +49,7 @@ Multigravity підключається до вашої робочої обла�
   <img src="images/uk/hero.jpg" alt="Multigravity — нативний мобільний супутник для Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/4238a2f8-7646-45d1-af3b-6ab35373cb04
+https://github.com/user-attachments/assets/16c49e3d-85ee-4ddd-8992-860f56218ddb
 
 <details>
 <summary>Знімки екрана</summary>

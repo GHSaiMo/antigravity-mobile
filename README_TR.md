@@ -49,7 +49,7 @@ Multigravity çalışma alanınıza LAN, Tailscale, IPv6 veya kendiniz barındı
   <img src="images/tr/hero.jpg" alt="Multigravity — Google Antigravity için Yerel Mobil Yardımcı" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/11b8d378-68ec-4d39-9136-050e8f330487
+https://github.com/user-attachments/assets/8fb24af5-3260-4ddb-83d0-80b25ef2a307
 
 <details>
 <summary>Ekran görüntüleri</summary>

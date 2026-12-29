@@ -49,7 +49,7 @@ Multigravity terhubung ke ruang kerja melalui LAN, Tailscale, IPv6 atau relai ya
   <img src="images/id/hero.jpg" alt="Multigravity — Pendamping Mobile Asli untuk Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/236e2151-63ba-4f9b-81dc-a1bfb3efb05a
+https://github.com/user-attachments/assets/b2465353-7c61-4a45-976f-8dcb974ddee8
 
 <details>
 <summary>Tangkapan layar</summary>

@@ -49,7 +49,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
   <img src="images/ar/hero.jpg" alt="Multigravity — المرافق الأصلي على الجوال لتطبيق Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/3ee11dec-3603-4859-8c7d-d3bf8142a728
+https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 
 <details>
 <summary>لقطات الشاشة</summary>

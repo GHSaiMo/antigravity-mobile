@@ -49,7 +49,7 @@ Multigravity เชื่อมต่อพื้นที่ทำงานผ�
   <img src="images/th/hero.jpg" alt="Multigravity — แอปคู่ใจบนมือถือแบบเนทีฟสำหรับ Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/83aaa90f-4ab8-4195-a150-7cc9c1d8fe61
+https://github.com/user-attachments/assets/b366e0d5-849e-482a-81ab-3e261c254f50
 
 <details>
 <summary>ภาพหน้าจอ</summary>

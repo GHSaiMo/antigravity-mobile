@@ -49,7 +49,7 @@ Multigravity kết nối với không gian làm việc qua LAN, Tailscale, IPv6 
   <img src="images/vi/hero.jpg" alt="Multigravity — Ứng dụng di động gốc cho Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/fd2f8abb-2e07-4434-9896-4ad378228c4d
+https://github.com/user-attachments/assets/26c0cf0f-f66d-4965-bad3-ea58ad906f60
 
 <details>
 <summary>Ảnh màn hình</summary>

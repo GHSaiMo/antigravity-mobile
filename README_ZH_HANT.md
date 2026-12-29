@@ -49,7 +49,7 @@ Multigravity 可透過區域網路、Tailscale、IPv6 或自架中繼存取自�
   <img src="images/zh_hant/hero.jpg" alt="Multigravity —— Google Antigravity 的原生行動伴侶" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/c8f0d10e-c3e8-42bb-9a65-2eafb1dd0677
+https://github.com/user-attachments/assets/b6ec2b56-41e7-4b98-92f7-d3c037ed17da
 
 <details>
 <summary>介面截圖</summary>

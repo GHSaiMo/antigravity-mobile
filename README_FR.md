@@ -49,7 +49,7 @@ Multigravity accède à votre espace de travail par LAN, Tailscale, IPv6 ou un r
   <img src="images/fr/hero.jpg" alt="Multigravity — Le compagnon mobile natif pour Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/2779bfd8-1fd5-46f2-bef0-b15a1cf7a08a
+https://github.com/user-attachments/assets/8db0ff13-0961-4d71-b477-e2aeac150484
 
 <details>
 <summary>Captures d’écran</summary>

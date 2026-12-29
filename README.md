@@ -49,7 +49,7 @@ Multigravity connects to your workspace over LAN, Tailscale, IPv6 or a relay you
   <img src="images/en/hero.jpg" alt="Multigravity — The Native Mobile Companion for Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/880bd7fd-49fd-418c-ae24-8f776fda0597
+https://github.com/user-attachments/assets/93c72e34-0afa-4992-a7c5-d006cef6c840
 
 <details>
 <summary>Screenshots</summary>

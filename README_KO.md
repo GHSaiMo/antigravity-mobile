@@ -49,7 +49,7 @@ Multigravity는 LAN, Tailscale, IPv6 또는 직접 운영할 수 있는 릴레�
   <img src="images/ko/hero.jpg" alt="Multigravity — Google Antigravity를 위한 네이티브 모바일 컴패니언" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/575a40d2-853c-4a61-86c7-2919594180aa
+https://github.com/user-attachments/assets/7d1760cd-dd2e-4908-b21f-6d0c1e35b1e7
 
 <details>
 <summary>화면 예시</summary>

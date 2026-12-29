@@ -49,7 +49,7 @@ Multigravity conecta con tu espacio de trabajo por LAN, Tailscale, IPv6 o un ret
   <img src="images/es/hero.jpg" alt="Multigravity — El compañero móvil nativo para Google Antigravity" width="760" />
 </p>
 
-https://github.com/user-attachments/assets/94d6519c-1b20-486d-a261-7b0b4e507db6
+https://github.com/user-attachments/assets/826dfbeb-f7cc-4668-8bdb-9b7aa65a29d7
 
 <details>
 <summary>Capturas de pantalla</summary>
