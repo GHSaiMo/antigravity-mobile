@@ -4,6 +4,7 @@ import com.antigravity.mobile.ui.util.L10n
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -492,6 +493,23 @@ class ModelDefaultsTest {
             listOf("gemini-helium-medium"),
             ModelDefaults.btwQuickLightModels(mediumOnlyCatalog, excludingModelId = "gemini-helium-high", limit = 3).map { it.id }
         )
+    }
+
+    @Test
+    fun coordinatorAnchorClassifiesAndGroupsAsOrchestrator() {
+        assertEquals("orchestrator", ModelDefaults.providerKind("gemini-pro-coordinator"))
+        assertEquals("Orchestrator", ModelDefaults.displayName("gemini-pro-coordinator"))
+        assertEquals("Orchestrator", ModelDefaults.compactDisplayName("gemini-pro-coordinator"))
+        val opts = listOf(
+            ModelOption(id = "gemini-4-neon-high", name = "Gemini 4 Neon (High)", provider = "gemini"),
+            ModelOption(id = "gemini-pro-coordinator", name = "Orchestrator", provider = "orchestrator")
+        )
+        assertTrue(ModelDefaults.hasOrchestratorModels(opts))
+        val families = ModelDefaults.modelFamilies(opts)
+        val orchFamily = families.firstOrNull { it.provider == "orchestrator" }
+        assertNotNull(orchFamily)
+        assertEquals("Orchestrator", orchFamily?.name)
+        assertEquals(listOf("gemini-pro-coordinator"), orchFamily?.variants?.map { it.id })
     }
 
     @Test

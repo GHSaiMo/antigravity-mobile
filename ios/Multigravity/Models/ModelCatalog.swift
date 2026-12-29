@@ -529,6 +529,7 @@ public enum ModelDefaultsLogic {
         "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
         "orchestrator-neon": "Orchestrator (Neon)",
         "gemini-pro-orchestrator": "Orchestrator (Carbon)",
+        "gemini-pro-coordinator": "Orchestrator",
         "gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
         "gemini-pro-orchestrator-helium": "Orchestrator (Helium)",
         "orchestrator-carbon": "Orchestrator (Carbon)",
@@ -577,6 +578,7 @@ public enum ModelDefaultsLogic {
         "gemini-pro-orchestrator-neon": "Orch Neon",
         "orchestrator-neon": "Orch Neon",
         "gemini-pro-orchestrator": "Orch Carbon",
+        "gemini-pro-coordinator": "Orchestrator",
         "gemini-pro-orchestrator-argon": "Orch Argon",
         "gemini-pro-orchestrator-helium": "Orch Helium",
         "orchestrator-carbon": "Orch Carbon",
@@ -816,9 +818,9 @@ public enum ModelDefaultsLogic {
     }
 
     public static func providerKind(forID id: String) -> ModelProviderKind {
-        let lower = id.lowercased()
+        let lower = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if isClaude(lower) { return .claude }
-        if lower.contains("orch") || orchestratorEnumTokens.contains(where: { lower.contains($0) }) {
+        if lower == "gemini-pro-coordinator" || lower.contains("orch") || orchestratorEnumTokens.contains(where: { lower.contains($0) }) {
             return .orchestrator
         }
         if lower.contains("gpt") { return .other }

@@ -3693,6 +3693,25 @@ test("models.js supports Gemini Helium display, compact name, orchestrator plann
     Array.from(sandbox.btwQuickLightModelOptions("gemini-helium-high", 3), (m) => m.id),
     ["gemini-helium-medium"]
   );
+
+  // Antigravity 2.42+/2.43+ gemini-pro-coordinator anchor parity across Web, iOS, and Android
+  assert.equal(sandbox.modelProviderKind("gemini-pro-coordinator"), "orchestrator");
+  assert.equal(sandbox.modelDisplayName("gemini-pro-coordinator"), "Orchestrator");
+  vm.runInContext(`
+    modelCatalog.models = [
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", provider: "gemini" },
+      { id: "gemini-pro-coordinator", name: "Orchestrator", provider: "orchestrator" }
+    ];
+  `, sandbox);
+  const coordFamilies = sandbox.buildModelFamilies();
+  assert.ok(
+    coordFamilies.some((f) => f.provider === "orchestrator" && f.variantsTopToBottom.some((v) => v.id === "gemini-pro-coordinator")),
+    "buildModelFamilies must group gemini-pro-coordinator under orchestrator"
+  );
+  const iosCatalogSrc = fs.readFileSync(path.join(__dirname, "..", "ios", "Multigravity", "Models", "ModelCatalog.swift"), "utf8");
+  const androidCatalogSrc = fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "java", "com", "antigravity", "mobile", "data", "model", "GatewayExtras.kt"), "utf8");
+  assert.match(iosCatalogSrc, /lower == "gemini-pro-coordinator"/);
+  assert.match(androidCatalogSrc, /lower == "gemini-pro-coordinator"/);
 });
 
 test("Model picker tap mode clears default hover frame and preserves active tier on active-family left click", () => {

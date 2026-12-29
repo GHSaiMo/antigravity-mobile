@@ -181,11 +181,21 @@ type modelRegistry struct {
 
 var liveModels = &modelRegistry{generation: 1}
 
+// isOrchestratorRowID matches Antigravity Desktop's tX() / language_server's isOrchestratorRowID():
+// bare or prefixed Orchestrator/Coordinator anchor IDs reported in GetAvailableModels or
+// GetUserStatus.userStatus.cascadeModelConfigData.clientModelConfigs.
+func isOrchestratorRowID(id string) bool {
+	lower := strings.ToLower(strings.TrimSpace(id))
+	return lower == "gemini-pro-coordinator" ||
+		lower == "gemini-pro-orchestrator" ||
+		strings.HasPrefix(lower, "gemini-pro-orchestrator-")
+}
+
 func providerOf(modelProvider, id, displayName string) string {
 	lower := strings.ToLower(modelProvider + " " + id)
 	nameLower := strings.ToLower(strings.TrimSpace(displayName))
 	switch {
-	case strings.Contains(lower, "orch") || strings.EqualFold(strings.TrimSpace(id), "gemini-pro-coordinator") || strings.HasPrefix(nameLower, "orchestrator"):
+	case strings.Contains(lower, "orch") || isOrchestratorRowID(id) || strings.HasPrefix(nameLower, "orchestrator"):
 		return "orchestrator"
 	case strings.Contains(lower, "anthropic") || strings.Contains(lower, "claude"):
 		return "claude"
@@ -358,6 +368,13 @@ func buildModelTables(raw map[string]upstreamModel, curatedIDs []string) (option
 	}
 	sort.Strings(ids)
 
+	curatedSet := make(map[string]bool, len(curatedIDs))
+	for _, cid := range curatedIDs {
+		if trimmed := strings.ToLower(strings.TrimSpace(cid)); trimmed != "" {
+			curatedSet[trimmed] = true
+		}
+	}
+
 	bestByName := map[string]ModelOption{}
 	unavailable := map[string]bool{} // 厂商标了「Unavailable」或 disabled 的模型：仍可按 id 解析（旧会话还在用），但不再提供选择
 	leavingSoon := map[string]bool{} // 厂商标了「Leaving Soon」的模型：下线前仍可选，但同名去重时让位于非 Leaving Soon 版本
@@ -373,21 +390,29 @@ func buildModelTables(raw map[string]upstreamModel, curatedIDs []string) (option
 	}
 	for _, id := range ids {
 		m := raw[id]
-		if m.DisplayName == "" || m.IsInternal || strings.HasPrefix(id, "chat_") {
+		if strings.HasPrefix(id, "chat_") {
 			continue
+		}
+		isCuratedOrch := isOrchestratorRowID(id) && curatedSet[strings.ToLower(id)]
+		if !isCuratedOrch && (m.DisplayName == "" || m.IsInternal) {
+			continue
+		}
+		displayName := m.DisplayName
+		if strings.TrimSpace(displayName) == "" && isCuratedOrch {
+			displayName = "Orchestrator"
 		}
 		tag := strings.TrimSpace(m.TagTitle)
 		if isUnavailableModelTag(tag) || isLeavingSoon(tag) || isIgnoredModelTag(tag) {
 			tag = ""
 		}
-		prov := providerOf(m.ModelProvider, id, m.DisplayName)
+		prov := providerOf(m.ModelProvider, id, displayName)
 		quotaPool := ""
 		if prov == "orchestrator" {
-			quotaPool = quotaPoolOf(m.ModelProvider, id, m.DisplayName)
+			quotaPool = quotaPoolOf(m.ModelProvider, id, displayName)
 		}
 		opt := ModelOption{
 			ID:             id,
-			Name:           normalizeModelDisplayName(m.DisplayName),
+			Name:           normalizeModelDisplayName(displayName),
 			Provider:       prov,
 			QuotaPool:      quotaPool,
 			Enum:           m.Model,
@@ -1110,10 +1135,21 @@ func (r *modelRegistry) endRefresh(ch chan struct{}, clearAttemptOnCancel bool) 
 	}
 }
 
-// fetchUpstreamModels queries GetAvailableModels.
+// fetchUpstreamModels queries GetAvailableModels (cached upstream view).
 func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string) (*upstreamModelList, error) {
+	return p.fetchUpstreamModelsWithForce(ctx, port, token, false)
+}
+
+// fetchUpstreamModelsWithForce queries GetAvailableModels, forwarding {"forceRefresh":true}
+// when explicitly requested (e.g. /gateway/models?refresh=1 or post-account-switch) so
+// language_server refreshes stale pre-Mendel / pre-entitlement model caches just like Desktop.
+func (p *Proxy) fetchUpstreamModelsWithForce(ctx context.Context, port int, token string, forceRefresh bool) (*upstreamModelList, error) {
 	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetAvailableModels")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
+	reqBody := "{}"
+	if forceRefresh {
+		reqBody = `{"forceRefresh":true}`
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader(reqBody))
 	if err != nil {
 		return nil, err
 	}
@@ -1154,10 +1190,27 @@ func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string)
 		return nil, err
 	}
 	out := &upstreamModelList{Models: parsed.Response.Models, DefaultAgentID: parsed.Response.DefaultAgentModelID}
-	// 取第一个排序方案（"Recommended"）作为选择器列表
+	// 取第一个排序方案（"Recommended"）作为选择器主列表；并兼容 Antigravity processModelSorts，
+	// 补充扫描其余排序分组中的 Orchestrator 锚点，避免锚点位于次要分组时漏掉。
 	if len(parsed.Response.AgentModelSorts) > 0 {
+		seenCurated := map[string]bool{}
 		for _, g := range parsed.Response.AgentModelSorts[0].Groups {
-			out.CuratedIDs = append(out.CuratedIDs, g.ModelIDs...)
+			for _, id := range g.ModelIDs {
+				out.CuratedIDs = append(out.CuratedIDs, id)
+				seenCurated[strings.ToLower(strings.TrimSpace(id))] = true
+			}
+		}
+		for _, extraSort := range parsed.Response.AgentModelSorts[1:] {
+			for _, g := range extraSort.Groups {
+				for _, id := range g.ModelIDs {
+					key := strings.ToLower(strings.TrimSpace(id))
+					if key == "" || seenCurated[key] || !isOrchestratorRowID(id) {
+						continue
+					}
+					seenCurated[key] = true
+					out.CuratedIDs = append(out.CuratedIDs, id)
+				}
+			}
 		}
 	}
 	return out, nil
@@ -1217,7 +1270,7 @@ func (p *Proxy) syncLiveModels(ctx context.Context, force bool, expectedGen uint
 			// request cannot fail sibling waiters or trigger a 30s fallback lockout.
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveModelsTimeout)
 			defer cancel()
-			err = p.refreshLiveModelsForGen(rctx, port, token, gen)
+			err = p.refreshLiveModelsForGenWithForce(rctx, port, token, gen, force)
 			if errors.Is(err, context.Canceled) {
 				clearOnCancel = true
 			}
@@ -1277,10 +1330,27 @@ func normalizeOrchestratorRoles(raw *orchestratorRoles, enabled bool) *orchestra
 	}
 }
 
-// fetchUserStatusOrchestratorRoles queries GetUserStatus for Antigravity 2.42+'s
-// server-pushed userStatus.cascadeModelConfigData.orchestratorModelRoles, which takes
-// precedence over the bundled Mendel "orchestrator-model-roles" string (matching main.js HYc/IYc).
-func (p *Proxy) fetchUserStatusOrchestratorRoles(ctx context.Context, port int, token string) *orchestratorRoles {
+type userStatusClientModelConfig struct {
+	Label        string `json:"label"`
+	ModelID      string `json:"modelId"`
+	ModelOrAlias struct {
+		Model string `json:"model"`
+	} `json:"modelOrAlias"`
+	Disabled       bool   `json:"disabled"`
+	SupportsImages bool   `json:"supportsImages"`
+	Provider       string `json:"provider"`
+	TagTitle       string `json:"tagTitle"`
+}
+
+type userStatusModelMeta struct {
+	Roles         *orchestratorRoles
+	ClientConfigs []userStatusClientModelConfig
+}
+
+// fetchUserStatusModelMeta queries GetUserStatus once for Antigravity 2.42+/2.43+'s
+// server-pushed userStatus.cascadeModelConfigData (both orchestratorModelRoles and
+// clientModelConfigs), matching Desktop main.js (SAa/GOc/POc/QOc).
+func (p *Proxy) fetchUserStatusModelMeta(ctx context.Context, port int, token string) *userStatusModelMeta {
 	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetUserStatus")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
 	if err != nil {
@@ -1310,14 +1380,138 @@ func (p *Proxy) fetchUserStatusOrchestratorRoles(ctx context.Context, port int, 
 	var parsed struct {
 		UserStatus struct {
 			CascadeModelConfigData struct {
-				OrchestratorModelRoles *orchestratorRoles `json:"orchestratorModelRoles"`
+				ClientModelConfigs     []userStatusClientModelConfig `json:"clientModelConfigs"`
+				OrchestratorModelRoles *orchestratorRoles            `json:"orchestratorModelRoles"`
 			} `json:"cascadeModelConfigData"`
 		} `json:"userStatus"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		return nil
 	}
-	return normalizeOrchestratorRoles(parsed.UserStatus.CascadeModelConfigData.OrchestratorModelRoles, true)
+	roles := normalizeOrchestratorRoles(parsed.UserStatus.CascadeModelConfigData.OrchestratorModelRoles, true)
+	configs := parsed.UserStatus.CascadeModelConfigData.ClientModelConfigs
+	if roles == nil && len(configs) == 0 {
+		return nil
+	}
+	return &userStatusModelMeta{
+		Roles:         roles,
+		ClientConfigs: configs,
+	}
+}
+
+// rescueOrchestratorAnchorsFromUserStatus aligns with Antigravity Desktop's GOc/SAa picker gate:
+// if GetAvailableModels + AgentModelSorts[0] omitted all Orchestrator anchors (e.g. anchor was
+// flagged isInternal, placed outside AgentModelSorts[0], or served only in clientModelConfigs),
+// rescue non-disabled Orchestrator/Coordinator rows from GetUserStatus.cascadeModelConfigData.
+// Accounts with zero non-disabled Orchestrator rows in clientModelConfigs remain Orchestrator-free.
+func rescueOrchestratorAnchorsFromUserStatus(
+	options []ModelOption,
+	byID, byEnum map[string]ModelOption,
+	unavailableIDs map[string]bool,
+	clientConfigs []userStatusClientModelConfig,
+) []ModelOption {
+	if len(clientConfigs) == 0 {
+		return options
+	}
+	for _, opt := range options {
+		if opt.Provider == "orchestrator" {
+			return options
+		}
+	}
+
+	var rescued []ModelOption
+	seenID := map[string]bool{}
+	for _, cfg := range clientConfigs {
+		if cfg.Disabled || isUnavailableModelTag(cfg.TagTitle) {
+			continue
+		}
+		enumVal := strings.TrimSpace(cfg.ModelOrAlias.Model)
+		id := strings.TrimSpace(cfg.ModelID)
+		if id == "" && enumVal != "" {
+			if existing, ok := byEnum[enumVal]; ok && isOrchestratorRowID(existing.ID) {
+				id = existing.ID
+			} else if fam := bareOrchestratorAnchorFamily(enumVal); fam != "" {
+				if anchorID, _, ok := bareOrchestratorAnchorOption(fam); ok {
+					id = anchorID
+				}
+			}
+		}
+		if !isOrchestratorRowID(id) {
+			continue
+		}
+		lowerID := strings.ToLower(id)
+		if seenID[lowerID] {
+			continue
+		}
+		seenID[lowerID] = true
+
+		prev, hasPrev := byID[lowerID]
+		if enumVal == "" && hasPrev {
+			enumVal = prev.Enum
+		}
+		if enumVal == "" {
+			if fam := bareOrchestratorAnchorFamily(id); fam != "" {
+				if _, anchorEnum, ok := bareOrchestratorAnchorOption(fam); ok {
+					enumVal = anchorEnum
+				}
+			}
+		}
+		name := normalizeModelDisplayName(cfg.Label)
+		if strings.TrimSpace(name) == "" && hasPrev {
+			name = prev.Name
+		}
+		if strings.TrimSpace(name) == "" {
+			name = "Orchestrator"
+		}
+		tag := strings.TrimSpace(cfg.TagTitle)
+		if isUnavailableModelTag(tag) || isLeavingSoon(tag) || isIgnoredModelTag(tag) {
+			tag = ""
+		}
+		opt := ModelOption{
+			ID:             id,
+			Name:           name,
+			Provider:       "orchestrator",
+			QuotaPool:      quotaPoolOf(cfg.Provider, id, name),
+			Enum:           enumVal,
+			SupportsImages: cfg.SupportsImages || prev.SupportsImages,
+			Thinking:       true,
+			Tag:            tag,
+			MaxTokens:      prev.MaxTokens,
+		}
+		rescued = append(rescued, opt)
+		if !hasPrev || prev.Enum == "" {
+			byID[lowerID] = opt
+		}
+		if enumVal != "" {
+			if _, exists := byEnum[enumVal]; !exists {
+				byEnum[enumVal] = opt
+			}
+		}
+		if unavailableIDs != nil {
+			delete(unavailableIDs, lowerID)
+		}
+	}
+	if len(rescued) == 0 {
+		return options
+	}
+
+	merged := make([]ModelOption, 0, len(options)+len(rescued))
+	merged = append(merged, options...)
+	merged = append(merged, rescued...)
+	rank := map[string]int{"gemini": 0, "claude": 1, "orchestrator": 2, "other": 3}
+	sort.SliceStable(merged, func(i, j int) bool { return rank[merged[i].Provider] < rank[merged[j].Provider] })
+	return merged
+}
+
+// fetchUserStatusOrchestratorRoles queries GetUserStatus for Antigravity 2.42+'s
+// server-pushed userStatus.cascadeModelConfigData.orchestratorModelRoles, which takes
+// precedence over the bundled Mendel "orchestrator-model-roles" string (matching main.js HYc/IYc).
+func (p *Proxy) fetchUserStatusOrchestratorRoles(ctx context.Context, port int, token string) *orchestratorRoles {
+	meta := p.fetchUserStatusModelMeta(ctx, port, token)
+	if meta == nil {
+		return nil
+	}
+	return meta.Roles
 }
 
 // fetchOrchestratorRoles queries GetMendelFlags for Antigravity's Orchestrator gating flag
@@ -1326,9 +1520,16 @@ func (p *Proxy) fetchUserStatusOrchestratorRoles(ctx context.Context, port int, 
 // to Mendel's "orchestrator-model-roles" JSON string when absent. Errors are non-fatal: older
 // language_server versions or accounts without the flag keep the raw GetAvailableModels rows.
 func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token string) (*orchestratorRoles, error) {
+	return p.fetchOrchestratorRolesWithUserMeta(ctx, port, token, nil)
+}
+
+func (p *Proxy) fetchOrchestratorRolesWithUserMeta(ctx context.Context, port int, token string, userMeta *userStatusModelMeta) (*orchestratorRoles, error) {
 	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetMendelFlags")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader("{}"))
 	if err != nil {
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -1341,15 +1542,24 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 		client = p.shortClient
 	}
 	if client == nil {
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
 		return nil, fmt.Errorf("upstream http client not initialized")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		drainResponseBody(resp.Body)
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
 		return nil, fmt.Errorf("GetMendelFlags returned HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
@@ -1362,18 +1572,28 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 		} `json:"experimentConfig"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
 		return nil, err
 	}
 	roles := &orchestratorRoles{}
 	var rawRolesJSON string
 	sendImmediatelyByDefault := false
+	mendelExplicitlyDisabled := false
 	for _, exp := range parsed.ExperimentConfig.Experiments {
+		if exp.KeyString == "enable-orchestrator-model-selection" {
+			if exp.Disabled {
+				mendelExplicitlyDisabled = true
+			} else {
+				roles.Enabled = true
+			}
+			continue
+		}
 		if exp.Disabled {
 			continue
 		}
 		switch exp.KeyString {
-		case "enable-orchestrator-model-selection":
-			roles.Enabled = true
 		case "orchestrator-model-roles":
 			rawRolesJSON = strings.TrimSpace(exp.StringVal)
 		case "enable-send-immediately-by-default":
@@ -1381,11 +1601,25 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 		}
 	}
 	setMendelSendImmediatelyByDefault(sendImmediatelyByDefault)
-	if !roles.Enabled {
+	if mendelExplicitlyDisabled {
 		return nil, nil
 	}
-	if userRoles := p.fetchUserStatusOrchestratorRoles(ctx, port, token); userRoles != nil {
-		return userRoles, nil
+	if !roles.Enabled {
+		// On Antigravity 2.42+/2.43+, language_server only populates
+		// userStatus.cascadeModelConfigData.orchestratorModelRoles when its own
+		// orchestrator selection state is active. Use it when Mendel omitted the flag.
+		if userMeta != nil && userMeta.Roles != nil {
+			return userMeta.Roles, nil
+		}
+		return nil, nil
+	}
+	if userMeta != nil && userMeta.Roles != nil {
+		return userMeta.Roles, nil
+	}
+	if userMeta == nil {
+		if userRoles := p.fetchUserStatusOrchestratorRoles(ctx, port, token); userRoles != nil {
+			return userRoles, nil
+		}
 	}
 	if rawRolesJSON == "" {
 		return nil, nil
@@ -1834,11 +2068,15 @@ func expandOrchestratorOptions(
 
 // refreshLiveModels does the actual fetch + table build.
 func (p *Proxy) refreshLiveModels(ctx context.Context, port int, token string) error {
-	return p.refreshLiveModelsForGen(ctx, port, token, liveModels.currentGen())
+	return p.refreshLiveModelsForGenWithForce(ctx, port, token, liveModels.currentGen(), false)
 }
 
 func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token string, gen uint64) error {
-	list, err := p.fetchUpstreamModels(ctx, port, token)
+	return p.refreshLiveModelsForGenWithForce(ctx, port, token, gen, false)
+}
+
+func (p *Proxy) refreshLiveModelsForGenWithForce(ctx context.Context, port int, token string, gen uint64, forceRefresh bool) error {
+	list, err := p.fetchUpstreamModelsWithForce(ctx, port, token, forceRefresh)
 	if err != nil {
 		return err
 	}
@@ -1846,9 +2084,13 @@ func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token str
 	if len(byID) == 0 {
 		return fmt.Errorf("GetAvailableModels returned no named models")
 	}
-	rawOptions := append([]ModelOption(nil), options...)
 	internalByID, unavailableIDs := buildAuxiliaryModelTables(list.Models)
-	roles, _ := p.fetchOrchestratorRoles(ctx, port, token)
+	userMeta := p.fetchUserStatusModelMeta(ctx, port, token)
+	if userMeta != nil && len(userMeta.ClientConfigs) > 0 {
+		options = rescueOrchestratorAnchorsFromUserStatus(options, byID, byEnum, unavailableIDs, userMeta.ClientConfigs)
+	}
+	rawOptions := append([]ModelOption(nil), options...)
+	roles, _ := p.fetchOrchestratorRolesWithUserMeta(ctx, port, token, userMeta)
 	preferredExec := readDesktopOrchestratorExecutorModel()
 	execOptions := collectAllOrchestratorExecutorOptions(rawOptions, byID, roles)
 	options, orchSpecs, orchByPlannerEnum := expandOrchestratorOptions(options, byID, roles, preferredExec)
