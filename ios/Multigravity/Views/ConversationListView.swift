@@ -59,6 +59,8 @@ public struct ConversationListView: View {
     
     @State var pendingRowConfirmation: ConversationRowConfirmation? = nil
     @State var pendingRowConfirmationTask: Task<Void, Never>? = nil
+    @State var pendingMarkAllReadItems: [ConversationItem] = []
+    @State var showMarkAllReadConfirmation: Bool = false
     @State var conversationToRename: ConversationItem?
     @State var renameText = ""
     @State var showRenameAlert = false

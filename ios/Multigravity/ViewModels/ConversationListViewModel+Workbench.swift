@@ -1160,6 +1160,72 @@ extension ConversationListViewModel {
         }
     }
 
+    /// Unread items inside the "待处理" (needsAction) bucket that can be cleared via mark-as-read
+    /// without touching genuine approval/interaction-required sessions.
+    public func unreadMarkableItems(in items: [ConversationItem]) -> [ConversationItem] {
+        items.filter { item in
+            ConversationBatchReadPolicy.isMarkableUnread(
+                isDraft: item.isDraft,
+                isSideQuestion: item.isSideQuestion,
+                isSubagent: item.isSubagent,
+                isArchived: item.isArchived,
+                isWorking: item.isWorking,
+                needsAction: item.status.needsAction,
+                isError: item.status.isError,
+                isUnread: item.isUnread
+            )
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    public func markAllUnreadAsRead(in items: [ConversationItem]) async -> Int {
+        guard !isMarkingAllRead else { return 0 }
+        let targets = unreadMarkableItems(in: items)
+        guard !targets.isEmpty else { return 0 }
+
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        isMarkingAllRead = true
+        defer {
+            if GatewayRuntimeState.shared.epoch == startEpoch {
+                isMarkingAllRead = false
+            }
+        }
+
+        let plan = ConversationBatchReadPolicy.makeBatchPlan(
+            items: targets.map { ($0.id, $0.lastModified) },
+            isDeleted: { cacheManager.isDeletedConversation(cascadeId: $0) }
+        )
+        guard !plan.localEntries.isEmpty else { return 0 }
+        let targetIdSet = Set(plan.localEntries.map(\.cascadeId))
+
+        // Batch optimistic update in a single write so SwiftUI refreshes once.
+        var updated = conversations
+        var changed = false
+        for idx in updated.indices where targetIdSet.contains(updated[idx].id) && updated[idx].isUnread {
+            updated[idx] = updated[idx].withUnread(false)
+            changed = true
+        }
+        if changed {
+            conversations = updated
+        }
+        cacheManager.markConversationsAsRead(plan.localEntries)
+        for entry in plan.localEntries {
+            ActivityManager.shared.dismissCompletedActivityIfRead(for: entry.cascadeId)
+        }
+
+        guard settings.isPaired, let url = settings.serverURL else {
+            return 0
+        }
+        let failedCount = await apiClient.markConversationsAsRead(
+            items: targets.map { ($0.id, $0.lastModified) },
+            baseURL: url
+        )
+        guard GatewayRuntimeState.shared.epoch == startEpoch else { return 0 }
+        conversationsListETag = nil
+        return failedCount
+    }
+
     public var filteredConversations: [ConversationItem] {
         let key = makeCurrentFilteredCacheKey()
         if let cached = _cachedFilteredConversations, cached.key == key {

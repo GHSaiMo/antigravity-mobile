@@ -26,16 +26,18 @@ import (
 // =========================================================================
 
 type cascadeRoutingFields struct {
-	CascadeID            string `json:"cascadeId"`
-	CascadeIDSnake       string `json:"cascade_id"`
-	ConversationID       string `json:"conversationId"`
-	ConversationIDSnake  string `json:"conversation_id"`
-	ParentCascadeID      string `json:"parentCascadeId"`
-	ParentConversationID string `json:"parentConversationId"`
-	RootCascadeID        string `json:"rootCascadeId"`
-	RootConversationID   string `json:"rootConversationId"`
-	SideQuestionID       string `json:"sideQuestionId"`
-	SourceCascadeID      string `json:"sourceCascadeId"`
+	CascadeID            string   `json:"cascadeId"`
+	CascadeIDSnake       string   `json:"cascade_id"`
+	CascadeIDs           []string `json:"cascadeIds"`
+	CascadeIDsSnake      []string `json:"cascade_ids"`
+	ConversationID       string   `json:"conversationId"`
+	ConversationIDSnake  string   `json:"conversation_id"`
+	ParentCascadeID      string   `json:"parentCascadeId"`
+	ParentConversationID string   `json:"parentConversationId"`
+	RootCascadeID        string   `json:"rootCascadeId"`
+	RootConversationID   string   `json:"rootConversationId"`
+	SideQuestionID       string   `json:"sideQuestionId"`
+	SourceCascadeID      string   `json:"sourceCascadeId"`
 }
 
 func (f cascadeRoutingFields) firstCascadeID() string {
@@ -46,6 +48,13 @@ func (f cascadeRoutingFields) firstCascadeID() string {
 	} {
 		if v := strings.TrimSpace(s); v != "" {
 			return v
+		}
+	}
+	for _, list := range [][]string{f.CascadeIDs, f.CascadeIDsSnake} {
+		for _, s := range list {
+			if v := strings.TrimSpace(s); v != "" {
+				return v
+			}
 		}
 	}
 	return ""
@@ -1205,6 +1214,15 @@ func extractCascadeIDFromMap(m map[string]any) string {
 			return strings.TrimSpace(v)
 		}
 	}
+	for _, key := range []string{"cascadeIds", "cascade_ids"} {
+		if arr, ok := m[key].([]any); ok {
+			for _, elem := range arr {
+				if v, ok := elem.(string); ok && strings.TrimSpace(v) != "" {
+					return strings.TrimSpace(v)
+				}
+			}
+		}
+	}
 	// Peek into /gateway/rpc-mux batched calls if present
 	if calls, ok := m["calls"].([]any); ok {
 		for _, c := range calls {
@@ -1277,4 +1295,329 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 		return
 	}
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func extractAnnotationCascadeIDs(rawMap map[string]any) (ids []string, arrayKey string) {
+	arrayKey = "cascadeIds"
+	seen := make(map[string]struct{})
+	appendID := func(raw string) {
+		cid := strings.TrimSpace(raw)
+		if cid == "" {
+			return
+		}
+		if _, dup := seen[cid]; dup {
+			return
+		}
+		seen[cid] = struct{}{}
+		ids = append(ids, cid)
+	}
+
+	if arr, ok := rawMap["cascadeIds"].([]any); ok && len(arr) > 0 {
+		arrayKey = "cascadeIds"
+		for _, elem := range arr {
+			if s, ok := elem.(string); ok {
+				appendID(s)
+			}
+		}
+	} else if arr, ok := rawMap["cascade_ids"].([]any); ok && len(arr) > 0 {
+		arrayKey = "cascade_ids"
+		for _, elem := range arr {
+			if s, ok := elem.(string); ok {
+				appendID(s)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		for _, key := range []string{"cascadeId", "cascade_id"} {
+			if s, ok := rawMap[key].(string); ok {
+				appendID(s)
+			}
+		}
+	}
+	return ids, arrayKey
+}
+
+// handleHubUpdateConversationAnnotations routes multi-node UpdateConversationAnnotations (and legacy
+// SetCascadeTrajectoryMetadata) requests accurately by owner node, fanning out cross-node batches
+// per owner bucket instead of sending all cascadeIds to a single default node.
+func (h *Hub) handleHubUpdateConversationAnnotations(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get("mgy_node")) != "" || !h.isMultiNode() {
+		h.handleCascadeRoutedRequest(w, r, local)
+		return
+	}
+
+	bodyBytes, ok := readHubBodyWithLimit(w, r, int64(e2ee.MaxRelayPayloadBytes), "failed to read request body")
+	if !ok {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	r.ContentLength = int64(len(bodyBytes))
+
+	var rawMap map[string]any
+	if len(bodyBytes) == 0 || json.Unmarshal(bodyBytes, &rawMap) != nil || rawMap == nil {
+		h.handleCascadeRoutedRequest(w, r, local)
+		return
+	}
+
+	uniqueIDs, arrayKey := extractAnnotationCascadeIDs(rawMap)
+	if len(uniqueIDs) <= 1 {
+		h.handleCascadeRoutedRequest(w, r, local)
+		return
+	}
+
+	// 1. Resolve owner node for each cascadeId (index -> single refresh -> bounded owner probe).
+	ownerByID := make(map[string]string, len(uniqueIDs))
+	var unresolved []string
+	for _, cid := range uniqueIDs {
+		if nid, found := h.lookupCascadeNode(cid); found {
+			ownerByID[cid] = nid
+		} else {
+			unresolved = append(unresolved, cid)
+		}
+	}
+	if len(unresolved) > 0 {
+		h.refreshCascadeIndexQuick(r.Context(), local)
+		var stillUnresolved []string
+		for _, cid := range unresolved {
+			if nid, found := h.lookupCascadeNode(cid); found {
+				ownerByID[cid] = nid
+			} else {
+				stillUnresolved = append(stillUnresolved, cid)
+			}
+		}
+		unresolved = stillUnresolved
+	}
+
+	var hadProbeFailure atomic.Bool
+	if len(unresolved) > 0 {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 8)
+		for _, cid := range unresolved {
+			if h.isCascadeNegativelyCached(cid) {
+				continue
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(id string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				nid, found, failed := h.probeCascadeOwner(r.Context(), id, local)
+				if failed {
+					hadProbeFailure.Store(true)
+				}
+				if found {
+					mu.Lock()
+					ownerByID[id] = nid
+					mu.Unlock()
+				}
+			}(cid)
+		}
+		wg.Wait()
+	}
+
+	// 2. Partition cascadeIds into deterministic per-node buckets.
+	buckets := make(map[string][]string)
+	var bucketOrder []string
+	var missingIDs []string
+	unavailableSet := make(map[string]struct{})
+	var unavailableOrder []string
+	recordUnavailable := func(label string) {
+		if _, exists := unavailableSet[label]; !exists {
+			unavailableSet[label] = struct{}{}
+			unavailableOrder = append(unavailableOrder, label)
+		}
+	}
+
+	for _, cid := range uniqueIDs {
+		nid, found := ownerByID[cid]
+		if !found || nid == "" {
+			missingIDs = append(missingIDs, cid)
+			continue
+		}
+		if nid == LocalNodeID {
+			if h.opts.Headless || local == nil {
+				recordUnavailable(LocalNodeID)
+				continue
+			}
+		} else {
+			node, exists := h.lookupNode(nid)
+			if !exists || !node.Enabled {
+				recordUnavailable(nid)
+				continue
+			}
+		}
+		if _, exists := buckets[nid]; !exists {
+			bucketOrder = append(bucketOrder, nid)
+		}
+		buckets[nid] = append(buckets[nid], cid)
+	}
+
+	// 3. Single-owner fast path: all IDs resolved to one available node -> forward original body verbatim.
+	if len(missingIDs) == 0 && len(unavailableOrder) == 0 && len(bucketOrder) == 1 {
+		targetID := bucketOrder[0]
+		if targetID == LocalNodeID {
+			local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
+			return
+		}
+		if node, exists := h.lookupNode(targetID); exists && node.Enabled {
+			hooks := &forwardHooks{
+				onStatus: func(statusCode int) {
+					if statusCode >= 200 && statusCode < 300 {
+						h.BumpEvents()
+					}
+				},
+			}
+			h.forwardHTTPToNode(w, r, node, "", nil, bodyBytes, hooks)
+			return
+		}
+	}
+
+	if len(bucketOrder) == 0 {
+		if len(unavailableOrder) > 0 {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("target node %s is disabled or unavailable", unavailableOrder[0]))
+			return
+		}
+		if hadProbeFailure.Load() {
+			writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("cascade %s could not be located (one or more Hub nodes are unreachable)", missingIDs[0]))
+		} else {
+			writeJSONError(w, http.StatusNotFound, fmt.Sprintf("cascade %s not found on any Hub node", missingIDs[0]))
+		}
+		return
+	}
+
+	// 4. Multi-node concurrent bucket fan-out.
+	type bucketResult struct {
+		nodeID      string
+		status      int
+		contentType string
+		body        []byte
+		err         error
+	}
+
+	contentType := r.Header.Get("Content-Type")
+	if strings.TrimSpace(contentType) == "" {
+		contentType = "application/json"
+	}
+
+	results := make([]bucketResult, len(bucketOrder))
+	var wg sync.WaitGroup
+	for idx, nid := range bucketOrder {
+		subIDs := buckets[nid]
+		subMap := make(map[string]any, len(rawMap)+1)
+		for k, v := range rawMap {
+			subMap[k] = v
+		}
+		delete(subMap, "cascadeId")
+		delete(subMap, "cascade_id")
+		subMap[arrayKey] = subIDs
+		subBody, merr := json.Marshal(subMap)
+		if merr != nil {
+			results[idx] = bucketResult{nodeID: nid, status: http.StatusInternalServerError, err: merr}
+			continue
+		}
+
+		wg.Add(1)
+		go func(i int, targetID string, payload []byte) {
+			defer wg.Done()
+			if targetID == LocalNodeID {
+				rec := httptest.NewRecorder()
+				local.ServeHTTP(rec, cloneLocalRequest(r, payload))
+				results[i] = bucketResult{
+					nodeID:      targetID,
+					status:      rec.Code,
+					contentType: rec.Header().Get("Content-Type"),
+					body:        append([]byte(nil), rec.Body.Bytes()...),
+				}
+				return
+			}
+			node, exists := h.lookupNode(targetID)
+			if !exists || !node.Enabled {
+				results[i] = bucketResult{nodeID: targetID, status: http.StatusServiceUnavailable}
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
+			defer cancel()
+			code, hdr, respBody, reqErr := h.doNodeRequest(ctx, h.listClient, node, http.MethodPost, r.URL.Path, r.URL.RawQuery, payload, contentType)
+			ct := ""
+			if hdr != nil {
+				ct = hdr.Get("Content-Type")
+			}
+			results[i] = bucketResult{
+				nodeID:      targetID,
+				status:      code,
+				contentType: ct,
+				body:        respBody,
+				err:         reqErr,
+			}
+		}(idx, nid, subBody)
+	}
+	wg.Wait()
+
+	// Fail closed on explicit client/policy rejections (e.g. 400 invalid cascadeId, 401 unauthorized, 403 MGY_DISABLE_TURBO).
+	for _, res := range results {
+		if res.err == nil && (res.status == http.StatusBadRequest || res.status == http.StatusUnauthorized || res.status == http.StatusForbidden) {
+			ct := res.contentType
+			if strings.TrimSpace(ct) == "" {
+				ct = "application/json; charset=utf-8"
+			}
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("Content-Length", strconv.Itoa(len(res.body)))
+			w.WriteHeader(res.status)
+			_, _ = w.Write(res.body)
+			return
+		}
+	}
+
+	var successCount int
+	var firstFailure *bucketResult
+	partialNodes := append([]string(nil), unavailableOrder...)
+	for i := range results {
+		res := &results[i]
+		if res.err == nil && res.status >= 200 && res.status < 300 {
+			successCount++
+			continue
+		}
+		if firstFailure == nil {
+			firstFailure = res
+		}
+		partialNodes = append(partialNodes, res.nodeID)
+		slog.Warn("[Hub] UpdateConversationAnnotations bucket failed",
+			"node", res.nodeID, "status", res.status, "err", res.err)
+	}
+	if len(missingIDs) > 0 {
+		partialNodes = append(partialNodes, "unknown")
+		slog.Warn("[Hub] UpdateConversationAnnotations skipped unlocated cascades",
+			"count", len(missingIDs))
+	}
+
+	if successCount == 0 {
+		if firstFailure != nil {
+			if firstFailure.err != nil {
+				writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("node %s unreachable: %v", firstFailure.nodeID, firstFailure.err))
+				return
+			}
+			if len(firstFailure.body) > 0 {
+				ct := firstFailure.contentType
+				if strings.TrimSpace(ct) == "" {
+					ct = "application/json; charset=utf-8"
+				}
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Content-Length", strconv.Itoa(len(firstFailure.body)))
+				w.WriteHeader(firstFailure.status)
+				_, _ = w.Write(firstFailure.body)
+				return
+			}
+			writeJSONError(w, firstFailure.status, fmt.Sprintf("node %s returned HTTP %d", firstFailure.nodeID, firstFailure.status))
+			return
+		}
+		writeJSONError(w, http.StatusBadGateway, "batch UpdateConversationAnnotations failed across all nodes")
+		return
+	}
+
+	h.BumpEvents()
+	if len(partialNodes) > 0 {
+		w.Header().Set("X-Hub-Partial-Nodes", strings.Join(partialNodes, ","))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
 }

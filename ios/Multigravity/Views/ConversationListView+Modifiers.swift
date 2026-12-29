@@ -71,6 +71,24 @@ extension ConversationListView {
         } message: {
             Text(String(localized: "将退出演示模式并回到欢迎页，演示数据会被清除。"))
         }
+        .confirmationDialog(
+            String(localized: "将 \(pendingMarkAllReadItems.count) 条未读会话全部标为已读？", locale: AppUILanguage.westernDigitLocale),
+            isPresented: $showMarkAllReadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button(
+                String(localized: "全部标为已读 (\(pendingMarkAllReadItems.count))", locale: AppUILanguage.westernDigitLocale)
+            ) {
+                let itemsToRead = pendingMarkAllReadItems
+                pendingMarkAllReadItems = []
+                performMarkAllUnreadAsRead(itemsToRead)
+            }
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingMarkAllReadItems = []
+            }
+        } message: {
+            Text(String(localized: "仅清理空闲未读提醒，不会影响待确认审批项。"))
+        }
         .sheet(isPresented: $showSettings, onDismiss: {
             settingsInitialDestination = nil
             if pendingAddGatewayAfterSettings {

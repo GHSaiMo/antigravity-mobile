@@ -938,6 +938,45 @@ public final class CacheManager: @unchecked Sendable {
         }
         lock.unlock()
     }
+
+    public func markConversationsAsRead(_ entries: [ConversationBatchReadPolicy.LocalReadEntry]) {
+        guard !entries.isEmpty else { return }
+        var idSet = Set<String>()
+        idSet.reserveCapacity(entries.count)
+        lock.lock()
+        for entry in entries where !entry.cascadeId.isEmpty {
+            let cascadeId = entry.cascadeId
+            idSet.insert(cascadeId)
+            let effectiveDate: Date
+            if let existing = memLastViewDates[cascadeId]?.date,
+               existing.timeIntervalSinceReferenceDate > entry.viewDate.timeIntervalSinceReferenceDate {
+                effectiveDate = existing
+            } else {
+                effectiveDate = entry.viewDate
+            }
+            memLastViewDates[cascadeId] = .present(effectiveDate)
+            UserDefaults.standard.set(effectiveDate, forKey: defaultsKey("ag_last_view_\(cascadeId)"))
+        }
+        if !idSet.isEmpty, var items = memConversations {
+            var changed = false
+            for idx in items.indices where idSet.contains(items[idx].id) && items[idx].isUnread {
+                items[idx] = items[idx].withUnread(false)
+                changed = true
+            }
+            if changed {
+                memConversations = items
+            }
+        }
+        lock.unlock()
+    }
+
+    public func markConversationsAsRead(cascadeIds: [String], at date: Date = Date()) {
+        guard !cascadeIds.isEmpty else { return }
+        let entries = cascadeIds.compactMap { cid -> ConversationBatchReadPolicy.LocalReadEntry? in
+            cid.isEmpty ? nil : ConversationBatchReadPolicy.LocalReadEntry(cascadeId: cid, viewDate: date)
+        }
+        markConversationsAsRead(entries)
+    }
     
     private init() {
         let fm = FileManager.default

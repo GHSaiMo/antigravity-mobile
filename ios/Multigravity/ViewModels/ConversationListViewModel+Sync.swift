@@ -503,6 +503,7 @@ extension ConversationListViewModel {
         archivedLoadedQuery = ""
         archivedCompletedQuery = ""
         isLoadingArchivedPage = false
+        isMarkingAllRead = false
         archivedErrorMessage = nil
         archivedFetchTask?.cancel()
         archivedFetchTask = nil
