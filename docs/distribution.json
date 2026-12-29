@@ -1,5 +1,5 @@
 {
-  "stable": "v1.3.9",
+  "stable": "v1.4.0",
   "beta_tag": "beta",
   "languages": [
     "en",
@@ -32,5 +32,5 @@
   "google_play": "https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity",
   "testflight": "https://testflight.apple.com/join/YM7f4aSK",
   "comparison_reviewed": "2026-12-26",
-  "winGet_submission": "https://github.com/microsoft/winget-pkgs/pull/515730"
+  "winGet_submission": "https://github.com/microsoft/winget-pkgs/pull/520526"
 }

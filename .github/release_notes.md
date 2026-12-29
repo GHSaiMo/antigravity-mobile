@@ -1,146 +1,145 @@
-# 🚀 Multigravity v1.3.9
+# 🚀 Multigravity v1.4.0
 
-> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.3.9` 正式发布！**
-> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架！全新推出 **原生 Apple Watch 伴侣应用与 5h/7d 双窗口表盘复杂功能（#200）**（靠近 iPhone 免配对自动连接 + 支持手表独立 Wi-Fi/蜂窝直连、高危二步确认审批、听写/预设快捷回复、语音发任务与 20 语种同步）；同时实现 **超长对话两阶段秒开（#213）与数千步重型会话顺滑起滑零跳动（#218）**、**跨段落行内自由划词（复制/引用/支线追问）**、**7 套可自定义消息气泡配色（#206）**、**宿主机 Localhost 前端开发预览与网页元素拾取** 及 **全量 18 类上游交互与子代理权限卡覆盖**。
-> - **Android**：现已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（`v1.3.9` / `versionCode 109`，内置离线演示模式）；国内或无 Play 环境可直接下载下方 `Multigravity-v1.3.9.apk`，已安装兼容 Direct 版的用户可在应用内更新，正式上线 **7 套可自定义消息气泡配色（#206）**、**Localhost 前端预览与网页元素拾取**、**原生文本选区「引用 / 支线追问」**、**发送键长按 380ms 切换排队/直发**、**原生有道智云翻译（#205）**、**固定 LAN 防覆写与多直连自动择优**、**E2EE 大视频/大文件分块流式下载**、**子代理全 18 类审批卡**、**下拉刷新彩虹「M」Y 轴锚定** 及全端 20 语种与 RTL 精修。
-> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.3.9` 同步发布至 GitHub Releases、Homebrew Tap 与多架构容器镜像 **`ghcr.io/ghsaimo/mgy-relay`（#204）**，适配 **Antigravity `2.43.0` 与 Gemini Helium**，新增 **原生有道智云翻译（#205）**、**优雅远程停止/重启 Antigravity 及 Windows 菜单栏驻留诊断（#203）**、**桌面等待页零闪烁与一键启动按钮（#208）**、**英文 `mgy cockpit` / `cloudflare` 向导与 `mgy cockpit remove`（#209/#210）**、**Cockpit 直连切号与自动切换修复（#211）**、**可选富文本任务完成推送 `MGY_PUSH_RICH_COMPLETION`（#215）**、**勿扰时段与 `/compact` 自动压缩静默**，并集中修复 **#202 / #207 / #212 / #214 / #216 / #217 / `browser_upload` 权限** 等 20+ 项社区高频痛点。
+> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.4.0` 正式发布！**
+> - **iOS / watchOS**：`1.4.0 (Build 159)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架！全新推出 **会话内一次性定时发送指令（#257）**（支持自定义时间或下次 5h 额度重置 +1 分钟自动发送、20 分钟休眠宽限与折叠排队卡片）、**iOS 18+ 锁屏与控制中心 5 大快捷控件（#232/#256）**、**通知中心多词搜索与项目/主机/压缩/额度筛选（#256）**、**顶部「已固定」专区与全端三态排序双向同步（#238/#277）**、**可选 5h 额度自动预热与独立三类推送事件开关（#245/#247）**、**灵动岛 60 秒终态留驻与跨端已读自动消散（#241）**、**9 档精细字号滑块与实时气泡预览（#249）**、**`/` 与 `@` 浮层 `Tab`/方向键补全与 `⌘+Enter` 发送**，并根治超长会话 OOM、SwiftUI `Text+Text` 栈溢出与看门狗卡死。
+> - **Android**：`1.4.0`（`versionCode 125`）已在 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 同步上架，国内或无 Play 环境可直接下载下方 `Multigravity-v1.4.0.apk`（支持应用内一键更新与 Direct 持久化正式版/Beta 通道切换 `#276`）。全面对齐 **定时发送（#257）**、**三态排序双向同步（#277）**、**顶部「已固定」专区（#238）**、**5h 额度自动预热与三类推送拆分（#245/#247）**、**9 档字号滑块（#249）**、**外接物理键盘快捷键与分层 `Esc`**、**TalkBack 无障碍增强（#230/#231/#244）** 与 13 项 iOS 交互细节对齐。
+> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.4.0` 同步发布至 GitHub Releases、Homebrew Tap 与多架构容器镜像 **`ghcr.io/ghsaimo/mgy-relay:v1.4.0`**（含多租户隔离 `#234`），新增 **桌面端 Web 中继定时发送 UI（#257）**、**Windows 无 PowerShell 纯 Win32 COM 服务管理（#248）**、**Windows 112GB WAL 读放大与高 CPU 刷盘风暴根治**、**macOS 文稿/桌面/下载 TCC 阻塞防护**、**Web 图片/网页 `Ctrl/Cmd+滚轮` 缩放与宽表格横滚（SW `v263`）**、**折叠文件夹未读指示与筛选胶囊对齐（#272/#273）**、**修复多字节引用标签截断切片越界崩溃（#279/#280）**，并集中修复 **#217–#280** 等数十项社区反馈。
 >
-> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.3.9` 正式發布！**
-> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已於 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，推出**全新原生 Apple Watch 伴侶應用與 5h/7d 雙窗錶面組件（#200）**、**超長對話秒開與重型會話順滑捲動（#213/#218）**、**跨段落行內自由選取**、**7 款訊息氣泡配色（#206）** 與 **Localhost 網頁預覽／元素選取**。
-> - **Go 閘道 / Android / Web**：Android 現已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**，並同步於 GitHub Releases、Homebrew 與多架構 **`ghcr.io/ghsaimo/mgy-relay`（#204）** 發布；`Multigravity-v1.3.9.apk`（`versionCode 109`）與閘道支援 **Antigravity `2.43.0` & Gemini Helium**，新增有道智雲翻譯（#205）、遠端停止 Antigravity（#203）、英文 `mgy cockpit` 向導與卸載（#209/#210）、全量 18 類子代理審批卡，並修復切號（#211）、排序回彈（#212）、標題翻譯競態（#214）與草稿 `@` 標記清洗（#217）。 [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) 已送出收錄申請，尚待合併和索引。
+> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.4.0` 正式發布！**
+> - **iOS / watchOS**：`1.4.0 (Build 159)` 已於 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，推出**會話內定時發送指令（#257）**、**iOS 18+ 鎖屏與控制中心 5 大捷徑控制項（#232/#256）**、**通知中心搜尋與多維篩選**、**頂部「已釘選」專區與全端三態排序雙向同步（#238/#277）**、**5h 額度自動預熱與三類推播開關（#245/#247）**、**9 檔字號精細滑桿（#249）** 與外接鍵盤快捷鍵。
+> - **Go 閘道 / Android / Web**：Android `1.4.0`（`versionCode 125`）同步於 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 與 GitHub Releases 上架，Direct 版支援持久化的正式版／Beta 通道切換（#276）；閘道新增桌面端定時發送 UI、Windows 純 COM 服務管理（#248）、`mgy-relay` 多租戶隔離（#234）、Web 縮放／點圖預覽／寬表橫捲，並修復多位元組引用標籤截斷崩潰（#279/#280）與數十項社群回饋。
 >
-> 🎉 **Multigravity `v1.3.9` is now live!**
-> - **Apple Watch & iOS**: `1.3.9 (Build 140)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** (iOS 17.0+ / watchOS 11.0+, available worldwide including EEA, UK & Switzerland)! Introducing the **native Apple Watch companion app & dual 5h+7d watch-face complications (#200)** (zero-pairing iPhone companion mode + standalone Wi-Fi/Cellular E2EE mode, 2-step high-risk approvals, dictation/preset quick replies, voice prompts, and 20-language sync), **instant long-chat transitions (#213) & zero-jank heavy-chat scrolling (#218)**, **cross-paragraph inline selection (Copy / Quote / Side Question)**, **7 customizable user bubble color presets (#206)**, **localhost dev preview with DOM element picker**, and **full coverage of all 18 upstream & subagent interaction cards**.
-> - **Android**: Now officially live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** (`v1.3.9` / `versionCode 109` with built-in offline Demo Mode), or download `Multigravity-v1.3.9.apk` below or update in-app on compatible Direct builds — featuring **7 bubble color presets (#206)**, **localhost dev preview & web element picker**, **native Quote / Side Question selection actions**, **380ms hold-to-send queue/immediate toggle**, **Youdao Cloud translation (#205)**, **pinned LAN preservation & fastest multi-direct election**, **chunked large E2EE media downloads**, **full 18-type subagent approval cards**, and **20-language RTL polish**.
-> - **Go Gateway / Hub / Relay / Web**: `v1.3.9` ships to GitHub Releases, Homebrew Tap and multi-arch Docker **`ghcr.io/ghsaimo/mgy-relay` (#204)** with support for **Antigravity `2.43.0` & Gemini Helium**, **native Youdao Cloud translation (#205)**, **remote graceful Antigravity stop & Windows menu-bar diagnostics (#203)**, **flicker-free waiting screen with Start Antigravity (#208)**, **English `mgy cockpit` / `cloudflare` wizards & `mgy cockpit remove` (#209/#210)**, **Cockpit direct account switching & auto-switch fixes (#211)**, **opt-in rich completion pushes `MGY_PUSH_RICH_COMPLETION` (#215)**, **Quiet Hours & silent `/compact`**, plus fixes for **#202, #207, #212, #214, #216, #217, and `browser_upload` permissions**.
+> 🎉 **Multigravity `v1.4.0` is now live!**
+> - **iOS & watchOS**: `1.4.0 (Build 159)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** (iOS 17.0+ / watchOS 11.0+, available worldwide including EEA, UK & Switzerland)! Introducing **in-chat one-shot Scheduled Prompts (#257)** (custom time or next 5h quota reset `+1m` with 20m sleep grace & collapsible queue card), **5 iOS 18+ Lock Screen & Control Center controls (#232/#256)**, **Notification Center multi-token search & project/host/compaction/quota filters (#256)**, **top Pinned section & 3-state Sort By bidirectional sync (#238/#277)**, **opt-in 5h quota auto-warmup & split push notification toggles (#245/#247)**, **60s Live Activity retention with cross-device read dismissal (#241)**, **9-tier font slider with live preview (#249)**, **`/` & `@` picker `Tab`/Arrow navigation with `⌘+Enter` send**, and full stability hardening against 14k+ step OOM, SwiftUI `Text+Text` stack overflow, and watchdog freezes.
+> - **Android**: `1.4.0` (`versionCode 125`) is rolling out on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**, or download `Multigravity-v1.4.0.apk` below / update in-app on compatible Direct builds (now with persisted Stable/Beta channel switching `#276`). Ships with **Scheduled Prompts (#257)**, **3-state Sort By sync (#277)**, **top Pinned section (#238)**, **5h warmup & split notification toggles (#245/#247)**, **9-tier font slider (#249)**, **external keyboard shortcuts & layered `Esc`**, **TalkBack accessibility polish (#230/#231/#244)**, and 13 iOS UX parity upgrades.
+> - **Go Gateway / Hub / Relay / Web**: `v1.4.0` ships to GitHub Releases, Homebrew Tap, and multi-arch Docker **`ghcr.io/ghsaimo/mgy-relay:v1.4.0`** (with multi-tenant isolation `#234`), adding **Desktop Web Relay Scheduled Prompts UI (#257)**, **PowerShell-free native Win32 COM Windows service management (#248)**, **Windows 112GB WAL read-amplification & CPU storm fix**, **macOS TCC blocking guard for Documents/Desktop/Downloads**, **Web `Ctrl/Cmd+wheel` preview zoom, unified click-to-preview & wide Markdown table horizontal scroll (SW `v263`)**, **collapsed folder unread badges & filter pill parity (#272/#273)**, **multi-byte quote-label truncation panic fix (#279/#280)**, and dozens of fixes across **#217–#280**.
 >
-> 🎉 **Multigravity `v1.3.9` 正式リリース！**
-> - **Apple Watch & iOS**：`1.3.9 (Build 140)` が **[App Store](https://apps.apple.com/app/id6835508934)** で配信開始！**Apple Watch ネイティブアプリ＆5h/7d 二重文字盤コンプリケーション（#200）**、**長文チャットの高速表示＆滑らかスクロール（#213/#218）**、**7 色の吹き出しテーマ（#206）**、**段落跨ぎテキスト選択**、**localhost プレビュー＆要素ピッカー**、**全 18 種承認カード**を搭載。
-> - **Go ゲートウェイ / Android / Web**：Android 版が **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**で正式配信開始！GitHub Releases・Homebrew・マルチアーキ **`ghcr.io/ghsaimo/mgy-relay`（#204）** と `Multigravity-v1.3.9.apk`（`versionCode 109`）を同時公開。**Antigravity `2.43.0` & Gemini Helium 対応**、英語ウィザード＆`mgy cockpit remove`（#209/#210）、Cockpit 切替修正（#211）、フォルダ並替保持（#212）、タイトル翻訳競合修正（#214）など 20 件以上の改善を収録。 [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) は登録申請中です。マージと検索への反映をお待ちください。
+> 🎉 **Multigravity `v1.4.0` 正式リリース！**
+> - **iOS / watchOS**：`1.4.0 (Build 159)` が **[App Store](https://apps.apple.com/app/id6835508934)** で配信開始！**チャット内予約送信（#257）**、**iOS 18+ ロック画面＆コントロールセンター 5 コントロール（#232/#256）**、**通知センター検索＆フィルタ**、**上部ピン留めセクション＆3 状態並び替え双方向同期（#238/#277）**、**5 時間枠自動ウォームアップ＆通知種別スイッチ（#245/#247）**、**9 段階フォントスライダー（#249）**、外付けキーボードショートカットを搭載。
+> - **Go ゲートウェイ / Android / Web**：Android `1.4.0`（`versionCode 125`）が **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** と GitHub Releases で同時公開（Direct 版は安定版/Beta チャネル切替 `#276` 対応）。デスクトップ予約送信 UI、PowerShell 不要の Windows Win32 COM サービス管理（#248）、`mgy-relay` マルチテナント分離（#234）、Web ズーム・画像プレビュー・横スクロール表、マルチバイト引用ラベルのパニック修正（#279/#280）を収録。
 >
-> 🎉 **Multigravity `v1.3.9` yayında!**
-> - **Apple Watch & iOS**: `1.3.9 (Build 140)` **[App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayında — **yerel Apple Watch uygulaması & 5s/7g çift pencere kadranları (#200)**, **anında uzun sohbet açılışı & akıcı kaydırma (#213/#218)**, **7 balon renk teması (#206)**, **localhost önizleme & öğe seçici** ve **18 üst akış/alt ajan onay kartı**.
-> - **Go Ağ Geçidi / Android / Web**: Android uygulaması artık **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** üzerinde yayında! `Multigravity-v1.3.9.apk` (`versionCode 109`) ve çoklu mimari **`ghcr.io/ghsaimo/mgy-relay` (#204)** ile birlikte **Antigravity `2.43.0` & Gemini Helium uyumu**, uzaktan durdurma (#203), Youdao çeviri (#205), Cockpit düzeltmeleri (#209–#211) ve 20 dil RTL cilası. [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) başvurusu gönderildi, birleştirme ve dizine ekleme bekleniyor.
+> 🎉 **Multigravity `v1.4.0` yayında!**
+> - **iOS & watchOS**: `1.4.0 (Build 159)` **[App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayında — **zamanlanmış istem gönderimi (#257)**, **5 iOS 18+ Kilit Ekranı/Denetim Merkezi kısayolu (#232/#256)**, **Bildirim Merkezi arama ve filtreleri**, **üst Sabitlenenler bölümü & 3 durumlu sıralama senkronizasyonu (#238/#277)**, **5s kota otomatik ön ısıtma ve ayrı bildirim anahtarları (#245/#247)** ve **9 kademeli yazı boyutu kaydırıcısı (#249)**.
+> - **Go Ağ Geçidi / Android / Web**: Android `1.4.0` (`versionCode 125`) **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** ve GitHub Releases'ta yayında (Direct için Kararlı/Beta kanal anahtarı `#276` dahil); masaüstü zamanlanmış gönderim arayüzü, PowerShell'siz Windows COM servis yönetimi (#248), çok kiracılı `mgy-relay` (#234), Web önizleme yakınlaştırma/yatay tablo kaydırma ve çok baytlı alıntı etiketi panik düzeltmesi (#279/#280).
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-> 💡 **Android 升级说明**：`v1.3.9`（`versionCode 109`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。仅 Direct 同渠道、签名一致且版本码允许时可在应用内升级。Google Play 版请通过商店更新。
-> **独立版网关** · `mgy update` 只升级到更高的正式版。高版本 Beta 请等待后续正式版。Homebrew 用 `brew upgrade mgy`。Windows 可用 PowerShell 或下方 ZIP。[WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) 已提交，尚待合并和索引。
+> 💡 **Android 升级说明**：`v1.4.0`（`versionCode 125`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。Direct 版可在应用内「设置 → 关于 → 版本」直接覆盖更新，且支持持久化切换正式版 / Beta 通道（#276）；Google Play 版请通过商店更新。
+> **独立版网关** · `mgy update` 只升级到更高的正式版（`v1.4.0-beta.*` 用户运行 `mgy update` 即可自动切回 `v1.4.0` 正式版）。Homebrew 用户运行 `brew upgrade mgy`，Windows 用户可用 PowerShell 脚本或下方 ZIP。
 
-### ⌚ 全新原生 Apple Watch 伴侣应用与 5h/7d 双窗口表盘（#200）
+### ⏰ 全端定时发送指令与桌面端协同（#257）
 
-- **零配对 iPhone 伴侣模式 + 独立 Wi-Fi/蜂窝直连（watchOS 11+）**：靠近已配对的 iPhone 开箱即用，无需手表重复扫码；同时保留独立主机直连能力（Wi-Fi / 蜂窝 E2EE 直连，无手机在旁也能独立控场），入口收敛至 iPhone 端「设置 → 已配对主机」。
-- **腕上全流程审批与回复**：支持常规命令一键确认与高危操作二步防误触确认、听写回复与预设快捷短语、腕上语音发起新任务，并支持 Live Activity 联动唤起手表与 watchOS 独立 APNs 推送路由。
-- **5h/7d 双窗口表盘复杂功能与 20 语种同步**：表盘 WidgetKit 与智能叠放同时展示 **5h + 7d 双窗口进度条/环形仪表**、待审批计数与多账号摘要，全端 20 语种默认自动跟随 iPhone App 语言（亦可手表独立切换）。
+- **会话内一次性定时发送（iOS / Android / Web / 桌面端 Web 中继）**：在已有对话中点击 `+` →「定时发送」，支持自定义发送时间或一键选择 **「下次 5h 额度重置 +1 分钟」** 自动触发；提供 **20 分钟电脑休眠宽限窗**、可展开管理的待发队列卡片及云附件联动，并完整覆盖 20 语种与 RTL 布局。
 
-### ⚡ 超长对话秒开与顺滑滚屏性能重构（#213 / #218）
+### 🎛️ iOS 18+ 锁屏/控制中心 5 大快捷控件与通知中心升级（#232 / #241 / #256）
 
-- **推入转场零卡顿（#213）**：iOS 端引入两阶段消息窗口加载与后台尾部 Markdown 预热，彻底消除首页点击历史超长对话进入聊天页时的主线程卡顿。
-- **数千步重型会话起滑零掉帧、回填零跳动（#218）**：优化重型长对话首次触控布局计算与增量回填锚点锁定，并重做纯 SwiftUI `contextMenu` 预览消除长气泡白块；双端下拉刷新彩虹「M」严格锚定列表 Y 轴，上滑零错位。
+- **5 个 iOS 18+ 锁屏与控制中心原生控件**：涵盖快速新建、语音输入、审批确认、快捷视图与全新第 5 个「通知中心」控件，支持主机固定与角标同步；同步优化 iPad 与紧凑小组件适配。
+- **通知中心多词搜索、多维筛选与 iPhone Duo 深度适配（#256）**：支持多词检索以及「压缩 / 额度」「项目 / 主机」快速筛选胶囊；iPhone Duo 补齐右侧竖排操作栏通知中心入口、推送点击直达、窄幅竖排灵动岛与主机快捷按钮（#237/#241）。
+- **灵动岛终态留驻与僵尸卡片根治（#220 / #222 / #241）**：灵动岛任务结束后默认保留 60 秒便于回看，并在跨端已读后自动消散；修复灵动岛僵尸卡片残留与系统通知权限状态同步。
 
-### 🎨 个性化交互、Localhost 开发预览与行内选词（#205 / #206）
+### 🧭 顶部「已固定」专区、全端三态排序同步与外接键盘体验（#238 / #272 / #273 / #277）
 
-- **7 套可自定义消息气泡配色（#206，全端）**：iOS / Android / Web 设置页均支持切换 7 套用户消息气泡配色方案（涵盖柔和灰、靛蓝、青绿等低疲劳色板）。
-- **跨段落行内自由划词与原生引用**：iOS 新增跨段落行内文本选择 3 动作菜单（复制 / 引用 / 支线追问）与空白区原生菜单；Android 原生文本选择工具栏补齐「引用 / 支线追问」。
-- **宿主机 Localhost 前端预览与元素拾取**：新增 Sidecar 零知识回环预览，支持在手机/平板查看电脑 `localhost` 开发页并点选 DOM 元素直接引用进对话；同步新增行内 GitHub Actions CI 状态卡、统一 SF Symbols Style-C 文件图标与安装包直下支持。
-- **发送键长按 380ms 切换排队/直发 & 原生有道智云翻译（#205）**：三端输入栏长按发送键即可在排队/立即发送间无缝切换（Web 辅以 `Ctrl/⌘+Enter`）；智能翻译引擎新增原生有道智云文本翻译 API 适配器。
+- **三态排序全端对齐与双向同步（#277）**：统一 iOS、Android、Web PWA 与桌面端侧栏的 **「最近更新 / 最近提问 / 手动排序」** 三态排序并支持桌面端双向同步；移动端在按时间排序时继续优先置顶待审批/运行中会话。
+- **顶部「已固定」专区与折叠文件夹未读指示（#238 / #243 / #272 / #273）**：首页与 Web/桌面端新增顶部「已固定」专区，项目默认按最近活跃排序，折叠文件夹展示未读提示点并与状态筛选胶囊全面对齐。
+- **全端外接键盘快捷键与 `/`、`@` 补全**：Web 与 iOS 新增 `/` 命令与 `@` 提及浮层的 `Tab`/方向键导航并统一 `Ctrl/⌘+Enter` 发送；Android 新增第一阶段外接物理键盘快捷键与分层 `Esc` 关闭；Web 内嵌前端升级至 SW `v263`，新增网页/图片 `Ctrl/Cmd+滚轮` 缩放、全表面与沙箱 iframe 统一点击大图预览及宽 Markdown 表格桌面横滚。
 
-### 🛠️ 生态协同、全量 18 类审批覆盖与多端稳定性加固（#202–#217）
+### ⚡ 额度智能预热、精细提醒控制与个性化升级（#245 / #247 / #249 / #265）
 
-- **全量 18 类上游交互与子代理权限卡覆盖**：冒泡等待中的子代理交互请求、完整覆盖上游全部 18 种交互确认类型并解耦客户端 running 状态门禁；修复 `browser_upload` 省略未修改 `editedTarget` 与一次性作用域导致授权无效的问题。
-- **Antigravity `2.43.0`、Gemini Helium 与运维能力补齐**：
-  - 适配 Antigravity `2.43.0` 对话排序/RPC 快照与 Gemini Helium 模型配额展示，新增勿扰时段与 `/compact` 自动压缩完成通知静默；
-  - 新增官方多架构 Docker 镜像 **`ghcr.io/ghsaimo/mgy-relay`** 与一键 Compose 自建指南（#204）；
-  - 新增优雅远程停止/退出 Antigravity 及 Windows「在菜单栏中保留」超时诊断提示（#203），以及可选富文本任务完成推送 `MGY_PUSH_RICH_COMPLETION`（#215）；
-  - 桌面端未启动时的等待页改为静态轮询零闪烁并提供「启动 Antigravity」按钮（#208）；`mgy cockpit` 与 `mgy cloudflare` 向导新增完整英文 CLI 本地化与 `mgy cockpit remove` 安全卸载清理子命令（#209 / #210）。
-- **高频 Bug 集中清零与全栈安全加固**：
-  - 修复 Cockpit Tools 直连切号重启后停在登录页、iOS 无法开启自动切号（#211）及网关重启后 `account_epoch` 冻结额度刷新；
-  - 修复自定义文件夹排序切回自动排序后反复回弹与演示路径残留（#212）、`.pbtxt` watcher 竞态导致自动标题翻译永久停摆（#214）、首页混入一次性 `agy -p` CLI 任务（#216）、漫游草稿裸露原始 `@contextScopeItemMention` token（#217）及重命名会话消失（#207）；
-  - 修复 Clash/Mihomo Fake-IP 透明代理下自定义 AI Assist 报错（#202）、Tailscale / Subnet Router 手动 `10.x` LAN 被覆写及误报 VPN 徽章、Android 大 `.mp4` E2EE 流下载重置与语音切回键盘闪退、旧版网关 APNs `collapse_id` 400 重试循环，并完成多端并发竞态与安全边界加固。
+- **5h 额度自动预热与切号实时保留（#247 / #265）**：新增可选 5h 额度自动预热开关（同时修复预热 `StartCascade` HTTP 400）；切号时完整保留切出账号实时额度并与并发备用账号刷新无缝衔接，修复备用账号过期额度校准与冷却清零。
+- **三类任务推送开关拆分与自动压缩快捷入口（#245）**：将推送事件细分为「任务完成 / 异常报错 / 审批确认」三个独立开关，提醒类型页内置自动压缩状态快捷入口；修复已压缩空闲会话反复触发 Auto-Compact 的死循环（#271/#274）。
+- **9 档字号滑块、默认按住说话与全端 20 语种精修（#249 / #266）**：新增 9 档精细字号滑块（含 105%/110% 细步长与实时气泡预览）、本地离线 8 条手势指南、开启语音输入后默认启用独立按住说话按钮、iOS 对话大纲章节精准跳转与滚动保持（#266）、全端 20 语种权限模式文案统一及 CLI 无沙箱状态透传（#270/#275）。
+
+### 🛡️ 跨端稳定性、Windows/macOS 底层治理与多租户中继（#234 / #248 / #279 / #280）
+
+- **修复多字节引用标签截断切片越界崩溃（#279 / #280）**：修复网关在处理含中/日/韩文或 emoji 的超长引用标签时按 UTF-8 字节判断却按 rune 切片引发的 Go 运行时 panic，改为按合法 UTF-8 字符边界安全截断。
+- **Windows 与 macOS 宿主底层加固（#248）**：Windows 服务管理彻底移除 `powershell.exe` 依赖改用纯 Go Win32 COM 与 DACL 加固，根治 Windows 高 CPU 与 112GB WAL 读放大刷盘风暴；macOS 新增本地路径 `stat`/`lstat` 有界去重守卫，防止无人值守触发「文稿/桌面/下载」TCC 隐私弹窗阻塞工作区解析与 Hub 超时。
+- **`mgy-relay` 多租户隔离与上游优雅降级（#234 / #267）**：官方多架构 `mgy-relay` 升级支持多租户隔离；自动检测上游 `RemotingService` 移除并在四端优雅降级远程 SSH 入口。
+- **全端重磅稳定性修复**：根治 iOS 14k+ 步超长会话 OOM（#239/#242）、SwiftUI `Text + Text` 主线程栈溢出、`0x8BADF00D` 看门狗卡死、iOS 27.1+ `AttributeGraph` 循环及选区/切会话闪烁；修复缺口聊天缓存自愈、非单调步骤规划卡防消息乱序、多图/截图发送陈旧附件 ID 自愈与 MIME 规范化、Cross-Device Drafts 自动切回原项目上下文（#258–#262）、`/btw` 历史保留与父会话删除级联清理（#263/#264）、隐藏已归档项目会话（#250/#252/#255）、Android 重复 `user-cid` 崩溃与 `dataSync` FGS 预算守卫、退出重进会话 Carbon 模型回退及 TalkBack 无障碍增强（#230/#231/#244）。
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.9`（GitHub Releases / Homebrew Tap；配套多架构 `ghcr.io/ghsaimo/mgy-relay:v1.3.9` & `:latest`）
-- **Android**：`1.3.9`（`versionCode 109`，**[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 正式上架 + 固定私有正式签名 Direct APK，含 7 套气泡配色、Localhost 预览与元素拾取、原生划词引用、长按切换排队/直发、有道智云翻译、大文件 E2EE 流式下载与全 18 类审批卡）
-- **iOS & watchOS**：`1.3.9`（Build `140`，App Store 已过审上架，最低支持 **iOS 17.0+ / watchOS 11.0+**，全球含欧洲 EEA/UK/CH 可用；含原生 Apple Watch 伴侣与 5h/7d 双窗表盘、长对话秒开与顺滑滚屏、跨段选词、7 套气泡配色、Localhost 预览与全 18 类审批卡）
-- **Web / PWA**：Service Worker `v240`（20 语种 + Localhost 预览与元素拾取 + 静态等待页 + 7 套气泡配色）
+- **桌面/服务端网关 `mgy`**：`1.4.0`（GitHub Releases / Homebrew Tap；配套多架构 `ghcr.io/ghsaimo/mgy-relay:v1.4.0` & `:latest`）
+- **Android**：`1.4.0`（`versionCode 125`，**[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 同步上架 + 私有正式签名 Direct APK，含定时发送、三态排序同步、顶部已固定、5h 自动预热、9 档字号滑块、外接键盘快捷键、Direct 持久化通道切换与 TalkBack 无障碍增强）
+- **iOS & watchOS**：`1.4.0`（Build `159`，App Store 已过审上架，最低支持 **iOS 17.0+ / watchOS 11.0+**，全球含欧洲 EEA/UK/CH 可用；含定时发送、5 个锁屏/控制中心控件、通知中心搜索筛选、三态排序、5h 自动预热、60s 灵动岛留驻、9 档字号滑块与全链路 OOM/防卡死加固）
+- **Web / PWA**：Service Worker `v263`（20 语种 + 桌面端定时发送 UI + 三态排序双向同步 + 预览缩放与全表面点图预览 + 宽 Markdown 表格横滚）
 
 ---
 
 ## 🇭🇰🇹🇼 繁體中文更新說明
 
-> 💡 **Android 升級說明**：`v1.3.9`（`versionCode 109`）沿用獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`），舊版或 `v1.3.9-beta.*` 測試版用戶均可於 App 內「設定 → 關於 → 版本」一鍵覆蓋升級。
+> 💡 **Android 升級說明**：`v1.4.0`（`versionCode 125`）沿用獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`），Direct 版支援於「設定 → 關於 → 版本」直接覆蓋更新與正式版／Beta 通道切換（#276）；Google Play 版請由商店更新。
 
-- ⌚ **原生 Apple Watch 伴侶與 5h/7d 雙窗錶面（#200）**：靠近 iPhone 免配對自動連線，亦支援獨立 Wi-Fi／行動網路直連（watchOS 11+），腕上支援二步高危審批、聽寫回覆、語音派任務與 20 語系同步。
-- ⚡ **超長對話秒開與重型會話零卡頓（#213 / #218）**：兩階段訊息視窗載入與捲動錨定優化，徹底消除進入長對話與起滑時的卡頓與跳動。
-- 🎨 **個性化與開發預覽（#205 / #206）**：全端新增 7 款訊息氣泡配色、跨段落行內選取與引用、Localhost 網頁預覽與 DOM 元素選取、長按發送鍵切換排隊／直發與原生有道智雲翻譯。
-- 🛠️ **全面對齊 Antigravity `2.43.0` 與 20+ 修復（#202–#217）**：支援全部 18 類上游與子代理審批卡、官方多架構 `ghcr.io/ghsaimo/mgy-relay` Docker 鏡像（#204）、遠端停止 Antigravity（#203）、英文 `mgy cockpit` 向導與卸載（#209/#210），並修復切號（#211）、排序回彈（#212）、標題翻譯競態（#214）與草稿 `@` 標記（#217）。
+- ⏰ **全端定時發送指令（#257）**：iOS、Android、Web 與桌面端 Web 中繼全面支援一次性定時發送與「下次 5h 額度重置 +1 分鐘」預設，附帶 20 分鐘休眠寬限與待發隊列卡片。
+- 🎛️ **iOS 18+ 5 大捷徑控制項與通知中心升級（#232 / #241 / #256）**：新增鎖屏與控制中心 5 大控制項、通知中心多詞搜尋與專案／主機／壓縮／額度篩選、iPhone Duo 豎排通知中心及 60 秒靈動島終態留駐。
+- 🧭 **頂部「已釘選」專區、全端三態排序同步與外接鍵盤（#238 / #272 / #273 / #277）**：全端對齊「最近更新／最近提問／手動排序」並與桌面端雙向同步，補齊 `/`、`@` 鍵盤補全、`Ctrl/⌘+Enter` 發送及 Web 縮放／點圖預覽／寬表橫捲（SW `v263`）。
+- ⚡ **5h 自動預熱與精細化設定（#245 / #247 / #249）**：新增 5h 額度自動預熱開關、三類推播事件獨立開關、9 檔字號精細滑桿、大綱精準跳轉（#266）並修復空閒會話反覆自動壓縮（#271/#274）。
+- 🛡️ **底層加固與高優修復（#234 / #248 / #279 / #280）**：修復多位元組引用標籤截斷切片越界 panic（#279/#280）、Windows 純 Win32 COM 服務管理與 112GB WAL 讀放大、macOS TCC 阻塞防護、`mgy-relay` 多租戶隔離，以及 14k+ 步防 OOM、多圖附件 ID 自癒與 Android 無障礙增強。
 
 ---
 
 ## 🇺🇸 English Release Notes
 
-> 💡 **Android Upgrade Note**: `v1.3.9` (`versionCode 109`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Use the Direct in-app updater only for the same package with compatible signing and version codes. Update the Google Play build through the store.
-> **Standalone gateway** · `mgy update` installs a newer stable version. If your beta is newer, wait for a later stable release. Homebrew users should run `brew upgrade mgy`. On Windows use PowerShell or the ZIP below. [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) was submitted and awaits merge and indexing.
+> 💡 **Android Upgrade Note**: `v1.4.0` (`versionCode 125`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Direct builds support SHA-256 verified in-app upgrades and persisted Stable/Beta channel switching (#276); update Google Play builds through the store.
+> **Standalone gateway** · `mgy update` upgrades to a newer stable version (`v1.4.0-beta.*` users can run `mgy update` to move cleanly to `v1.4.0` Stable). Homebrew users should run `brew upgrade mgy`. On Windows, use the PowerShell installer or the ZIP below.
 
-### ⌚ Native Apple Watch Companion App & Dual 5h+7d Watch-Face Complications (#200)
+### ⏰ Scheduled Prompts Across Mobile, Web & Desktop Relay (#257)
 
-- **Zero-Pairing iPhone Companion + Standalone Wi-Fi/Cellular E2EE (watchOS 11+)**: Works automatically via your paired iPhone with zero extra QR setup, while preserving optional standalone Wi-Fi/Cellular direct host pairing (Watch management neatly organized under **Settings → Paired Hosts**).
-- **Full Wrist Approvals & Voice Workflows**: Standard and 2-step high-risk command approvals, dictation and preset quick replies, voice prompts, Live Activity watch handoff, and dedicated watchOS APNs routing.
-- **Dual 5h+7d Watch-Face Complications & 20-Language Sync**: WidgetKit watch faces and Smart Stack display side-by-side **5h + 7d quota bars/gauges**, pending approval counts, and multi-account summaries, syncing automatically across all 20 languages with the iPhone app.
+- **One-Shot Scheduled Prompts (iOS / Android / Web / Desktop Web Relay)**: Tap `+` → **Schedule Send** inside any existing chat to schedule a prompt for a custom time or the **next 5h quota reset (`+1m`)**, complete with a 20-minute sleep grace window, collapsible pending queue card, cloud attachment support, and 20-language RTL localization.
 
-### ⚡ Instant Long-Chat Transitions & Zero-Jank Heavy-Chat Scrolling (#213 / #218)
+### 🎛️ 5 iOS 18+ Lock Screen / Control Center Controls & Notification Center Overhaul (#232 / #241 / #256)
 
-- **Eliminated Push-Transition Stalls (#213)**: Added two-phase message window hydration and background tail Markdown prewarming on iOS so opening long conversations feels instantaneous.
-- **Zero-Jank Heavy-Chat Scrolling (#218)**: Fixed initial touch-begin relayout stalls and refill scroll jumps on thousands-of-steps chats, replaced offscreen context-menu tiles with pure-SwiftUI previews, and anchored the rainbow pull-to-refresh emblem cleanly to the list Y-axis on both iOS and Android.
+- **5 Native iOS 18+ Controls**: Lock Screen & Control Center shortcuts including a new 5th **Notification Center** control with host pinning and badge sync, plus refined iPad and compact widget layouts.
+- **Notification Center Search, Multi-Filters & iPhone Duo Polish (#256)**: Multi-token search alongside Compaction/Quota and Project/Host filter chips; iPhone Duo gains vertical-bar Notification Center access, push-tap routing, narrow Dynamic Island layout, and a toolbar Paired Hosts shortcut (#237/#241).
+- **Live Activity Retention & Zombie Card Prevention (#220 / #222 / #241)**: Retains terminal Live Activity cards for 60 seconds with cross-device read dismissal, fixes stale zombie cards, and syncs notification/Live Activity permission state.
 
-### 🎨 Personalization, Localhost Dev Preview & Inline Selection (#205 / #206)
+### 🧭 Top Pinned Section, 3-State Sort Sync & External Keyboard Parity (#238 / #272 / #273 / #277)
 
-- **7 Customizable User Bubble Color Presets (#206)**: Choose from 7 curated low-fatigue user message bubble themes across iOS, Android, and Web.
-- **Cross-Paragraph Inline Selection & Quoting**: Added cross-paragraph inline text selection with **Copy / Quote / Side Question** actions on iOS and Quote/Side Question actions inside Android's native text selection toolbar.
-- **Localhost Dev Preview & Web Element Picker**: Inspect your host's `localhost` web apps over zero-knowledge loopback proxy and pick DOM elements directly into chat prompts; plus inline GitHub Actions CI cards, unified SF Symbols Style-C file icons, and direct installer downloads.
-- **Hold-to-Send Queue/Immediate Toggle & Youdao Cloud Translation (#205)**: Hold the send button (380ms) on iOS, Android, or Web (`Ctrl/⌘+Enter` on Web) to flip between queued and immediate delivery; added native Youdao Cloud text translation API support.
+- **3-State Sort By Bidirectional Sync (#277)**: Unified **Last Updated / Last Prompt / Manual Order** across iOS, Android, Web PWA, and Desktop Web sidebar with bidirectional sync while keeping pending-approval and running sessions pinned at the top on mobile.
+- **Top Pinned Section & Collapsed Folder Unread Indicators (#238 / #243 / #272 / #273)**: Dedicated top Pinned section, recent-activity default project ordering, collapsed folder unread dots, and aligned filter pills across Web and Desktop.
+- **External Keyboard Navigation & Web Media Upgrades (SW `v263`)**: Added `Tab`/Arrow navigation for `/` and `@` pickers and unified `Ctrl/⌘+Enter` send across Web & iOS, Phase 1 external keyboard shortcuts & layered `Esc` on Android, plus Web `Ctrl/Cmd+wheel` preview zoom, unified click-to-preview across images and sandboxed iframes, and horizontal desktop scrolling for wide Markdown tables.
 
-### 🛠️ Ecosystem Parity, Full 18-Type Approvals & Stability Hardening (#202–#217)
+### ⚡ Smart 5h Quota Warmup, Granular Alerts & Personalization (#245 / #247 / #249 / #265)
 
-- **Full 18-Type Upstream & Subagent Interaction Coverage**: Bubbles pending subagent permission cards, covers all 18 upstream interaction types, decouples client running-state gating, and fixes `browser_upload` permission scope/target handling.
-- **Antigravity `2.43.0`, Gemini Helium & Self-Hosting Upgrades**:
-  - Full Antigravity `2.43.0` conversation ordering/RPC snapshot parity, Gemini Helium quota support, Quiet Hours, and silent `/compact` completion notifications;
-  - Published official multi-arch **`ghcr.io/ghsaimo/mgy-relay`** Docker image & Compose guide (#204);
-  - Added optional graceful remote Antigravity stop/quit with Windows "Keep in menu bar" timeout diagnostics (#203) and opt-in rich completion pushes via `MGY_PUSH_RICH_COMPLETION` (#215);
-  - Replaced waiting-screen flicker with a static wait state and **Start Antigravity** button (#208); added full English localization for `mgy cockpit` / `mgy cloudflare` wizards plus safe `mgy cockpit remove` (#209 / #210).
-- **High-Impact Fixes & Full-Stack Hardening**:
-  - Fixed Cockpit Tools direct account switching, Unified OAuth dual-slot protection, iOS Threshold Auto-Switch (#211), and gateway-restart quota freeze (`account_epoch`);
-  - Fixed folder sort revert & demo path residue (#212), `.pbtxt` watcher title-translation race (#214), one-shot `agy -p` CLI task clutter (#216), raw `@contextScopeItemMention` draft tokens (#217), and rename-triggered conversation disappearance (#207);
-  - Fixed Fake-IP proxy AI Assist errors (#202), Tailscale/Subnet Router pinned LAN overwrites and false VPN badges, chunked large E2EE downloads, Android voice-to-keyboard crash, legacy APNs `collapse_id` retry loops, and cross-platform security/concurrency hardening.
+- **Opt-In 5h Quota Auto-Warmup & Live Switch Preservation (#247 / #265)**: Optional automatic 5h quota warmup (fixing `StartCascade` HTTP 400), live outgoing quota preservation across account switches, backup-account expiration calibration, and cooldown reset.
+- **Split Push Notification Toggles & Idle Auto-Compact Fix (#245 / #271 / #274)**: Split task alerts into independent Completed / Error / Approval toggles with an Auto-Compact status shortcut, and eliminated repeated Auto-Compact loops on already-compacted idle chats.
+- **9-Tier Font Slider, Voice UX & 20-Locale Polish (#249 / #266 / #270 / #275)**: Added 9-tier font sizing (`105%`/`110%` steps with live bubble preview), offline 8-tip gesture guide, default standalone hold-to-talk when voice mode is enabled, accurate outline chapter jumps with scroll preservation on iOS (#266), and unified 20-locale permission mode labels with CLI unsandboxed passthrough.
+
+### 🛡️ Reliability, Host OS Hardening & Multi-Tenant Relay (#234 / #248 / #279 / #280)
+
+- **Multi-Byte Quote-Label Slice-Bounds Panic Fix (#279 / #280)**: Fixed a Go runtime slice-bounds panic when truncating long CJK/emoji quote labels by truncating safely along valid UTF-8 rune boundaries.
+- **Windows & macOS Host Hardening (#248)**: Replaced `powershell.exe` service management on Windows with pure-Go Win32 COM & DACL hardening, eliminated Windows high-CPU / 112GB WAL read-amplification storms, and added bounded macOS TCC guards for `stat`/`lstat` on `~/Documents`, `~/Desktop`, and `~/Downloads` to prevent unattended privacy dialogs from stalling Hub discovery.
+- **Multi-Tenant `mgy-relay` & Graceful SSH Degradation (#234 / #267)**: Upgraded official multi-arch `mgy-relay` with multi-tenant isolation and added automatic detection & graceful 4-client degradation when upstream `RemotingService` is removed.
+- **Full-Stack Stability Fixes**: Eliminated 14k+ step OOM (#239/#242), SwiftUI `Text + Text` stack overflow, `0x8BADF00D` watchdog freezes, iOS 27.1+ `AttributeGraph` cycles, and chat transition flicker; added self-healing gapped chat cache, non-monotonic plan-card ordering guard, multi-screenshot stale attachment ID self-healing & MIME normalization, Cross-Device Drafts context routing (#258–#262), `/btw` cascade delete (#263/#264), archived-project filtering (#250/#252/#255), Android duplicate `user-cid` & `dataSync` FGS budget protection, Carbon model retention on reopen, and TalkBack accessibility upgrades (#230/#231/#244).
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.9` (Homebrew Tap & multi-arch `ghcr.io/ghsaimo/mgy-relay:v1.3.9` / `:latest`)
-- **Android**: `1.3.9` (`versionCode 109`, live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** + private-key signed Direct APK, 7 bubble themes, localhost dev preview & element picker, native Quote/Side Question selection, hold-to-send toggle, Youdao Cloud translation, chunked large E2EE downloads, full 18-type approval cards)
-- **iOS & watchOS**: `1.3.9` (Build `140`, approved & rolling out on App Store, **iOS 17.0+ / watchOS 11.0+**, worldwide incl. EEA/UK/CH; native Apple Watch companion & dual 5h+7d complications, instant long-chat opening & smooth heavy scrolling, cross-paragraph selection, 7 bubble themes, localhost preview, full 18-type approvals)
-- **Web / PWA**: Service Worker `v240` (20 languages + localhost preview & element picker + flicker-free wait state + 7 bubble themes)
+- **Gateway `mgy`**: `1.4.0` (Homebrew Tap & multi-arch `ghcr.io/ghsaimo/mgy-relay:v1.4.0` / `:latest`)
+- **Android**: `1.4.0` (`versionCode 125`, rolling out on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** + private-key signed Direct APK; Scheduled Prompts, 3-state Sort sync, top Pinned section, 5h warmup, 9-tier font slider, external keyboard shortcuts, persisted Direct channel switcher, and TalkBack polish)
+- **iOS & watchOS**: `1.4.0` (Build `159`, approved & rolling out on App Store, **iOS 17.0+ / watchOS 11.0+**, worldwide incl. EEA/UK/CH; Scheduled Prompts, 5 Lock Screen/Control Center controls, Notification Center search & filters, 3-state Sort sync, 5h warmup, 60s Live Activity retention, 9-tier font slider, and OOM/watchdog hardening)
+- **Web / PWA**: Service Worker `v263` (20 languages + Desktop Scheduled Prompts UI + 3-state Sort sync + preview zoom & unified click-to-preview + horizontal wide-table scrolling)
 
 ---
 
 ## 🇯🇵 日本語リリースノート
 
-> 💡 **Android アップグレードのご案内**：`v1.3.9`（`versionCode 109`）は `v1.2.7` と同一のプライベート署名を使用しています。アプリ内「設定 → バージョン情報」からワンタップで上書き更新できます（ベータ版からは自動で正式版チャネルへ復帰します）。
+> 💡 **Android アップグレードのご案内**：`v1.4.0`（`versionCode 125`）は `v1.2.7` と同一のプライベート署名を使用しています。Direct 版は「設定 → バージョン情報」から上書き更新および正式版/Beta チャネル切替（#276）に対応、Google Play 版はストアから更新してください。
 
-- ⌚ **Apple Watch ネイティブアプリ＆5h/7d 二重文字盤（#200）**：iPhone 経由のゼロペアリング自動接続と Watch 単独 Wi-Fi/モバイル通信直結（watchOS 11+）に対応。手首から 2 段階高リスク承認、音声返信、5h/7d 二重残量コンプリケーション、20 言語同期が利用可能です。
-- ⚡ **長文チャットの高速表示＆滑らかスクロール（#213 / #218）**：2 段階メッセージ読み込みとスクロールアンカー最適化により、数千ステップの会話でも遷移や初動スクロールのカクつきを解消。
-- 🎨 **7 色吹き出しテーマ・localhost プレビュー・段落跨ぎ選択（#205 / #206）**：全端末に 7 色ユーザー吹き出し、localhost Web プレビュー＆DOM 要素ピッカー、送信ボタン長押しによるキュー/即時切替、Youdao 翻訳 API 対応を追加。
-- 🛠️ **Antigravity `2.43.0` 対応＆20 件以上の重要修正（#202–#217）**：全 18 種の上流/サブエージェント承認カード、公式マルチアーキ **`ghcr.io/ghsaimo/mgy-relay`** イメージ（#204）、リモート停止＆Windows 診断（#203）、英語ウィザード＆`mgy cockpit remove`（#209/#210）、切替・並替・タイトル翻訳・ドラフト `@` 修正（#211–#217）を収録。
+- ⏰ **全端末チャット予約送信（#257）**：iOS / Android / Web / デスクトップ中継 UI で日時指定および「次回 5 時間枠リセット +1 分」のワンショット予約送信に対応（20 分のスリープ猶予付き）。
+- 🎛️ **iOS 18+ 5 つのロック画面/コントロールセンター操作＆通知センター刷新（#232 / #241 / #256）**：通知センター多語検索・フィルタ、iPhone Duo 縦バー通知センター、60 秒ライブアクティビティ保持と端末間既読消去を追加。
+- 🧭 **上部ピン留め・3 状態並び替え双方向同期・外付けキーボード（#238 / #272 / #273 / #277）**：全端末で「最終更新 / 最終プロンプト / 手動順」を同期し、`/`・`@` 補完、`Ctrl/⌘+Enter` 送信、Web ズーム・画像プレビュー・横スクロール表（SW `v263`）を搭載。
+- ⚡ **5h 自動ウォームアップ・通知 3 分割・9 段階フォント（#245 / #247 / #249）**：5 時間枠自動ウォームアップ、通知イベント 3 分割スイッチ、9 段階フォントスライダー、アイドル自動圧縮ループ修正（#271/#274）を収録。
+- 🛡️ **安定性・OS 基盤強化（#234 / #248 / #279 / #280）**：日本語・絵文字などマルチバイト引用ラベルのスライス範囲外パニック修正（#279/#280）、PowerShell 不要の Windows Win32 COM サービス管理（#248）、112GB WAL 読込増幅修正、macOS TCC ブロック対策、`mgy-relay` マルチテナント分離、14k+ ステップ OOM 対策と TalkBack 強化。
 
 ---
 
 ## 🇹🇷 Türkçe Sürüm Notları
 
-> 💡 **Android Güncelleme Notu**: `v1.3.9` (`versionCode 109`), `v1.2.7` ile aynı özel release imzasını kullanır; **Ayarlar → Hakkında → Sürüm** üzerinden tek dokunuşla güncellenebilir.
+> 💡 **Android Güncelleme Notu**: `v1.4.0` (`versionCode 125`), `v1.2.7` ile aynı özel release imzasını kullanır. Direct sürümlerde uygulama içi güncelleme ve Kararlı/Beta kanal geçişi (#276) desteklenir; Google Play sürümünü mağazadan güncelleyin.
 
-- ⌚ **Yerel Apple Watch Uygulaması ve 5s/7g Çift Pencere Kadranları (#200)**: Eşleştirmesiz iPhone companion modu veya bağımsız Wi-Fi/hücresel bağlantı (watchOS 11+), 2 adımlı yüksek risk onayı, sesli yanıtlar ve 20 dil senkronizasyonu.
-- ⚡ **Anında Uzun Sohbet Açılışı ve Akıcı Kaydırma (#213 / #218)**: İki aşamalı mesaj yükleme ve kaydırma sabitleme ile ağır sohbetlerdeki takılma ve atlamalar giderildi.
-- 🎨 **7 Balon Rengi, Localhost Önizleme ve Metin Seçimi (#205 / #206)**: Tüm istemcilerde 7 mesaj balonu teması, DOM öğe seçicili localhost geliştirici önizlemesi, basılı tutarak kuyruk/anında gönderim geçişi ve Youdao Cloud çeviri desteği.
-- 🛠️ **Antigravity `2.43.0` Uyumu ve 20+ Düzeltme (#202–#217)**: Tüm 18 üst akış/alt ajan onay kartı, çoklu mimari **`ghcr.io/ghsaimo/mgy-relay`** Docker imajı (#204), uzaktan durdurma (#203), İngilizce `mgy cockpit` sihirbazı ve kaldırma (#209/#210) ile #211–#217 düzeltmeleri.
+- ⏰ **Tüm İstemcilerde Zamanlanmış İstem Gönderimi (#257)**: iOS, Android, Web ve masaüstü röle arayüzünde özel saat veya sonraki 5 saatlik kota yenilenmesi (`+1 dk`) için tek seferlik zamanlanmış gönderim ve 20 dakikalık uyku toleransı.
+- 🎛️ **5 iOS 18+ Kilit Ekranı/Denetim Merkezi Kısayolu ve Bildirim Merkezi (#232 / #241 / #256)**: Çok kelimeli arama, Proje/Sunucu/Sıkıştırma/Kota filtreleri, iPhone Duo dikey çubuk erişimi ve 60 sn Canlı Etkinlik koruma.
+- 🧭 **Üst Sabitlenenler, 3 Durumlu Sıralama Senkronizasyonu ve Fiziksel Klavye (#238 / #272 / #273 / #277)**: Masaüstü ile çift yönlü sıralama eşitleme, `/` & `@` sekme tamamlama, `Ctrl/⌘+Enter` gönderim ve Web yakınlaştırma/yatay tablo kaydırma (SW `v263`).
+- ⚡ **5s Otomatik Ön Isıtma, Ayrı Bildirim Anahtarları ve 9 Kademeli Yazı Boyutu (#245 / #247 / #249)**: İsteğe bağlı 5 saatlik kota ön ısıtması, Tamamlandı/Hata/Onay bildirim ayrımı, 9 kademeli canlı yazı önizlemesi ve boşta Auto-Compact döngüsü düzeltmesi (#271/#274).
+- 🛡️ **Kararlılık ve Güvenlik Sertleştirmesi (#234 / #248 / #279 / #280)**: Çok baytlı alıntı etiketi kesme panik düzeltmesi (#279/#280), PowerShell'siz Windows Win32 COM servis yönetimi (#248), macOS TCC koruyucusu, çok kiracılı `mgy-relay` (#234), 14k+ adım OOM koruması ve TalkBack iyileştirmeleri.

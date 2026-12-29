@@ -26,11 +26,11 @@
   </sub>
 </p>
 
-> [**v1.3.9** · Stable / 正式版 / 正式版 / 安定版 / Kararlı sürüm](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Rolling Beta / 滚动测试](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
+> [**v1.4.0** · Stable / 正式版 / 正式版 / 安定版 / Kararlı sürüm](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Rolling Beta / 滚动测试](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
 >
 > **iOS 17+ · watchOS 11+ · Android 8.0+** · macOS (Intel / Apple Silicon / Universal) · Linux (x86_64 / ARM64) · Windows x64.
 >
-> **2026-12-26** · WinGet [#515730](https://github.com/microsoft/winget-pkgs/pull/515730) is a pending package submission. Use [PowerShell](../scripts/install.ps1) or the Windows ZIP until the package is merged and indexed. WinGet 收录尚待合并并进入索引，Windows 请用 PowerShell 或正式版 ZIP。
+> **2026-12-26** · WinGet [#520526](https://github.com/microsoft/winget-pkgs/pull/520526) is a pending package submission. Use [PowerShell](../scripts/install.ps1) or the Windows ZIP until the package is merged and indexed. WinGet 收录尚待合并并进入索引，Windows 请用 PowerShell 或正式版 ZIP。
 >
 > [RPC snapshot](../internal/proxy/testdata/ls_rpc_methods.txt) · 2026-12-23 · Antigravity `2.43.0` · **435 methods**. A local check of App `2.43.1` on 2026-12-26 found the same method names. 本机比对新增 0、移除 0。字段、权限和运行行为仍需单独验证。
 >
