@@ -119,6 +119,11 @@ test("msgmenu messageRowText prefers .user-message-text and never leaks fold foo
     /data-action="toggle-long-prompt"/,
     "msgmenu click handler must toggle long-prompt-bubble expansion"
   );
+  assert.match(
+    msgmenuSource,
+    /if\s*\(bubble\.classList\.contains\("long-prompt-bubble"\)\)\s*\{[\s\S]*toggleLongPromptBubble\(bubble\)/,
+    "clicking the long-prompt bubble body or blank area must toggle collapse/expand"
+  );
 });
 
 test("style.css defines long-prompt-bubble 6-line fade and top-sticky expanded collapse bar", () => {

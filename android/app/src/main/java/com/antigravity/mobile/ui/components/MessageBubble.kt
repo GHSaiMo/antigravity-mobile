@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -995,9 +997,16 @@ fun MessageBubble(
             } else if (userBodyText.isNotBlank() || !message.quotes.isNullOrEmpty()) {
                 var showContextMenu by remember { mutableStateOf(false) }
                 val messageQuotes = message.quotes.orEmpty()
+                val isUserBubbleExport = LocalShareExport.current
                 val longPromptMeta = remember(userBodyText) { LongUserPromptPolicy.analyze(userBodyText) }
-                val isCollapsibleLongPrompt = longPromptMeta.shouldCollapse
+                val isCollapsibleLongPrompt = !isUserBubbleExport && longPromptMeta.shouldCollapse
                 var isLongPromptExpanded by remember(message.id) { mutableStateOf(false) }
+                val userHaptic = rememberHaptic()
+                val toggleLongPrompt: () -> Unit = {
+                    focusManager.clearFocus()
+                    userHaptic.light()
+                    isLongPromptExpanded = !isLongPromptExpanded
+                }
                 val stickyTracker = LocalChatStickyCollapseTracker.current
                 val stickyKey = remember(message.id) { "user_long_prompt_${message.id}" }
                 val density = LocalDensity.current
@@ -1030,7 +1039,15 @@ fun MessageBubble(
                                 Modifier.border(0.6.dp, borderColor, RoundedCornerShape(18.dp))
                             } ?: Modifier
                         )
-                        .then(if (isCollapsibleLongPrompt) Modifier.animateContentSize() else Modifier)
+                        .then(
+                            if (isCollapsibleLongPrompt) {
+                                Modifier.animateContentSize(
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .then(
                             if (isCollapsibleLongPrompt && isLongPromptExpanded && stickyTracker != null) {
                                 Modifier.onGloballyPositioned { coords ->
@@ -1050,9 +1067,15 @@ fun MessageBubble(
                                 Modifier
                             }
                         )
-                        .pointerInput(Unit) {
+                        .pointerInput(isCollapsibleLongPrompt) {
                             detectTapGestures(
-                                onTap = { focusManager.clearFocus() },
+                                onTap = {
+                                    if (isCollapsibleLongPrompt) {
+                                        toggleLongPrompt()
+                                    } else {
+                                        focusManager.clearFocus()
+                                    }
+                                },
                                 onLongPress = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     showContextMenu = true
@@ -1067,14 +1090,21 @@ fun MessageBubble(
                             }
                         )
                 ) {
+                    val displayedUserBodyText = remember(userBodyText, isCollapsibleLongPrompt, isLongPromptExpanded) {
+                        if (isCollapsibleLongPrompt && !isLongPromptExpanded) {
+                            LongUserPromptPolicy.collapsedPreviewText(userBodyText)
+                        } else {
+                            userBodyText
+                        }
+                    }
                     val (userAnnotatedText, inlineContentMap) = remember(
-                        userBodyText,
+                        displayedUserBodyText,
                         message.slashCommands,
                         colors.userBubbleText,
                         bodyScale
                     ) {
                         SlashCommandTextRenderer.buildInlineText(
-                            text = userBodyText,
+                            text = displayedUserBodyText,
                             mentions = message.slashCommands.orEmpty(),
                             iconColor = colors.userBubbleText.copy(alpha = 0.85f),
                             scale = bodyScale
@@ -1083,9 +1113,7 @@ fun MessageBubble(
                     val hasPlanClick = onPlanClick != null
                     val latestOnPlanClick by rememberUpdatedState(onPlanClick)
                     var userTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-                    val userHaptic = rememberHaptic()
                     val latestUserTextCallbacks by rememberUpdatedState(LocalTextInteractionCallbacks.current)
-                    val isUserBubbleExport = LocalShareExport.current
                     val userActionableLinks = remember(userAnnotatedText, hasPlanClick, isUserBubbleExport) {
                         if (isUserBubbleExport) {
                             emptyList()
@@ -1128,7 +1156,7 @@ fun MessageBubble(
                     }
 
                     val userTextLinkModifier = if (userActionableLinks.isNotEmpty()) {
-                        Modifier.pointerInput(userAnnotatedText, hasPlanClick) {
+                        Modifier.pointerInput(userAnnotatedText, hasPlanClick, isCollapsibleLongPrompt) {
                             detectTapGestures(
                                 onTap = { pos ->
                                     val layout = userTextLayoutResult
@@ -1144,7 +1172,11 @@ fun MessageBubble(
                                             return@detectTapGestures
                                         }
                                     }
-                                    focusManager.clearFocus()
+                                    if (isCollapsibleLongPrompt) {
+                                        toggleLongPrompt()
+                                    } else {
+                                        focusManager.clearFocus()
+                                    }
                                 },
                                 onLongPress = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1259,7 +1291,7 @@ fun MessageBubble(
                                             modifier = userTextLinkModifier.then(userTextSemanticsModifier)
                                         )
                                     } else {
-                                        // 视觉上折叠为局部预览，同时保留完整文本语义供读屏软件直接一口气朗读全文
+                                        // 折叠态仅排版 O(1) 截断预览 + maxLines 限流，避免超长文本全量排版卡顿
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1272,6 +1304,7 @@ fun MessageBubble(
                                                 color = colors.userBubbleText,
                                                 fontSize = (15.5f * bodyScale).sp,
                                                 lineHeight = (21f * bodyScale).sp,
+                                                maxLines = 9,
                                                 onTextLayout = { userTextLayoutResult = it },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1307,9 +1340,7 @@ fun MessageBubble(
                                     .fillMaxWidth()
                                     .then(userMenuActionModifier)
                                     .clickable(role = Role.Button) {
-                                        focusManager.clearFocus()
-                                        userHaptic.light()
-                                        isLongPromptExpanded = !isLongPromptExpanded
+                                        toggleLongPrompt()
                                     }
                                     .padding(horizontal = 14.dp, vertical = 8.5.dp),
                                 verticalAlignment = Alignment.CenterVertically,

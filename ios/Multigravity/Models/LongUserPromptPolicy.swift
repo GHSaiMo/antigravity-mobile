@@ -21,6 +21,12 @@ public enum LongUserPromptPolicy {
     public static let minCharsToCollapse: Int = 360
     /// Approximate narrow-character units per rendered mobile bubble line (~18 CJK or ~36 Latin chars).
     public static let narrowUnitsPerLine: Int = 36
+    /// Upper bounds for the collapsed 6-line gradient preview text.
+    /// Always exceeds the visible ~6–7 lines even on wide iPad bubbles while keeping
+    /// collapsed tokenization, URL detection, and CoreText layout O(1) for huge prompts.
+    public static let maxPreviewLines: Int = 10
+    public static let maxPreviewChars: Int = 720
+    private static let maxPreviewTokenOverflow: Int = 32
 
     public static func analyze(_ text: String) -> LongUserPromptMeta {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -35,24 +41,37 @@ public enum LongUserPromptPolicy {
             )
         }
 
-        let normalized = trimmed
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        let lines = normalized.components(separatedBy: "\n")
-        let lineCount = max(1, lines.count)
+        let normalized: String
+        if trimmed.contains("\r") {
+            normalized = trimmed
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+        } else {
+            normalized = trimmed
+        }
+
+        var lineCount = 1
+        for byte in normalized.utf8 where byte == 0x0A {
+            lineCount += 1
+        }
         let charCount = normalized.count
 
-        var estimatedVisualLines = 0
-        for line in lines {
+        let estimatedVisualLines: Int
+        if lineCount >= minLinesToCollapse || charCount >= minCharsToCollapse {
+            estimatedVisualLines = max(lineCount, minLinesToCollapse)
+        } else {
+            var visual = 0
             var units = 0
-            for scalar in line.unicodeScalars {
-                units += isWideScalar(scalar.value) ? 2 : 1
+            for scalar in normalized.unicodeScalars {
+                if scalar.value == 0x0A {
+                    visual += units <= 0 ? 1 : max(1, (units + narrowUnitsPerLine - 1) / narrowUnitsPerLine)
+                    units = 0
+                } else {
+                    units += isWideScalar(scalar.value) ? 2 : 1
+                }
             }
-            if units <= 0 {
-                estimatedVisualLines += 1
-            } else {
-                estimatedVisualLines += max(1, (units + narrowUnitsPerLine - 1) / narrowUnitsPerLine)
-            }
+            visual += units <= 0 ? 1 : max(1, (units + narrowUnitsPerLine - 1) / narrowUnitsPerLine)
+            estimatedVisualLines = visual
         }
 
         let shouldCollapse = lineCount >= minLinesToCollapse
@@ -67,7 +86,7 @@ public enum LongUserPromptPolicy {
             return "\(charCount)"
         }()
 
-        let stickyTitle = extractStickyTitle(from: lines)
+        let stickyTitle = extractStickyTitle(from: normalized)
 
         return LongUserPromptMeta(
             shouldCollapse: shouldCollapse,
@@ -79,29 +98,72 @@ public enum LongUserPromptPolicy {
         )
     }
 
+    /// Returns a bounded leading prefix of `text` sufficient to fill the 6-line collapsed preview
+    /// (plus gradient fade) on both iPhone and iPad, avoiding O(N) tokenization/URL scanning/CoreText
+    /// layout on multi-kilobyte prompts while collapsed or collapsing.
+    public static func collapsedPreviewText(for text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var idx = text.startIndex
+        let end = text.endIndex
+        var charCount = 0
+        var newlineCount = 0
+
+        while idx < end {
+            let ch = text[idx]
+            if ch == "\n" || ch == "\r\n" || ch == "\r" {
+                newlineCount += 1
+                if newlineCount >= maxPreviewLines {
+                    return String(text[..<idx])
+                }
+            }
+            idx = text.index(after: idx)
+            charCount += 1
+            if charCount >= maxPreviewChars {
+                var overflow = 0
+                while idx < end && overflow < maxPreviewTokenOverflow {
+                    let nextCh = text[idx]
+                    if nextCh.isWhitespace || nextCh.isNewline {
+                        break
+                    }
+                    idx = text.index(after: idx)
+                    overflow += 1
+                }
+                return idx < end ? String(text[..<idx]) : text
+            }
+        }
+        return text
+    }
+
     private static func isWideScalar(_ value: UInt32) -> Bool {
         // CJK Unified Ideographs, punctuation, Kana, Hangul, Fullwidth forms, and Emoji planes.
         return value >= 0x2E80
     }
 
-    private static func extractStickyTitle(from lines: [String]) -> String {
-        for raw in lines {
+    private static func extractStickyTitle(from normalized: String) -> String {
+        var lineStart = normalized.startIndex
+        let end = normalized.endIndex
+        while lineStart <= end {
+            let lineEnd = normalized[lineStart..<end].firstIndex(of: "\n") ?? end
+            let raw = normalized[lineStart..<lineEnd]
             var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if cleaned.isEmpty { continue }
-            while let first = cleaned.first, first == "#" || first == "-" || first == "*" || first == ">" || first == " " {
-                cleaned.removeFirst()
-            }
-            cleaned = cleaned
-                .replacingOccurrences(of: "**", with: "")
-                .replacingOccurrences(of: "__", with: "")
-                .replacingOccurrences(of: "`", with: "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
             if !cleaned.isEmpty {
-                if cleaned.count > 64 {
-                    return String(cleaned.prefix(64)) + "…"
+                while let first = cleaned.first, first == "#" || first == "-" || first == "*" || first == ">" || first == " " {
+                    cleaned.removeFirst()
                 }
-                return cleaned
+                cleaned = cleaned
+                    .replacingOccurrences(of: "**", with: "")
+                    .replacingOccurrences(of: "__", with: "")
+                    .replacingOccurrences(of: "`", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty {
+                    if cleaned.count > 64 {
+                        return String(cleaned.prefix(64)) + "…"
+                    }
+                    return cleaned
+                }
             }
+            if lineEnd == end { break }
+            lineStart = normalized.index(after: lineEnd)
         }
         return ""
     }

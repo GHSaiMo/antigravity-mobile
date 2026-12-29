@@ -364,6 +364,23 @@ extension ChatView {
         }
         let resolvedListWidth = horizontalSizeClass == .regular ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth
         let agentMarkdownWidth = max(resolvedListWidth - 88, 200)
+        stickyCollapseTracker.onRequestFastCollapse = { [weak stickyCollapseTracker, weak scrollHUD] stickyID, scrollAnchorID, forceScrollToTop, collapseMutation in
+            guard let stickyCollapseTracker, let scrollHUD else {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    collapseMutation()
+                }
+                return
+            }
+            Self.performFastCollapse(
+                stickyTracker: stickyCollapseTracker,
+                scrollHUD: scrollHUD,
+                stickyID: stickyID,
+                scrollAnchorID: scrollAnchorID,
+                forceScrollToTop: forceScrollToTop,
+                proxy: proxy,
+                collapseMutation: collapseMutation
+            )
+        }
         return ScrollView(.vertical, showsIndicators: true) {
             messagesList(proxy: proxy, viewportHeight: viewportHeight, window: window)
                 .environment(\.markdownAvailableWidth, agentMarkdownWidth)
@@ -444,16 +461,15 @@ extension ChatView {
                 isSuppressed: isOverviewHubExpanded,
                 suppressingExpandedState: expandedComposerState
             ) { entry in
-                stickyCollapseTracker.remove(id: entry.id)
-                entry.onCollapse()
-                if let anchorID = entry.scrollAnchorID {
-                    DispatchQueue.main.async {
-                        scrollHUD.markProgrammaticScroll()
-                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                            proxy.scrollTo(anchorID, anchor: .top)
-                        }
-                    }
-                }
+                Self.performFastCollapse(
+                    stickyTracker: stickyCollapseTracker,
+                    scrollHUD: scrollHUD,
+                    stickyID: entry.id,
+                    scrollAnchorID: entry.scrollAnchorID,
+                    forceScrollToTop: true,
+                    proxy: proxy,
+                    collapseMutation: entry.onCollapse
+                )
             }
         }
         .overlay(alignment: .bottom) {
@@ -474,6 +490,50 @@ extension ChatView {
             // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.032) {
                 updateCurrentVisibleTurn(viewportHeight: currentViewportHeight > 0 ? currentViewportHeight : viewportHeight)
+            }
+        }
+    }
+
+    @MainActor
+    private static func performFastCollapse(
+        stickyTracker: ChatStickyCollapseTracker,
+        scrollHUD: ChatScrollHUDState,
+        stickyID: String,
+        scrollAnchorID: String?,
+        forceScrollToTop: Bool,
+        proxy: ScrollViewProxy,
+        collapseMutation: @escaping () -> Void
+    ) {
+        let wasPinned = stickyTracker.isPinned(id: stickyID)
+        stickyTracker.removeImmediately(id: stickyID)
+        // 立即清除陈旧的 readingAnchor 与 refill 补偿，防止 UIScrollView.contentSize KVO
+        // 在气泡收起瞬间调用 alignReadingPosition 反向拉扯 contentOffset、造成明显卡顿/延迟。
+        scrollHUD.readingAnchor = nil
+        scrollHUD.pendingRefillCompensation = nil
+        scrollHUD.bottomPinner?.stopAllAnimations()
+
+        let shouldScrollToTop: Bool = {
+            guard let anchorID = scrollAnchorID else { return false }
+            if forceScrollToTop { return true }
+            if let sv = scrollHUD.underlyingScrollView,
+               let row = scrollHUD.rowProbeViews[anchorID]?.view,
+               row.window === sv.window,
+               row.isDescendant(of: sv) {
+                let visibleTop = sv.contentOffset.y + sv.adjustedContentInset.top
+                let rowTopInScroll = row.convert(row.bounds, to: sv).minY
+                return rowTopInScroll < visibleTop - 6
+            }
+            return wasPinned
+        }()
+
+        if shouldScrollToTop {
+            scrollHUD.markProgrammaticScroll(duration: 0.22)
+        }
+
+        withAnimation(.easeInOut(duration: 0.2)) {
+            collapseMutation()
+            if shouldScrollToTop, let anchorID = scrollAnchorID {
+                proxy.scrollTo(anchorID, anchor: .top)
             }
         }
     }

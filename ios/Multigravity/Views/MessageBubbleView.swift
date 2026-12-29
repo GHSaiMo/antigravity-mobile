@@ -40,6 +40,7 @@ public struct MessageBubbleView: View {
     @Environment(\.currentCascadeId) var currentCascadeId
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
+    @Environment(\.chatStickyCollapseTracker) var stickyCollapseTracker
     public let message: ChatMessage
     public let isActiveToolBatch: Bool
     public let isActivePlan: Bool
