@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -466,4 +467,39 @@ func TestCloudFilesContentAndRawReadFileFlow(t *testing.T) {
 			t.Fatalf("local->cloud artifact expected 200, got %d: %s", rrLocalToCloudArtifact.Code, rrLocalToCloudArtifact.Body.String())
 		}
 	})
+}
+
+func TestBuildCloudReadURICandidatesWindowsDrivePaths(t *testing.T) {
+	wsURIs := []string{"file:///home/antigravity/project"}
+	validInputs := []string{
+		"file://C:/Users/alice/Pictures/host_shot.png",
+		"file:///C:/Users/alice/Pictures/host_shot.png",
+		`C:\Users\alice\Pictures\host_shot.png`,
+	}
+	for _, raw := range validInputs {
+		cands, err := buildCloudReadURICandidates(raw, "00000000-0000-4000-8000-000000000101", wsURIs, nil)
+		if err != nil {
+			t.Fatalf("buildCloudReadURICandidates(%q) unexpected err: %v", raw, err)
+		}
+		if len(cands) != 1 || cands[0] != "file:///C:/Users/alice/Pictures/host_shot.png" {
+			t.Fatalf("buildCloudReadURICandidates(%q) = %v, want [file:///C:/Users/alice/Pictures/host_shot.png]", raw, cands)
+		}
+		if hasUnsafeWindowsPathSyntax(stripFileSchemePrefix(cands[0]), "windows") {
+			t.Fatalf("candidate %q fails Windows path syntax guard", cands[0])
+		}
+	}
+
+	blockedInputs := []string{
+		"file:///C:/Windows/System32/cmd.exe",
+		"file://C:/Windows/win.ini",
+		`C:\Windows\System32\drivers\etc\hosts`,
+		"file://C:/Users/alice/.ssh/id_rsa",
+		"file:///C:/Users/alice/Documents/.env",
+	}
+	for _, raw := range blockedInputs {
+		cands, err := buildCloudReadURICandidates(raw, "00000000-0000-4000-8000-000000000101", wsURIs, nil)
+		if !errors.Is(err, errAccessRestricted) {
+			t.Fatalf("buildCloudReadURICandidates(%q) = (%v, %v), want errAccessRestricted", raw, cands, err)
+		}
+	}
 }

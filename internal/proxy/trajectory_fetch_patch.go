@@ -343,7 +343,10 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 	defaultTrajCache.trajCacheMu.RLock()
 	gen := defaultTrajCache.cascadeGenLocked(cascadeID)
 	defaultTrajCache.trajCacheMu.RUnlock()
+	return p.fetchUpstreamTrajectoryUncachedWithGen(ctx, cascadeID, port, token, gen)
+}
 
+func (p *Proxy) fetchUpstreamTrajectoryUncachedWithGen(ctx context.Context, cascadeID string, port int, token string, gen uint64) (*upstreamTrajectoryResp, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -357,13 +360,17 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		return patched, nil
 	}
 
-	return p.fetchUpstreamTrajectoryFullUncached(ctx, cascadeID, port, token)
+	return p.fetchUpstreamTrajectoryFullUncachedWithGen(ctx, cascadeID, port, token, gen)
 }
 
 func (p *Proxy) fetchUpstreamTrajectoryFullUncached(ctx context.Context, cascadeID string, port int, token string) (*upstreamTrajectoryResp, error) {
 	defaultTrajCache.trajCacheMu.RLock()
 	gen := defaultTrajCache.cascadeGenLocked(cascadeID)
 	defaultTrajCache.trajCacheMu.RUnlock()
+	return p.fetchUpstreamTrajectoryFullUncachedWithGen(ctx, cascadeID, port, token, gen)
+}
+
+func (p *Proxy) fetchUpstreamTrajectoryFullUncachedWithGen(ctx context.Context, cascadeID string, port int, token string, gen uint64) (*upstreamTrajectoryResp, error) {
 
 	if ctx == nil {
 		ctx = context.Background()

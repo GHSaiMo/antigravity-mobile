@@ -82,11 +82,12 @@ func TestSendUserCascadeMessageUpstreamErrorDoesNotWakeStream(t *testing.T) {
 // result back into the cache, and later callers must not join it.
 func TestClearTrajectoryCacheDiscardsInFlightFetch(t *testing.T) {
 	const cid = "cascade-inflight-test"
+	started := make(chan struct{})
 	release := make(chan struct{})
-	calls := 0
+	var calls atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if calls == 1 {
+		if calls.Add(1) == 1 {
+			close(started)
 			<-release
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -96,6 +97,7 @@ func TestClearTrajectoryCacheDiscardsInFlightFetch(t *testing.T) {
 	defer ClearTrajectoryCache(cid)
 
 	p := NewProxy(inspector.NewInspector(5 * time.Second))
+	t.Cleanup(p.Shutdown)
 	port := upstream.Listener.Addr().(*net.TCPAddr).Port
 
 	staleDone := make(chan struct{})
@@ -104,19 +106,11 @@ func TestClearTrajectoryCacheDiscardsInFlightFetch(t *testing.T) {
 		_, _ = p.fetchUpstreamTrajectoryWithMaxAge(cid, port, "", 0)
 	}()
 
-	// Wait until the first fetch is in flight, then invalidate.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		trajFlights.mu.Lock()
-		_, inFlight := trajFlights.calls[cid]
-		trajFlights.mu.Unlock()
-		if inFlight {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("first fetch never started")
-		}
-		time.Sleep(5 * time.Millisecond)
+	// Wait until the first fetch is genuinely in flight at the upstream handler, then invalidate.
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first fetch never reached upstream")
 	}
 	ClearTrajectoryCache(cid)
 
