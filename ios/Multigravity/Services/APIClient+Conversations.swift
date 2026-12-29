@@ -334,6 +334,62 @@ extension APIClient {
         }
     }
 
+    /// Batch mark multiple conversations as read locally and sync to upstream language_server.
+    public func markConversationsAsRead(
+        items: [(cascadeId: String, lastModified: Date?)],
+        baseURL: URL
+    ) async {
+        var seen = Set<String>()
+        var validIds: [String] = []
+        validIds.reserveCapacity(items.count)
+        var effectiveViewDate = Date()
+
+        for entry in items {
+            let cid = entry.cascadeId
+            guard !cid.isEmpty, seen.insert(cid).inserted else { continue }
+            if CacheManager.shared.isDeletedConversation(cascadeId: cid) {
+                continue
+            }
+            validIds.append(cid)
+            if let mod = entry.lastModified {
+                let floor = mod.addingTimeInterval(1.0)
+                if floor.timeIntervalSinceReferenceDate > effectiveViewDate.timeIntervalSinceReferenceDate {
+                    effectiveViewDate = floor
+                }
+            }
+        }
+        guard !validIds.isEmpty else { return }
+
+        CacheManager.shared.markConversationsAsRead(cascadeIds: validIds, at: effectiveViewDate)
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let nowStr = formatter.string(from: effectiveViewDate)
+        let annotations = MarkReadAnnotationsPayload(markedAsUnread: false, lastUserViewTime: nowStr)
+
+        let chunkSize = 100
+        var start = 0
+        while start < validIds.count {
+            let end = min(start + chunkSize, validIds.count)
+            let chunk = Array(validIds[start..<end])
+            let body = ConversationAnnotationUpdateReq(
+                cascadeIds: chunk,
+                annotations: annotations,
+                mergeAnnotations: true
+            )
+            do {
+                _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
+            } catch {
+                DiagnosticLogStore.shared.recordError(
+                    tag: "Unread",
+                    message: "UpdateConversationAnnotations(batch read x\(chunk.count)) failed",
+                    error: error
+                )
+            }
+            start = end
+        }
+    }
+
     /// Manually mark a conversation as unread (or read) and sync to upstream annotations.
     public func setConversationUnread(cascadeId: String, unread: Bool, baseURL: URL) async throws {
         guard !cascadeId.isEmpty else { return }

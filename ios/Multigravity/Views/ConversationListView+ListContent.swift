@@ -375,6 +375,7 @@ extension ConversationListView {
         let snapshot = viewModel.derivedListSnapshot(draftsVersion: draftsVersion)
         let activeDraftIDs = snapshot.activeDraftIDs
         let statusCounts = snapshot.statusCounts
+        let pendingUnreadItems = viewModel.unreadMarkableItems(in: snapshot.workspaceFiltered)
         let isQueryEmpty = snapshot.isQueryEmpty
         let filtered = snapshot.filtered
         let workspaceSections = snapshot.workspaceSections
@@ -634,7 +635,8 @@ extension ConversationListView {
                             showWorkbenchToolbar: showWorkbenchToolbar,
                             showStatusFilter: showStatusFilter,
                             headerSections: headerSections,
-                            statusCounts: statusCounts
+                            statusCounts: statusCounts,
+                            pendingUnreadItems: pendingUnreadItems
                         )
                     }
                     .id("inline-workbench-chrome")
@@ -980,7 +982,8 @@ extension ConversationListView {
                         showWorkbenchToolbar: showWorkbenchToolbar,
                         showStatusFilter: showStatusFilter,
                         headerSections: headerSections,
-                        statusCounts: statusCounts
+                        statusCounts: statusCounts,
+                        pendingUnreadItems: pendingUnreadItems
                     )
                 }
             }
@@ -1246,14 +1249,15 @@ extension ConversationListView {
         showWorkbenchToolbar: Bool,
         showStatusFilter: Bool,
         headerSections: [ConversationListViewModel.WorkspaceSection],
-        statusCounts: ConversationListViewModel.StatusFilterCounts
+        statusCounts: ConversationListViewModel.StatusFilterCounts,
+        pendingUnreadItems: [ConversationItem]
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if showWorkbenchToolbar {
                 workspaceSectionsToolbar(sections: headerSections)
             }
             if showStatusFilter {
-                statusQuickFilterBar(counts: statusCounts)
+                statusQuickFilterBar(counts: statusCounts, pendingUnreadItems: pendingUnreadItems)
             }
         }
         .padding(.horizontal, 16)
@@ -1414,7 +1418,10 @@ extension ConversationListView {
         .accessibilityLabel(String(localized: "\(total) 个后台任务运行中", locale: AppUILanguage.westernDigitLocale))
     }
 
-    func statusQuickFilterBar(counts: ConversationListViewModel.StatusFilterCounts) -> some View {
+    func statusQuickFilterBar(
+        counts: ConversationListViewModel.StatusFilterCounts,
+        pendingUnreadItems: [ConversationItem]
+    ) -> some View {
         let visibleFilters = ConversationListViewModel.StatusQuickFilter.allCases
 
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -1469,6 +1476,22 @@ extension ConversationListView {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if filter == .needsAction && !pendingUnreadItems.isEmpty {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                let itemsToRead = pendingUnreadItems
+                                Task {
+                                    await viewModel.markAllUnreadAsRead(in: itemsToRead)
+                                }
+                            } label: {
+                                Label(
+                                    String(localized: "一键已读 (\(pendingUnreadItems.count))", locale: AppUILanguage.westernDigitLocale),
+                                    systemImage: "checkmark.circle"
+                                )
+                            }
+                        }
+                    }
                 }
             }
             .padding(.vertical, 1)

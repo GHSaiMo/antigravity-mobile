@@ -808,6 +808,17 @@ public struct ConversationListView: View {
                         if navTitleState.isCollapsed != collapsed {
                             navTitleState.isCollapsed = collapsed
                         }
+                    },
+                    showLargeTitleMarkAllRead: viewModel.selectedStatusFilter == .needsAction
+                        && viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && !viewModel.unreadMarkableItems(in: viewModel.workspaceFilteredConversations).isEmpty,
+                    isMarkingAllRead: viewModel.isMarkingAllRead,
+                    onMarkAllReadTap: {
+                        let targets = viewModel.unreadMarkableItems(in: viewModel.workspaceFilteredConversations)
+                        guard !targets.isEmpty else { return }
+                        Task {
+                            await viewModel.markAllUnreadAsRead(in: targets)
+                        }
                     }
                 )
             )

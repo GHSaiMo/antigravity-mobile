@@ -1160,6 +1160,63 @@ extension ConversationListViewModel {
         }
     }
 
+    /// Unread items inside the "待处理" (needsAction) bucket that can be cleared via mark-as-read
+    /// without touching genuine approval/interaction-required sessions.
+    public func unreadMarkableItems(in items: [ConversationItem]) -> [ConversationItem] {
+        items.filter { item in
+            !item.isDraft
+                && !item.isArchived
+                && !item.isWorking
+                && !item.status.needsAction
+                && !item.status.isError
+                && item.isUnread
+        }
+    }
+
+    @MainActor
+    public func markAllUnreadAsRead(in items: [ConversationItem]) async {
+        guard !isMarkingAllRead else { return }
+        let targets = unreadMarkableItems(in: items)
+        guard !targets.isEmpty else { return }
+
+        isMarkingAllRead = true
+        defer { isMarkingAllRead = false }
+
+        let targetIds = targets.map(\.id)
+        let targetIdSet = Set(targetIds)
+
+        var effectiveViewDate = Date()
+        for item in targets {
+            if let mod = item.lastModified {
+                let floor = mod.addingTimeInterval(1.0)
+                if floor.timeIntervalSinceReferenceDate > effectiveViewDate.timeIntervalSinceReferenceDate {
+                    effectiveViewDate = floor
+                }
+            }
+        }
+
+        // Batch optimistic update in a single write so SwiftUI refreshes once.
+        var updated = conversations
+        var changed = false
+        for idx in updated.indices where targetIdSet.contains(updated[idx].id) && updated[idx].isUnread {
+            updated[idx] = updated[idx].withUnread(false)
+            changed = true
+        }
+        if changed {
+            conversations = updated
+        }
+        cacheManager.markConversationsAsRead(cascadeIds: targetIds, at: effectiveViewDate)
+
+        guard !settings.isDemoMode, settings.isPaired, let url = settings.serverURL else {
+            return
+        }
+        await apiClient.markConversationsAsRead(
+            items: targets.map { ($0.id, $0.lastModified) },
+            baseURL: url
+        )
+        conversationsListETag = nil
+    }
+
     public var filteredConversations: [ConversationItem] {
         let key = makeCurrentFilteredCacheKey()
         if let cached = _cachedFilteredConversations, cached.key == key {

@@ -938,6 +938,36 @@ public final class CacheManager: @unchecked Sendable {
         }
         lock.unlock()
     }
+
+    public func markConversationsAsRead(cascadeIds: [String], at date: Date = Date()) {
+        guard !cascadeIds.isEmpty else { return }
+        var idSet = Set<String>()
+        idSet.reserveCapacity(cascadeIds.count)
+        lock.lock()
+        for cascadeId in cascadeIds where !cascadeId.isEmpty {
+            idSet.insert(cascadeId)
+            let effectiveDate: Date
+            if let existing = memLastViewDates[cascadeId]?.date,
+               existing.timeIntervalSinceReferenceDate > date.timeIntervalSinceReferenceDate {
+                effectiveDate = existing
+            } else {
+                effectiveDate = date
+            }
+            memLastViewDates[cascadeId] = .present(effectiveDate)
+            UserDefaults.standard.set(effectiveDate, forKey: defaultsKey("ag_last_view_\(cascadeId)"))
+        }
+        if !idSet.isEmpty, var items = memConversations {
+            var changed = false
+            for idx in items.indices where idSet.contains(items[idx].id) && items[idx].isUnread {
+                items[idx] = items[idx].withUnread(false)
+                changed = true
+            }
+            if changed {
+                memConversations = items
+            }
+        }
+        lock.unlock()
+    }
     
     private init() {
         let fm = FileManager.default

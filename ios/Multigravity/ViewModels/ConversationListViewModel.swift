@@ -123,6 +123,7 @@ public final class ConversationListViewModel {
     }
 
     public var selectedStatusFilter: StatusQuickFilter = .all
+    public var isMarkingAllRead: Bool = false
 
     @ObservationIgnored var conversationsRevision: UInt64 = 0
     @ObservationIgnored var archivedItemsRevision: UInt64 = 0
