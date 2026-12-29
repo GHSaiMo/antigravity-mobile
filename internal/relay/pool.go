@@ -544,16 +544,16 @@ func (p *PoolProvider) probeNode(ctx context.Context, node NodeConfig, idx int) 
 
 	// Prefer direct (Proxy: nil) probes so a developer's local Clash/VPN proxy
 	// (often routed via US/EU nodes) does not distort physical RTT selection.
-	directRes := p.probeSeries(ctx, healthURL, false)
+	directRes := p.probeSeries(ctx, healthURL, nil)
 	directRes.node = node
 	directRes.idx = idx
 	if directRes.ok || p.cfg.ProbeClient != nil || ctx.Err() != nil {
 		return directRes
 	}
 
-	// Corporate-proxy fallback: if direct outbound 443 is blocked and env proxy is set, try proxy once.
-	if hasEnvProxyForURL(healthURL) {
-		proxyRes := p.probeSeries(ctx, healthURL, true)
+	// Proxy fallback: if direct outbound 443 is blocked, try env proxy or detected local/system proxy once.
+	if proxyURL := resolveRelayFallbackProxy(healthURL); proxyURL != nil {
+		proxyRes := p.probeSeries(ctx, healthURL, proxyURL)
 		proxyRes.node = node
 		proxyRes.idx = idx
 		if proxyRes.ok {
@@ -563,7 +563,7 @@ func (p *PoolProvider) probeNode(ctx context.Context, node NodeConfig, idx int) 
 	return directRes
 }
 
-func (p *PoolProvider) probeSeries(ctx context.Context, healthURL string, useProxy bool) nodeProbeResult {
+func (p *PoolProvider) probeSeries(ctx context.Context, healthURL string, proxyURL *url.URL) nodeProbeResult {
 	client := p.cfg.ProbeClient
 	var ownedTransport *http.Transport
 	if client == nil {
@@ -572,8 +572,8 @@ func (p *PoolProvider) probeSeries(ctx context.Context, healthURL string, usePro
 		// cold TCP+TLS connect while samples 1-2 measure warm RTT and retransmit jitter.
 		tr.DisableKeepAlives = false
 		tr.MaxIdleConnsPerHost = 2
-		if useProxy {
-			tr.Proxy = http.ProxyFromEnvironment
+		if proxyURL != nil {
+			tr.Proxy = http.ProxyURL(proxyURL)
 		} else {
 			tr.Proxy = nil
 		}
@@ -730,12 +730,29 @@ func (p *PoolProvider) probeOnceWithClient(ctx context.Context, client *http.Cli
 	return elapsed, true
 }
 
-func hasEnvProxyForURL(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
+var (
+	fallbackProxyResolverMu sync.RWMutex
+	fallbackProxyResolver   func(rawURL string) *url.URL = defaultEnvFallbackProxy
+)
+
+// SetFallbackProxyResolver registers an optional fallback proxy resolver (e.g. OS/local
+// proxy detection from internal/config) used when direct relay probing or dialing fails.
+// Keeping this decoupled preserves standalone cmd/relay Docker builds.
+func SetFallbackProxyResolver(fn func(rawURL string) *url.URL) {
+	fallbackProxyResolverMu.Lock()
+	if fn == nil {
+		fallbackProxyResolver = defaultEnvFallbackProxy
+	} else {
+		fallbackProxyResolver = fn
 	}
-	// http.ProxyFromEnvironment checks http/https schemes; normalize wss/ws for lookup.
+	fallbackProxyResolverMu.Unlock()
+}
+
+func defaultEnvFallbackProxy(rawURL string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return nil
+	}
 	switch strings.ToLower(u.Scheme) {
 	case "wss":
 		u.Scheme = "https"
@@ -743,7 +760,24 @@ func hasEnvProxyForURL(rawURL string) bool {
 		u.Scheme = "http"
 	}
 	proxyURL, err := http.ProxyFromEnvironment(&http.Request{URL: u})
-	return err == nil && proxyURL != nil
+	if err != nil || proxyURL == nil {
+		return nil
+	}
+	return proxyURL
+}
+
+func resolveRelayFallbackProxy(rawURL string) *url.URL {
+	fallbackProxyResolverMu.RLock()
+	fn := fallbackProxyResolver
+	fallbackProxyResolverMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(rawURL)
+}
+
+func hasEnvProxyForURL(rawURL string) bool {
+	return defaultEnvFallbackProxy(rawURL) != nil
 }
 
 func (p *PoolProvider) supervise(ctx context.Context, done chan struct{}) {
@@ -1233,7 +1267,7 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 
 	// Try direct connection first (bypassing local dev proxies like Clash/V2Ray so the
 	// tunnel follows the physical low-latency route and survives proxy restarts), falling
-	// back to ProxyFromEnvironment only when direct dial fails and an env proxy is set.
+	// back to env proxy or detected local/system proxy when direct dial fails.
 	directDialer := websocket.Dialer{
 		Proxy:             nil,
 		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
@@ -1244,20 +1278,25 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		EnableCompression: false,
 	}
 	ws, resp, err := directDialer.DialContext(ctx, targetEndpoint, hdr)
-	if err != nil && ctx.Err() == nil && hasEnvProxyForURL(node.Endpoint) {
-		if resp != nil {
-			_ = resp.Body.Close()
+	if err != nil && ctx.Err() == nil && (resp == nil || resp.StatusCode != http.StatusUnauthorized) {
+		if proxyURL := resolveRelayFallbackProxy(node.Endpoint); proxyURL != nil {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			if p.logger != nil {
+				p.logger.Info("🌐 [RelayPool] 直连中继失败，自动回退本地代理重试", "node", node.ID, "slot", slot, "proxy", proxyURL.Redacted())
+			}
+			proxyDialer := websocket.Dialer{
+				Proxy:             http.ProxyURL(proxyURL),
+				TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+				HandshakeTimeout:  15 * time.Second,
+				ReadBufferSize:    64 << 10,
+				WriteBufferSize:   64 << 10,
+				WriteBufferPool:   relayClientWSWriteBufferPool,
+				EnableCompression: false,
+			}
+			ws, resp, err = proxyDialer.DialContext(ctx, targetEndpoint, hdr)
 		}
-		proxyDialer := websocket.Dialer{
-			Proxy:             http.ProxyFromEnvironment,
-			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
-			HandshakeTimeout:  15 * time.Second,
-			ReadBufferSize:    64 << 10,
-			WriteBufferSize:   64 << 10,
-			WriteBufferPool:   relayClientWSWriteBufferPool,
-			EnableCompression: false,
-		}
-		ws, resp, err = proxyDialer.DialContext(ctx, targetEndpoint, hdr)
 	}
 	if err != nil {
 		safeErr := redactDialErr(err)

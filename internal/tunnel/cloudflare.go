@@ -36,6 +36,10 @@ import (
 	"antigravity-mobile/internal/securefile"
 )
 
+func init() {
+	relay.SetFallbackProxyResolver(config.ResolveFallbackProxyForURL)
+}
+
 // PinnedCloudflaredVersion is the verified official cloudflared release version.
 const PinnedCloudflaredVersion = "2026.11.1"
 
@@ -1199,47 +1203,14 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	bodyBytes, _ := json.Marshal(reqBody)
 
 	registerURL := cleanWorker + "/api/tunnel/register"
-	req, err := http.NewRequestWithContext(ctx, "POST", registerURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, sanitizeURLError(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if inviteCode != "" {
-		req.Header.Set("X-Invite-Code", inviteCode)
-	}
-
 	origURL, _ := url.Parse(registerURL)
-	client := &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return fmt.Errorf("too many redirects")
-			}
-			if origURL == nil || nextReq == nil || nextReq.URL == nil {
-				return fmt.Errorf("invalid redirect")
-			}
-			if strings.EqualFold(origURL.Scheme, "https") && !strings.EqualFold(nextReq.URL.Scheme, "https") {
-				return fmt.Errorf("refusing HTTPS to %s redirect", nextReq.URL.Scheme)
-			}
-			if !strings.EqualFold(nextReq.URL.Host, origURL.Host) {
-				return fmt.Errorf("refusing cross-origin redirect to %s", nextReq.URL.Host)
-			}
-			return nil
-		},
-	}
-	resp, err := client.Do(req)
+	statusCode, respData, err := doRegisterWorkerRequest(ctx, registerURL, bodyBytes, inviteCode, origURL)
 	if err != nil {
-		return nil, fmt.Errorf("request worker failed: %w", sanitizeURLError(err))
-	}
-	defer resp.Body.Close()
-
-	respData, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read worker response: %w", err)
+		return nil, err
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("worker error (HTTP %d): %s", resp.StatusCode, workerErrorSnippet(respData, inviteCode, machineID))
+	if statusCode != http.StatusOK {
+		return nil, fmt.Errorf("worker error (HTTP %d): %s", statusCode, workerErrorSnippet(respData, inviteCode, machineID))
 	}
 
 	var result CFTunnelResult
@@ -1280,6 +1251,174 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 		tunnelCacheMu.Unlock()
 	}
 	return &result, nil
+}
+
+const (
+	registerHTTPTimeout        = 15 * time.Second
+	registerDirectFirstTimeout = 8 * time.Second
+)
+
+// Test seams for deterministic register proxy fallback testing without external network access.
+var (
+	registerFallbackProxyFn   = config.ResolveFallbackProxyForURL
+	registerDirectTransportFn func() *http.Transport
+	registerProxyTransportFn  func(*url.URL) *http.Transport
+)
+
+func newRegisterTransport(proxyFn func(*http.Request) (*url.URL, error)) *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = proxyFn
+	if tr.TLSClientConfig == nil {
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else if tr.TLSClientConfig.MinVersion < tls.VersionTLS12 {
+		tr.TLSClientConfig.MinVersion = tls.VersionTLS12
+	}
+	return tr
+}
+
+func envProxyForRegisterURL(rawURL string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return nil
+	}
+	p, err := http.ProxyFromEnvironment(&http.Request{URL: u})
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
+func registerFirstAttemptTimeout(ctx context.Context, allowFallback bool) time.Duration {
+	if !allowFallback {
+		return registerHTTPTimeout
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		rem := time.Until(deadline)
+		if rem > 2*time.Second {
+			half := rem / 2
+			if half < registerDirectFirstTimeout {
+				return half
+			}
+			return registerDirectFirstTimeout
+		}
+		if rem > 0 {
+			return rem
+		}
+	}
+	return registerDirectFirstTimeout
+}
+
+func makeRegisterRedirectChecker(origURL *url.URL) func(*http.Request, []*http.Request) error {
+	return func(nextReq *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("too many redirects")
+		}
+		if origURL == nil || nextReq == nil || nextReq.URL == nil {
+			return fmt.Errorf("invalid redirect")
+		}
+		if strings.EqualFold(origURL.Scheme, "https") && !strings.EqualFold(nextReq.URL.Scheme, "https") {
+			return fmt.Errorf("refusing HTTPS to %s redirect", nextReq.URL.Scheme)
+		}
+		if !strings.EqualFold(nextReq.URL.Host, origURL.Host) {
+			return fmt.Errorf("refusing cross-origin redirect to %s", nextReq.URL.Host)
+		}
+		return nil
+	}
+}
+
+func doSingleRegisterAttempt(
+	ctx context.Context,
+	registerURL string,
+	bodyBytes []byte,
+	inviteCode string,
+	origURL *url.URL,
+	tr *http.Transport,
+	timeout time.Duration,
+) (int, []byte, bool, error) {
+	defer tr.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, registerURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return 0, nil, false, sanitizeURLError(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if inviteCode != "" {
+		req.Header.Set("X-Invite-Code", inviteCode)
+	}
+
+	client := &http.Client{
+		Transport:     tr,
+		Timeout:       timeout,
+		CheckRedirect: makeRegisterRedirectChecker(origURL),
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, false, err
+	}
+	defer resp.Body.Close()
+
+	respData, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if readErr != nil {
+		return resp.StatusCode, nil, true, fmt.Errorf("read worker response: %w", readErr)
+	}
+	return resp.StatusCode, respData, true, nil
+}
+
+func doRegisterWorkerRequest(
+	ctx context.Context,
+	registerURL string,
+	bodyBytes []byte,
+	inviteCode string,
+	origURL *url.URL,
+) (int, []byte, error) {
+	envProxy := envProxyForRegisterURL(registerURL)
+
+	var firstTr *http.Transport
+	firstTimeout := registerHTTPTimeout
+	if envProxy != nil {
+		firstTr = newRegisterTransport(http.ProxyFromEnvironment)
+	} else {
+		if registerDirectTransportFn != nil {
+			firstTr = registerDirectTransportFn()
+		} else {
+			firstTr = newRegisterTransport(nil)
+		}
+		firstTimeout = registerFirstAttemptTimeout(ctx, true)
+	}
+
+	statusCode, respData, gotHTTP, err := doSingleRegisterAttempt(
+		ctx, registerURL, bodyBytes, inviteCode, origURL, firstTr, firstTimeout,
+	)
+	if err == nil || gotHTTP || ctx.Err() != nil || envProxy != nil {
+		if err != nil && !gotHTTP {
+			return 0, nil, fmt.Errorf("request worker failed: %w", sanitizeURLError(err))
+		}
+		return statusCode, respData, err
+	}
+
+	var fallbackProxy *url.URL
+	if registerFallbackProxyFn != nil {
+		fallbackProxy = registerFallbackProxyFn(registerURL)
+	}
+	if fallbackProxy == nil {
+		return 0, nil, fmt.Errorf("request worker failed: %w", sanitizeURLError(err))
+	}
+
+	slog.Info("🌐 [Tunnel] 直连调度器失败，自动回退本地代理重试", "proxy", fallbackProxy.Redacted(), "err", sanitizeURLError(err))
+
+	var proxyTr *http.Transport
+	if registerProxyTransportFn != nil {
+		proxyTr = registerProxyTransportFn(fallbackProxy)
+	} else {
+		proxyTr = newRegisterTransport(http.ProxyURL(fallbackProxy))
+	}
+	retryStatus, retryData, retryGotHTTP, retryErr := doSingleRegisterAttempt(
+		ctx, registerURL, bodyBytes, inviteCode, origURL, proxyTr, registerHTTPTimeout,
+	)
+	if retryErr != nil && !retryGotHTTP {
+		return 0, nil, fmt.Errorf("request worker failed (via proxy %s): %w", fallbackProxy.Redacted(), sanitizeURLError(retryErr))
+	}
+	return retryStatus, retryData, retryErr
 }
 
 const (

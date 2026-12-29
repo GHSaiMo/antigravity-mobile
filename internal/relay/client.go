@@ -158,6 +158,26 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 	hdr.Set("User-Agent", "Multigravity-RelayClient/1.0")
 
 	ws, resp, err := dialer.DialContext(ctx, c.cfg.RelayEndpoint, hdr)
+	if err != nil && ctx.Err() == nil && (resp == nil || resp.StatusCode != http.StatusUnauthorized) && !hasEnvProxyForURL(c.cfg.RelayEndpoint) {
+		if proxyURL := resolveRelayFallbackProxy(c.cfg.RelayEndpoint); proxyURL != nil {
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			if c.logger != nil {
+				c.logger.Info("🌐 [Relay] 直连中继失败，自动回退本地代理重试", "proxy", proxyURL.Redacted())
+			}
+			proxyDialer := websocket.Dialer{
+				Proxy:             http.ProxyURL(proxyURL),
+				TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+				HandshakeTimeout:  15 * time.Second,
+				ReadBufferSize:    32 << 10,
+				WriteBufferSize:   32 << 10,
+				WriteBufferPool:   relayClientWSWriteBufferPool,
+				EnableCompression: false,
+			}
+			ws, resp, err = proxyDialer.DialContext(ctx, c.cfg.RelayEndpoint, hdr)
+		}
+	}
 	if err != nil {
 		safeErr := redactDialErr(err)
 		if resp != nil {

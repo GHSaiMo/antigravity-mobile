@@ -3,8 +3,10 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -217,6 +219,135 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// ResolveFallbackProxyForURL resolves an outbound proxy URL for a public target URL
+// (supporting http, https, ws, and wss schemes). It strictly refuses non-public targets
+// (loopback, RFC 1918 private LAN, link-local, CGNAT/Tailscale, localhost, *.local) and
+// honors NO_PROXY/no_proxy exclusions. When no standard proxy environment variable applies,
+// it falls back to DetectLocalProxy() (Windows system proxy registry and active local proxy ports).
+func ResolveFallbackProxyForURL(rawURL string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return nil
+	}
+	norm := *u
+	switch strings.ToLower(strings.TrimSpace(norm.Scheme)) {
+	case "wss":
+		norm.Scheme = "https"
+	case "ws":
+		norm.Scheme = "http"
+	case "http", "https":
+		norm.Scheme = strings.ToLower(strings.TrimSpace(norm.Scheme))
+	default:
+		return nil
+	}
+
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(norm.Hostname())), ".")
+	if host == "" || isNonPublicProxyTargetHost(host) {
+		return nil
+	}
+
+	port := 80
+	if norm.Scheme == "https" {
+		port = 443
+	}
+	if portStr := norm.Port(); portStr != "" {
+		if pn, pErr := strconv.Atoi(portStr); pErr == nil && pn > 0 && pn <= 65535 {
+			port = pn
+		}
+	}
+	if isNoProxyMatch(host, port) {
+		return nil
+	}
+
+	if envProxy, err := http.ProxyFromEnvironment(&http.Request{URL: &norm}); err == nil && envProxy != nil {
+		cp := *envProxy
+		return &cp
+	}
+
+	detected := DetectLocalProxy()
+	if detected == nil {
+		return nil
+	}
+	cp := *detected
+	return &cp
+}
+
+func isNonPublicProxyTargetHost(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	// Exclude CGNAT / Tailscale (100.64.0.0/10).
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return true
+	}
+	return false
+}
+
+func isNoProxyMatch(host string, port int) bool {
+	raw := strings.TrimSpace(os.Getenv("NO_PROXY"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("no_proxy"))
+	}
+	if raw == "" {
+		return false
+	}
+	normHost := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	hostIP := net.ParseIP(normHost)
+	isIP := hostIP != nil
+
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return true
+		}
+		if strings.Contains(entry, "/") {
+			if isIP {
+				if _, cidr, err := net.ParseCIDR(entry); err == nil && cidr.Contains(hostIP) {
+					return true
+				}
+			}
+			continue
+		}
+		entryHost := entry
+		entryPort := 0
+		if h, pStr, err := net.SplitHostPort(entry); err == nil {
+			if pn, pErr := strconv.Atoi(pStr); pErr == nil && pn > 0 {
+				entryHost = h
+				entryPort = pn
+			}
+		}
+		if entryPort > 0 && port > 0 && entryPort != port {
+			continue
+		}
+		entryHost = strings.TrimPrefix(entryHost, "*")
+		entryHost = strings.TrimSuffix(strings.TrimPrefix(entryHost, "."), ".")
+		entryHost = strings.Trim(entryHost, "[]")
+		if entryHost == "" {
+			continue
+		}
+		if isIP {
+			if eIP := net.ParseIP(entryHost); eIP != nil && eIP.Equal(hostIP) {
+				return true
+			}
+			continue
+		}
+		if normHost == entryHost || strings.HasSuffix(normHost, "."+entryHost) {
+			return true
+		}
+	}
+	return false
 }
 
 func proxyDialAddr(u *url.URL) string {
