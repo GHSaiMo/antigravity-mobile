@@ -72,6 +72,7 @@ External callers discover supported contract features from `mgy version --json` 
 | `devices.v1` | Implemented | `mgy list --json`, `mgy clear <id\|--all --yes> --json` |
 | `update.v1` | Implemented | `mgy update --check --json`, `mgy update --json` |
 | `instances.v1` | Implemented | `mgy instances --json` (local read-only inventory of default, `--profile`, and ParaGravity instances) |
+| `send.v1` | Implemented | `mgy send <conversation-id> (<message> \| --stdin) [--mode queue\|interrupt\|auto] --json` |
 
 ---
 
@@ -92,7 +93,7 @@ Returns build version, platform, resolved binary path, offline install source, a
     "arch": "amd64",
     "binary_path": "C:\\Users\\alice\\.local\\bin\\mgy.exe",
     "install_source": "standalone",
-    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1", "instances.v1"]
+    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1", "instances.v1", "send.v1"]
   }
 }
 ```
@@ -453,3 +454,40 @@ Checks for or applies self-updates (alias: `upgrade`). In `--json` mode, updater
 - **Package-managed installs**: For `winget` or `homebrew` installations, `--check --json` succeeds with `install_source` and `upgrade_command`, whereas applying an update without `--force` fails with `error.code: "package_managed"` (exit `1`) and `error.details.upgrade_command`.
 - **Error mapping**: Invalid version tags -> `invalid_args`; locked/busy target executable or Windows `.old` backup -> `binary_locked`; directory write permission denied -> `elevation_required`; GitHub/mirror connectivity failure -> `network_error`.
 - **Restart hint**: When `updated` is `true`, probes the local gateway and OS service status to populate `gateway_running`, `running_version`, `service_installed`, and `restart_required`.
+
+### `mgy send <conversation-id> (<message> | --stdin) [--mode queue|interrupt|auto] [--port <port>] [--profile <name>] [--timeout <seconds>] [--data-dir <dir>] [--json]`
+
+Dispatches a cross-session follow-up, queued, or interrupting message to another local Antigravity conversation via the 4-layer authenticated loopback control endpoint (`POST /api/v1/admin/send`: loopback source + non-proxied + non-relay/non-E2EE + constant-time `admin_token`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "send",
+  "ok": true,
+  "data": {
+    "conversation_id": "01234567-89ab-cdef-0123-456789abcdef",
+    "mode": "queue",
+    "delivery_strategy": 2,
+    "delivery_strategy_name": "WHEN_IDLE",
+    "delivery": "queued",
+    "target_status": "CASCADE_RUN_STATUS_RUNNING",
+    "client_message_id": "mgy-send-0123456789abcdef",
+    "message_bytes": 42,
+    "hop": 1,
+    "listen": {
+      "host": "127.0.0.1",
+      "port": 58900,
+      "probe_url": "http://127.0.0.1:58900"
+    }
+  }
+}
+```
+
+- **Delivery modes**:
+  - `queue` (default): `WHEN_IDLE` (`2`); queues safely when the target is running, wakes immediately when idle.
+  - `interrupt`: `NEXT_INVOCATION` (`1`); injects before the target's next model invocation when running, wakes immediately when idle.
+  - `auto`: direct delivery (`0`, omitted) when idle, `WHEN_IDLE` (`2`) when running.
+- **Anti-recursion guardrails**:
+  - Refuses self-send (`conflict`) when `ANTIGRAVITY_CONVERSATION_ID` matches `<conversation-id>` (checked on both CLI and gateway).
+  - Propagates and enforces `MGY_SEND_HOP` / `X-Mgy-Send-Hop` with a hard ceiling of `hop <= 1` (`conflict`) to prevent cross-session message loops.
+- **Capability check**: Before sending `admin_token`, `mgy send` verifies `local_send: true` from loopback `/api/v1/version`; older gateways fail closed with `conflict`.

@@ -190,6 +190,9 @@ func main() {
 		case "pair":
 			runPairCmd(args[1:], cliOpts)
 			return
+		case "send":
+			runSendCmd(args[1:], cliOpts)
+			return
 		case "url", "web":
 			runURLCmd(args[1:])
 			return
