@@ -15,6 +15,10 @@ Multigravity เป็นแอปเสริมอิสระแบบโอ�
 
 > ยังไม่มีโฮสต์ใช่ไหม ลองโหมดสาธิตออฟไลน์ในแอปมือถือได้เลย
 
+<p align="center">
+  <img src="images/th/hero.jpg" alt="Multigravity — แอปคู่ใจบนมือถือแบบเนทีฟสำหรับ Google Antigravity" width="760" />
+</p>
+
 ## ⚡ เริ่มต้นใช้งานอย่างรวดเร็ว
 
 **1.** ให้คอมพิวเตอร์หรือเซิร์ฟเวอร์ออนไลน์อยู่เสมอ เปิดแอป Antigravity บนเดสก์ท็อปและลงชื่อเข้าใช้ บนเครื่องที่ไม่มีหน้าจอให้เริ่มเซิร์ฟเวอร์ CLI การเปิดเฉพาะหน้าต่างโต้ตอบ `agy` ยังไม่เพียงพอ [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ ฟีเจอร์หลัก
 
 Multigravity เชื่อมต่อพื้นที่ทำงานผ่าน LAN, Tailscale, IPv6 หรือรีเลย์ที่คุณดูแลเองได้ ใช้เทอร์มินัล PTY, Git Commit / Push, เสียงสองทางพร้อมกัน และ Dynamic Island ส่วนติดต่อและการแจ้งเตือนรองรับ 20 ภาษา
-
-<p align="center">
-  <img src="images/th/hero.jpg" alt="Multigravity — แอปคู่ใจบนมือถือแบบเนทีฟสำหรับ Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/b366e0d5-849e-482a-81ab-3e261c254f50
 
@@ -267,7 +267,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 ชุมชนและข้อเสนอแนะ
 
-### ✈️ กลุ่ม Telegram (ทั่วโลก · EN / TH / JP)
+### ✈️ กลุ่ม Telegram (ทั่วโลก)
 
 เข้าร่วมกลุ่ม Telegram อย่างเป็นทางการของเราที่ **[t.me/mgyapp](https://t.me/mgyapp)** เพื่อแจ้งบั๊ก เสนอฟีเจอร์ แลกเปลี่ยนการใช้งาน และติดตามข่าวสารอัปเดต!
 

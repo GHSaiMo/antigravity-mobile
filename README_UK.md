@@ -15,6 +15,10 @@ Multigravity — незалежний застосунок для Google Antigra
 
 > Ще немає хоста? Спробуйте автономний деморежим у застосунку.
 
+<p align="center">
+  <img src="images/uk/hero.jpg" alt="Multigravity — нативний мобільний супутник для Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Швидкий старт
 
 **1.** Залиште комп’ютер або сервер у мережі, увійдіть у програму Antigravity на комп’ютері й не закривайте її. На хості без графічної оболонки запустіть сервер CLI. Самого інтерактивного режиму `agy` недостатньо. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ Основні можливості
 
 Multigravity підключається до вашої робочої області через LAN, Tailscale, IPv6 або власний ретранслятор. Доступні термінал PTY, Git Commit / Push, повнодуплексний голосовий зв’язок і Dynamic Island. Інтерфейс та сповіщення підтримують 20 мов.
-
-<p align="center">
-  <img src="images/uk/hero.jpg" alt="Multigravity — нативний мобільний супутник для Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/16c49e3d-85ee-4ddd-8992-860f56218ddb
 
@@ -267,7 +267,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 Спільнота та зворотний зв'язок
 
-### ✈️ Група Telegram (глобальна · EN / UK / JP)
+### ✈️ Група Telegram (глобальна)
 
 Приєднуйтеся до нашої офіційної групи Telegram **[t.me/mgyapp](https://t.me/mgyapp)** для повідомлень про помилки, пропозицій нових функцій, обговорень та новин про релізи!
 

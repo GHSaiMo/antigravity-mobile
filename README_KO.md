@@ -15,6 +15,10 @@ Multigravity는 Google Antigravity를 위해 독립적으로 개발한 MIT 라�
 
 > 호스트가 없다면 모바일 앱에서 오프라인 데모를 체험하세요.
 
+<p align="center">
+  <img src="images/ko/hero.jpg" alt="Multigravity — Google Antigravity를 위한 네이티브 모바일 컴패니언" width="760" />
+</p>
+
 ## ⚡ 빠른 시작
 
 **1.** 컴퓨터나 서버를 온라인으로 유지하고 Antigravity 데스크톱 앱에 로그인한 상태로 실행해 두세요. 화면 없는 서버에서는 CLI 서버를 시작하세요. `agy` 대화형 화면만 열어서는 연결할 수 없습니다. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ 핵심 기능
 
 Multigravity는 LAN, Tailscale, IPv6 또는 직접 운영할 수 있는 릴레이로 작업 공간에 연결합니다. PTY 터미널, Git 커밋 및 푸시, 전이중 음성, Dynamic Island를 제공하며 화면과 알림은 20개 언어를 지원합니다.
-
-<p align="center">
-  <img src="images/ko/hero.jpg" alt="Multigravity — Google Antigravity를 위한 네이티브 모바일 컴패니언" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/7d1760cd-dd2e-4908-b21f-6d0c1e35b1e7
 
@@ -267,7 +267,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 커뮤니티 & 피드백
 
-### ✈️ Telegram 그룹 (글로벌 · EN / KO / JP)
+### ✈️ Telegram 그룹 (글로벌)
 
 공식 Telegram 그룹 **[t.me/mgyapp](https://t.me/mgyapp)**에서 버그 제보, 기능 제안, 토론 및 최신 릴리스 소식을 함께 나누세요!
 

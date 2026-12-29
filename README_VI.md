@@ -15,6 +15,10 @@ Multigravity là ứng dụng đồng hành mã nguồn mở, độc lập với
 
 > Chưa có máy chủ? Hãy thử chế độ demo ngoại tuyến trong ứng dụng.
 
+<p align="center">
+  <img src="images/vi/hero.jpg" alt="Multigravity — Ứng dụng di động gốc cho Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Bắt đầu nhanh
 
 **1.** Giữ máy tính hoặc máy chủ trực tuyến, mở ứng dụng Antigravity trên máy tính và đăng nhập. Nếu không có giao diện đồ họa, hãy chạy máy chủ CLI. Chỉ mở giao diện `agy` là chưa đủ. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Mở cuộc trò chuyện trên đúng máy chủ. Nếu danh sách trống, ki�
 ## ✨ Tính năng nổi bật
 
 Multigravity kết nối với không gian làm việc qua LAN, Tailscale, IPv6 hoặc máy chủ chuyển tiếp tự quản. Hỗ trợ dòng lệnh PTY, Git Commit / Push, thoại song công và Dynamic Island. Giao diện và thông báo có 20 ngôn ngữ.
-
-<p align="center">
-  <img src="images/vi/hero.jpg" alt="Multigravity — Ứng dụng di động gốc cho Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/26c0cf0f-f66d-4965-bad3-ea58ad906f60
 
@@ -267,7 +267,7 @@ Bên cạnh gateway CLI `mgy` gọn nhẹ chính thức, các lập trình viên
 <a id="telegram-group"></a>
 ## 💬 Cộng đồng & Góp ý
 
-### ✈️ Nhóm Telegram (Toàn cầu · EN / VI / JP)
+### ✈️ Nhóm Telegram (Toàn cầu)
 
 Tham gia nhóm Telegram chính thức **[t.me/mgyapp](https://t.me/mgyapp)** để báo lỗi, đề xuất tính năng, thảo luận và cập nhật phiên bản mới — chào đón mọi người dùng toàn cầu!
 

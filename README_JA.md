@@ -15,6 +15,10 @@ Multigravity は Google Antigravity 向けに独自に開発した MIT ライセ
 
 > ホストがなくても、モバイルアプリのオフラインデモを試せます。
 
+<p align="center">
+  <img src="images/ja/hero.jpg" alt="Multigravity — Google Antigravity のネイティブモバイルコンパニオン" width="760" />
+</p>
+
 ## ⚡ クイックスタート
 
 **1.** PC またはサーバーをオンラインに保ち、Antigravity デスクトップアプリにログインして起動したままにします。ヘッドレス環境では CLI サーバーを起動してください。`agy` の対話画面を開くだけでは接続できません。 [Antigravity CLI](docs/agy_cli_guide_ja.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ 主な機能
 
 Multigravity は LAN、Tailscale、IPv6、自分で運用できる中継経由で作業環境に接続します。PTY 端末、Git のコミットとプッシュ、全二重音声、Dynamic Island に対応し、画面と通知は 20 言語で利用できます。
-
-<p align="center">
-  <img src="images/ja/hero.jpg" alt="Multigravity — Google Antigravity のネイティブモバイルコンパニオン" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/b282e7eb-9bc7-4581-95f7-ef401ad98abd
 
@@ -266,9 +266,9 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 コミュニティ・フィードバック
 
-### ✈️ Telegram グループ（グローバル · 日本語 / English）
+### ✈️ Telegram グループ（グローバル）
 
-不具合報告・機能リクエスト・使い方の相談や最新リリースの確認は、公式 Telegram グループ **[t.me/mgyapp](https://t.me/mgyapp)** へお気軽にご参加ください（日本語での投稿も大歓迎です！）。
+不具合報告・機能リクエスト・使い方の相談や最新リリースの確認は、公式 Telegram グループ **[t.me/mgyapp](https://t.me/mgyapp)** へお気軽にご参加ください（どの言語でもお気軽にご参加ください！）。
 
 <a id="wechat-group"></a>
 ### 💬 WeChat ユーザーグループ

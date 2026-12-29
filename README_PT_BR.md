@@ -15,6 +15,10 @@ O Multigravity é um app independente e de código aberto para o Google Antigrav
 
 > Ainda não tem um computador conectado? Experimente a demonstração offline no app.
 
+<p align="center">
+  <img src="images/pt_br/hero.jpg" alt="Multigravity — O Companheiro Móvel Nativo para o Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Início Rápido
 
 **1.** Mantenha o computador ou servidor online com o Antigravity aberto e a sessão iniciada. Em máquinas sem interface gráfica, inicie o servidor da CLI. Abrir apenas a interface interativa do `agy` não basta. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Abra uma conversa na máquina certa. Se a lista estiver vazia, confira o espaço
 ## ✨ Recursos Principais
 
 O Multigravity acessa seu ambiente por LAN, Tailscale, IPv6 ou um retransmissor que você pode hospedar. Oferece terminal PTY, Git Commit / Push, voz full-duplex e Dynamic Island. A interface e as notificações estão disponíveis em 20 idiomas.
-
-<p align="center">
-  <img src="images/pt_br/hero.jpg" alt="Multigravity — O Companheiro Móvel Nativo para o Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/14d96f1a-bed4-4b92-8398-31fa13900489
 
@@ -267,7 +267,7 @@ Além do gateway CLI oficial e leve `mgy`, desenvolvedores da comunidade criaram
 <a id="telegram-group"></a>
 ## 💬 Comunidade & Feedback
 
-### ✈️ Grupo Telegram (Global · EN / PT-BR / JP)
+### ✈️ Grupo Telegram (Global)
 
 Entre no nosso grupo oficial do Telegram **[t.me/mgyapp](https://t.me/mgyapp)** para relatar bugs, sugerir recursos, conversar e acompanhar os lançamentos!
 

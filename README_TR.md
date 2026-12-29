@@ -15,6 +15,10 @@ Multigravity, Google Antigravity için bağımsız geliştirilen MIT lisanslı a
 
 > Henüz sunucunuz yok mu? Mobil uygulamada çevrimdışı demo modunu deneyin.
 
+<p align="center">
+  <img src="images/tr/hero.jpg" alt="Multigravity — Google Antigravity için Yerel Mobil Yardımcı" width="760" />
+</p>
+
 ## ⚡ Hızlı Başlangıç
 
 **1.** Bilgisayarı veya sunucuyu çevrimiçi tutun. Antigravity masaüstü uygulamasında oturum açın ve uygulamayı açık bırakın. Grafik arayüzü olmayan sistemlerde CLI sunucusunu başlatın. Yalnızca `agy` arayüzünü açmak yetmez. [Antigravity CLI](docs/agy_cli_guide_tr.md)
@@ -44,10 +48,6 @@ Doğru makinede bir sohbet açın. Liste boşsa çalışma alanını, hesabı ve
 ## ✨ Temel Özellikler
 
 Multigravity çalışma alanınıza LAN, Tailscale, IPv6 veya kendiniz barındırabileceğiniz aktarıcı üzerinden bağlanır. PTY terminali, Git Commit / Push, tam çift yönlü ses ve Dynamic Island sunar. Arayüz ve bildirimler 20 dili destekler.
-
-<p align="center">
-  <img src="images/tr/hero.jpg" alt="Multigravity — Google Antigravity için Yerel Mobil Yardımcı" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/8fb24af5-3260-4ddb-83d0-80b25ef2a307
 
@@ -267,9 +267,9 @@ Resmi hafif `mgy` CLI gateway'ine ek olarak, topluluk geliştiricileri resmi [CL
 <a id="telegram-group"></a>
 ## 💬 Topluluk ve Geri Bildirim
 
-### ✈️ Telegram Grubu (Global · EN / JP / TR)
+### ✈️ Telegram Grubu (Global)
 
-Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları için resmi Telegram grubumuz **[t.me/mgyapp](https://t.me/mgyapp)** kanalına katılın — Türkçe, İngilizce ve Japonca mesajlar memnuniyetle karşılanır!
+Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları için resmi Telegram grubumuz **[t.me/mgyapp](https://t.me/mgyapp)** kanalına katılın — tüm dillerde mesajlarınız memnuniyetle karşılanır!
 
 <a id="wechat-group"></a>
 ### 💬 WeChat Kullanıcı Grubu

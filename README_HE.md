@@ -15,6 +15,10 @@
 
 > עדיין אין מחשב מארח? אפשר לנסות את מצב ההדגמה הלא מקוון באפליקציה.
 
+<p align="center">
+  <img src="images/he/hero.jpg" alt="Multigravity — האפליקציה הנלווית הנייטיב לנייד עבור Google Antigravity" width="760" />
+</p>
+
 ## ⚡ התחלה מהירה
 
 **1.** יש להשאיר את המחשב או השרת מחובר לרשת עם חשבון פעיל באפליקציית Antigravity הפתוחה. במחשב ללא ממשק גרפי יש להפעיל את שרת ה־CLI. פתיחת הממשק האינטראקטיבי `agy` לבדה אינה מספיקה. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ תכונות עיקריות
 
 ‏Multigravity מתחבר לסביבת העבודה דרך LAN, ‏Tailscale, ‏IPv6 או ממסר באירוח עצמי. אפשר להשתמש במסוף PTY, לבצע Git Commit / Push, לשוחח בקול דו־כיווני בו־זמנית ולהשתמש ב־Dynamic Island. הממשק וההתראות זמינים ב־20 שפות.
-
-<p align="center">
-  <img src="images/he/hero.jpg" alt="Multigravity — האפליקציה הנלווית הנייטיב לנייד עבור Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/74d9eab4-2e62-4234-a7e2-613eff5b9830
 
@@ -279,7 +279,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 קהילה ומשוב
 
-### ✈️ קבוצת Telegram (גלובלית · EN / HE / JP)
+### ✈️ קבוצת Telegram (גלובלית)
 
 הצטרפו לקבוצת ה-Telegram הרשמית שלנו **[t.me/mgyapp](https://t.me/mgyapp)** לדיווחי באגים, בקשות לתכונות חדשות, דיונים ועדכוני גרסאות!
 

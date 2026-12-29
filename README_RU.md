@@ -15,6 +15,10 @@ Multigravity — независимое приложение для Google Antig
 
 > Нет подключённого компьютера? Откройте автономный деморежим в приложении.
 
+<p align="center">
+  <img src="images/ru/hero.jpg" alt="Multigravity — нативный мобильный компаньон для Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Быстрый старт
 
 **1.** Оставьте компьютер или сервер в сети. Войдите в настольное приложение Antigravity и не закрывайте его. На машине без графической оболочки запустите сервер CLI. Одного интерактивного режима `agy` недостаточно. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ Ключевые возможности
 
 Multigravity подключается к вашей рабочей области через LAN, Tailscale, IPv6 или собственный ретранслятор. Доступны терминал PTY, Git Commit / Push, полнодуплексная голосовая связь и Dynamic Island. Интерфейс и уведомления поддерживают 20 языков.
-
-<p align="center">
-  <img src="images/ru/hero.jpg" alt="Multigravity — нативный мобильный компаньон для Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/24dbf8dd-7a2f-48d6-9d6f-27ec19b69ada
 
@@ -267,7 +267,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 Сообщество и обратная связь
 
-### ✈️ Группа в Telegram (Global · EN / RU / JP)
+### ✈️ Группа в Telegram (Global)
 
 Присоединяйтесь к официальной группе в Telegram **[t.me/mgyapp](https://t.me/mgyapp)** для сообщений об ошибках, предложений, обсуждений и новостей о релизах!
 

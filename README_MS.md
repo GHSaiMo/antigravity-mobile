@@ -15,6 +15,10 @@ Multigravity ialah aplikasi pendamping bebas dan sumber terbuka bagi Google Anti
 
 > Belum ada hos? Cuba mod demo luar talian dalam aplikasi mudah alih.
 
+<p align="center">
+  <img src="images/ms/hero.jpg" alt="Multigravity — Aplikasi Pendamping Mudah Alih Asli untuk Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Mula Pantas
 
 **1.** Pastikan komputer atau pelayan dalam talian dengan aplikasi desktop Antigravity terbuka dan akaun dilog masuk. Pada hos tanpa antara muka grafik, mulakan pelayan CLI. Membuka antara muka interaktif `agy` sahaja tidak mencukupi. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Buka perbualan pada hos yang betul. Jika senarai kosong, semak ruang kerja, akau
 ## ✨ Ciri Utama
 
 Multigravity bersambung ke ruang kerja melalui LAN, Tailscale, IPv6 atau geganti yang boleh dihoskan sendiri. Gunakan terminal PTY, Git Commit / Push, suara dupleks penuh dan Dynamic Island. Antara muka dan pemberitahuan menyokong 20 bahasa.
-
-<p align="center">
-  <img src="images/ms/hero.jpg" alt="Multigravity — Aplikasi Pendamping Mudah Alih Asli untuk Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/37d2d008-9788-4080-9147-0afcea886e17
 
@@ -267,7 +267,7 @@ Selain get laluan CLI rasmi `mgy` yang ringan, pembangun komuniti turut membina 
 <a id="telegram-group"></a>
 ## 💬 Komuniti & Maklum Balas
 
-### ✈️ Kumpulan Telegram (Global · EN / MS / JP)
+### ✈️ Kumpulan Telegram (Global)
 
 Sertai kumpulan Telegram rasmi kami di **[t.me/mgyapp](https://t.me/mgyapp)** untuk laporan pepijat, cadangan ciri baharu, perbincangan dan kemas kini keluaran!
 

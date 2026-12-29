@@ -15,6 +15,10 @@
 
 > ليس لديك جهاز مضيف بعد؟ جرّب وضع العرض دون اتصال في تطبيق الهاتف.
 
+<p align="center">
+  <img src="images/ar/hero.jpg" alt="Multigravity — المرافق الأصلي على الجوال لتطبيق Google Antigravity" width="760" />
+</p>
+
 ## ⚡ البدء السريع
 
 **١.** أبقِ الكمبيوتر أو الخادم متصلاً بالشبكة وافتح تطبيق Antigravity المكتبي وسجّل الدخول. على جهاز دون واجهة رسومية شغّل خادم CLI. لا يكفي فتح واجهة `agy` التفاعلية وحدها. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ المزايا الرئيسية
 
 يتصل Multigravity بمساحة عملك عبر LAN أو Tailscale أو IPv6 أو خادم ترحيل يمكنك استضافته. يوفّر طرفية PTY وGit Commit / Push وصوتًا متزامنًا في الاتجاهين وDynamic Island. تدعم الواجهة والإشعارات 20 لغة.
-
-<p align="center">
-  <img src="images/ar/hero.jpg" alt="Multigravity — المرافق الأصلي على الجوال لتطبيق Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 
@@ -279,7 +279,7 @@ python3 scripts/check-docs.py
 <a id="telegram-group"></a>
 ## 💬 المجتمع والملاحظات
 
-### ✈️ مجموعة Telegram (عالمية · EN / AR / JP)
+### ✈️ مجموعة Telegram (عالمية)
 
 انضم إلى مجموعتنا الرسمية على Telegram **[t.me/mgyapp](https://t.me/mgyapp)** للإبلاغ عن الأخطاء، واقتراح المزايا، والمناقشات، ومتابعة أخبار الإصدارات الجديدة!
 

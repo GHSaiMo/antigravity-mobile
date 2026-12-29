@@ -15,6 +15,10 @@ Multigravity is an independent, MIT-licensed native companion for Google Antigra
 
 > No host yet? Try offline Demo Mode in the mobile app.
 
+<p align="center">
+  <img src="images/en/hero.jpg" alt="Multigravity — The Native Mobile Companion for Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Quick Start
 
 **1.** Keep your computer or server online with the Antigravity desktop app open and signed in. For a headless host, start the CLI server. Opening the `agy` terminal interface alone is insufficient. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Open a chat on the expected host. If the list is empty, check the workspace, acc
 ## ✨ Key Features
 
 Multigravity connects to your workspace over LAN, Tailscale, IPv6 or a relay you can host yourself. Use a PTY terminal, Git Commit / Push, full-duplex voice and Dynamic Island. The interface and notifications support 20 languages.
-
-<p align="center">
-  <img src="images/en/hero.jpg" alt="Multigravity — The Native Mobile Companion for Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/93c72e34-0afa-4992-a7c5-d006cef6c840
 
@@ -267,9 +267,9 @@ Beyond the official lightweight `mgy` CLI gateway, community developers have bui
 <a id="telegram-group"></a>
 ## 💬 Community & Feedback
 
-### ✈️ Telegram Group (Global · EN / JP)
+### ✈️ Telegram Group (Global)
 
-Join our official Telegram group **[t.me/mgyapp](https://t.me/mgyapp)** for bug reports, feature requests, discussions, and release updates — both English and Japanese are welcome!
+Join our official Telegram group **[t.me/mgyapp](https://t.me/mgyapp)** for bug reports, feature requests, discussions, and release updates — all languages are welcome!
 
 <a id="wechat-group"></a>
 ### 💬 WeChat User Group

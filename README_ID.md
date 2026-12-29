@@ -15,6 +15,10 @@ Multigravity adalah aplikasi pendamping independen dan sumber terbuka berlisensi
 
 > Belum punya host? Coba mode demo luring di aplikasi seluler.
 
+<p align="center">
+  <img src="images/id/hero.jpg" alt="Multigravity — Pendamping Mobile Asli untuk Google Antigravity" width="760" />
+</p>
+
 ## ⚡ Mulai Cepat
 
 **1.** Pastikan komputer atau server tetap terhubung dengan aplikasi desktop Antigravity terbuka dan akun sudah masuk. Pada host tanpa antarmuka grafis, jalankan server CLI. Membuka antarmuka interaktif `agy` saja belum cukup. [Antigravity CLI](docs/agy_cli_guide_en.md)
@@ -44,10 +48,6 @@ Buka percakapan pada host yang dituju. Jika daftar kosong, periksa ruang kerja, 
 ## ✨ Fitur Utama
 
 Multigravity terhubung ke ruang kerja melalui LAN, Tailscale, IPv6 atau relai yang dapat Anda kelola sendiri. Gunakan terminal PTY, Git Commit / Push, suara dupleks penuh dan Dynamic Island. Antarmuka dan notifikasi tersedia dalam 20 bahasa.
-
-<p align="center">
-  <img src="images/id/hero.jpg" alt="Multigravity — Pendamping Mobile Asli untuk Google Antigravity" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/b2465353-7c61-4a45-976f-8dcb974ddee8
 
@@ -267,7 +267,7 @@ Selain gateway CLI resmi `mgy` yang ringkas, pengembang komunitas juga membangun
 <a id="telegram-group"></a>
 ## 💬 Komunitas & Masukan
 
-### ✈️ Grup Telegram (Global · EN / ID / JP)
+### ✈️ Grup Telegram (Global)
 
 Bergabunglah dengan grup Telegram resmi kami **[t.me/mgyapp](https://t.me/mgyapp)** untuk laporan bug, permintaan fitur, diskusi, dan info rilis terbaru!
 

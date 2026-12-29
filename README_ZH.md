@@ -15,6 +15,10 @@ Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity（反重�
 
 > 还没有主机？打开手机 App 的离线演示即可试用。
 
+<p align="center">
+  <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生移动伴侣" width="760" />
+</p>
+
 ## ⚡ 极速开始
 
 **1.** 让电脑或服务器保持在线，打开 Antigravity 桌面应用并登录。无桌面环境时请先启动 CLI 服务，仅打开 `agy` 交互界面还不够。 [Antigravity CLI](docs/agy_cli_guide.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ 重点特性
 
 Multigravity 通过局域网、Tailscale、IPv6 或可自建的中继访问自己的工作区。支持 PTY 终端、Git 提交与推送、全双工语音和灵动岛，界面与通知支持 20 种语言。
-
-<p align="center">
-  <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生移动伴侣" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/dc8c53d1-d073-4f67-8588-2b6677cc88f5
 

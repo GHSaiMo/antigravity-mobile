@@ -15,6 +15,10 @@ Multigravity 是獨立開發、採用 MIT 授權的 Google Antigravity 開源夥
 
 > 還沒有主機？在手機 App 開啟離線示範即可體驗。
 
+<p align="center">
+  <img src="images/zh_hant/hero.jpg" alt="Multigravity —— Google Antigravity 的原生行動伴侶" width="760" />
+</p>
+
 ## ⚡ 快速開始
 
 **1.** 讓電腦或伺服器保持連線，開啟 Antigravity 桌面應用程式並登入。若無桌面環境，請先啟動 CLI 服務。只開啟 `agy` 互動介面還不夠。 [Antigravity CLI](docs/agy_cli_guide_zh_hant.md)
@@ -44,10 +48,6 @@ Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/m
 ## ✨ 重點特性
 
 Multigravity 可透過區域網路、Tailscale、IPv6 或自架中繼存取自己的工作區。支援 PTY 終端機、Git 提交與推送、全雙工語音和動態島，介面與通知支援 20 種語言。
-
-<p align="center">
-  <img src="images/zh_hant/hero.jpg" alt="Multigravity —— Google Antigravity 的原生行動伴侶" width="760" />
-</p>
 
 https://github.com/user-attachments/assets/b6ec2b56-41e7-4b98-92f7-d3c037ed17da
 
@@ -266,7 +266,7 @@ python3 scripts/check-docs.py
 
 ## 💬 社群與回饋
 
-- ✈️ **Telegram 全球回饋群**：[t.me/mgyapp](https://t.me/mgyapp)（歡迎使用繁體中文、英文、日文交流回報）
+- ✈️ **Telegram 全球回饋群**：[t.me/mgyapp](https://t.me/mgyapp)（歡迎全球用戶以任意語言交流回報）
 - 𝕏 **官方帳號**：[@MultigravityApp](https://x.com/MultigravityApp)
 
 <a id="wechat-group"></a>
