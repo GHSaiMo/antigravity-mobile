@@ -1694,6 +1694,12 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
+		// 12b. Multi-node UpdateConversationAnnotations / SetCascadeTrajectoryMetadata bucket fan-out
+		if (isRPCMethod(path, "UpdateConversationAnnotations") || isRPCMethod(path, "SetCascadeTrajectoryMetadata")) && r.Method == http.MethodPost {
+			h.handleHubUpdateConversationAnnotations(w, r, local)
+			return
+		}
+
 		// 13. Cascade-scoped WebSockets & HTTP/ConnectRPC routes
 		if isHubRoutablePath(path) {
 			h.handleCascadeRoutedRequest(w, r, local)

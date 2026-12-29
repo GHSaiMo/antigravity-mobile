@@ -645,6 +645,13 @@ extension ConversationListView {
                     .listRowBackground(Color.clear)
                 }
 
+                if viewModel.selectedStatusFilter == .needsAction && !pendingUnreadItems.isEmpty && isQueryEmpty {
+                    pendingUnreadActionBar(items: pendingUnreadItems)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+
                 if !viewModel.globalBackgroundTasks.isEmpty && !embedsBackgroundTasksInToolbar {
                     Group {
                         if settings.groupConversationsByWorkspace {
@@ -1476,25 +1483,99 @@ extension ConversationListView {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        if filter == .needsAction && !pendingUnreadItems.isEmpty {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                let itemsToRead = pendingUnreadItems
-                                Task {
-                                    await viewModel.markAllUnreadAsRead(in: itemsToRead)
-                                }
-                            } label: {
-                                Label(
-                                    String(localized: "一键已读 (\(pendingUnreadItems.count))", locale: AppUILanguage.westernDigitLocale),
-                                    systemImage: "checkmark.circle"
-                                )
+                    .modifier(
+                        PendingFilterContextMenuModifier(
+                            isEnabled: filter == .needsAction && !pendingUnreadItems.isEmpty,
+                            unreadCount: pendingUnreadItems.count,
+                            onMarkAllRead: {
+                                requestMarkAllUnreadAsRead(pendingUnreadItems)
                             }
-                        }
-                    }
+                        )
+                    )
                 }
             }
             .padding(.vertical, 1)
+        }
+    }
+
+    @ViewBuilder
+    func pendingUnreadActionBar(items: [ConversationItem]) -> some View {
+        let count = items.count
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.blue)
+                    .frame(width: 6, height: 6)
+                Text(String(localized: "\(count) 条未读", locale: AppUILanguage.westernDigitLocale))
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 8)
+            Button {
+                requestMarkAllUnreadAsRead(items)
+            } label: {
+                HStack(spacing: 4) {
+                    if viewModel.isMarkingAllRead {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.indigo)
+                    } else {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text(String(localized: "全部已读"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.indigo)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.10), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.indigo.opacity(0.24), lineWidth: 0.7)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isMarkingAllRead)
+            .accessibilityLabel(String(localized: "全部已读"))
+            .accessibilityHint(
+                String(
+                    localized: "将当前待处理列表中的 \(count) 条未读会话全部标为已读",
+                    locale: AppUILanguage.westernDigitLocale
+                )
+            )
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 1)
+    }
+
+    func requestMarkAllUnreadAsRead(_ items: [ConversationItem]) {
+        guard !viewModel.isMarkingAllRead, !items.isEmpty else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if ConversationBatchReadPolicy.requiresConfirmation(count: items.count) {
+            pendingMarkAllReadItems = items
+            showMarkAllReadConfirmation = true
+        } else {
+            performMarkAllUnreadAsRead(items)
+        }
+    }
+
+    func performMarkAllUnreadAsRead(_ items: [ConversationItem]) {
+        guard !items.isEmpty else { return }
+        Task {
+            let failedCount = await viewModel.markAllUnreadAsRead(in: items)
+            if failedCount > 0 {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                showCopyToast(
+                    String(localized: "部分会话未读状态同步失败，请稍后重试"),
+                    isWarning: true,
+                    durationNs: 2_400_000_000
+                )
+            }
         }
     }
 
@@ -1806,6 +1887,30 @@ extension ConversationListView {
                 }
                 .padding(.vertical, 1)
             }
+        }
+    }
+}
+
+private struct PendingFilterContextMenuModifier: ViewModifier {
+    let isEnabled: Bool
+    let unreadCount: Int
+    let onMarkAllRead: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.contextMenu {
+                Button {
+                    onMarkAllRead()
+                } label: {
+                    Label(
+                        String(localized: "全部标为已读 (\(unreadCount))", locale: AppUILanguage.westernDigitLocale),
+                        systemImage: "checkmark.circle"
+                    )
+                }
+            }
+        } else {
+            content
         }
     }
 }

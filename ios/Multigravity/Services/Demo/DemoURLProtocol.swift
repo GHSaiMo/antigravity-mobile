@@ -552,15 +552,20 @@ private enum DemoRouter {
             return json([:])
 
         case "UpdateConversationAnnotations":
-            let id = (obj["cascadeId"] as? String) ?? ""
+            var ids = (obj["cascadeIds"] as? [String])?.filter { !$0.isEmpty } ?? []
+            if ids.isEmpty, let singleId = obj["cascadeId"] as? String, !singleId.isEmpty {
+                ids = [singleId]
+            }
             let ann = obj["annotations"] as? [String: Any]
-            gw.updateAnnotations(
-                cascadeId: id,
-                title: ann?["title"] as? String,
-                markedAsUnread: ann?["markedAsUnread"] as? Bool,
-                pinned: ann?["pinned"] as? Bool,
-                projectId: ann?["projectId"] as? String
-            )
+            for id in ids {
+                gw.updateAnnotations(
+                    cascadeId: id,
+                    title: ann?["title"] as? String,
+                    markedAsUnread: ann?["markedAsUnread"] as? Bool,
+                    pinned: ann?["pinned"] as? Bool,
+                    projectId: ann?["projectId"] as? String
+                )
+            }
             return json([:])
 
         case "DeleteAgentMessage":

@@ -150,7 +150,7 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/inline-math-selection-extractor-tests"
 "$TMP_DIR/inline-math-selection-extractor-tests"
 
-echo "▶ [15/16] CockpitQuotaStability regression tests"
+echo "▶ [15/17] CockpitQuotaStability regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Models/CockpitQuota.swift \
   ios/Multigravity/Services/AIAssistModels.swift \
@@ -158,14 +158,21 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/cockpit-quota-stability-tests"
 "$TMP_DIR/cockpit-quota-stability-tests"
 
+echo "▶ [16/17] ConversationBatchReadPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/ConversationBatchReadPolicy.swift \
+  ios/Tests/ConversationBatchReadPolicyTests.swift \
+  -o "$TMP_DIR/conversation-batch-read-policy-tests"
+"$TMP_DIR/conversation-batch-read-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 15 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 16 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [16/16] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [17/17] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -174,7 +181,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [12/12] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [17/17] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -184,4 +191,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (15 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (16 regression suites + unsigned xcodebuild, zero DerivedData retained)."

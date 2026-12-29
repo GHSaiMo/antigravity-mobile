@@ -393,11 +393,6 @@ final class NavigationBarHookView: UIView {
     var lastHandledScrollToTopAnimatedToken: Int = 0
     var lastHandledScrollToBottomToken: Int = 0
     
-    private var largeTitleActionButton: LargeTitleTrailingActionButton?
-    private weak var largeTitleActionContainer: UIView?
-    private var wantLargeTitleActionVisible: Bool = false
-    private var wantLargeTitleActionBusy: Bool = false
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
@@ -407,8 +402,6 @@ final class NavigationBarHookView: UIView {
             boundsObservation?.invalidate()
             boundsObservation = nil
             observedNavBar = nil
-            largeTitleActionButton?.removeFromSuperview()
-            largeTitleActionContainer = nil
         }
     }
     
@@ -421,100 +414,6 @@ final class NavigationBarHookView: UIView {
 
     deinit {
         boundsObservation?.invalidate()
-        largeTitleActionButton?.removeFromSuperview()
-    }
-
-    func updateLargeTitleTrailingAction(visible: Bool, isBusy: Bool) {
-        wantLargeTitleActionVisible = visible
-        wantLargeTitleActionBusy = isBusy
-        syncLargeTitleTrailingAction()
-    }
-
-    private func syncLargeTitleTrailingAction() {
-        guard window != nil,
-              let nav = agy_nearestNavigationController else {
-            largeTitleActionButton?.isHidden = true
-            return
-        }
-        let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === agy_nearestViewController
-        let isSearchActive = nav.topViewController?.navigationItem.searchController?.isActive == true
-        let shouldShow = wantLargeTitleActionVisible && isRootTop && !isSearchActive && (lastReportedCollapsed != true)
-
-        guard shouldShow else {
-            if let btn = largeTitleActionButton, !btn.isHidden {
-                UIView.animate(withDuration: 0.16, animations: {
-                    btn.alpha = 0
-                }, completion: { _ in
-                    if !self.wantLargeTitleActionVisible || self.lastReportedCollapsed == true {
-                        btn.isHidden = true
-                    }
-                })
-            }
-            return
-        }
-
-        let navBar = nav.navigationBar
-        let contentMaxY = navBar.agy_topContentRowMaxY()
-        guard let container = navBar.agy_visibleLargeTitleContainerView(minY: contentMaxY) else {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.wantLargeTitleActionVisible else { return }
-                self.attachLargeTitleActionIfPossible()
-            }
-            return
-        }
-        mountAndShowLargeTitleAction(in: container)
-    }
-
-    private func attachLargeTitleActionIfPossible() {
-        guard window != nil,
-              let nav = agy_nearestNavigationController,
-              wantLargeTitleActionVisible,
-              lastReportedCollapsed != true else { return }
-        let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === agy_nearestViewController
-        guard isRootTop else { return }
-        let navBar = nav.navigationBar
-        let contentMaxY = navBar.agy_topContentRowMaxY()
-        guard let container = navBar.agy_visibleLargeTitleContainerView(minY: contentMaxY) else { return }
-        mountAndShowLargeTitleAction(in: container)
-    }
-
-    private func mountAndShowLargeTitleAction(in container: UIView) {
-        let button: LargeTitleTrailingActionButton
-        if let existing = largeTitleActionButton {
-            button = existing
-        } else {
-            let created = LargeTitleTrailingActionButton()
-            created.translatesAutoresizingMaskIntoConstraints = false
-            created.addTarget(self, action: #selector(handleLargeTitleActionTap), for: .touchUpInside)
-            largeTitleActionButton = created
-            button = created
-        }
-
-        if largeTitleActionContainer !== container || button.superview !== container {
-            button.removeFromSuperview()
-            container.isUserInteractionEnabled = true
-            container.addSubview(button)
-            NSLayoutConstraint.activate([
-                button.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-                button.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: 1)
-            ])
-            largeTitleActionContainer = container
-        }
-
-        button.applyBusyState(wantLargeTitleActionBusy)
-        if button.isHidden || button.alpha < 0.99 {
-            button.isHidden = false
-            button.alpha = 0
-            UIView.animate(withDuration: 0.18) {
-                button.alpha = 1
-            }
-        }
-    }
-
-    @objc private func handleLargeTitleActionTap() {
-        guard !wantLargeTitleActionBusy else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        coordinator?.onMarkAllReadTap()
     }
 
     private func scheduleCollapseEvaluation(nav: UINavigationController, navBar: UINavigationBar) {
@@ -540,7 +439,6 @@ final class NavigationBarHookView: UIView {
             let hasLP = recognizers.contains { ($0 is NavigationBarLongPressGestureRecognizer) && $0.delegate === coordinator }
             let hasPan = recognizers.contains { ($0 is NavigationBarHorizontalPanGestureRecognizer) && $0.delegate === coordinator }
             if hasTap && hasLP && hasPan {
-                syncLargeTitleTrailingAction()
                 return
             }
         }
@@ -594,7 +492,6 @@ final class NavigationBarHookView: UIView {
             } else {
                 self.scheduleCollapseEvaluation(nav: nav, navBar: navBar)
             }
-            self.syncLargeTitleTrailingAction()
         }
     }
 
@@ -681,7 +578,6 @@ final class NavigationBarHookView: UIView {
             lastReportedCollapsed = nextCollapsed
             coordinator?.onTitleCollapsedChanged(nextCollapsed)
         }
-        syncLargeTitleTrailingAction()
     }
 
     private static func findPrimaryScrollView(in view: UIView) -> UIScrollView? {
@@ -715,9 +611,6 @@ struct NavigationBarTapHelper: UIViewRepresentable {
     let canHorizontalSwipe: () -> Bool
     let onHorizontalSwipe: (Int) -> Void
     let onTitleCollapsedChanged: (Bool) -> Void
-    let showLargeTitleMarkAllRead: Bool
-    let isMarkingAllRead: Bool
-    let onMarkAllReadTap: () -> Void
     
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -732,8 +625,7 @@ struct NavigationBarTapHelper: UIViewRepresentable {
             onLongPressCancelled: onLongPressCancelled,
             canHorizontalSwipe: canHorizontalSwipe,
             onHorizontalSwipe: onHorizontalSwipe,
-            onTitleCollapsedChanged: onTitleCollapsedChanged,
-            onMarkAllReadTap: onMarkAllReadTap
+            onTitleCollapsedChanged: onTitleCollapsedChanged
         )
     }
     
@@ -761,13 +653,8 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         context.coordinator.canHorizontalSwipe = canHorizontalSwipe
         context.coordinator.onHorizontalSwipe = onHorizontalSwipe
         context.coordinator.onTitleCollapsedChanged = onTitleCollapsedChanged
-        context.coordinator.onMarkAllReadTap = onMarkAllReadTap
         uiView.coordinator = context.coordinator
         uiView.configure()
-        uiView.updateLargeTitleTrailingAction(
-            visible: showLargeTitleMarkAllRead,
-            isBusy: isMarkingAllRead
-        )
         uiView.scrollListToTopIfNeeded(token: scrollToTopToken, animated: false)
         uiView.scrollListToTopIfNeeded(token: scrollToTopAnimatedToken, animated: true)
         uiView.scrollListToBottomIfNeeded(token: scrollToBottomToken)
@@ -789,7 +676,6 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         var canHorizontalSwipe: () -> Bool
         var onHorizontalSwipe: (Int) -> Void
         var onTitleCollapsedChanged: (Bool) -> Void
-        var onMarkAllReadTap: () -> Void
 
         private var suppressNextTap = false
         private var hasTriggeredHorizontalSwitch = false
@@ -806,8 +692,7 @@ struct NavigationBarTapHelper: UIViewRepresentable {
             onLongPressCancelled: @escaping () -> Void,
             canHorizontalSwipe: @escaping () -> Bool,
             onHorizontalSwipe: @escaping (Int) -> Void,
-            onTitleCollapsedChanged: @escaping (Bool) -> Void,
-            onMarkAllReadTap: @escaping () -> Void
+            onTitleCollapsedChanged: @escaping (Bool) -> Void
         ) {
             self.expectedLargeTitle = expectedLargeTitle
             self.onTap = onTap
@@ -821,7 +706,6 @@ struct NavigationBarTapHelper: UIViewRepresentable {
             self.canHorizontalSwipe = canHorizontalSwipe
             self.onHorizontalSwipe = onHorizontalSwipe
             self.onTitleCollapsedChanged = onTitleCollapsedChanged
-            self.onMarkAllReadTap = onMarkAllReadTap
         }
 
         private func isRootHomeVisible() -> Bool {
@@ -966,7 +850,7 @@ struct NavigationBarTapHelper: UIViewRepresentable {
             var sawBarItemHost = false
             var isInsideTitleControl = false
             while let v = current, v !== navBar {
-                if v is CollapsedHostTitleGestureView || v is LargeTitleTrailingActionButton {
+                if v is CollapsedHostTitleGestureView {
                     return false
                 }
                 let clsName = NSStringFromClass(type(of: v))
@@ -1160,16 +1044,16 @@ extension UINavigationBar {
         return min(44, bounds.height)
     }
 
-    /// Visible expanded large-title container view
+    /// Visible expanded large-title container rect in `self` coordinates
     /// (`_UINavigationBarLargeTitleView` on iOS 18, `UIKit.NavigationBarLargeTitleView` on iOS 26/27).
-    func agy_visibleLargeTitleContainerView(minY: CGFloat) -> UIView? {
-        func find(in view: UIView, depth: Int) -> UIView? {
+    func agy_visibleLargeTitleContainerFrame(minY: CGFloat) -> CGRect? {
+        func find(in view: UIView, depth: Int) -> CGRect? {
             for subview in view.subviews where !subview.isHidden && subview.alpha > 0.05 {
                 let clsName = NSStringFromClass(type(of: subview))
                 if clsName.contains("NavigationBarLargeTitleView") {
                     let frame = subview.convert(subview.bounds, to: self)
                     if frame.height > 16 && frame.maxY > minY + 12 {
-                        return subview
+                        return frame
                     }
                 }
                 if depth < 2, let nested = find(in: subview, depth: depth + 1) {
@@ -1179,13 +1063,6 @@ extension UINavigationBar {
             return nil
         }
         return find(in: self, depth: 0)
-    }
-
-    /// Visible expanded large-title container rect in `self` coordinates
-    /// (`_UINavigationBarLargeTitleView` on iOS 18, `UIKit.NavigationBarLargeTitleView` on iOS 26/27).
-    func agy_visibleLargeTitleContainerFrame(minY: CGFloat) -> CGRect? {
-        guard let view = agy_visibleLargeTitleContainerView(minY: minY) else { return nil }
-        return view.convert(view.bounds, to: self)
     }
 
     /// Top Y (in `self` coordinates) of any visible embedded search bar (e.g. `SwiftUI.UIKitSearchBar` on iOS 18 iPhone).
@@ -1210,42 +1087,6 @@ extension UINavigationBar {
             return min(bounds.height, searchMinY)
         }
         return bounds.height
-    }
-}
-
-final class LargeTitleTrailingActionButton: UIButton {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        applyBusyState(false)
-        accessibilityLabel = String(localized: "一键已读")
-        accessibilityHint = String(localized: "将当前待处理列表中的未读会话全部标为已读")
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func applyBusyState(_ busy: Bool) {
-        var config = UIButton.Configuration.filled()
-        config.cornerStyle = .capsule
-        config.baseForegroundColor = .systemIndigo
-        config.baseBackgroundColor = UIColor { trait in
-            UIColor.systemIndigo.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.20 : 0.11)
-        }
-        config.background.strokeColor = UIColor.systemIndigo.withAlphaComponent(0.24)
-        config.background.strokeWidth = 0.7
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11)
-        config.imagePadding = 4.5
-        config.showsActivityIndicator = busy
-        if !busy {
-            let symbolConfig = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-            config.image = UIImage(systemName: "checkmark.circle", withConfiguration: symbolConfig)
-        }
-        var titleAttr = AttributedString(String(localized: "一键已读"))
-        titleAttr.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        config.attributedTitle = titleAttr
-        self.configuration = config
-        self.isEnabled = !busy
     }
 }
 
