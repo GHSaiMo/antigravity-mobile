@@ -11,7 +11,7 @@ Multigravity est une application indépendante et open source sous licence MIT p
 
 **iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
 
-[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Version stable v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/fr.html)
+[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Version stable v1.4.0](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/fr.html) · [Kit média](https://github.com/GHSaiMo/multigravity-media-kit/blob/main/README_EN.md)
 
 > Pas encore de machine connectée ? Essayez la démo hors ligne dans l’application.
 
@@ -248,7 +248,7 @@ go test ./...
 python3 scripts/check-docs.py
 ```
 
-[@MultigravityApp](https://x.com/MultigravityApp) · [Telegram](https://t.me/mgyapp) · [WeChat](#wechat-group) · [☕](#sponsor)
+[@MultigravityApp](https://x.com/MultigravityApp) · [Telegram](https://t.me/mgyapp) · [Kit média](https://github.com/GHSaiMo/multigravity-media-kit/blob/main/README_EN.md) · [WeChat](#wechat-group) · [☕](#sponsor)
 
 ---
 
