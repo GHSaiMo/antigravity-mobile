@@ -139,6 +139,7 @@ type winProcDetail struct {
 var (
 	modKernel32Proc        = syscall.NewLazyDLL("kernel32.dll")
 	procOpenProcess        = modKernel32Proc.NewProc("OpenProcess")
+	procGetProcessId       = modKernel32Proc.NewProc("GetProcessId")
 	procGetExitCodeProcess = modKernel32Proc.NewProc("GetExitCodeProcess")
 	procGetProcessTimes    = modKernel32Proc.NewProc("GetProcessTimes")
 	procCloseHandle        = modKernel32Proc.NewProc("CloseHandle")
@@ -175,7 +176,10 @@ func probeWindowsPID(pid int) winPIDProbe {
 	if fn := winProbePIDHook.Load(); fn != nil && *fn != nil {
 		return (*fn)(pid)
 	}
-	if pid <= 0 {
+	// Windows NT PspCidTable process IDs are 4-byte aligned handles; OpenProcess masks off
+	// the low 2 tag bits (pid & ^3), so non-multiple-of-4 PIDs can alias an unrelated real
+	// (or elevated SYSTEM) process and falsely trigger slow WMI/PowerShell queries.
+	if pid <= 0 || pid&3 != 0 {
 		return winPIDProbe{}
 	}
 	if procOpenProcess.Find() != nil || procGetExitCodeProcess.Find() != nil || procCloseHandle.Find() != nil {
@@ -189,6 +193,12 @@ func probeWindowsPID(pid int) winPIDProbe {
 		return winPIDProbe{}
 	}
 	defer procCloseHandle.Call(h)
+
+	if procGetProcessId.Find() == nil {
+		if actualPID, _, _ := procGetProcessId.Call(h); actualPID != 0 && uint32(actualPID) != uint32(pid) {
+			return winPIDProbe{}
+		}
+	}
 
 	var exitCode uint32
 	r1, _, _ := procGetExitCodeProcess.Call(h, uintptr(unsafe.Pointer(&exitCode)))
