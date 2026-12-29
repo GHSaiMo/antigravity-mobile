@@ -141,7 +141,7 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/chat-keyboard-shortcut-policy-tests"
 "$TMP_DIR/chat-keyboard-shortcut-policy-tests"
 
-echo "▶ [14/15] InlineMathSelectionExtractor regression tests"
+echo "▶ [14/16] InlineMathSelectionExtractor regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/LaTeXDocumentConverter.swift \
   ios/Multigravity/Services/MathSymbolProcessor.swift \
@@ -150,14 +150,22 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/inline-math-selection-extractor-tests"
 "$TMP_DIR/inline-math-selection-extractor-tests"
 
+echo "▶ [15/16] CockpitQuotaStability regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Models/CockpitQuota.swift \
+  ios/Multigravity/Services/AIAssistModels.swift \
+  ios/Tests/CockpitQuotaStabilityTests.swift \
+  -o "$TMP_DIR/cockpit-quota-stability-tests"
+"$TMP_DIR/cockpit-quota-stability-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 14 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 15 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [15/15] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [16/16] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -176,4 +184,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (14 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (15 regression suites + unsigned xcodebuild, zero DerivedData retained)."
