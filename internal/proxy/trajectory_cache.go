@@ -851,7 +851,7 @@ var defaultTrajCache = NewTrajectoryCache()
 // caching results for metadataCacheTTL to avoid repeated os.ReadFile calls during stream polling.
 const (
 	metadataCacheTTL             = 20 * time.Second
-	maxArtifactMetadataCacheSize = 2048
+	maxArtifactMetadataCacheSize = 4096
 )
 
 func setMetadataCacheEntry(key string, entry *metadataCacheEntry) {
@@ -917,6 +917,65 @@ func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
 func readMetadataRequestFeedback(filePath string) bool {
 	meta, ok := readCachedArtifactMetadata(filePath)
 	return ok && meta.RequestFeedback
+}
+
+func readMetadataRequestFeedbackRaw(filePath string) bool {
+	metaData, err := os.ReadFile(filePath)
+	if err != nil {
+		return false
+	}
+	var parsed struct {
+		RequestFeedback bool `json:"requestFeedback"`
+	}
+	if err := json.Unmarshal(metaData, &parsed); err != nil {
+		return false
+	}
+	return parsed.RequestFeedback
+}
+
+func checkPlanMetaNeedsFeedback(primaryHome string, candidates []string, cid string) bool {
+	planCheckKey := "plancheck:" + primaryHome + "\x00" + cid
+	hasWalkthrough := func() bool {
+		for _, base := range candidates {
+			if _, err := os.Stat(filepath.Join(base, "brain", cid, "walkthrough.md")); err == nil {
+				return true
+			}
+		}
+		return false
+	}
+
+	defaultTrajCache.metadataCacheMu.RLock()
+	entry, cached := defaultTrajCache.metadataCache[planCheckKey]
+	defaultTrajCache.metadataCacheMu.RUnlock()
+	if cached && time.Since(entry.fetchedAt) < metadataCacheTTL {
+		if !entry.requestFeedback {
+			return false
+		}
+		if hasWalkthrough() {
+			setMetadataCacheEntry(planCheckKey, &metadataCacheEntry{
+				requestFeedback: false,
+				fetchedAt:       time.Now(),
+			})
+			return false
+		}
+		return true
+	}
+
+	hasReqFeedback := false
+	if !hasWalkthrough() {
+		for _, base := range candidates {
+			metaFile := filepath.Join(base, "brain", cid, "implementation_plan.md.metadata.json")
+			if _, err := os.Stat(metaFile); err == nil {
+				hasReqFeedback = readMetadataRequestFeedbackRaw(metaFile)
+				break
+			}
+		}
+	}
+	setMetadataCacheEntry(planCheckKey, &metadataCacheEntry{
+		requestFeedback: hasReqFeedback,
+		fetchedAt:       time.Now(),
+	})
+	return hasReqFeedback
 }
 
 func (tc *TrajectoryCache) cascadeGenLocked(cascadeID string) uint64 {

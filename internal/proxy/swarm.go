@@ -583,6 +583,7 @@ var (
 	swarmBriefCache        = make(map[string]cachedSwarmBriefEntry)
 	swarmMembersCacheMu    sync.RWMutex
 	swarmMembersCache      = make(map[string]cachedSwarmMembersEntry)
+	swarmMembersCacheLimit = 512
 	swarmDigestCacheMu     sync.Mutex
 	swarmDigestCache       = make(map[string]cachedSwarmDigestEntry)
 	swarmTranscriptCacheMu sync.RWMutex
@@ -618,10 +619,34 @@ func computeThrottledMembersTranscriptDigest(cacheKey, brainBase string, members
 }
 
 type cachedSwarmMembersEntry struct {
-	modTime int64
-	size    int64
-	title   string
-	members map[string]rawSwarmMemberEntry
+	modTime    int64
+	size       int64
+	title      string
+	members    map[string]rawSwarmMemberEntry
+	lastUsedAt time.Time
+}
+
+func evictOldestSwarmMembersLocked(evictCount int) {
+	if evictCount <= 0 || len(swarmMembersCache) == 0 {
+		return
+	}
+	type keyAge struct {
+		key string
+		at  time.Time
+	}
+	items := make([]keyAge, 0, len(swarmMembersCache))
+	for k, v := range swarmMembersCache {
+		items = append(items, keyAge{key: k, at: v.lastUsedAt})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].at.Before(items[j].at)
+	})
+	if evictCount > len(items) {
+		evictCount = len(items)
+	}
+	for i := 0; i < evictCount; i++ {
+		delete(swarmMembersCache, items[i].key)
+	}
 }
 
 type cachedSwarmMissEntry struct {
@@ -656,15 +681,18 @@ func loadCachedSwarmMembers(cacheKey, membersPath string, fi os.FileInfo) (map[s
 func loadCachedSwarmMembersWithTitle(cacheKey, membersPath string, fi os.FileInfo) (string, map[string]rawSwarmMemberEntry, error) {
 	modTime := fi.ModTime().UnixNano()
 	size := fi.Size()
+	now := time.Now()
 
-	swarmMembersCacheMu.RLock()
+	swarmMembersCacheMu.Lock()
 	if entry, ok := swarmMembersCache[cacheKey]; ok && entry.modTime == modTime && entry.size == size {
+		entry.lastUsedAt = now
+		swarmMembersCache[cacheKey] = entry
 		title := entry.title
 		members := entry.members
-		swarmMembersCacheMu.RUnlock()
+		swarmMembersCacheMu.Unlock()
 		return title, members, nil
 	}
-	swarmMembersCacheMu.RUnlock()
+	swarmMembersCacheMu.Unlock()
 
 	data, err := os.ReadFile(membersPath)
 	if err != nil {
@@ -682,14 +710,19 @@ func loadCachedSwarmMembersWithTitle(cacheKey, membersPath string, fi os.FileInf
 	}
 
 	swarmMembersCacheMu.Lock()
-	if len(swarmMembersCache) > 128 {
-		swarmMembersCache = make(map[string]cachedSwarmMembersEntry)
+	if _, exists := swarmMembersCache[cacheKey]; !exists && swarmMembersCacheLimit > 0 && len(swarmMembersCache) >= swarmMembersCacheLimit {
+		evictCount := len(swarmMembersCache) - swarmMembersCacheLimit + 1
+		if evictCount < swarmMembersCacheLimit/8 {
+			evictCount = swarmMembersCacheLimit / 8
+		}
+		evictOldestSwarmMembersLocked(evictCount)
 	}
 	swarmMembersCache[cacheKey] = cachedSwarmMembersEntry{
-		modTime: modTime,
-		size:    size,
-		title:   raw.Title,
-		members: raw.Members,
+		modTime:    modTime,
+		size:       size,
+		title:      raw.Title,
+		members:    raw.Members,
+		lastUsedAt: now,
 	}
 	swarmMembersCacheMu.Unlock()
 	return raw.Title, raw.Members, nil

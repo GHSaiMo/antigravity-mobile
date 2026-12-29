@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -1893,45 +1892,12 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 		// P3: Uncached non-running sessions with implementation_plan.md.metadata.json requestFeedback==true
 		if primaryHome := p.resolveAntigravityHomeDir(); primaryHome != "" {
+			planCandidates := p.antigravityHomeCandidates()
 			checkPlanMeta := func(cid string, isArch, needsIn bool, status string) {
 				if isArch || needsIn || inspectedFresh[cid] || candidateSeen[cid] || status == "CASCADE_RUN_STATUS_RUNNING" {
 					return
 				}
-				walkthroughStatKey := "stat:" + primaryHome + "\x00" + cid
-				defaultTrajCache.metadataCacheMu.RLock()
-				statEntry, statCached := defaultTrajCache.metadataCache[walkthroughStatKey]
-				defaultTrajCache.metadataCacheMu.RUnlock()
-				walkthroughExists := false
-				if statCached && time.Since(statEntry.fetchedAt) < metadataCacheTTL {
-					walkthroughExists = statEntry.requestFeedback
-				} else {
-					walkthroughFile := p.resolveAntigravitySubPath("brain", cid, "walkthrough.md")
-					_, serr := os.Stat(walkthroughFile)
-					walkthroughExists = serr == nil
-					setMetadataCacheEntry(walkthroughStatKey, &metadataCacheEntry{
-						requestFeedback: walkthroughExists,
-						fetchedAt:       time.Now(),
-					})
-				}
-				if walkthroughExists {
-					return
-				}
-				planMetaKey := "planmeta:" + primaryHome + "\x00" + cid
-				defaultTrajCache.metadataCacheMu.RLock()
-				metaEntry, metaCached := defaultTrajCache.metadataCache[planMetaKey]
-				defaultTrajCache.metadataCacheMu.RUnlock()
-				hasReqFeedback := false
-				if metaCached && time.Since(metaEntry.fetchedAt) < metadataCacheTTL {
-					hasReqFeedback = metaEntry.requestFeedback
-				} else {
-					metaFile := p.resolveAntigravitySubPath("brain", cid, "implementation_plan.md.metadata.json")
-					hasReqFeedback = readMetadataRequestFeedback(metaFile)
-					setMetadataCacheEntry(planMetaKey, &metadataCacheEntry{
-						requestFeedback: hasReqFeedback,
-						fetchedAt:       time.Now(),
-					})
-				}
-				if hasReqFeedback {
+				if checkPlanMetaNeedsFeedback(primaryHome, planCandidates, cid) {
 					addCandidate(cid, 3)
 				}
 			}
