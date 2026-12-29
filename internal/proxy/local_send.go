@@ -57,25 +57,48 @@ func NormalizeLocalSendMode(raw string) (string, error) {
 
 // ResolveLocalSendDeliveryStrategy computes the upstream deliveryStrategy enum value, name,
 // and human-readable delivery action for the given mode and observed target conversation status.
+// When targetStatus is active (RUNNING, WAITING_FOR_USER, BUSY, TASK_RUNNING) or unknown ("", e.g.
+// trajectory probe timed out), auto mode fails safe to WHEN_IDLE and delivery reports non-direct.
 func ResolveLocalSendDeliveryStrategy(mode string, targetStatus string) (strategy int, strategyName string, delivery string) {
-	isRunning := strings.EqualFold(strings.TrimSpace(targetStatus), "CASCADE_RUN_STATUS_RUNNING")
+	trimmedStatus := strings.TrimSpace(targetStatus)
+	isBusyOrUnknown := trimmedStatus == "" || isActiveInteractionRunStatus(trimmedStatus)
 	switch mode {
 	case LocalSendModeInterrupt:
-		if isRunning {
+		if isBusyOrUnknown {
 			return deliveryStrategyNextInvocation, "NEXT_INVOCATION", "interrupted"
 		}
 		return deliveryStrategyNextInvocation, "NEXT_INVOCATION", "direct"
 	case LocalSendModeAuto:
-		if isRunning {
+		if isBusyOrUnknown {
 			return deliveryStrategyWhenIdle, "WHEN_IDLE", "queued"
 		}
 		return deliveryStrategyUnspecified, "UNSPECIFIED", "direct"
 	default: // LocalSendModeQueue
-		if isRunning {
+		if isBusyOrUnknown {
 			return deliveryStrategyWhenIdle, "WHEN_IDLE", "queued"
 		}
 		return deliveryStrategyWhenIdle, "WHEN_IDLE", "direct"
 	}
+}
+
+// ProbeLocalConversationExists checks whether conversationID exists on this proxy's active upstream
+// (reusing the short-lived trajectory cache so an immediate SendLocalCascadeMessage avoids a duplicate RPC).
+func (p *Proxy) ProbeLocalConversationExists(ctx context.Context, conversationID string) bool {
+	if p == nil {
+		return false
+	}
+	cid := strings.TrimSpace(conversationID)
+	if cid == "" || IsDeletedCascade(cid) {
+		return false
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	resp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(probeCtx, cid, port, token, 2*time.Second)
+	return err == nil && resp != nil
 }
 
 func newLocalSendClientMessageID() string {
@@ -141,7 +164,8 @@ func (p *Proxy) SendLocalCascadeMessage(ctx context.Context, req LocalSendReques
 	}
 	applyClientMessageID(payload, clientMsgID)
 
-	// Preserve the target session's active model & cascadeConfig.
+	// Preserve the target session's own active model & cascadeConfig without bleeding
+	// unrelated conversations' global lastKnownConfig into this target session.
 	p.ensureLiveModels(ctx)
 	targetModel, cfgBytes := GetCascadeModel(cid)
 	targetModel = strings.TrimSpace(targetModel)
@@ -151,15 +175,9 @@ func (p *Proxy) SendLocalCascadeMessage(ctx context.Context, req LocalSendReques
 			cfg := metas[i].CascadeConfig
 			if len(cfg) > 0 && string(cfg) != "null" && string(cfg) != "{}" {
 				cfgBytes = stripPermissionFieldsFromCascadeConfigBytes(cfg)
-				SetLastKnownCascadeConfig(cfgBytes)
 				break
 			}
 		}
-	}
-	if len(cfgBytes) == 0 {
-		defaultTrajCache.lastKnownConfigMu.RLock()
-		cfgBytes = defaultTrajCache.lastKnownConfig
-		defaultTrajCache.lastKnownConfigMu.RUnlock()
 	}
 
 	isCLI := p.IsCLIUpstream()
@@ -186,6 +204,35 @@ func (p *Proxy) SendLocalCascadeMessage(ctx context.Context, req LocalSendReques
 		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 		payload["cascadeConfig"] = cfgObj
 		applyOrchestratorAgentSpec(payload, cfgObj)
+	}
+
+	// Explicit new user message clears any revert-induced managed queue pause.
+	p.ResumeManagedQueueForRevert(cid)
+
+	// Respect Gateway Managed Queue FIFO order when managed queuing is active for this cascade
+	// (e.g. mobile/web already queued WHEN_IDLE messages); never bypass existing managed items
+	// unless caller explicitly requested interrupt mode.
+	if mode != LocalSendModeInterrupt && shouldHoldInManagedQueue(p, cid, payload, false) {
+		p.EnqueueManagedQueueItem(cid, clientMsgID, targetModel, payload)
+		ClearAttentionDismissed(cid, "all")
+		p.notifyStreamTouch(cid)
+		p.TryDispatchManagedQueueAsync(cid, nil)
+		slog.Info("[LocalSend] Enqueued local cross-session message into gateway managed queue",
+			"cascadeId", shortCascadeID(cid),
+			"mode", mode,
+			"targetStatus", targetStatus,
+			"bytes", len(req.Message),
+		)
+		return &LocalSendResult{
+			ConversationID:       cid,
+			Mode:                 mode,
+			DeliveryStrategy:     deliveryStrategyWhenIdle,
+			DeliveryStrategyName: "WHEN_IDLE",
+			Delivery:             "queued",
+			TargetStatus:         targetStatus,
+			ClientMessageID:      clientMsgID,
+			MessageBytes:         len(req.Message),
+		}, http.StatusOK, "", nil
 	}
 
 	sendCtx, sendCancel := context.WithTimeout(ctx, sendUserCascadeUpstreamTimeout)

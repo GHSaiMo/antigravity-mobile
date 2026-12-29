@@ -482,3 +482,321 @@ func TestExecuteSendCmdRefusesLegacyGatewayWithoutLocalSendCap(t *testing.T) {
 		t.Fatalf("expected conflict error, got %+v", env.Error)
 	}
 }
+
+func TestParseSendArgsDashMessageHint(t *testing.T) {
+	_, err := parseSendArgs([]string{"conv-123", "- bullet item"}, 58900)
+	if err == nil {
+		t.Fatalf("expected error for leading dash without --")
+	}
+	if !strings.Contains(err.Error(), `"--"`) || !strings.Contains(err.Error(), "--stdin") {
+		t.Fatalf("expected helpful -- / --stdin hint in error, got: %v", err)
+	}
+
+	got, err := parseSendArgs([]string{"conv-123", "--", "- bullet item"}, 58900)
+	if err != nil {
+		t.Fatalf("unexpected error with -- separator: %v", err)
+	}
+	if got.message != "- bullet item" {
+		t.Fatalf("message = %q, want %q", got.message, "- bullet item")
+	}
+}
+
+func TestAdminSendHandlerCrossSessionLoopGuardAndRateLimit(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "loop-guard-token")
+
+	var upstreamHits atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			upstreamHits.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"conv-x","steps":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+
+	u, _ := url.Parse(upstream.URL)
+	upPort, _ := strconv.Atoi(u.Port())
+	insp := &stubScopedDiscoverer{
+		scope: inspector.ScopeDesktopOnly,
+		cur:   &inspector.InstanceInfo{PID: 1010, Port: upPort, CSRFToken: "csrf-loop", IsHealthy: true},
+	}
+	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
+
+	now := time.Date(2026, 12, 30, 1, 0, 0, 0, time.UTC)
+	guard := newLocalSendLoopGuard()
+	guard.nowFn = func() time.Time { return now }
+	handler := newAdminSendHandlerWithGuard(p, nil, guard)
+
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Authorization", "Bearer loop-guard-token")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Session A -> Session B succeeds (hop=1).
+	rec := post(`{"conversation_id":"conv-B","sender_conversation_id":"conv-A","message":"ping B","mode":"queue","hop":1}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("A->B status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	// 2. Session B -> Session A (cross-session ping-pong with fresh hop=1) MUST be blocked with 409.
+	rec = post(`{"conversation_id":"conv-A","sender_conversation_id":"conv-B","message":"pong A","mode":"queue","hop":1}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "hop_limit_exceeded") {
+		t.Fatalf("B->A ping-pong status = %d body=%s, want 409 hop_limit_exceeded", rec.Code, rec.Body.String())
+	}
+
+	// 3. Session B -> Session C (A -> B -> C fan-out within window) MUST also be blocked with 409.
+	rec = post(`{"conversation_id":"conv-C","sender_conversation_id":"conv-B","message":"relay C","mode":"queue","hop":1}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "hop_limit_exceeded") {
+		t.Fatalf("B->C fan-out status = %d body=%s, want 409 hop_limit_exceeded", rec.Code, rec.Body.String())
+	}
+
+	// 4. After recursion window expires, Session B can initiate a fresh send to Session C.
+	now = now.Add(localSendRecursionWindow + time.Second)
+	rec = post(`{"conversation_id":"conv-C","sender_conversation_id":"conv-B","message":"after cooldown","mode":"queue","hop":1}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("post-window B->C status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	// 5. Per-target burst rate limit blocks tight-loop scripts without sender_conversation_id.
+	for i := 0; i < localSendTargetBurstMax; i++ {
+		rec = post(`{"conversation_id":"conv-burst","message":"burst msg","mode":"queue"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("burst send #%d status = %d, want 200 (body=%s)", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	rec = post(`{"conversation_id":"conv-burst","message":"burst overflow","mode":"queue"}`)
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "target_rate_limited") {
+		t.Fatalf("burst overflow status = %d body=%s, want 429 target_rate_limited", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected Retry-After header on 429 response")
+	}
+}
+
+func TestAdminSendHandlerMultiValueHopHeaderAndPayloadLimits(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "limit-test-token")
+
+	var upstreamHits atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			upstreamHits.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"conv-lim","steps":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+
+	u, _ := url.Parse(upstream.URL)
+	upPort, _ := strconv.Atoi(u.Port())
+	insp := &stubScopedDiscoverer{
+		scope: inspector.ScopeDesktopOnly,
+		cur:   &inspector.InstanceInfo{PID: 1011, Port: upPort, CSRFToken: "csrf-lim", IsHealthy: true},
+	}
+	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
+	handler := newAdminSendHandler(p, nil)
+
+	// 1. Multi-value X-Mgy-Send-Hop header with "0" then "2" must NOT bypass hop guard.
+	reqMulti := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, strings.NewReader(`{"conversation_id":"conv-lim","message":"hi","hop":1}`))
+	reqMulti.RemoteAddr = "127.0.0.1:54321"
+	reqMulti.Header.Set("Authorization", "Bearer limit-test-token")
+	reqMulti.Header.Add(headerLocalSendHop, "0")
+	reqMulti.Header.Add(headerLocalSendHop, "2")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, reqMulti)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("multi-value hop header status = %d, want 409", rec.Code)
+	}
+
+	// 2. Comma-merged hop header "0, 2" must also be rejected with 409.
+	reqComma := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, strings.NewReader(`{"conversation_id":"conv-lim","message":"hi","hop":1}`))
+	reqComma.RemoteAddr = "127.0.0.1:54321"
+	reqComma.Header.Set("Authorization", "Bearer limit-test-token")
+	reqComma.Header.Set(headerLocalSendHop, "0, 2")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, reqComma)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("comma-merged hop header status = %d, want 409", rec.Code)
+	}
+
+	// 3. Message under 2 MiB whose JSON-escaped body exceeds 2 MiB (newlines expand 2x) MUST succeed.
+	// 1.6 MiB of "a\n" -> JSON body ~2.4 MiB (previously truncated to 400 unexpected EOF).
+	escapedMsg := strings.Repeat("a\n", 800*1024)
+	bodyOK, err := json.Marshal(adminSendRequest{
+		ConversationID: "conv-lim",
+		Message:        escapedMsg,
+		Mode:           "queue",
+		Hop:            1,
+	})
+	if err != nil {
+		t.Fatalf("marshal large valid body: %v", err)
+	}
+	if len(bodyOK) <= localSendMaxMessageBytes {
+		t.Fatalf("test setup expected JSON body > 2 MiB, got %d", len(bodyOK))
+	}
+	reqLargeOK := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, bytes.NewReader(bodyOK))
+	reqLargeOK.RemoteAddr = "127.0.0.1:54321"
+	reqLargeOK.Header.Set("Authorization", "Bearer limit-test-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, reqLargeOK)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("large valid escaped message status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	// 4. Plain message of 2 MiB + 1 byte MUST reach 413 message_too_large (not 400).
+	bodyMsgTooLarge, _ := json.Marshal(adminSendRequest{
+		ConversationID: "conv-lim",
+		Message:        strings.Repeat("x", localSendMaxMessageBytes+1),
+		Mode:           "queue",
+		Hop:            1,
+	})
+	reqMsg413 := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, bytes.NewReader(bodyMsgTooLarge))
+	reqMsg413.RemoteAddr = "127.0.0.1:54321"
+	reqMsg413.Header.Set("Authorization", "Bearer limit-test-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, reqMsg413)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "message_too_large") {
+		t.Fatalf("message > 2 MiB status = %d body=%s, want 413 message_too_large", rec.Code, rec.Body.String())
+	}
+
+	// 5. Raw HTTP body > 4 MiB MUST return 413 payload_too_large.
+	reqBody413 := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, strings.NewReader(strings.Repeat("z", localSendMaxRequestBodyBytes+16)))
+	reqBody413.RemoteAddr = "127.0.0.1:54321"
+	reqBody413.Header.Set("Authorization", "Bearer limit-test-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, reqBody413)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "payload_too_large") {
+		t.Fatalf("body > 4 MiB status = %d body=%s, want 413 payload_too_large", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminSendHandlerDualUpstreamRoutingToDesktopAndCLI(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "dual-route-token")
+
+	var desktopSends, cliSends atomic.Int32
+
+	desktopLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		cid, _ := body["cascadeId"].(string)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			if cid != "conv-desktop-only" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"desktop does not own conversation"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"conv-desktop-only","steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			if cid != "conv-desktop-only" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"desktop does not own conversation"}`))
+				return
+			}
+			desktopSends.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer desktopLS.Close()
+
+	cliLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		cid, _ := body["cascadeId"].(string)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			if cid != "conv-cli-only" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"cli does not own conversation"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_RUNNING","trajectory":{"cascadeId":"conv-cli-only","steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			if cid != "conv-cli-only" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"cli does not own conversation"}`))
+				return
+			}
+			cliSends.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer cliLS.Close()
+
+	deskURL, _ := url.Parse(desktopLS.URL)
+	deskPort, _ := strconv.Atoi(deskURL.Port())
+	cliURL, _ := url.Parse(cliLS.URL)
+	cliPort, _ := strconv.Atoi(cliURL.Port())
+
+	deskInsp := &stubScopedDiscoverer{
+		scope: inspector.ScopeDesktopOnly,
+		cur:   &inspector.InstanceInfo{PID: 2001, Port: deskPort, CSRFToken: "csrf-desk", IsHealthy: true},
+	}
+	cliInsp := &stubScopedDiscoverer{
+		scope: inspector.ScopeCLIOnly,
+		cur:   &inspector.InstanceInfo{PID: 2002, Port: cliPort, CSRFToken: "csrf-cli", IsHealthy: true},
+	}
+	deskProxy := proxy.NewProxy(deskInsp)
+	t.Cleanup(deskProxy.Shutdown)
+	cliProxy := proxy.NewProxy(cliInsp)
+	t.Cleanup(cliProxy.Shutdown)
+
+	handler := newAdminSendHandler(deskProxy, cliProxy)
+
+	send := func(cid, msg string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(adminSendRequest{ConversationID: cid, Message: msg, Mode: "queue", Hop: 1})
+		req := httptest.NewRequest(http.MethodPost, adminSendEndpointPath, bytes.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Header.Set("Authorization", "Bearer dual-route-token")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Desktop-owned conversation routes to desktopProxy.
+	recDesk := send("conv-desktop-only", "to desktop")
+	if recDesk.Code != http.StatusOK {
+		t.Fatalf("desktop route status = %d, want 200 (body=%s)", recDesk.Code, recDesk.Body.String())
+	}
+	if desktopSends.Load() != 1 || cliSends.Load() != 0 {
+		t.Fatalf("expected desktop=1 cli=0, got desktop=%d cli=%d", desktopSends.Load(), cliSends.Load())
+	}
+
+	// 2. CLI-owned conversation routes to cliProxy even while Desktop is online.
+	recCLI := send("conv-cli-only", "to cli")
+	if recCLI.Code != http.StatusOK {
+		t.Fatalf("cli route status = %d, want 200 (body=%s)", recCLI.Code, recCLI.Body.String())
+	}
+	if desktopSends.Load() != 1 || cliSends.Load() != 1 {
+		t.Fatalf("expected desktop=1 cli=1, got desktop=%d cli=%d", desktopSends.Load(), cliSends.Load())
+	}
+
+	// 3. Unknown conversation returns 404.
+	recMiss := send("conv-nowhere", "to nowhere")
+	if recMiss.Code != http.StatusNotFound {
+		t.Fatalf("missing conversation status = %d, want 404 (body=%s)", recMiss.Code, recMiss.Body.String())
+	}
+}

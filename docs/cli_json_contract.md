@@ -484,10 +484,14 @@ Dispatches a cross-session follow-up, queued, or interrupting message to another
 ```
 
 - **Delivery modes**:
-  - `queue` (default): `WHEN_IDLE` (`2`); queues safely when the target is running, wakes immediately when idle.
-  - `interrupt`: `NEXT_INVOCATION` (`1`); injects before the target's next model invocation when running, wakes immediately when idle.
-  - `auto`: direct delivery (`0`, omitted) when idle, `WHEN_IDLE` (`2`) when running.
-- **Anti-recursion guardrails**:
-  - Refuses self-send (`conflict`) when `ANTIGRAVITY_CONVERSATION_ID` matches `<conversation-id>` (checked on both CLI and gateway).
-  - Propagates and enforces `MGY_SEND_HOP` / `X-Mgy-Send-Hop` with a hard ceiling of `hop <= 1` (`conflict`) to prevent cross-session message loops.
+  - `queue` (default): `WHEN_IDLE` (`2`); queues safely when the target is active (`RUNNING`, `WAITING_FOR_USER`, `BUSY`, `TASK_RUNNING`) or its status cannot be probed, and wakes immediately when idle.
+  - `interrupt`: `NEXT_INVOCATION` (`1`); injects before the target's next model invocation when active, wakes immediately when idle.
+  - `auto`: direct delivery (`0`, omitted) only when the target is confirmed idle; fails safe to `WHEN_IDLE` (`2`) when active or status probe fails.
+- **Dual-upstream & Managed Queue behavior**:
+  - In `-dual` (Desktop + CLI) mode, the gateway probes active upstreams to route `<conversation-id>` to the owning Desktop or CLI upstream instead of hard-coding Desktop.
+  - Preserves the target session's own model/`cascadeConfig` without falling back to unrelated sessions' global `lastKnownConfig`, and respects Gateway Managed Queue FIFO order when managed queuing is active for the target conversation (unless `--mode interrupt`).
+- **Anti-recursion & rate-limit guardrails**:
+  - Refuses self-send (`conflict`, `reason: "self_send_forbidden"`) when `ANTIGRAVITY_CONVERSATION_ID` matches `<conversation-id>` (checked on both CLI and gateway).
+  - Enforces `MGY_SEND_HOP` / `X-Mgy-Send-Hop` (`hop <= 1`) for same-process-tree / explicit hop callers, AND enforces an in-memory gateway cross-session recursion window (default 3 minutes): a conversation that recently received a `local_send` cannot initiate another outbound `local_send` (including A <-> B ping-pong or A -> B -> C fan-out), failing closed with `conflict` (`reason: "hop_limit_exceeded"`).
+  - Enforces a per-target burst limit (12 sends / 60s) failing with `rate_limited` (`HTTP 429` + `Retry-After`) and a 2 MiB plain-text message limit (`HTTP 413`).
 - **Capability check**: Before sending `admin_token`, `mgy send` verifies `local_send: true` from loopback `/api/v1/version`; older gateways fail closed with `conflict`.

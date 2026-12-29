@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -21,12 +23,18 @@ import (
 const (
 	adminSendEndpointPath = "/api/v1/admin/send"
 
-	localSendMaxHop           = 1
-	localSendDefaultTimeout   = 60
-	localSendMaxTimeout       = 300
-	localSendMaxBodyBytes     = 2 * 1024 * 1024
-	localSendHopEnvVar        = "MGY_SEND_HOP"
-	localSendSelfConvIDEnvVar = "ANTIGRAVITY_CONVERSATION_ID"
+	localSendMaxHop              = 1
+	localSendDefaultTimeout      = 60
+	localSendMaxTimeout          = 300
+	localSendMaxMessageBytes     = 2 * 1024 * 1024
+	localSendMaxRequestBodyBytes = 4 * 1024 * 1024
+	localSendMaxBodyBytes        = localSendMaxMessageBytes
+	localSendRecursionWindow     = 3 * time.Minute
+	localSendTargetBurstWindow   = 60 * time.Second
+	localSendTargetBurstMax      = 12
+	localSendGuardMaxEntries     = 1024
+	localSendHopEnvVar           = "MGY_SEND_HOP"
+	localSendSelfConvIDEnvVar    = "ANTIGRAVITY_CONVERSATION_ID"
 
 	headerLocalSendHop      = "X-Mgy-Send-Hop"
 	headerLocalSendHopAlias = "MGY_SEND_HOP"
@@ -91,6 +99,180 @@ func parseOptionalNonNegativeInt(raw string) (int, bool, error) {
 	return v, true, nil
 }
 
+type localSendInboundRecord struct {
+	receivedAt time.Time
+	fromConvID string
+	hop        int
+}
+
+// localSendLoopGuard enforces server-side cross-session recursion tracking and per-target burst
+// rate limiting in gateway memory, preventing A <-> B ping-pong or A -> B -> C fan-out loops even
+// when Antigravity does not propagate MGY_SEND_HOP into the target conversation's shell environment.
+type localSendLoopGuard struct {
+	mu              sync.Mutex
+	nowFn           func() time.Time
+	recursionWindow time.Duration
+	burstWindow     time.Duration
+	burstMax        int
+	recentInbound   map[string]localSendInboundRecord
+	targetSends     map[string][]time.Time
+}
+
+func newLocalSendLoopGuard() *localSendLoopGuard {
+	return &localSendLoopGuard{
+		nowFn:           time.Now,
+		recursionWindow: localSendRecursionWindow,
+		burstWindow:     localSendTargetBurstWindow,
+		burstMax:        localSendTargetBurstMax,
+		recentInbound:   make(map[string]localSendInboundRecord),
+		targetSends:     make(map[string][]time.Time),
+	}
+}
+
+func (g *localSendLoopGuard) now() time.Time {
+	if g != nil && g.nowFn != nil {
+		return g.nowFn()
+	}
+	return time.Now()
+}
+
+func (g *localSendLoopGuard) checkInboundRecursion(senderID string) (int, localSendInboundRecord, bool) {
+	if g == nil {
+		return 0, localSendInboundRecord{}, false
+	}
+	key := strings.ToLower(strings.TrimSpace(senderID))
+	if key == "" {
+		return 0, localSendInboundRecord{}, false
+	}
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	rec, ok := g.recentInbound[key]
+	if !ok {
+		return 0, localSendInboundRecord{}, false
+	}
+	if now.Sub(rec.receivedAt) > g.recursionWindow {
+		delete(g.recentInbound, key)
+		return 0, localSendInboundRecord{}, false
+	}
+	return rec.hop + 1, rec, true
+}
+
+func (g *localSendLoopGuard) checkTargetBurst(targetID string) (bool, int) {
+	if g == nil || g.burstMax <= 0 || g.burstWindow <= 0 {
+		return true, 0
+	}
+	key := strings.ToLower(strings.TrimSpace(targetID))
+	if key == "" {
+		return true, 0
+	}
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	stamps := g.targetSends[key]
+	valid := stamps[:0]
+	for _, ts := range stamps {
+		if now.Sub(ts) < g.burstWindow {
+			valid = append(valid, ts)
+		}
+	}
+	if len(valid) == 0 {
+		delete(g.targetSends, key)
+	} else {
+		g.targetSends[key] = valid
+	}
+	if len(valid) >= g.burstMax {
+		rem := g.burstWindow - now.Sub(valid[0])
+		retrySec := int(math.Ceil(rem.Seconds()))
+		if retrySec < 1 {
+			retrySec = 1
+		}
+		return false, retrySec
+	}
+	return true, 0
+}
+
+func (g *localSendLoopGuard) recordDispatched(senderID, targetID string, hop int) {
+	if g == nil {
+		return
+	}
+	key := strings.ToLower(strings.TrimSpace(targetID))
+	if key == "" {
+		return
+	}
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if len(g.recentInbound) >= localSendGuardMaxEntries {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, rec := range g.recentInbound {
+			if now.Sub(rec.receivedAt) > g.recursionWindow {
+				delete(g.recentInbound, k)
+				continue
+			}
+			if oldestKey == "" || rec.receivedAt.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = rec.receivedAt
+			}
+		}
+		if len(g.recentInbound) >= localSendGuardMaxEntries && oldestKey != "" {
+			delete(g.recentInbound, oldestKey)
+		}
+	}
+	g.recentInbound[key] = localSendInboundRecord{
+		receivedAt: now,
+		fromConvID: strings.TrimSpace(senderID),
+		hop:        hop,
+	}
+
+	if len(g.targetSends) >= localSendGuardMaxEntries {
+		for k, list := range g.targetSends {
+			filtered := list[:0]
+			for _, ts := range list {
+				if now.Sub(ts) < g.burstWindow {
+					filtered = append(filtered, ts)
+				}
+			}
+			if len(filtered) == 0 {
+				delete(g.targetSends, k)
+			} else {
+				g.targetSends[k] = filtered
+			}
+		}
+	}
+	stamps := g.targetSends[key]
+	valid := stamps[:0]
+	for _, ts := range stamps {
+		if now.Sub(ts) < g.burstWindow {
+			valid = append(valid, ts)
+		}
+	}
+	g.targetSends[key] = append(valid, now)
+}
+
+func extractMaxHeaderHop(h http.Header) (int, error) {
+	maxHop := 0
+	for k, vals := range h {
+		if !strings.EqualFold(k, headerLocalSendHop) && !strings.EqualFold(k, headerLocalSendHopAlias) {
+			continue
+		}
+		for _, rawVal := range vals {
+			for _, part := range strings.Split(rawVal, ",") {
+				v, present, err := parseOptionalNonNegativeInt(part)
+				if err != nil {
+					return 0, fmt.Errorf("invalid %s header: %v", k, err)
+				}
+				if present && v > maxHop {
+					maxHop = v
+				}
+			}
+		}
+	}
+	return maxHop, nil
+}
+
 func selectActiveLocalSendProxy(primary, cliProxy *proxy.Proxy) *proxy.Proxy {
 	if primary != nil {
 		if port, _ := primary.ActiveUpstream(); port > 0 {
@@ -108,9 +290,59 @@ func selectActiveLocalSendProxy(primary, cliProxy *proxy.Proxy) *proxy.Proxy {
 	return cliProxy
 }
 
+func dispatchLocalSendAcrossUpstreams(
+	ctx context.Context,
+	primary, cliProxy *proxy.Proxy,
+	req proxy.LocalSendRequest,
+) (*proxy.LocalSendResult, int, string, error) {
+	if primary == nil && cliProxy == nil {
+		return nil, http.StatusServiceUnavailable, cliErrGatewayOffline, fmt.Errorf("upstream proxy is unavailable")
+	}
+	if primary != nil && cliProxy != nil {
+		primaryPort, _ := primary.ActiveUpstream()
+		cliPort, _ := cliProxy.ActiveUpstream()
+		if primaryPort > 0 && cliPort > 0 {
+			// In -dual (Desktop + CLI) mode, probe ownership so CLI conversations never get
+			// misrouted to Desktop (returning 404).
+			if primary.ProbeLocalConversationExists(ctx, req.ConversationID) {
+				return primary.SendLocalCascadeMessage(ctx, req)
+			}
+			if cliProxy.ProbeLocalConversationExists(ctx, req.ConversationID) {
+				return cliProxy.SendLocalCascadeMessage(ctx, req)
+			}
+			// Neither probe succeeded (e.g. brand-new/unloaded session or brief probe timeout):
+			// try Desktop first and fall back to CLI on 404 not_found.
+			res, status, code, err := primary.SendLocalCascadeMessage(ctx, req)
+			if err != nil && (status == http.StatusNotFound || code == cliErrNotFound) {
+				return cliProxy.SendLocalCascadeMessage(ctx, req)
+			}
+			return res, status, code, err
+		}
+		if primaryPort > 0 {
+			return primary.SendLocalCascadeMessage(ctx, req)
+		}
+		if cliPort > 0 {
+			return cliProxy.SendLocalCascadeMessage(ctx, req)
+		}
+		// Neither currently reports an active port; allow ensureActiveUpstream on primary,
+		// falling back to cliProxy if primary is offline or returns not_found.
+		res, status, code, err := primary.SendLocalCascadeMessage(ctx, req)
+		if err != nil && (status == http.StatusServiceUnavailable || status == http.StatusNotFound || code == "upstream_offline" || code == cliErrNotFound) {
+			return cliProxy.SendLocalCascadeMessage(ctx, req)
+		}
+		return res, status, code, err
+	}
+	targetProxy := selectActiveLocalSendProxy(primary, cliProxy)
+	return targetProxy.SendLocalCascadeMessage(ctx, req)
+}
+
 // newAdminSendHandler builds the 4-layer loopback-authenticated POST /api/v1/admin/send handler.
 // It is never exposed to LAN, remote, proxied, or E2EE relay callers.
 func newAdminSendHandler(primary *proxy.Proxy, cliProxy *proxy.Proxy) http.HandlerFunc {
+	return newAdminSendHandlerWithGuard(primary, cliProxy, newLocalSendLoopGuard())
+}
+
+func newAdminSendHandlerWithGuard(primary *proxy.Proxy, cliProxy *proxy.Proxy, guard *localSendLoopGuard) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
@@ -129,33 +361,41 @@ func newAdminSendHandler(primary *proxy.Proxy, cliProxy *proxy.Proxy) http.Handl
 			return
 		}
 
-		// Validate hop headers before parsing body so forged/recursive calls fail fast.
-		headerHop := 0
-		for _, hdrName := range []string{headerLocalSendHop, headerLocalSendHopAlias} {
-			rawHdr := strings.TrimSpace(r.Header.Get(hdrName))
-			if rawHdr == "" {
-				// Also check non-canonicalized header key for underscores (MGY_SEND_HOP).
-				if vals := r.Header[hdrName]; len(vals) > 0 {
-					rawHdr = strings.TrimSpace(vals[0])
-				}
-			}
-			v, present, err := parseOptionalNonNegativeInt(rawHdr)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{
-					"ok":      false,
-					"error":   cliErrInvalidArgs,
-					"message": fmt.Sprintf("invalid %s header: %v", hdrName, err),
-				})
-				return
-			}
-			if present && v > headerHop {
-				headerHop = v
-			}
+		// Bound request body read duration to protect against slowloris on loopback sockets.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
+
+		// Validate all hop headers (including multi-value / comma-separated headers) before parsing body.
+		headerHop, hdrErr := extractMaxHeaderHop(r.Header)
+		if hdrErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":      false,
+				"error":   cliErrInvalidArgs,
+				"message": hdrErr.Error(),
+			})
+			return
+		}
+
+		rawBody, readErr := io.ReadAll(io.LimitReader(r.Body, localSendMaxRequestBodyBytes+1))
+		if readErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"ok":      false,
+				"error":   cliErrInvalidArgs,
+				"message": fmt.Sprintf("failed to read request body: %v", readErr),
+			})
+			return
+		}
+		if len(rawBody) > localSendMaxRequestBodyBytes {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+				"ok":      false,
+				"error":   cliErrInvalidArgs,
+				"reason":  "payload_too_large",
+				"message": fmt.Sprintf("request body exceeds maximum allowed size (%d bytes)", localSendMaxRequestBodyBytes),
+			})
+			return
 		}
 
 		var req adminSendRequest
-		dec := json.NewDecoder(io.LimitReader(r.Body, localSendMaxBodyBytes+1))
-		if err := dec.Decode(&req); err != nil {
+		if err := json.Unmarshal(rawBody, &req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"ok":      false,
 				"error":   cliErrInvalidArgs,
@@ -206,11 +446,12 @@ func newAdminSendHandler(primary *proxy.Proxy, cliProxy *proxy.Proxy) http.Handl
 			})
 			return
 		}
-		if len(req.Message) > localSendMaxBodyBytes {
+		if len(req.Message) > localSendMaxMessageBytes {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 				"ok":      false,
 				"error":   cliErrInvalidArgs,
-				"message": "message exceeds maximum allowed size",
+				"reason":  "message_too_large",
+				"message": fmt.Sprintf("message exceeds maximum allowed size (%d bytes)", localSendMaxMessageBytes),
 			})
 			return
 		}
@@ -239,17 +480,35 @@ func newAdminSendHandler(primary *proxy.Proxy, cliProxy *proxy.Proxy) http.Handl
 			return
 		}
 
-		targetProxy := selectActiveLocalSendProxy(primary, cliProxy)
-		if targetProxy == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		// Cross-session recursion guard: if senderID recently received a local_send message,
+		// disallow outbound local_send (preventing A <-> B ping-pong or A -> B -> C fan-out).
+		if inferredHop, prevRec, recursive := guard.checkInboundRecursion(senderID); recursive && inferredHop > localSendMaxHop {
+			fromHint := "an external caller"
+			if prevRec.fromConvID != "" {
+				fromHint = fmt.Sprintf("conversation %q", prevRec.fromConvID)
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{
 				"ok":      false,
-				"error":   cliErrGatewayOffline,
-				"message": "upstream proxy is unavailable",
+				"error":   cliErrConflict,
+				"reason":  "hop_limit_exceeded",
+				"message": fmt.Sprintf("refusing cross-session recursive send: sender %q recently received a local_send from %s (effective hop %d exceeds max %d)", senderID, fromHint, inferredHop, localSendMaxHop),
 			})
 			return
 		}
 
-		res, httpStatus, errCode, sendErr := targetProxy.SendLocalCascadeMessage(r.Context(), proxy.LocalSendRequest{
+		// Per-target burst rate limit protects against tight-loop scripts without ANTIGRAVITY_CONVERSATION_ID.
+		if allowed, retryAfter := guard.checkTargetBurst(cid); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"ok":      false,
+				"error":   cliErrRateLimited,
+				"reason":  "target_rate_limited",
+				"message": fmt.Sprintf("rate limit exceeded for conversation %q; retry after %ds", cid, retryAfter),
+			})
+			return
+		}
+
+		res, httpStatus, errCode, sendErr := dispatchLocalSendAcrossUpstreams(r.Context(), primary, cliProxy, proxy.LocalSendRequest{
 			ConversationID: cid,
 			Message:        req.Message,
 			Mode:           mode,
@@ -265,6 +524,8 @@ func newAdminSendHandler(primary *proxy.Proxy, cliProxy *proxy.Proxy) http.Handl
 			})
 			return
 		}
+
+		guard.recordDispatched(senderID, cid, effectiveHop)
 
 		writeJSON(w, http.StatusOK, adminSendResponse{
 			OK:                   true,
@@ -409,6 +670,9 @@ func parseSendArgs(args []string, defPort int) (parsedSendArgs, error) {
 				res.timeoutSec = sec
 				continue
 			default:
+				if len(pos) >= 1 {
+					return res, fmt.Errorf("unknown flag: %s (if this is part of the message, insert \"--\" before it or use --stdin)", arg)
+				}
 				return res, fmt.Errorf("unknown flag: %s", arg)
 			}
 		}
@@ -676,7 +940,7 @@ func mapAdminSendHTTPErrorCode(status int, serverCode string) string {
 		return serverCode
 	}
 	switch status {
-	case http.StatusBadRequest:
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
 		return cliErrInvalidArgs
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return cliErrUnauthorized
@@ -715,18 +979,19 @@ Send a message to another local Antigravity conversation via the authenticated l
 
 Flags:
   --mode <queue|interrupt|auto>  Delivery strategy (default: queue)
-                                   queue     : WHEN_IDLE (2); queues if busy, wakes if idle
+                                   queue     : WHEN_IDLE (2); queues if active/unknown, wakes if idle
                                    interrupt : NEXT_INVOCATION (1); injects before next model turn
-                                   auto      : direct delivery when idle, WHEN_IDLE when busy
+                                   auto      : direct when confirmed idle, fails safe to WHEN_IDLE otherwise
   --stdin                        Read message body from stdin instead of positional argument
   --port, -port <port>           Target a specific local gateway port
   --profile <name>               Target a named Multigravity profile
+  --data-dir <dir>               Target a specific Multigravity data directory
   --timeout <seconds>            Request timeout in seconds (1..300, default: 60)
   --json                         Emit single-line JSON output (schema_version: 1)
 
 Safety guardrails:
   - Loopback 4-layer admin control channel only (never exposed over LAN/Relay/E2EE)
   - Refuses self-send when ANTIGRAVITY_CONVERSATION_ID matches <conversation-id>
-  - Enforces MGY_SEND_HOP <= 1 to prevent cross-session recursive loops
+  - Enforces MGY_SEND_HOP <= 1 (same process tree) plus gateway cross-session recursion window & per-target rate limit
 `)
 }
