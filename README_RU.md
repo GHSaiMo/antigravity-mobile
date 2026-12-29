@@ -25,6 +25,12 @@ Multigravity — независимое приложение для Google Antig
 
 **2.** Выберите один способ установки и оставьте `mgy` работать на переднем плане. Если служба уже запущена, переходите к сопряжению.
 
+- **Попросить ИИ на ПК установить (Рекомендуем)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Прочитай https://multigravity.app/install.md и установи Multigravity (mgy) как фоновую службу на этом компьютере, затем покажи QR-код или ссылку для сопряжения с телефоном.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

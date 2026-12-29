@@ -25,6 +25,12 @@ Multigravity is an independent, MIT-licensed native companion for Google Antigra
 
 **2.** Choose one installer. Run `mgy` in the foreground and leave it running. If the service is already running, skip to pairing.
 
+- **Ask Desktop AI to Install (Recommended)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

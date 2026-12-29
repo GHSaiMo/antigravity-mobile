@@ -25,6 +25,12 @@ Multigravity 是獨立開發、採用 MIT 授權的 Google Antigravity 開源夥
 
 **2.** 選一種方式安裝閘道，在前景執行 `mgy` 並保持視窗開啟。服務已在執行時可直接配對。
 
+- **傳給電腦 AI 一鍵安裝閘道（推薦）** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+請讀取 https://multigravity.app/install.md 並在這台電腦上安裝與設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

@@ -25,6 +25,12 @@
 
 **٢.** اختر طريقة تثبيت واحدة واترك `mgy` يعمل في الواجهة الأمامية. إن كانت الخدمة تعمل بالفعل فانتقل إلى الاقتران.
 
+- **اطلب من AI الحاسوب التثبيت (موصى به)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+اقرأ https://multigravity.app/install.md وثبّت Multigravity (mgy) كخدمة خلفية على هذا الجهاز، ثم اعرض لي رمز QR أو رابط الإقران.
+```
+
 - macOS / Linux · Homebrew　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

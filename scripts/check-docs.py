@@ -140,7 +140,8 @@ def check_readme(lang, all_pages):
              "https://multigravity.app/" + ("" if lang == "en" else lang + ".html"))
     require(re.findall(r"\bv\d+\.\d+\.\d+(?:-[\w.-]+)?", intro) == [STABLE],
             path, "unexpected version in the opening")
-    require(0 < text.find("/hero.jpg") < text.find(INSTALL), path, "put hero artwork above installation")
+    require(0 < text.find("/hero.jpg") < text.find("https://multigravity.app/install.md") < text.find(INSTALL),
+            path, "put hero artwork and AI agent install prompt above shell installation")
     require(0 < text.find(INSTALL) < text.find("<details>"), path, "put installation before the gallery")
     require(len(re.findall(r"^https://github\.com/user-attachments/assets/[\w-]+$", text, re.M)) == 1,
             path, "missing or duplicate demo video")

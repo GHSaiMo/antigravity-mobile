@@ -25,6 +25,12 @@ Multigravity は Google Antigravity 向けに独自に開発した MIT ライセ
 
 **2.** いずれかの方法でゲートウェイをインストールし、`mgy` をフォアグラウンドで実行したままにします。すでにサービスが動いている場合はペアリングに進みます。
 
+- **PCのAIに一括インストール依頼（推奨）** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+https://multigravity.app/install.md を読み込み、このPCに Multigravity (mgy) をバックグラウンド常駐サービスとしてインストール・設定し、スマホ接続用のペアリングQRコードまたはリンクを表示してください。
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

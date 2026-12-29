@@ -25,6 +25,12 @@ Multigravity es una aplicación independiente y de código abierto para Google A
 
 **2.** Elige un método de instalación y deja `mgy` en ejecución en primer plano. Si el servicio ya está activo, pasa al emparejamiento.
 
+- **Pedir a la IA del PC instalar (Recomendado)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Lee https://multigravity.app/install.md e instala Multigravity (mgy) como servicio en segundo plano en este equipo y muéstrame el código QR o enlace de vinculación.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

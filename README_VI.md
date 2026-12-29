@@ -25,6 +25,12 @@ Multigravity là ứng dụng đồng hành mã nguồn mở, độc lập với
 
 **2.** Chọn một cách cài đặt. Chạy `mgy` ở cửa sổ hiện tại và giữ cửa sổ mở. Nếu dịch vụ đã chạy, chuyển sang ghép nối.
 
+- **Nhờ AI máy tính cài nhanh (Đề xuất)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Hãy đọc https://multigravity.app/install.md rồi cài đặt Multigravity (mgy) làm dịch vụ chạy nền trên máy này và hiển thị mã QR hoặc liên kết ghép nối cho tôi.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

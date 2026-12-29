@@ -25,6 +25,12 @@ Multigravity, Google Antigravity için bağımsız geliştirilen MIT lisanslı a
 
 **2.** Bir kurulum yöntemi seçin. `mgy` komutunu ön planda çalışır bırakın. Hizmet çalışıyorsa doğrudan eşleştirmeye geçin.
 
+- **Masaüstü AI ile Kur (Önerilen)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+https://multigravity.app/install.md adresini oku, bu bilgisayara Multigravity (mgy) aracını arka plan servisi olarak kurup yapılandır, ardından telefonumu bağlayabilmem için eşleştirme QR kodunu veya bağlantısını göster.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

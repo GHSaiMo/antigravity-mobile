@@ -25,6 +25,12 @@
 
 **2.** בוחרים שיטת התקנה אחת ומשאירים את `mgy` פועל בחזית. אם השירות כבר פועל, עוברים ישירות לצימוד.
 
+- **בקש מ-AI במחשב להתקין (מומלץ)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+קרא את https://multigravity.app/install.md והתקן והגדר את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או קישור הצימוד כדי לחבר את הטלפון.
+```
+
 - macOS / Linux · Homebrew　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

@@ -25,6 +25,12 @@ Multigravity ialah aplikasi pendamping bebas dan sumber terbuka bagi Google Anti
 
 **2.** Pilih satu kaedah pemasangan dan biarkan `mgy` berjalan di latar depan. Jika perkhidmatan sudah berjalan, teruskan ke pemadanan.
 
+- **Minta AI Komputer Pasang (Disyorkan)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Baca https://multigravity.app/install.md dan pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada komputer ini, kemudian tunjukkan kod QR atau pautan gandingan kepada saya.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

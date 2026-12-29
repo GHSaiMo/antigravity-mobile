@@ -25,6 +25,12 @@ Multigravity เป็นแอปเสริมอิสระแบบโอ�
 
 **2.** เลือกวิธีติดตั้งหนึ่งวิธี แล้วเปิด `mgy` ทิ้งไว้ในเบื้องหน้า ถ้าบริการกำลังทำงานอยู่ให้ไปขั้นตอนจับคู่
 
+- **ให้ AI บนคอมติดตั้งให้ (แนะนำ)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+โปรดอ่าน https://multigravity.app/install.md ติดตั้งและตั้งค่า Multigravity (mgy) เป็นบริการเบื้องหลังบนเครื่องนี้ จากนั้นแสดงรหัส QR หรือลิงก์จับคู่ให้ฉันเชื่อมต่อมือถือ
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

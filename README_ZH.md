@@ -25,6 +25,12 @@ Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity（反重�
 
 **2.** 任选一种方式安装网关，前台运行 `mgy` 并保持窗口开启。已有服务在运行时直接配对，避免重复启动。
 
+- **发给电脑 AI 一键安装网关（推荐）** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

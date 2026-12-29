@@ -25,6 +25,12 @@ Multigravity — незалежний застосунок для Google Antigra
 
 **2.** Оберіть один спосіб установлення й залиште `mgy` працювати на передньому плані. Якщо служба вже працює, перейдіть до сполучення.
 
+- **Попросити ШІ на ПК встановити (Рекомендовано)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Прочитайте https://multigravity.app/install.md та встановіть Multigravity (mgy) як фонову службу на цьому комп’ютері, а потім покажіть QR-код або посилання для сполучення.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

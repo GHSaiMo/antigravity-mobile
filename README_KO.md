@@ -25,6 +25,12 @@ Multigravity는 Google Antigravity를 위해 독립적으로 개발한 MIT 라�
 
 **2.** 한 가지 방법으로 게이트웨이를 설치하고 `mgy` 를 포그라운드에서 계속 실행하세요. 이미 서비스가 실행 중이면 바로 페어링하세요.
 
+- **PC AI에게 원클릭 설치 요청 (추천)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+https://multigravity.app/install.md 를 읽고 이 컴퓨터에 Multigravity (mgy)를 백그라운드 서비스로 설치한 뒤, 페어링 QR 코드나 링크를 보여주세요.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 

@@ -25,6 +25,12 @@ Multigravity adalah aplikasi pendamping independen dan sumber terbuka berlisensi
 
 **2.** Pilih satu cara pemasangan dan biarkan `mgy` berjalan di latar depan. Jika layanan sudah berjalan, langsung ke pemasangan perangkat.
 
+- **Minta AI Desktop Memasang (Disarankan)** · Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](skills/multigravity-setup/SKILL.md)
+
+```text
+Baca https://multigravity.app/install.md lalu pasang dan konfigurasikan Multigravity (mgy) sebagai layanan latar belakang di komputer ini, kemudian tampilkan kode QR atau tautan penyandingan untuk ponsel saya.
+```
+
 - macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
