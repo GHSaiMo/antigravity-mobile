@@ -48,6 +48,8 @@
     "marketplace_disabled_by_admin",
     "admin_policy_blocked",
     "file_access_restricted",
+    "file_not_found",
+    "hub_file_not_found_nodes",
     "unknown_host"
   ];
 
@@ -593,6 +595,34 @@
         primaryAction: "retry",
         technicalDetail: techDetail,
         showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      code === "file_not_found" ||
+      code === "hub_file_not_found_nodes" ||
+      (sc === 404 && (
+        lower.includes("file_not_found") ||
+        lower.includes("hub_file_not_found_nodes") ||
+        lower.includes("file not found") ||
+        lower.includes("找不到该文件") ||
+        lower.includes("找不到該檔案") ||
+        lower.includes("文件不存在") ||
+        lower.includes("檔案不存在")
+      ))
+    ) {
+      return {
+        category: "file_not_found",
+        severity: "warning",
+        title: tr("未找到目标文件"),
+        summary: tr("目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。"),
+        checks: [
+          tr("确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理"),
+          tr("若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
       };
     }
 
@@ -1585,6 +1615,12 @@
       return [
         "Device pairing is valid (do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes Windows `file:///X:/` drive path handling).",
         "Inspect `mgy service logs` for `[Files] denied` to see the exact blocked path, and confirm it sits inside `$HOME`, a registered workspace, temp dir, or `ALLOWED_WORKSPACE_ROOTS` (and is not a sensitive secret/config path)."
+      ];
+    }
+    if (cat === "file_not_found") {
+      return [
+        "The requested file returned HTTP 404 (not a missing conversation or auth error — do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes cross-session / multi-node Hub and cloud-to-local file routing).",
+        "Inspect `mgy service logs` for `[Files] raw open failed` or `[Hub][Files]` to see which node/path missed, and verify the target file still exists on disk or that the owning Hub node is online."
       ];
     }
     if (cat === "rate_limited" || cat === "upstream_overloaded" || cat === "policy_blocked") {

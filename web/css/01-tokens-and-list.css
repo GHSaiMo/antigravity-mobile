@@ -1266,6 +1266,8 @@ html[lang="ko"] {
   padding: 10px 14px 4px;
   max-height: 138px;
   overflow: hidden;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .long-prompt-body-wrap.has-top-extras {

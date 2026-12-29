@@ -6,6 +6,7 @@ import com.antigravity.mobile.data.model.CockpitQuotaResponse
 import com.antigravity.mobile.data.model.ConversationItem
 import com.antigravity.mobile.data.model.ConversationStatus
 import com.antigravity.mobile.data.model.ScheduledPromptItem
+import com.antigravity.mobile.data.model.ScheduledPromptMutationResponse
 import com.antigravity.mobile.data.model.StreamUpdatePayload
 import com.antigravity.mobile.data.model.TrajectorySummary
 import com.antigravity.mobile.data.service.JsonConfig
@@ -98,6 +99,30 @@ class ScheduledPromptsTest {
         assertEquals(1, conv.scheduledErrorCount)
         assertEquals("missed", conv.scheduledErrorKind)
         assertEquals("定时发送已错过（原定 09:00）", conv.scheduledErrorMessage)
+    }
+
+    @Test
+    fun `ScheduledPromptMutationResponse decodes top-level materialized cascadeId for new chats`() {
+        val raw = """
+            {
+              "ok": true,
+              "cascadeId": "cccccccc-1111-2222-3333-444444444455",
+              "graceWindowSec": 1200,
+              "item": {
+                "id": "sched-new-99",
+                "cascadeId": "cccccccc-1111-2222-3333-444444444455",
+                "text": "Start fresh project task after reset",
+                "deliverAtMs": 1800002000000,
+                "status": "scheduled",
+                "triggerKind": "quota_reset_5h"
+              }
+            }
+        """.trimIndent()
+        val resp = JsonConfig.instance.decodeFromString<ScheduledPromptMutationResponse>(raw)
+        assertTrue(resp.ok)
+        assertEquals("cccccccc-1111-2222-3333-444444444455", resp.cascadeId)
+        assertEquals("sched-new-99", resp.item?.id)
+        assertEquals("cccccccc-1111-2222-3333-444444444455", resp.item?.cascadeId)
     }
 
     @Test

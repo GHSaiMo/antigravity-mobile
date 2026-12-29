@@ -11,6 +11,8 @@ public struct TextSelectionSheet: View {
         public var id: String { rawValue }
     }
 
+    public static let modeStorageKey = "antigravity.text_selection_sheet_mode"
+
     @Environment(\.dismiss) var dismiss
     public let title: String
     public let content: String
@@ -18,10 +20,11 @@ public struct TextSelectionSheet: View {
     public let onQuote: ((String) -> Void)?
     public let onSideQuestion: ((String) -> Void)?
 
-    @State private var mode: SelectionMode = .tokens
+    @AppStorage(Self.modeStorageKey) private var mode: SelectionMode = .tokens
     @State private var tokenSelectionRange: ClosedRange<Int>? = nil
     @State private var freeSelectedText: String = ""
-    @State private var bigBangDocument: BigBangDocument
+    @State private var clearSelectionToken: Int = 0
+    @State private var bigBangDocument: BigBangDocument?
 
     public init(
         title: String = String(localized: "选择文本"),
@@ -35,14 +38,36 @@ public struct TextSelectionSheet: View {
         self.markdownContent = markdownContent
         self.onQuote = onQuote
         self.onSideQuestion = onSideQuestion
-        self._bigBangDocument = State(initialValue: BigBangTokenizer.build(plainText: content, markdownContent: markdownContent))
+        let initialMode = SelectionMode(
+            rawValue: UserDefaults.standard.string(forKey: Self.modeStorageKey) ?? ""
+        ) ?? .tokens
+        self._bigBangDocument = State(
+            initialValue: initialMode == .tokens
+                ? BigBangTokenizer.build(plainText: content, markdownContent: markdownContent)
+                : nil
+        )
+    }
+
+    private var modeBinding: Binding<SelectionMode> {
+        Binding(
+            get: { mode },
+            set: { newMode in
+                if newMode == .tokens && bigBangDocument == nil {
+                    bigBangDocument = BigBangTokenizer.build(
+                        plainText: content,
+                        markdownContent: markdownContent
+                    )
+                }
+                mode = newMode
+            }
+        )
     }
 
     private var activeSelectedText: String {
         switch mode {
         case .tokens:
-            guard let range = tokenSelectionRange else { return "" }
-            return bigBangDocument.extractText(for: range).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let range = tokenSelectionRange, let doc = bigBangDocument else { return "" }
+            return doc.extractText(for: range).trimmingCharacters(in: .whitespacesAndNewlines)
         case .free:
             return freeSelectedText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -50,10 +75,6 @@ public struct TextSelectionSheet: View {
 
     private var hasSelection: Bool {
         !activeSelectedText.isEmpty
-    }
-
-    private var supportsQuoteOrBtw: Bool {
-        onQuote != nil || onSideQuestion != nil
     }
 
     public var body: some View {
@@ -76,7 +97,7 @@ public struct TextSelectionSheet: View {
 
                     Spacer(minLength: 4)
 
-                    Picker("", selection: $mode) {
+                    Picker("", selection: modeBinding) {
                         Text(String(localized: "分词")).tag(SelectionMode.tokens)
                         Text(String(localized: "自由")).tag(SelectionMode.free)
                     }
@@ -92,19 +113,34 @@ public struct TextSelectionSheet: View {
 
                 let effectiveFontSize = 15.5 * AppSettings.shared.fontSizeScale.bodyScale
 
-                if mode == .tokens {
+                if mode == .tokens, let doc = bigBangDocument {
                     BigBangCollectionViewRepresentable(
-                        document: bigBangDocument,
+                        document: doc,
                         fontSize: effectiveFontSize,
                         selectedRange: $tokenSelectionRange
                     )
                     .background(BigBangPalette.canvasBackground)
+                } else if mode == .tokens {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(BigBangPalette.canvasBackground)
+                        .onAppear {
+                            if bigBangDocument == nil {
+                                bigBangDocument = BigBangTokenizer.build(
+                                    plainText: content,
+                                    markdownContent: markdownContent
+                                )
+                            }
+                        }
                 } else {
                     SelectableTextViewRepresentable(
                         text: content,
                         fontSize: effectiveFontSize,
+                        clearSelectionToken: clearSelectionToken,
                         onSelectionChange: { sel in
-                            freeSelectedText = sel
+                            if freeSelectedText != sel {
+                                freeSelectedText = sel
+                            }
                         },
                         onQuote: onQuote.map { cb in
                             { snippet in
@@ -157,9 +193,16 @@ public struct TextSelectionSheet: View {
                     }
                 }
             }
-            .onChange(of: mode) { _, _ in
+            .onChange(of: mode) { _, newMode in
+                if newMode == .tokens && bigBangDocument == nil {
+                    bigBangDocument = BigBangTokenizer.build(
+                        plainText: content,
+                        markdownContent: markdownContent
+                    )
+                }
                 tokenSelectionRange = nil
                 freeSelectedText = ""
+                clearSelectionToken &+= 1
             }
         }
     }
@@ -186,6 +229,7 @@ public struct TextSelectionSheet: View {
                     if mode == .free {
                         Button {
                             freeSelectedText = ""
+                            clearSelectionToken &+= 1
                         } label: {
                             Text(String(localized: "清除"))
                                 .font(.system(size: 12, weight: .medium))
@@ -295,6 +339,7 @@ public struct TextSelectionSheet: View {
 struct SelectableTextViewRepresentable: UIViewRepresentable {
     let text: String
     var fontSize: CGFloat = 15.5
+    var clearSelectionToken: Int = 0
     var onSelectionChange: ((String) -> Void)? = nil
     var onQuote: ((String) -> Void)? = nil
     var onSideQuestion: ((String) -> Void)? = nil
@@ -310,11 +355,9 @@ struct SelectableTextViewRepresentable: UIViewRepresentable {
         textView.isScrollEnabled = true
         textView.alwaysBounceVertical = true
         textView.backgroundColor = .clear
-        textView.font = .systemFont(ofSize: fontSize)
-        textView.textColor = .label
         textView.tintColor = .systemIndigo
         textView.textContainerInset = UIEdgeInsets(top: 14, left: 16, bottom: 24, right: 16)
-        textView.text = text
+        applyContent(to: textView, coordinator: context.coordinator)
         textView.delegate = context.coordinator
         if #available(iOS 18.0, *) {
             textView.writingToolsBehavior = .none
@@ -324,23 +367,54 @@ struct SelectableTextViewRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: CustomSelectableTextView, context: Context) {
         context.coordinator.parent = self
-        if uiView.text != text {
-            uiView.text = text
+        if context.coordinator.lastAppliedText != text || context.coordinator.lastAppliedFontSize != fontSize {
+            applyContent(to: uiView, coordinator: context.coordinator)
         }
-        if uiView.font?.pointSize != fontSize {
-            uiView.font = .systemFont(ofSize: fontSize)
+        if context.coordinator.lastClearSelectionToken != clearSelectionToken {
+            context.coordinator.lastClearSelectionToken = clearSelectionToken
+            context.coordinator.isSuppressingSelectionCallback = true
+            defer { context.coordinator.isSuppressingSelectionCallback = false }
+            if uiView.selectedTextRange != nil {
+                uiView.selectedTextRange = nil
+            }
+            if uiView.isFirstResponder {
+                uiView.resignFirstResponder()
+            }
         }
+    }
+
+    private func applyContent(to textView: UITextView, coordinator: Coordinator) {
+        coordinator.isSuppressingSelectionCallback = true
+        defer { coordinator.isSuppressingSelectionCallback = false }
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineSpacing = 5
+        textView.attributedText = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: UIFont.systemFont(ofSize: fontSize),
+                .foregroundColor: UIColor.label,
+                .paragraphStyle: paragraphStyle
+            ]
+        )
+        coordinator.lastAppliedText = text
+        coordinator.lastAppliedFontSize = fontSize
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: SelectableTextViewRepresentable
+        var lastAppliedText: String?
+        var lastAppliedFontSize: CGFloat?
+        var lastClearSelectionToken: Int
+        var isSuppressingSelectionCallback = false
 
         init(parent: SelectableTextViewRepresentable) {
             self.parent = parent
+            self.lastClearSelectionToken = parent.clearSelectionToken
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !isSuppressingSelectionCallback else { return }
             guard let range = textView.selectedTextRange,
                   let selected = textView.text(in: range) else {
                 parent.onSelectionChange?("")

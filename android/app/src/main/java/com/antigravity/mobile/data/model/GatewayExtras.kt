@@ -620,6 +620,7 @@ object ModelDefaults {
         "gemini-pro-orchestrator-neon" to "Orchestrator (Neon)",
         "orchestrator-neon" to "Orchestrator (Neon)",
         "gemini-pro-orchestrator" to "Orchestrator (Carbon)",
+        "gemini-pro-coordinator" to "Orchestrator",
         "gemini-pro-orchestrator-argon" to "Orchestrator (Argon)",
         "gemini-pro-orchestrator-helium" to "Orchestrator (Helium)",
         "orchestrator-carbon" to "Orchestrator (Carbon)",
@@ -668,6 +669,7 @@ object ModelDefaults {
         "gemini-pro-orchestrator-neon" to "Orch Neon",
         "orchestrator-neon" to "Orch Neon",
         "gemini-pro-orchestrator" to "Orch Carbon",
+        "gemini-pro-coordinator" to "Orchestrator",
         "gemini-pro-orchestrator-argon" to "Orch Argon",
         "gemini-pro-orchestrator-helium" to "Orch Helium",
         "orchestrator-carbon" to "Orch Carbon",
@@ -959,10 +961,10 @@ object ModelDefaults {
     }
 
     fun providerKind(modelId: String): String {
-        val lower = modelId.lowercase()
+        val lower = modelId.trim().lowercase()
         return when {
             isClaude(lower) -> "claude"
-            lower.contains("orch") || ORCHESTRATOR_ENUM_TOKENS.any { lower.contains(it) } -> "orchestrator"
+            lower == "gemini-pro-coordinator" || lower.contains("orch") || ORCHESTRATOR_ENUM_TOKENS.any { lower.contains(it) } -> "orchestrator"
             lower.contains("gpt") -> "other"
             else -> "gemini"
         }

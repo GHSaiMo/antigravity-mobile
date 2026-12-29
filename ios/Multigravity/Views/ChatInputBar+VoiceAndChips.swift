@@ -186,114 +186,250 @@ struct HoldToDictateInputOverlay: View {
     let onTapFocus: () -> Void
     let onStartDictation: () -> Void
 
-    @State private var isPressing = false
-    @State private var hasTriggeredHold = false
-    @State private var cancelledBeforeTrigger = false
-    @State private var holdTask: Task<Void, Never>? = nil
-    @GestureState private var isGestureActive = false
-
-    private let cancelDragThreshold: CGFloat = -44
-
     var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .updating($isGestureActive) { _, state, _ in
-                        state = true
-                    }
-                    .onChanged { value in
-                        if !isPressing {
-                            isPressing = true
-                            hasTriggeredHold = false
-                            cancelledBeforeTrigger = false
-                            holdTask?.cancel()
-                            holdTask = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 280_000_000)
-                                if !Task.isCancelled && isPressing && !cancelledBeforeTrigger {
-                                    hasTriggeredHold = true
-                                    isHoldingLocal = true
-                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                                    onStartDictation()
-                                }
-                            }
-                        } else if !hasTriggeredHold {
-                            if hypot(value.translation.width, value.translation.height) > 16 {
-                                cancelledBeforeTrigger = true
-                                holdTask?.cancel()
-                                holdTask = nil
-                            }
-                        } else {
-                            let shouldCancel = value.translation.height < cancelDragThreshold
-                            if dictationManager.isCancellingHold != shouldCancel {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                dictationManager.isCancellingHold = shouldCancel
-                            }
-                        }
-                    }
-                    .onEnded { _ in
-                        holdTask?.cancel()
-                        holdTask = nil
-                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
-                        let wasMovedBeforeTrigger = cancelledBeforeTrigger
-                        let shouldCancel = dictationManager.isCancellingHold
-                        isPressing = false
-                        hasTriggeredHold = false
-                        cancelledBeforeTrigger = false
-                        isHoldingLocal = false
+        HoldToDictateTouchCatcherRepresentable(
+            dictationManager: dictationManager,
+            onHoldingChanged: { holding in
+                if isHoldingLocal != holding {
+                    isHoldingLocal = holding
+                }
+            },
+            onTapFocus: onTapFocus,
+            onStartDictation: onStartDictation
+        )
+        .accessibilityElement()
+        .accessibilityLabel(String(localized: "可按住 转文字"))
+        .accessibilityHint(String(localized: "正在转文字，松手完成 · 上滑取消"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            onTapFocus()
+        }
+    }
+}
 
-                        if wasHold {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            if shouldCancel {
-                                dictationManager.cancel()
-                            } else {
-                                dictationManager.stop()
-                            }
-                        } else if !wasMovedBeforeTrigger {
-                            onTapFocus()
-                        }
-                    }
-            )
-            .onChange(of: isGestureActive) { wasActive, nowActive in
-                if wasActive && !nowActive {
-                    holdTask?.cancel()
-                    holdTask = nil
-                    if isPressing {
-                        let wasHold = hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
-                        let shouldCancel = dictationManager.isCancellingHold
-                        isPressing = false
-                        hasTriggeredHold = false
-                        cancelledBeforeTrigger = false
-                        isHoldingLocal = false
-                        if wasHold {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            if shouldCancel {
-                                dictationManager.cancel()
-                            } else {
-                                dictationManager.stop()
-                            }
-                        }
-                    }
+/// 纯 UIKit 原生触摸拦截层：解决 SwiftUI Color.clear 浮层无法阻断底层 UITextView 抢焦点弹出键盘的问题。
+/// 短按 (<280ms 且未滑动) 回调 onTapFocus 拉起键盘；长按 ≥280ms 触发实时听写，上滑 -96pt 取消。
+private struct HoldToDictateTouchCatcherRepresentable: UIViewRepresentable {
+    let dictationManager: AudioDictationManager
+    let onHoldingChanged: (Bool) -> Void
+    let onTapFocus: () -> Void
+    let onStartDictation: () -> Void
+
+    func makeUIView(context: Context) -> HoldToDictateTouchCatcherView {
+        let view = HoldToDictateTouchCatcherView()
+        sync(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: HoldToDictateTouchCatcherView, context: Context) {
+        sync(uiView)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldToDictateTouchCatcherView, context: Context) -> CGSize? {
+        if let w = proposal.width, let h = proposal.height, w.isFinite, h.isFinite, w > 0, h > 0 {
+            return CGSize(width: w, height: h)
+        }
+        return nil
+    }
+
+    private func sync(_ view: HoldToDictateTouchCatcherView) {
+        view.dictationManager = dictationManager
+        view.onHoldingChanged = onHoldingChanged
+        view.onTapFocus = onTapFocus
+        view.onStartDictation = onStartDictation
+    }
+}
+
+private final class HoldToDictateTouchCatcherView: UIView {
+    private let holdTriggerDelay: TimeInterval = 0.28
+    private let preTriggerMoveSlop: CGFloat = 16
+    private let cancelDragThreshold: CGFloat = -96
+
+    private let heavyHaptic = UIImpactFeedbackGenerator(style: .heavy)
+    private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
+
+    weak var dictationManager: AudioDictationManager?
+    var onHoldingChanged: ((Bool) -> Void)?
+    var onTapFocus: (() -> Void)?
+    var onStartDictation: (() -> Void)?
+
+    private weak var activeTouch: UITouch?
+    private var startGlobalPoint: CGPoint = .zero
+    private var hasTriggeredHold = false
+    private var cancelledBeforeTrigger = false
+    private var holdWorkItem: DispatchWorkItem?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationWillResignActive(_:)),
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func applicationWillResignActive(_ notification: Notification) {
+        cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: false)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        // 手指按下期间禁止外层滑动返回/滚动手势劫持触摸，确保长按与上滑取消完整交付给当前拦截层。
+        activeTouch == nil
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func isActivelyDictatingFromInputBox() -> Bool {
+        guard let manager = dictationManager else { return false }
+        return manager.isDictating && manager.triggerSource == .inputBox
+    }
+
+    private func notifyHoldingCleared(deferAsync: Bool) {
+        guard let callback = onHoldingChanged else { return }
+        if deferAsync {
+            DispatchQueue.main.async {
+                callback(false)
+            }
+        } else {
+            callback(false)
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        startGlobalPoint = touch.location(in: nil)
+        hasTriggeredHold = false
+        cancelledBeforeTrigger = false
+        holdWorkItem?.cancel()
+
+        heavyHaptic.prepare()
+        lightHaptic.prepare()
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.activeTouch != nil, !self.cancelledBeforeTrigger else { return }
+            self.hasTriggeredHold = true
+            self.onHoldingChanged?(true)
+            self.heavyHaptic.impactOccurred()
+            self.onStartDictation?()
+        }
+        holdWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + holdTriggerDelay, execute: work)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let current = touch.location(in: nil)
+        let dx = current.x - startGlobalPoint.x
+        let dy = current.y - startGlobalPoint.y
+
+        if !hasTriggeredHold {
+            if hypot(dx, dy) > preTriggerMoveSlop {
+                cancelledBeforeTrigger = true
+                holdWorkItem?.cancel()
+                holdWorkItem = nil
+            }
+        } else if let manager = dictationManager,
+                  manager.isDictating,
+                  manager.triggerSource == .inputBox {
+            let shouldCancel = dy < cancelDragThreshold
+            if manager.isCancellingHold != shouldCancel {
+                lightHaptic.impactOccurred()
+                manager.isCancellingHold = shouldCancel
+            }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        finishGesture(touch: touch, cancelledBySystem: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        finishGesture(touch: touch, cancelledBySystem: true)
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil {
+            cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: true)
+        }
+        super.willMove(toWindow: newWindow)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window == nil else { return }
+        cancelActiveGestureIfNeeded(cancelDictation: true, deferStateReset: true)
+    }
+
+    private func cancelActiveGestureIfNeeded(cancelDictation: Bool, deferStateReset: Bool) {
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+        guard activeTouch != nil || hasTriggeredHold else { return }
+        let isDictatingHere = isActivelyDictatingFromInputBox()
+        let wasHold = hasTriggeredHold || isDictatingHere
+        activeTouch = nil
+        hasTriggeredHold = false
+        cancelledBeforeTrigger = false
+        notifyHoldingCleared(deferAsync: deferStateReset)
+        guard cancelDictation && wasHold else { return }
+        if isDictatingHere {
+            // System interruptions / backgrounding / view teardown must always cancel
+            // instead of committing partial speech or ignoring an active slide-to-cancel state.
+            dictationManager?.cancel()
+        } else if dictationManager?.isCancellingHold == true {
+            dictationManager?.isCancellingHold = false
+        }
+    }
+
+    private func finishGesture(touch: UITouch, cancelledBySystem: Bool) {
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+
+        let isDictatingHere = isActivelyDictatingFromInputBox()
+        let wasHold = hasTriggeredHold || isDictatingHere
+        let wasMovedBeforeTrigger = cancelledBeforeTrigger
+        let dy = touch.location(in: nil).y - startGlobalPoint.y
+        let shouldCancel = cancelledBySystem
+            || (dictationManager?.isCancellingHold == true)
+            || (wasHold && dy < cancelDragThreshold)
+
+        activeTouch = nil
+        hasTriggeredHold = false
+        cancelledBeforeTrigger = false
+        onHoldingChanged?(false)
+
+        if wasHold {
+            if isDictatingHere {
+                if !cancelledBySystem {
+                    mediumHaptic.impactOccurred()
                 }
-            }
-            .onDisappear {
-                holdTask?.cancel()
-                holdTask = nil
-                if isPressing && (hasTriggeredHold || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)) {
-                    dictationManager.stop()
+                if shouldCancel {
+                    dictationManager?.cancel()
+                } else {
+                    dictationManager?.stop()
                 }
-                isPressing = false
-                hasTriggeredHold = false
-                cancelledBeforeTrigger = false
-                isHoldingLocal = false
+            } else if dictationManager?.isCancellingHold == true {
+                dictationManager?.isCancellingHold = false
             }
-            .accessibilityElement()
-            .accessibilityLabel(String(localized: "可按住 转文字"))
-            .accessibilityHint(String(localized: "正在转文字，松手完成 · 上滑取消"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction {
-                onTapFocus()
-            }
+        } else if !cancelledBySystem && !wasMovedBeforeTrigger {
+            onTapFocus?()
+        }
     }
 }
 
@@ -306,7 +442,7 @@ struct InlineMicDictationButton: View {
     @State private var holdTask: Task<Void, Never>? = nil
     @GestureState private var isGestureActive = false
 
-    private let cancelDragThreshold: CGFloat = -44
+    private let cancelDragThreshold: CGFloat = -96
 
     private var isActiveHere: Bool {
         dictationManager.isDictating && dictationManager.triggerSource == .inlineMic
@@ -722,7 +858,7 @@ private final class WeChatHoldToTalkControlView: UIView {
         case finalizing
     }
 
-    private let cancelDragThreshold: CGFloat = -44
+    private let cancelDragThreshold: CGFloat = -96
     private let contentStack = UIStackView()
     private let iconView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)

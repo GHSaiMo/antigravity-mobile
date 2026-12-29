@@ -44,6 +44,7 @@ var cliCapabilitiesV1 = []string{
 	"devices.v1",
 	"update.v1",
 	"instances.v1",
+	"send.v1",
 }
 
 type globalCLIOptions struct {
@@ -483,7 +484,7 @@ func supportsJSONCommand(args []string) bool {
 	}
 	cmd := normalizeTopLevelCommand(args[0])
 	switch cmd {
-	case "version", "status", "stop", "pair", "list", "clear", "update", "upgrade", "instances":
+	case "version", "status", "stop", "pair", "list", "clear", "update", "upgrade", "instances", "send":
 		return true
 	case "service", "daemon":
 		if len(args) < 2 {

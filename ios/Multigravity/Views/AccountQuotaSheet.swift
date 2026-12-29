@@ -6,6 +6,10 @@ public struct AccountQuotaSheet: View {
     @Environment(\.displayScale) var displayScale
     @Environment(\.scenePhase) var scenePhase
     @AppStorage("cockpit_email_masked") var isMasked: Bool = false
+    @AppStorage("cockpit_quota_summary_family") var summaryFamilyRaw: String = QuotaSummaryFamily.gemini.rawValue
+    @AppStorage("cockpit_tier_summary_mode") var tierSummaryModeRaw: String = TierQuotaSummaryDisplayMode.compact.rawValue
+    @State var isTierSummaryStripExpanded: Bool = false
+    @State var isTierSummarySettingExpanded: Bool = false
     @State var switchingAccountId: String? = nil
     @State var pendingSwitch: CockpitAccountQuota? = nil
     @State var showSwitchConfirm: Bool = false
@@ -103,6 +107,22 @@ public struct AccountQuotaSheet: View {
             return all.filter { $0.id != cur.id }
         }
         return all
+    }
+
+    var summaryFamily: QuotaSummaryFamily {
+        QuotaSummaryFamily(rawValue: summaryFamilyRaw) ?? .gemini
+    }
+
+    var tierSummaryDisplayMode: TierQuotaSummaryDisplayMode {
+        TierQuotaSummaryDisplayMode(rawValue: tierSummaryModeRaw) ?? .compact
+    }
+
+    var tierQuotaSummaries: [TierQuotaSummary] {
+        quotaResponse?.tierQuotaSummaries(family: summaryFamily) ?? []
+    }
+
+    var hasMultiAccountTierSummary: Bool {
+        quotaResponse?.hasMultiAccountTierSummary == true && !tierQuotaSummaries.isEmpty
     }
     
     var cockpitInstallHintCard: some View {
@@ -252,6 +272,17 @@ public struct AccountQuotaSheet: View {
                         if selectedTab == 1 {
                             tokenHistorySection
                         } else {
+                            if hasMultiAccountTierSummary {
+                                switch tierSummaryDisplayMode {
+                                case .compact:
+                                    tierSummaryCompactStrip(summaries: tierQuotaSummaries)
+                                case .expanded:
+                                    tierQuotaSummaryCard(summaries: tierQuotaSummaries)
+                                case .off:
+                                    EmptyView()
+                                }
+                            }
+
                             if let current = currentAccount {
                                 VStack(alignment: .leading, spacing: 10) {
                                     let activeTitle = Text("当前使用账号")
@@ -371,13 +402,22 @@ public struct AccountQuotaSheet: View {
                                     ForEach(otherAccounts) { acc in
                                         accountCard(for: acc, isCurrent: false)
                                     }
-
-                                    autoSwitchSectionCard
                                 }
                             }
 
-                            quotaWarmupSectionCard
-                                .id("quotaWarmupCard")
+                            VStack(spacing: 10) {
+                                if quotaResponse?.needsCockpitInstall != true && !otherAccounts.isEmpty {
+                                    autoSwitchSectionCard
+                                }
+
+                                quotaWarmupSectionCard
+                                    .id("quotaWarmupCard")
+
+                                if hasMultiAccountTierSummary {
+                                    tierSummaryBottomSettingCard
+                                        .id("tierSummarySettingCard")
+                                }
+                            }
                             
                             if let updated = quotaResponse?.updatedAt, updated > 0 {
                                 let date = Date(timeIntervalSince1970: Double(updated) / 1000.0)
@@ -409,6 +449,15 @@ public struct AccountQuotaSheet: View {
                     if newVal == true && oldVal != true && isQuotaWarmupExpanded {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
                             withAnimation(.easeInOut(duration: 0.28)) {
+                                scrollProxy.scrollTo("quotaWarmupBottom", anchor: .bottom)
+                            }
+                        }
+                    }
+                }
+                .onChange(of: isTierSummarySettingExpanded) { _, expanded in
+                    if expanded {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            withAnimation(.easeInOut(duration: 0.25)) {
                                 scrollProxy.scrollTo("quotaWarmupBottom", anchor: .bottom)
                             }
                         }
@@ -649,6 +698,440 @@ public struct AccountQuotaSheet: View {
         switchingAccountId = nil
     }
     
+    private struct SummaryCapsuleButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
+    }
+
+    private var tierSummaryModeBinding: Binding<TierQuotaSummaryDisplayMode> {
+        Binding(
+            get: { tierSummaryDisplayMode },
+            set: { next in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    tierSummaryModeRaw = next.rawValue
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func tierSummaryModeContextMenu() -> some View {
+        Picker(String(localized: "顶部档位汇总"), selection: tierSummaryModeBinding) {
+            ForEach(TierQuotaSummaryDisplayMode.allCases, id: \.self) { mode in
+                Text(mode.shortTitle).tag(mode)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func segmentedSummaryBar(values: [Double], average: Double?, height: CGFloat = 4.5) -> some View {
+        if values.count >= 2 && values.count <= 6 {
+            HStack(spacing: 3) {
+                ForEach(Array(values.enumerated()), id: \.offset) { _, val in
+                    let segColor = colorForPercent(val)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.09))
+                            Capsule()
+                                .fill(segColor)
+                                .frame(width: max(0, min(geo.size.width, geo.size.width * CGFloat(val / 100.0))))
+                        }
+                    }
+                    .frame(height: height)
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        } else {
+            let accentColor = average.map { colorForPercent($0) } ?? .secondary
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.09))
+                    if let avg = average {
+                        let ratio = max(0, min(1, avg / 100.0))
+                        Capsule()
+                            .fill(accentColor)
+                            .frame(width: geo.size.width * CGFloat(ratio))
+                    }
+                }
+            }
+            .frame(height: height)
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+
+    @ViewBuilder
+    func tierSummaryCompactStrip(summaries: [TierQuotaSummary]) -> some View {
+        let freeCount = quotaResponse?.excludedFreeAccountCount ?? 0
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isTierSummaryStripExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(summaryFamily == .gemini ? .blue : .orange)
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(summaries) { item in
+                                    HStack(spacing: 4) {
+                                        tierBadge(for: item.tier.rawValue)
+                                            .fixedSize()
+                                        Text("×\(item.accountCount)")
+                                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                            .foregroundColor(.secondary)
+                                            .environment(\.locale, AppUILanguage.westernDigitLocale)
+                                        Text(item.shortCompactText)
+                                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                            .foregroundColor(item.shortAverage.map { colorForPercent($0) } ?? .secondary)
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3.5)
+                                    .background(Color(uiColor: .tertiarySystemGroupedBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                }
+                            }
+                        }
+
+                        Image(systemName: isTierSummaryStripExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        summaryFamilyRaw = (summaryFamily == .gemini ? QuotaSummaryFamily.claude : .gemini).rawValue
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(summaryFamily.rawValue)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                    }
+                    .foregroundColor(summaryFamily == .gemini
+                        ? (colorScheme == .dark ? Color(red: 96.0 / 255.0, green: 165.0 / 255.0, blue: 250.0 / 255.0) : Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0))
+                        : (colorScheme == .dark ? Color(red: 251.0 / 255.0, green: 191.0 / 255.0, blue: 36.0 / 255.0) : Color(red: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0)))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4.5)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(SummaryCapsuleButtonStyle())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
+            if isTierSummaryStripExpanded {
+                Divider()
+                    .opacity(0.5)
+                    .padding(.horizontal, 12)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(summaries.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider()
+                                .opacity(0.45)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                tierBadge(for: item.tier.rawValue)
+                                    .fixedSize()
+                                Text(String(localized: "×\(item.accountCount) 账号", locale: AppUILanguage.westernDigitLocale))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                                Spacer(minLength: 4)
+                                if let sAvg = item.shortAverage {
+                                    let avgStr = AppUILanguage.formatPercent(sAvg.rounded(), decimals: 0)
+                                    Text(String(localized: "5h均 \(avgStr)"))
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                summaryMetricTile(
+                                    label: String(localized: "5小时合计"),
+                                    text: item.shortText,
+                                    values: item.shortValues,
+                                    average: item.shortAverage
+                                )
+                                summaryMetricTile(
+                                    label: String(localized: "每周合计"),
+                                    text: item.weekText,
+                                    values: item.weekValues,
+                                    average: item.weekAverage
+                                )
+                            }
+                        }
+                    }
+
+                    if freeCount > 0 {
+                        Text(String(localized: "含当前账号 · 未计入 \(freeCount) 个 FREE 账号", locale: AppUILanguage.westernDigitLocale))
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary.opacity(0.75))
+                    }
+                }
+                .padding(12)
+                .transition(.opacity)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .shadow(color: Color.black.opacity(0.03), radius: 4, x: 0, y: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+        )
+        .contextMenu {
+            tierSummaryModeContextMenu()
+        }
+    }
+
+    @ViewBuilder
+    func tierQuotaSummaryCard(summaries: [TierQuotaSummary]) -> some View {
+        let freeCount = quotaResponse?.excludedFreeAccountCount ?? 0
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(String(localized: "档位余量汇总"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 2) {
+                    ForEach(QuotaSummaryFamily.allCases, id: \.self) { family in
+                        let isSelected = summaryFamily == family
+                        let selectedTextColor: Color = {
+                            switch family {
+                            case .gemini:
+                                return colorScheme == .dark
+                                    ? Color(red: 96.0 / 255.0, green: 165.0 / 255.0, blue: 250.0 / 255.0)
+                                    : Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0)
+                            case .claude:
+                                return colorScheme == .dark
+                                    ? Color(red: 251.0 / 255.0, green: 191.0 / 255.0, blue: 36.0 / 255.0)
+                                    : Color(red: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0)
+                            }
+                        }()
+                        Button {
+                            guard summaryFamily != family else { return }
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                summaryFamilyRaw = family.rawValue
+                            }
+                        } label: {
+                            Text(family.rawValue)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                .foregroundColor(isSelected ? selectedTextColor : .secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(
+                                            isSelected
+                                                ? (colorScheme == .dark
+                                                    ? Color.white.opacity(0.14)
+                                                    : Color(uiColor: .secondarySystemGroupedBackground))
+                                                : Color.clear
+                                        )
+                                        .shadow(
+                                            color: isSelected && colorScheme != .dark
+                                                ? Color.black.opacity(0.08)
+                                                : Color.clear,
+                                            radius: 2,
+                                            x: 0,
+                                            y: 1
+                                        )
+                                )
+                                .contentShape(Capsule(style: .continuous))
+                        }
+                        .buttonStyle(SummaryCapsuleButtonStyle())
+                    }
+                }
+                .padding(2.5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color(uiColor: .tertiarySystemFill))
+                )
+                .fixedSize()
+            }
+            .padding(.horizontal, 4)
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(summaries.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider()
+                            .opacity(0.5)
+                    }
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 6) {
+                            tierBadge(for: item.tier.rawValue)
+                                .fixedSize()
+                            Text("×\(item.accountCount)")
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .environment(\.locale, AppUILanguage.westernDigitLocale)
+                            Spacer(minLength: 4)
+                            if let sAvg = item.shortAverage, let wAvg = item.weekAverage {
+                                let sStr = AppUILanguage.formatPercent(sAvg.rounded(), decimals: 0)
+                                let wStr = AppUILanguage.formatPercent(wAvg.rounded(), decimals: 0)
+                                Text(String(localized: "均值 5h \(sStr) · 周 \(wStr)"))
+                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                    .foregroundColor(.secondary.opacity(0.85))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            summaryMetricTile(
+                                label: String(localized: "5小时合计"),
+                                text: item.shortText,
+                                values: item.shortValues,
+                                average: item.shortAverage
+                            )
+                            summaryMetricTile(
+                                label: String(localized: "每周合计"),
+                                text: item.weekText,
+                                values: item.weekValues,
+                                average: item.weekAverage
+                            )
+                        }
+                    }
+                }
+
+                if freeCount > 0 {
+                    Text(String(localized: "含当前账号 · 未计入 \(freeCount) 个 FREE 账号", locale: AppUILanguage.westernDigitLocale))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.secondary.opacity(0.75))
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .shadow(color: Color.black.opacity(0.03), radius: 4, x: 0, y: 1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+            )
+            .contextMenu {
+                tierSummaryModeContextMenu()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func summaryMetricTile(label: String, text: String, values: [Double], average: Double?) -> some View {
+        let accentColor = average.map { colorForPercent($0) } ?? .secondary
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Text(text)
+                    .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(accentColor)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            segmentedSummaryBar(values: values, average: average, height: 4.5)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7.5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+        )
+    }
+
+    @ViewBuilder
+    var tierSummaryBottomSettingCard: some View {
+        let mode = tierSummaryDisplayMode
+        let isOn = mode != .off
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isTierSummarySettingExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isOn ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(isOn ? .blue : .secondary)
+                    Text(String(localized: "顶部档位汇总"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
+                    Spacer(minLength: 6)
+                    Text(mode.shortTitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(isOn ? .blue : .secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background((isOn ? Color.blue : Color.secondary).opacity(0.12))
+                        .clipShape(Capsule())
+                    AccordionChevronImage(isExpanded: isTierSummarySettingExpanded, size: 11, weight: .semibold)
+                        .foregroundColor(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isTierSummarySettingExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+                        .opacity(0.55)
+
+                    Picker(String(localized: "顶部档位汇总"), selection: tierSummaryModeBinding) {
+                        ForEach(TierQuotaSummaryDisplayMode.allCases, id: \.self) { option in
+                            Text(option.shortTitle).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Text(String(localized: "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 12)
+                .transition(.opacity)
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
     @ViewBuilder
     func accountCard(for acc: CockpitAccountQuota, isCurrent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {

@@ -89,121 +89,16 @@ extension MessageBubbleView {
                 let messageQuotes = message.quotes ?? []
                 let bp = AppSettings.shared.userBubbleStyle.palette(for: colorScheme)
                 if isCollapsibleLongPrompt, let meta = longPromptMeta {
-                    let stickyTitle = meta.stickyTitle.isEmpty ? String(localized: "长提示词") : meta.stickyTitle
-                    VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !messageQuotes.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ForEach(messageQuotes) { q in
-                                        UserBubbleQuotedTextCard(quote: q, scale: scale, palette: bp)
-                                    }
-                                }
-                            }
-                            if !parsed.body.isEmpty {
-                                if isLongPromptExpanded {
-                                    SlashCommandTextRenderer.render(
-                                        text: parsed.body,
-                                        mentions: message.slashCommands ?? [],
-                                        iconColor: bp.iconUIColor,
-                                        iconSize: 15 * scale,
-                                        enableSkillLinks: true
-                                    )
-                                    .font(.system(size: 15.5 * scale))
-                                    .foregroundColor(bp.foreground)
-                                    .tint(bp.foreground)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                } else {
-                                    ZStack(alignment: .bottom) {
-                                        SlashCommandTextRenderer.render(
-                                            text: parsed.body,
-                                            mentions: message.slashCommands ?? [],
-                                            iconColor: bp.iconUIColor,
-                                            iconSize: 15 * scale,
-                                            enableSkillLinks: true
-                                        )
-                                        .font(.system(size: 15.5 * scale))
-                                        .foregroundColor(bp.foreground)
-                                        .tint(bp.foreground)
-                                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                                        .frame(maxHeight: 136 * scale, alignment: .top)
-                                        .clipped()
-
-                                        LinearGradient(
-                                            stops: [
-                                                .init(color: bp.background.opacity(0.0), location: 0.0),
-                                                .init(color: bp.background.opacity(0.72), location: 0.58),
-                                                .init(color: bp.background, location: 1.0)
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                        .frame(height: 44 * scale)
-                                        .allowsHitTesting(false)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 10)
-                        .padding(.bottom, isLongPromptExpanded ? 10 : 4)
-
-                        Rectangle()
-                            .fill(bp.dividerColor)
-                            .frame(height: 0.5)
-                            .padding(.horizontal, 14)
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                                isLongPromptExpanded.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(
-                                    meta.lineCount == 1
-                                        ? String(localized: "1 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
-                                        : String(localized: "\(meta.lineCount) 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
-                                )
-                                    .font(.system(size: 11.5 * scale, weight: .medium).monospacedDigit())
-                                    .foregroundColor(bp.secondaryForeground)
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                HStack(spacing: 3.5) {
-                                    Text(isLongPromptExpanded ? String(localized: "收起") : String(localized: "展开全文"))
-                                        .font(.system(size: 12 * scale, weight: .semibold))
-                                    Image(systemName: isLongPromptExpanded ? "chevron.up" : "chevron.down")
-                                        .font(.system(size: 10 * scale, weight: .bold))
-                                }
-                                .foregroundColor(bp.foreground)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 3.5)
-                                .background(bp.pillBackground, in: Capsule())
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8.5)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("mgy.longPromptToggleButton")
-                        .accessibilityLabel(isLongPromptExpanded ? String(localized: "折叠提示词") : String(localized: "展开提示词"))
-                    }
-                    .background(bp.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(bp.borderColor ?? .clear, lineWidth: 0.6)
+                    LongUserPromptBubble(
+                        messageId: message.id,
+                        bodyText: parsed.body,
+                        meta: meta,
+                        quotes: messageQuotes,
+                        slashCommands: message.slashCommands ?? [],
+                        scale: scale,
+                        palette: bp,
+                        isExpanded: $isLongPromptExpanded
                     )
-                    .chatStickyCollapsible(
-                        id: "user-long-prompt-\(message.id)",
-                        title: stickyTitle,
-                        scrollAnchorID: message.id,
-                        depth: 0,
-                        isExpanded: isLongPromptExpanded
-                    ) {
-                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                            isLongPromptExpanded = false
-                        }
-                    }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         if !messageQuotes.isEmpty {
@@ -254,8 +149,15 @@ extension MessageBubbleView {
                     }
                 } else if isCollapsibleLongPrompt {
                     Button {
-                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                            isLongPromptExpanded.toggle()
+                        if isLongPromptExpanded,
+                           let fastCollapse = stickyCollapseTracker?.onRequestFastCollapse {
+                            fastCollapse("user-long-prompt-\(message.id)", message.id, false) {
+                                isLongPromptExpanded = false
+                            }
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isLongPromptExpanded.toggle()
+                            }
                         }
                     } label: {
                         Label(
@@ -1538,10 +1440,318 @@ struct ScheduledTaskUserBubble: View {
     }
 }
 
+@MainActor
+private final class LongPromptRenderCache {
+    private struct RenderKey: Equatable {
+        let text: String
+        let mentions: [SlashCommandMention]
+        let iconColor: UIColor
+        let iconSize: CGFloat
+        let enableSkillLinks: Bool
+    }
+
+    private var collapsedPreviewSource: String?
+    private var collapsedPreviewString: String = ""
+    private var collapsedKey: RenderKey?
+    private var collapsedRendered: Text?
+    private var expandedKey: RenderKey?
+    private var expandedRendered: Text?
+
+    func previewString(for bodyText: String) -> String {
+        if collapsedPreviewSource == bodyText {
+            return collapsedPreviewString
+        }
+        let preview = LongUserPromptPolicy.collapsedPreviewText(for: bodyText)
+        collapsedPreviewSource = bodyText
+        collapsedPreviewString = preview
+        return preview
+    }
+
+    func collapsedText(
+        for bodyText: String,
+        mentions: [SlashCommandMention],
+        iconColor: UIColor,
+        iconSize: CGFloat,
+        enableSkillLinks: Bool
+    ) -> Text {
+        let preview = previewString(for: bodyText)
+        let key = RenderKey(
+            text: preview,
+            mentions: mentions,
+            iconColor: iconColor,
+            iconSize: iconSize,
+            enableSkillLinks: enableSkillLinks
+        )
+        if let cached = collapsedRendered, collapsedKey == key {
+            return cached
+        }
+        let built = SlashCommandTextRenderer.render(
+            text: preview,
+            mentions: mentions,
+            iconColor: iconColor,
+            iconSize: iconSize,
+            enableSkillLinks: enableSkillLinks
+        )
+        collapsedKey = key
+        collapsedRendered = built
+        return built
+    }
+
+    func expandedText(
+        for bodyText: String,
+        mentions: [SlashCommandMention],
+        iconColor: UIColor,
+        iconSize: CGFloat,
+        enableSkillLinks: Bool
+    ) -> Text {
+        let key = RenderKey(
+            text: bodyText,
+            mentions: mentions,
+            iconColor: iconColor,
+            iconSize: iconSize,
+            enableSkillLinks: enableSkillLinks
+        )
+        if let cached = expandedRendered, expandedKey == key {
+            return cached
+        }
+        let built = SlashCommandTextRenderer.render(
+            text: bodyText,
+            mentions: mentions,
+            iconColor: iconColor,
+            iconSize: iconSize,
+            enableSkillLinks: enableSkillLinks
+        )
+        expandedKey = key
+        expandedRendered = built
+        return built
+    }
+}
+
+@MainActor
+private final class LongPromptInteractionGuard {
+    var lastInteractiveTapAt: CFTimeInterval = 0
+}
+
+/// 超长用户提示词气泡：
+/// - 折叠态仅渲染截断后的 O(1) 轻量预览切片 + `.lineLimit(9)` + 缓存，消除收起/展开全量正则与 CoreText 排版延迟；
+/// - 点击气泡正文、任意空白处、底栏或顶部悬浮条均可直接收起/展开，同时完整保留链接点击、长引用展开与长按菜单。
+private struct LongUserPromptBubble: View {
+    let messageId: String
+    let bodyText: String
+    let meta: LongUserPromptMeta
+    let quotes: [QuotedTextItem]
+    let slashCommands: [SlashCommandMention]
+    let scale: CGFloat
+    let palette: UserBubblePalette
+    @Binding var isExpanded: Bool
+
+    @Environment(\.openURL) private var parentOpenURL
+    @Environment(\.chatStickyCollapseTracker) private var stickyTracker
+    @State private var renderCache = LongPromptRenderCache()
+    @State private var interactionGuard = LongPromptInteractionGuard()
+
+    private var stickyID: String {
+        "user-long-prompt-\(messageId)"
+    }
+
+    private var stickyTitle: String {
+        meta.stickyTitle.isEmpty ? String(localized: "长提示词") : meta.stickyTitle
+    }
+
+    private var hasInteractiveChildren: Bool {
+        let activeText = isExpanded ? bodyText : renderCache.previewString(for: bodyText)
+        if MarkdownContentView.containsWebURLScheme(activeText) {
+            return true
+        }
+        if slashCommands.contains(where: { !($0.definitionPath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }) {
+            return true
+        }
+        return quotes.contains(where: {
+            let trimmed = $0.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.count > 120 || trimmed.contains("\n")
+        })
+    }
+
+    private func toggleExpanded() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if isExpanded {
+            if let fastCollapse = stickyTracker?.onRequestFastCollapse {
+                fastCollapse(stickyID, messageId, false) {
+                    isExpanded = false
+                }
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isExpanded = false
+                }
+            }
+        } else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isExpanded = true
+            }
+        }
+    }
+
+    private func handleBodyTap() {
+        let tapTime = CACurrentMediaTime()
+        guard tapTime - interactionGuard.lastInteractiveTapAt > 0.25 else { return }
+        if hasInteractiveChildren {
+            // 同一 touchesEnded 周期内若链接或长引用子按钮也触发，其回调会立即刷新 lastInteractiveTapAt，
+            // 下一主循环微拍（< 1ms，同一 VSync 帧内）即可无延迟跳过折叠，不误伤链接点击。
+            DispatchQueue.main.async {
+                guard interactionGuard.lastInteractiveTapAt < tapTime - 0.01,
+                      CACurrentMediaTime() - interactionGuard.lastInteractiveTapAt > 0.25 else {
+                    return
+                }
+                toggleExpanded()
+            }
+        } else {
+            toggleExpanded()
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !quotes.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(quotes) { q in
+                            UserBubbleQuotedTextCard(
+                                quote: q,
+                                scale: scale,
+                                palette: palette,
+                                onToggleLongQuote: {
+                                    interactionGuard.lastInteractiveTapAt = CACurrentMediaTime()
+                                }
+                            )
+                        }
+                    }
+                }
+                if !bodyText.isEmpty {
+                    if isExpanded {
+                        renderCache.expandedText(
+                            for: bodyText,
+                            mentions: slashCommands,
+                            iconColor: palette.iconUIColor,
+                            iconSize: 15 * scale,
+                            enableSkillLinks: true
+                        )
+                        .font(.system(size: 15.5 * scale))
+                        .foregroundColor(palette.foreground)
+                        .tint(palette.foreground)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.identity)
+                    } else {
+                        ZStack(alignment: .bottom) {
+                            renderCache.collapsedText(
+                                for: bodyText,
+                                mentions: slashCommands,
+                                iconColor: palette.iconUIColor,
+                                iconSize: 15 * scale,
+                                enableSkillLinks: true
+                            )
+                            .font(.system(size: 15.5 * scale))
+                            .foregroundColor(palette.foreground)
+                            .tint(palette.foreground)
+                            .lineLimit(9)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .frame(maxHeight: 136 * scale, alignment: .top)
+                            .clipped()
+
+                            LinearGradient(
+                                stops: [
+                                    .init(color: palette.background.opacity(0.0), location: 0.0),
+                                    .init(color: palette.background.opacity(0.72), location: 0.58),
+                                    .init(color: palette.background, location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 44 * scale)
+                            .allowsHitTesting(false)
+                        }
+                        .transition(.identity)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, isExpanded ? 10 : 4)
+            .contentShape(Rectangle())
+            .environment(\.openURL, OpenURLAction { url in
+                interactionGuard.lastInteractiveTapAt = CACurrentMediaTime()
+                parentOpenURL(url)
+                return .handled
+            })
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    handleBodyTap()
+                }
+            )
+
+            Button {
+                toggleExpanded()
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rectangle()
+                        .fill(palette.dividerColor)
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 14)
+
+                    HStack(spacing: 6) {
+                        Text(
+                            meta.lineCount == 1
+                                ? String(localized: "1 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
+                                : String(localized: "\(meta.lineCount) 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
+                        )
+                            .font(.system(size: 11.5 * scale, weight: .medium).monospacedDigit())
+                            .foregroundColor(palette.secondaryForeground)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 3.5) {
+                            Text(isExpanded ? String(localized: "收起") : String(localized: "展开全文"))
+                                .font(.system(size: 12 * scale, weight: .semibold))
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10 * scale, weight: .bold))
+                        }
+                        .foregroundColor(palette.foreground)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(palette.pillBackground, in: Capsule())
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8.5)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mgy.longPromptToggleButton")
+            .accessibilityLabel(isExpanded ? String(localized: "折叠提示词") : String(localized: "展开提示词"))
+        }
+        .background(palette.background)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(palette.borderColor ?? .clear, lineWidth: 0.6)
+        )
+        .chatStickyCollapsible(
+            id: stickyID,
+            title: stickyTitle,
+            scrollAnchorID: messageId,
+            depth: 0,
+            isExpanded: isExpanded
+        ) {
+            isExpanded = false
+        }
+    }
+}
+
 private struct UserBubbleQuotedTextCard: View {
     let quote: QuotedTextItem
     let scale: CGFloat
     let palette: UserBubblePalette
+    var onToggleLongQuote: (() -> Void)? = nil
 
     @State private var isExpanded = false
 
@@ -1557,6 +1767,7 @@ private struct UserBubbleQuotedTextCard: View {
     var body: some View {
         Button {
             guard isLongQuote else { return }
+            onToggleLongQuote?()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             withAnimation(.easeInOut(duration: 0.18)) {
                 isExpanded.toggle()

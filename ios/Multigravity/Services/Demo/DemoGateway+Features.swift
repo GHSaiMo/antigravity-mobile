@@ -1028,7 +1028,8 @@ extension DemoGateway {
 
     func createScheduledPromptPayload(data: Data) -> (Int, Data) {
         let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let cascadeId = ((obj["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var cascadeId = ((obj["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let createNew = (obj["createNew"] as? Bool) == true
         let deliverAtMs = (obj["deliverAtMs"] as? NSNumber)?.int64Value ?? 0
         let text = ((obj["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let triggerKind = (obj["triggerKind"] as? String) ?? "custom"
@@ -1037,15 +1038,19 @@ extension DemoGateway {
         let media = (obj["media"] as? [[String: Any]])?.compactMap { $0["inlineData"] as? String }
         let attIds = (obj["attachmentIds"] as? [String]) ?? []
         let attCount = (media?.count ?? 0) + attIds.count
-        guard !cascadeId.isEmpty else {
-            return (400, Data("{\"error\":\"cascadeId is required\"}".utf8))
-        }
         guard !text.isEmpty || attCount > 0 else {
             return (400, Data("{\"error\":\"text or attachment is required\"}".utf8))
         }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         guard deliverAtMs > nowMs else {
             return (400, Data("{\"error\":\"deliverAtMs must be in the future\"}".utf8))
+        }
+        if cascadeId.isEmpty && (createNew || obj["projectId"] != nil || obj["workspaceUri"] != nil || obj["cloud"] != nil) {
+            let workspace = (obj["workspaceUri"] as? String) ?? (obj["workspace"] as? String)
+            cascadeId = createConversation(workspace: workspace, model: model)
+        }
+        guard !cascadeId.isEmpty else {
+            return (400, Data("{\"error\":\"cascadeId is required\"}".utf8))
         }
         lock.lock()
         nextIdCounter += 1
@@ -1066,7 +1071,7 @@ extension DemoGateway {
         )
         scheduledPrompts.append(item)
         lock.unlock()
-        let resp = ScheduledPromptMutationResponse(ok: true, item: item, graceWindowSec: 1200, serverNowMs: nowMs, code: nil, error: nil)
+        let resp = ScheduledPromptMutationResponse(ok: true, cascadeId: cascadeId, item: item, graceWindowSec: 1200, serverNowMs: nowMs, code: nil, error: nil)
         return (200, (try? JSONEncoder().encode(resp)) ?? Data("{\"ok\":true}".utf8))
     }
 

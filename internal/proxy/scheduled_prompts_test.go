@@ -3,9 +3,14 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -502,5 +507,230 @@ func TestScheduledPrompts_FormatScheduledErrorSummaryAll20Locales(t *testing.T) 
 		if check.forbidZh && hasHan(gotErr) {
 			t.Fatalf("list(%s) leaked Chinese prefix into localized error: %q", check.lang, gotErr)
 		}
+	}
+}
+
+func TestScheduledPrompts_NewChatMaterializeValidationRetentionAnd404Recreate(t *testing.T) {
+	var startCalls atomic.Int32
+	var lastStartPayload map[string]interface{}
+	var sendCalls atomic.Int32
+	var lastSendCascadeID string
+	var failFirstSend404 atomic.Bool
+	var mu sync.Mutex
+
+	generatedIDs := []string{
+		"aaaaaaaa-1111-2222-3333-444444444401",
+		"aaaaaaaa-1111-2222-3333-444444444402",
+		"aaaaaaaa-1111-2222-3333-444444444403",
+	}
+
+	p, _ := newScheduledTestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			idx := int(startCalls.Add(1)) - 1
+			mu.Lock()
+			lastStartPayload = body
+			mu.Unlock()
+			cid := generatedIDs[idx%len(generatedIDs)]
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cascadeId":"` + cid + `"}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"trajectory":{"steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			cid, _ := body["cascadeId"].(string)
+			n := sendCalls.Add(1)
+			mu.Lock()
+			lastSendCascadeID = cid
+			mu.Unlock()
+			if n == 1 && failFirstSend404.Load() {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"cascade not found"}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	baseNow := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	scheduledPromptNow = func() time.Time { return baseNow }
+
+	// 1. Validation BEFORE StartCascade: bad deliverAtMs must NOT call StartCascade.
+	badTimeRaw, _ := json.Marshal(map[string]interface{}{
+		"createNew":   true,
+		"projectId":   "outside-of-project",
+		"deliverAtMs": baseNow.Add(5 * time.Second).UnixMilli(),
+		"text":        "Too soon",
+	})
+	recBadTime := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recBadTime, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(badTimeRaw)))
+	if recBadTime.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad deliverAtMs, got %d %s", recBadTime.Code, recBadTime.Body.String())
+	}
+	if startCalls.Load() != 0 {
+		t.Fatalf("expected 0 StartCascade calls on validation error, got %d", startCalls.Load())
+	}
+
+	// 2. Empty prompt + no attachments must NOT call StartCascade.
+	emptyRaw, _ := json.Marshal(map[string]interface{}{
+		"createNew":   true,
+		"projectId":   "outside-of-project",
+		"deliverAtMs": baseNow.Add(1 * time.Hour).UnixMilli(),
+		"text":        "   ",
+	})
+	recEmpty := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recEmpty, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(emptyRaw)))
+	if recEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty prompt, got %d %s", recEmpty.Code, recEmpty.Body.String())
+	}
+	if startCalls.Load() != 0 {
+		t.Fatalf("expected 0 StartCascade calls on empty prompt, got %d", startCalls.Load())
+	}
+
+	// 3. Create scheduled prompt for a new project-scoped chat with a real staged inbox image attachment.
+	attID := "fedcba9876543210"
+	inbox, err := AttachmentInboxDir()
+	if err != nil {
+		t.Fatalf("AttachmentInboxDir: %v", err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 20, G: 40, B: 60, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("png encode: %v", err)
+	}
+	subDir := filepath.Join(inbox, "2026-12")
+	if err := os.MkdirAll(subDir, 0o700); err != nil {
+		t.Fatalf("mkdir inbox subdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, attID+"-photo.png"), pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write staged png: %v", err)
+	}
+
+	projRaw, _ := json.Marshal(map[string]interface{}{
+		"createNew":          true,
+		"projectId":          "proj-demo-123",
+		"deliverAtMs":        baseNow.Add(2 * time.Hour).UnixMilli(),
+		"triggerKind":        "quota_reset_5h",
+		"text":               "Kick off nightly audit after quota reset",
+		"model":              "gemini-4-neon-high",
+		"mediaAttachmentIds": []string{attID},
+	})
+	recProj := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recProj, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(projRaw)))
+	if recProj.Code != http.StatusCreated {
+		t.Fatalf("create new project scheduled prompt failed: %d %s", recProj.Code, recProj.Body.String())
+	}
+	var projResp struct {
+		OK        bool                `json:"ok"`
+		CascadeID string              `json:"cascadeId"`
+		Item      ScheduledPromptItem `json:"item"`
+	}
+	if err := json.Unmarshal(recProj.Body.Bytes(), &projResp); err != nil || !projResp.OK {
+		t.Fatalf("unexpected resp: %s", recProj.Body.String())
+	}
+	shellCID := generatedIDs[0]
+	if projResp.CascadeID != shellCID || projResp.Item.CascadeID != shellCID {
+		t.Fatalf("expected cascadeId=%s, got resp=%+v", shellCID, projResp)
+	}
+	if startCalls.Load() != 1 {
+		t.Fatalf("expected 1 StartCascade call, got %d", startCalls.Load())
+	}
+	mu.Lock()
+	envCfg, _ := lastStartPayload["projectEnvConfig"].(map[string]interface{})
+	mu.Unlock()
+	if envCfg == nil || envCfg["projectId"] != "proj-demo-123" {
+		t.Fatalf("expected StartCascade projectEnvConfig.projectId=proj-demo-123, got %#v", lastStartPayload)
+	}
+	if !p.HasScheduledPrompts(shellCID) {
+		t.Fatalf("expected HasScheduledPrompts(%s)=true", shellCID)
+	}
+
+	// 4. Verify 0-step summary gets fallback title and scheduledCount stamped.
+	zeroStepSum := map[string]interface{}{
+		"stepCount":        0,
+		"status":           "CASCADE_RUN_STATUS_IDLE",
+		"lastModifiedTime": baseNow.Add(-2 * time.Hour).Format(time.RFC3339),
+	}
+	p.ApplyScheduledSummaryFields(shellCID, zeroStepSum, "en")
+	if zeroStepSum["scheduledCount"] != 1 {
+		t.Fatalf("expected scheduledCount=1, got %#v", zeroStepSum["scheduledCount"])
+	}
+	if gotTitle, _ := zeroStepSum["summary"].(string); !strings.Contains(gotTitle, "Kick off nightly audit") {
+		t.Fatalf("expected fallback summary title from prompt text, got %q", gotTitle)
+	}
+
+	// 5. Simulate upstream restart dropping 0-step cascade (first SendUserCascadeMessage -> 404).
+	// Also add a second scheduled prompt on shellCID to verify sibling re-keying!
+	secondRaw, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":   shellCID,
+		"deliverAtMs": baseNow.Add(3 * time.Hour).UnixMilli(),
+		"text":        "Follow-up scheduled step",
+	})
+	recSecond := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recSecond, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(secondRaw)))
+	if recSecond.Code != http.StatusCreated {
+		t.Fatalf("add second scheduled prompt failed: %d %s", recSecond.Code, recSecond.Body.String())
+	}
+
+	failFirstSend404.Store(true)
+	// Trigger manual Send Now on the first (new-chat) item.
+	recNow := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recNow, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts/"+projResp.Item.ID+"/send-now", nil))
+	if recNow.Code != http.StatusOK {
+		t.Fatalf("send-now after 404 recreate failed: %d %s", recNow.Code, recNow.Body.String())
+	}
+	var nowResp struct {
+		OK        bool   `json:"ok"`
+		CascadeID string `json:"cascadeId"`
+	}
+	_ = json.Unmarshal(recNow.Body.Bytes(), &nowResp)
+	recreatedCID := generatedIDs[1]
+	if nowResp.CascadeID != recreatedCID {
+		t.Fatalf("expected recreated cascadeId=%s, got %+v", recreatedCID, nowResp)
+	}
+	if startCalls.Load() != 2 {
+		t.Fatalf("expected 2 total StartCascade calls (initial + 1 recreate), got %d", startCalls.Load())
+	}
+	mu.Lock()
+	gotSendCID := lastSendCascadeID
+	mu.Unlock()
+	if gotSendCID != recreatedCID {
+		t.Fatalf("expected retry SendUserCascadeMessage to recreatedCID=%s, got %s", recreatedCID, gotSendCID)
+	}
+	// Sibling scheduled prompt must have migrated to recreatedCID!
+	if gotOld := p.GetScheduledPrompts(shellCID); len(gotOld) != 0 {
+		t.Fatalf("expected 0 scheduled prompts left on dead shellCID, got %+v", gotOld)
+	}
+	if gotNew := p.GetScheduledPrompts(recreatedCID); len(gotNew) != 1 || gotNew[0].Text != "Follow-up scheduled step" {
+		t.Fatalf("expected sibling scheduled prompt re-keyed to %s, got %+v", recreatedCID, gotNew)
+	}
+
+	// 6. Standalone outside-of-project new chat without projectId (createNew: true only).
+	soloRaw, _ := json.Marshal(map[string]interface{}{
+		"createNew":   true,
+		"deliverAtMs": baseNow.Add(4 * time.Hour).UnixMilli(),
+		"text":        "Standalone scheduled prompt",
+	})
+	recSolo := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recSolo, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(soloRaw)))
+	if recSolo.Code != http.StatusCreated {
+		t.Fatalf("standalone new chat schedule failed: %d %s", recSolo.Code, recSolo.Body.String())
+	}
+	mu.Lock()
+	soloEnv, _ := lastStartPayload["projectEnvConfig"].(map[string]interface{})
+	mu.Unlock()
+	if soloEnv == nil || soloEnv["projectId"] != "outside-of-project" {
+		t.Fatalf("expected standalone StartCascade projectId=outside-of-project, got %#v", lastStartPayload)
 	}
 }

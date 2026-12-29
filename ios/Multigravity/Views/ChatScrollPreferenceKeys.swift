@@ -2258,7 +2258,16 @@ struct ChatStickyCollapseEntry: Equatable {
 final class ChatStickyCollapseTracker {
     @ObservationIgnored private var entries: [String: ChatStickyCollapseEntry] = [:]
     @ObservationIgnored private var isRecomputeScheduled: Bool = false
+    /// Unified fast-collapse hook provided by `ChatView` so both the top sticky pill and
+    /// tapping directly inside a collapsible long-prompt bubble clear `readingAnchor`,
+    /// dismiss the sticky pill synchronously, and run collapse + top-anchor alignment
+    /// inside one single crisp animation transaction.
+    @ObservationIgnored var onRequestFastCollapse: ((_ stickyID: String, _ scrollAnchorID: String?, _ forceScrollToTop: Bool, _ collapseMutation: @escaping () -> Void) -> Void)? = nil
     private(set) var activeEntry: ChatStickyCollapseEntry? = nil
+
+    func isPinned(id: String) -> Bool {
+        entries[id] != nil
+    }
 
     func update(
         id: String,
@@ -2292,8 +2301,17 @@ final class ChatStickyCollapseTracker {
         scheduleRecomputeActive()
     }
 
+    /// Synchronously removes `id` and updates `activeEntry` on user-triggered taps
+    /// (outside view-update / geometry callbacks) so the floating pill dismisses with 0-frame delay.
+    func removeImmediately(id: String) {
+        guard entries.removeValue(forKey: id) != nil else { return }
+        isRecomputeScheduled = false
+        recomputeActive()
+    }
+
     func reset() {
         isRecomputeScheduled = false
+        onRequestFastCollapse = nil
         guard !entries.isEmpty || activeEntry != nil else { return }
         entries.removeAll()
         activeEntry = nil

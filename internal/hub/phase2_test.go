@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -796,5 +797,158 @@ func TestHubAggregatedTrajectories_IOSDateGEUnreadShield(t *testing.T) {
 	}
 	if recIOS.Header().Get("ETag") == recStd.Header().Get("ETag") {
 		t.Fatalf("Hub ETag for iOS Build 90 must differ from standard ETag: %q", recIOS.Header().Get("ETag"))
+	}
+}
+
+func TestHubCrossSessionFileRoutingPriorityAndFallback(t *testing.T) {
+	testutil.TempHome(t)
+
+	var nodeBReceivedQueries []string
+	var nodeBHits atomic.Int32
+	nodeB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/files/raw" {
+			nodeBHits.Add(1)
+			nodeBReceivedQueries = append(nodeBReceivedQueries, r.URL.RawQuery)
+			uri := r.URL.Query().Get("uri")
+			switch {
+			case strings.Contains(uri, "cid-node-b") && strings.Contains(uri, "shot.png"):
+				w.Header().Set("Content-Type", "image/png")
+				if r.Method != http.MethodHead {
+					_, _ = w.Write([]byte("PNG-FROM-NODE-B-BRAIN"))
+				}
+				return
+			case strings.Contains(uri, "/NodeBRepo/assets/pic.png"):
+				w.Header().Set("Content-Type", "image/png")
+				if r.Method != http.MethodHead {
+					_, _ = w.Write([]byte("PNG-FROM-NODE-B-WS"))
+				}
+				return
+			case strings.Contains(uri, "/Users/b/Desktop/unindexed.png"):
+				w.Header().Set("Content-Type", "image/png")
+				if r.Method != http.MethodHead {
+					_, _ = w.Write([]byte("PNG-FROM-NODE-B-FALLBACK"))
+				}
+				return
+			}
+			w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeFileNotFound)
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer nodeB.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-cross-session-files",
+		HubName:          "HubLocal",
+		DataDir:          t.TempDir(),
+		Secret:           "sec-cross-session",
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 12345},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	if _, err := h.Store().UpsertNode(NodeConfig{
+		ID:      "node-b",
+		Name:    "Node-B",
+		BaseURL: nodeB.URL,
+		Token:   "tok-b",
+		Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertNode node-b: %v", err)
+	}
+	if _, err := h.Store().UpsertNode(NodeConfig{
+		ID:      "node-disabled",
+		Name:    "Node-Disabled",
+		BaseURL: nodeB.URL,
+		Token:   "tok-dis",
+		Enabled: false,
+	}); err != nil {
+		t.Fatalf("UpsertNode node-disabled: %v", err)
+	}
+
+	h.indexCascade("cid-local-a", LocalNodeID)
+	h.indexCascade("cid-node-b", "node-b")
+	h.indexWorkspace("file:///D:/NodeBRepo", "node-b")
+
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/files/raw" {
+			uri := r.URL.Query().Get("uri")
+			if strings.Contains(uri, ".ssh/id_rsa") {
+				w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeFileAccessRestricted)
+				http.Error(w, "access to file is restricted", http.StatusForbidden)
+				return
+			}
+			w.Header().Set(proxy.HeaderMgyError, proxy.ErrCodeFileNotFound)
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	wrapped := withTestHubAuth(h.WrapHandler(local))
+
+	// 1. Cross-session brain image on Node B while caller passes current session cascade_id=cid-local-a.
+	uriBrain := "file:///Users/b/.gemini/antigravity/brain/cid-node-b/shot.png"
+	req1 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(uriBrain)+"&cascade_id=cid-local-a", nil)
+	rec1 := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK || rec1.Body.String() != "PNG-FROM-NODE-B-BRAIN" {
+		t.Fatalf("cross-node brain image got status=%d body=%q", rec1.Code, rec1.Body.String())
+	}
+	if len(nodeBReceivedQueries) == 0 || !strings.Contains(nodeBReceivedQueries[len(nodeBReceivedQueries)-1], "cascade_id=cid-node-b") {
+		t.Fatalf("expected Hub to rewrite cascade_id to cid-node-b, got queries=%v", nodeBReceivedQueries)
+	}
+
+	// 2. Windows backslash brain path on Node B with caller's cascade_id=cid-local-a.
+	uriWinBrain := `C:\Users\b\.gemini\antigravity\brain\cid-node-b\shot.png`
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(uriWinBrain)+"&cascade_id=cid-local-a", nil)
+	rec2 := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || rec2.Body.String() != "PNG-FROM-NODE-B-BRAIN" {
+		t.Fatalf("cross-node Windows backslash brain image got status=%d body=%q", rec2.Code, rec2.Body.String())
+	}
+
+	// 3. File inside Node B's unique workspace while caller passes cascade_id=cid-local-a.
+	uriWS := "file:///D:/NodeBRepo/assets/pic.png"
+	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(uriWS)+"&cascade_id=cid-local-a", nil)
+	rec3 := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK || rec3.Body.String() != "PNG-FROM-NODE-B-WS" {
+		t.Fatalf("cross-node workspace image got status=%d body=%q", rec3.Code, rec3.Body.String())
+	}
+	if strings.Contains(nodeBReceivedQueries[len(nodeBReceivedQueries)-1], "cid-local-a") {
+		t.Fatalf("expected mismatched cascade_id=cid-local-a to be stripped for Node B workspace, got %q", nodeBReceivedQueries[len(nodeBReceivedQueries)-1])
+	}
+
+	// 4. Unindexed host path on Node B while caller passes cascade_id=cid-local-a: local 404 falls back to probing Node B.
+	uriOther := "file:///Users/b/Desktop/unindexed.png"
+	req4 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(uriOther)+"&cascade_id=cid-local-a", nil)
+	rec4 := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusOK || rec4.Body.String() != "PNG-FROM-NODE-B-FALLBACK" {
+		t.Fatalf("weak cascade_id 404 fallback got status=%d body=%q", rec4.Code, rec4.Body.String())
+	}
+
+	// 5. Security: 403 file_access_restricted from local MUST NOT fall back to probing remote nodes.
+	hitsBefore403 := nodeBHits.Load()
+	req403 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape("file:///Users/a/.ssh/id_rsa")+"&cascade_id=cid-local-a", nil)
+	rec403 := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec403, req403)
+	if rec403.Code != http.StatusForbidden {
+		t.Fatalf("403 from local expected 403, got %d", rec403.Code)
+	}
+	if nodeBHits.Load() != hitsBefore403 {
+		t.Fatalf("403 from local must never probe remote nodes (delta=%d)", nodeBHits.Load()-hitsBefore403)
+	}
+
+	// 6. Security: explicit ?node=node-disabled still fails closed with 503.
+	reqDis := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?node=node-disabled&uri="+url.QueryEscape(uriOther), nil)
+	recDis := httptest.NewRecorder()
+	wrapped.ServeHTTP(recDis, reqDis)
+	if recDis.Code != http.StatusServiceUnavailable {
+		t.Fatalf("explicit disabled node expected 503, got %d", recDis.Code)
 	}
 }

@@ -80,10 +80,15 @@ private fun stripLocalUriFragment(raw: String): String {
     return com.antigravity.mobile.data.service.LocalFileLinkRouter.stripTrailingLocalLocationSuffix(trimmed)
 }
 
-internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
+internal fun ChatViewModel.openMarkdownViewer(
+    uri: String,
+    title: String,
+    cascadeIdOverride: String? = null
+) {
     val cleanUri = stripLocalUriFragment(uri)
+    val cleanCascadeOverride = cascadeIdOverride?.trim().takeUnless { it.isNullOrBlank() }
     val isPlan = cleanUri.contains("implementation_plan", ignoreCase = true) || title.contains("implementation_plan", ignoreCase = true)
-    val targetUri = if (isPlan && !_uiState.value.proceedArtifactUri.isNullOrBlank()) {
+    val targetUri = if (isPlan && cleanCascadeOverride == null && !_uiState.value.proceedArtifactUri.isNullOrBlank()) {
         stripLocalUriFragment(_uiState.value.proceedArtifactUri!!)
     } else {
         cleanUri
@@ -99,8 +104,9 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
         else -> decodedFilename
     }
 
-    val isProceedActive = _uiState.value.canProceed && isPlan
+    val isProceedActive = _uiState.value.canProceed && isPlan && cleanCascadeOverride == null
     val openedCascadeId = _uiState.value.cascadeId
+    val requestCascadeId = cleanCascadeOverride ?: openedCascadeId
 
     _uiState.value = _uiState.value.copy(
         markdownViewerData = MarkdownFileViewerData(
@@ -115,7 +121,7 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
     )
 
     viewModelScope.launch {
-        val res = apiClient.fetchFileContent(targetUri, openedCascadeId)
+        val res = apiClient.fetchFileContent(targetUri, requestCascadeId)
         if (_uiState.value.cascadeId != openedCascadeId || _uiState.value.markdownViewerData?.uri != targetUri) {
             return@launch
         }
@@ -165,7 +171,8 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
                 downloadAndPreviewDocument(
                     uri = targetUri,
                     fileName = decodedFilename.ifBlank { initialTitle },
-                    displayTitle = initialTitle.ifBlank { decodedFilename }
+                    displayTitle = initialTitle.ifBlank { decodedFilename },
+                    cascadeIdOverride = cleanCascadeOverride
                 )
                 return@launch
             }
@@ -243,7 +250,8 @@ internal fun ChatViewModel.openAttachmentImageViewer(attachment: AttachmentImage
 internal fun ChatViewModel.downloadAndPreviewDocument(
     uri: String,
     fileName: String,
-    displayTitle: String = fileName
+    displayTitle: String = fileName,
+    cascadeIdOverride: String? = null
 ) {
     val sessionId = ++documentDownloadSessionId
     documentDownloadJob?.cancel()
@@ -255,13 +263,15 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
     val cacheFileName = com.antigravity.mobile.data.service.FileIconResolver.extractFileNameFromUri(targetUri)
         .ifBlank { decodedFileName }
     val resolvedTitle = decodedDisplayTitle.ifBlank { cacheFileName }
-    val cascadeId = _uiState.value.cascadeId
+    val activeCascadeId = _uiState.value.cascadeId
+    val cleanCascadeOverride = cascadeIdOverride?.trim().takeUnless { it.isNullOrBlank() }
+    val requestCascadeId = cleanCascadeOverride ?: activeCascadeId
     val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
 
     fun isDownloadStillActive(): Boolean =
         documentDownloadSessionId == sessionId &&
             com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch &&
-            _uiState.value.cascadeId == cascadeId
+            _uiState.value.cascadeId == activeCascadeId
 
     documentDownloadJob = viewModelScope.launch {
         val localExisting = withContext(Dispatchers.IO) {
@@ -294,10 +304,10 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
         // 1. Check local cache & prepare target file off the main thread
         val prepResult = withContext(Dispatchers.IO) {
             runCatching {
-                val cachedEntry = documentCacheManager?.getCachedDocument(targetUri, cacheFileName, cascadeId)
+                val cachedEntry = documentCacheManager?.getCachedDocument(targetUri, cacheFileName, requestCascadeId)
                 val safeTempExt = com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(targetUri)
                     .ifEmpty { com.antigravity.mobile.data.service.FileIconResolver.extractSafeExtension(cacheFileName) }
-                val target = documentCacheManager?.cacheFile(targetUri, cacheFileName, cascadeId)
+                val target = documentCacheManager?.cacheFile(targetUri, cacheFileName, requestCascadeId)
                     ?: java.io.File.createTempFile("doc_", if (safeTempExt.isNotEmpty()) ".$safeTempExt" else ".tmp")
                 Pair(cachedEntry, target)
             }
@@ -313,7 +323,12 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                 it.copy(
                     isDownloadingDocument = false,
                     downloadProgress = 0f,
-                    failedDocumentDownload = FailedDocumentDownload(uri = uri, fileName = fileName, displayTitle = displayTitle),
+                    failedDocumentDownload = FailedDocumentDownload(
+                        uri = uri,
+                        fileName = fileName,
+                        displayTitle = displayTitle,
+                        cascadeIdOverride = cleanCascadeOverride
+                    ),
                     errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
                 )
             }
@@ -367,7 +382,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
             apiClient.downloadFileConditional(
                 uri = targetUri,
                 targetFile = target,
-                cascadeId = cascadeId,
+                cascadeId = requestCascadeId,
                 ifNoneMatch = cachedEntry?.etag,
                 onProgress = progressCallback
             )
@@ -388,7 +403,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                     apiClient.downloadFileConditional(
                         uri = targetUri,
                         targetFile = target,
-                        cascadeId = cascadeId,
+                        cascadeId = requestCascadeId,
                         ifNoneMatch = null,
                         onProgress = progressCallback
                     )
@@ -414,7 +429,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
                     documentCacheManager?.writeETag(resolved, downloaded.etag)
                     if (!downloaded.notModified) {
-                        documentCacheManager?.cleanupLegacyUnscoped(targetUri, cacheFileName, cascadeId)
+                        documentCacheManager?.cleanupLegacyUnscoped(targetUri, cacheFileName, requestCascadeId)
                     }
                 }
                 resolved
@@ -458,7 +473,12 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                     it.copy(
                         isDownloadingDocument = false,
                         downloadProgress = 0f,
-                        failedDocumentDownload = FailedDocumentDownload(uri = uri, fileName = fileName, displayTitle = displayTitle),
+                        failedDocumentDownload = FailedDocumentDownload(
+                            uri = uri,
+                            fileName = fileName,
+                            displayTitle = displayTitle,
+                            cascadeIdOverride = cleanCascadeOverride
+                        ),
                         errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
                     )
                 }

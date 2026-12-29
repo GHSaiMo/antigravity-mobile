@@ -340,7 +340,7 @@
               clearHoldTimer();
             }
           } else {
-            const shouldCancel = dy < -44;
+            const shouldCancel = dy < -96;
             if (this._dictateCancelling !== shouldCancel) {
               this._dictateCancelling = shouldCancel;
               triggerHaptic?.("light");
@@ -414,7 +414,7 @@
 
         inlineMic.addEventListener("pointermove", (e) => {
           if (e.pointerId !== activePointerId || !triggeredHold) return;
-          const shouldCancel = (e.clientY - startY) < -44;
+          const shouldCancel = (e.clientY - startY) < -96;
           if (this._dictateCancelling !== shouldCancel) {
             this._dictateCancelling = shouldCancel;
             triggerHaptic?.("light");

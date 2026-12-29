@@ -23,6 +23,7 @@ enum class ErrorCategory(val code: String) {
     ATTACHMENT_INVALID("attachment_invalid"),
     PROTOCOL_MISMATCH("protocol_mismatch"),
     FILE_ACCESS_RESTRICTED("file_access_restricted"),
+    FILE_NOT_FOUND("file_not_found"),
     CF_ACCESS_REJECTED("cf_access_rejected"),
     AUTH_EXPIRED("auth_expired"),
     NOT_FOUND("not_found"),
@@ -387,6 +388,8 @@ object ErrorDiagnostics {
         "marketplace_disabled",
         "admin_policy_blocked",
         "file_access_restricted",
+        "file_not_found",
+        "hub_file_not_found_nodes",
         "cockpit_required",
         "desktop_still_running",
         "non_interactive_session",
@@ -486,6 +489,7 @@ object ErrorDiagnostics {
         val codeTag = when {
             !mgyCode.isNullOrEmpty() -> " [$mgyCode]"
             guide.category == ErrorCategory.FILE_ACCESS_RESTRICTED -> " [file_access_restricted]"
+            guide.category == ErrorCategory.FILE_NOT_FOUND -> " [file_not_found]"
             else -> ""
         }
         return when {
@@ -1226,6 +1230,35 @@ object ErrorDiagnostics {
                 secondaryAction = if (isUpstreamAuth) ErrorSuggestedAction.OPEN_SETTINGS else ErrorSuggestedAction.RETRY,
                 technicalDetail = techDetail,
                 showsLinkDiagnostics = true
+            )
+        }
+
+        // 8b. File not found (404 [file_not_found] / [hub_file_not_found_nodes])
+        if (code == "file_not_found" ||
+            code == "hub_file_not_found_nodes" ||
+            (statusCode == 404 && (
+                lower.contains("file_not_found") ||
+                lower.contains("hub_file_not_found_nodes") ||
+                lower.contains("file not found") ||
+                lower.contains("找不到该文件") ||
+                lower.contains("找不到該檔案") ||
+                lower.contains("文件不存在") ||
+                lower.contains("檔案不存在")
+            ))
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.FILE_NOT_FOUND,
+                severity = ErrorSeverity.WARNING,
+                title = "未找到目标文件".loc,
+                summary = "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。".loc,
+                checks = listOf(
+                    "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理".loc,
+                    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
             )
         }
 
@@ -2121,6 +2154,10 @@ object ErrorDiagnostics {
         ErrorCategory.FILE_ACCESS_RESTRICTED -> listOf(
             "Device pairing is valid (do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes Windows `file:///X:/` drive path handling).",
             "Inspect `mgy service logs` for `[Files] denied` to see the exact blocked path, and confirm it sits inside `\$HOME`, a registered workspace, temp dir, or `ALLOWED_WORKSPACE_ROOTS` (and is not a sensitive secret/config path)."
+        )
+        ErrorCategory.FILE_NOT_FOUND -> listOf(
+            "The requested file returned HTTP 404 (not a missing conversation or auth error — do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes cross-session / multi-node Hub and cloud-to-local file routing).",
+            "Inspect `mgy service logs` for `[Files] raw open failed` or `[Hub][Files]` to see which node/path missed, and verify the target file still exists on disk or that the owning Hub node is online."
         )
         ErrorCategory.ROLLING_LIMIT_5H, ErrorCategory.RATE_LIMITED, ErrorCategory.UPSTREAM_OVERLOADED -> {
             if (guide.category == ErrorCategory.RATE_LIMITED &&

@@ -508,29 +508,42 @@ function initMessageActions() {
       return;
     }
 
+    const toggleLongPromptBubble = (longBubble) => {
+      const longPromptToggle = longBubble.querySelector('[data-action="toggle-long-prompt"]');
+      const expanded = longBubble.classList.toggle("expanded");
+      longBubble.setAttribute("aria-expanded", expanded ? "true" : "false");
+      const trFn = typeof t === "function" ? t : (s) => s;
+      if (longPromptToggle) {
+        longPromptToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+        longPromptToggle.setAttribute("aria-label", expanded ? trFn("折叠提示词") : trFn("展开提示词"));
+        const labelEl = longPromptToggle.querySelector(".long-prompt-toggle-label");
+        if (labelEl) {
+          labelEl.textContent = expanded ? trFn("收起") : trFn("展开全文");
+        }
+      }
+      if (typeof triggerHaptic === "function") triggerHaptic("light");
+      const row = longBubble.closest(".message-row");
+      if (row && row.querySelector(".msg-actions")) {
+        closeMessageActions(row);
+        if (expanded) syncGuestShareActionButton(row);
+        row.classList.toggle("actions-open", expanded);
+      }
+      if (!expanded && typeof longBubble.getBoundingClientRect === "function" && typeof stream.getBoundingClientRect === "function") {
+        const bRect = longBubble.getBoundingClientRect();
+        const sRect = stream.getBoundingClientRect();
+        if (bRect.top < sRect.top) {
+          longBubble.scrollIntoView?.({ block: "nearest" });
+        }
+      }
+    };
+
     const longPromptToggle = e.target.closest?.('[data-action="toggle-long-prompt"]');
     if (longPromptToggle) {
       e.preventDefault();
       e.stopPropagation();
       const longBubble = longPromptToggle.closest(".long-prompt-bubble");
       if (longBubble) {
-        const expanded = longBubble.classList.toggle("expanded");
-        longBubble.setAttribute("aria-expanded", expanded ? "true" : "false");
-        longPromptToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-        const trFn = typeof t === "function" ? t : (s) => s;
-        longPromptToggle.setAttribute("aria-label", expanded ? trFn("折叠提示词") : trFn("展开提示词"));
-        const labelEl = longPromptToggle.querySelector(".long-prompt-toggle-label");
-        if (labelEl) {
-          labelEl.textContent = expanded ? trFn("收起") : trFn("展开全文");
-        }
-        if (typeof triggerHaptic === "function") triggerHaptic("light");
-        if (!expanded && typeof longBubble.getBoundingClientRect === "function" && typeof stream.getBoundingClientRect === "function") {
-          const bRect = longBubble.getBoundingClientRect();
-          const sRect = stream.getBoundingClientRect();
-          if (bRect.top < sRect.top) {
-            longBubble.scrollIntoView?.({ block: "nearest" });
-          }
-        }
+        toggleLongPromptBubble(longBubble);
       }
       return;
     }
@@ -538,6 +551,13 @@ function initMessageActions() {
     const bubble = e.target.closest(".bubble");
     if (!bubble) {
       closeMessageActions();
+      return;
+    }
+    if (bubble.classList.contains("long-prompt-bubble")) {
+      if (e.target.closest("a, button, img, video, code.inline-code, mark.md-highlight, .thumbnail-card, .slash-skill-link, .user-quote-card")) return;
+      const sel = window.getSelection && window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().length > 0) return;
+      toggleLongPromptBubble(bubble);
       return;
     }
     if (bubble.classList.contains("scheduled-task-bubble") || bubble.classList.contains("voice-call-bubble")) {

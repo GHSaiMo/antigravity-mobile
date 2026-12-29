@@ -3900,5 +3900,9 @@
   "排序方式": "Sortieren nach",
   "最近更新": "Zuletzt aktualisiert",
   "最近提问": "Letzter Prompt",
-  "手动排序": "Manuelle Reihenfolge"
+  "手动排序": "Manuelle Reihenfolge",
+  "未找到目标文件": "Datei nicht gefunden",
+  "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Die Zieldatei existiert nicht auf dem Host-Computer. Sie wurde möglicherweise verschoben, bereinigt oder gehört zu einem anderen Chat oder einem Offline-Gerät.",
+  "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Prüfen Sie, ob die Datei noch am ursprünglichen Pfad auf dem Computer vorhanden ist und nicht gelöscht, umbenannt oder bereinigt wurde",
+  "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Wenn Sie auf eine Datei aus einem anderen Chat oder über einen Multi-Device-Hub zugreifen, stellen Sie sicher, dass das Zielgerät online ist, und führen Sie mgy update aus"
 }

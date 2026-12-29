@@ -1304,7 +1304,7 @@ class ApiClient(
     suspend fun searchConversations(query: String) : Result<List<ConversationSearchResult>> = searchConversationsImpl(query)
     suspend fun exportConversationMarkdown(cascadeId: String) : Result<String> = exportConversationMarkdownImpl(cascadeId)
     suspend fun fetchMcpServerStates() : Result<List<McpServerState>> = fetchMcpServerStatesImpl()
-    suspend fun fetchAllSkills() : Result<List<SkillInfo>> = fetchAllSkillsImpl()
+    suspend fun fetchAllSkills(cascadeId: String? = null) : Result<List<SkillInfo>> = fetchAllSkillsImpl(cascadeId)
     suspend fun fetchAlertPreferences() : Result<AlertPreferencesPayload> = fetchAlertPreferencesImpl()
     suspend fun updateAlertPreference(key: String, value: Boolean) : Result<AlertPreferencesPayload> = updateAlertPreferenceImpl(key, value)
     suspend fun updateAlertPreference(key: String, value: Int) : Result<AlertPreferencesPayload> = updateAlertPreferenceImpl(key, value)
@@ -1393,7 +1393,12 @@ class ApiClient(
         slashCommands: List<String> = emptyList(),
         contextItems: List<ContextMentionItem> = emptyList(),
         draftScopeKey: String? = null,
-        clientMessageId: String? = null
+        clientMessageId: String? = null,
+        createNew: Boolean = false,
+        workspaceUri: String? = null,
+        projectId: String? = null,
+        cloud: Boolean = false,
+        backend: String? = null
     ) : Result<ScheduledPromptMutationResponse> = createScheduledPromptImpl(
         cascadeId = cascadeId,
         deliverAtMs = deliverAtMs,
@@ -1407,7 +1412,12 @@ class ApiClient(
         slashCommands = slashCommands,
         contextItems = contextItems,
         draftScopeKey = draftScopeKey,
-        clientMessageId = clientMessageId
+        clientMessageId = clientMessageId,
+        createNew = createNew,
+        workspaceUri = workspaceUri,
+        projectId = projectId,
+        cloud = cloud,
+        backend = backend
     )
     suspend fun updateScheduledPrompt(
         id: String,

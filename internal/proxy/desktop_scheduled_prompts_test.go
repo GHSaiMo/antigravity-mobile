@@ -327,8 +327,18 @@ const sandbox = {
   },
   location: { pathname: "/", search: "", host: "localhost:3456", protocol: "http:" },
   history: {
-    pushState(_s, _t, url) { sandbox.location.pathname = String(url); },
-    replaceState(_s, _t, url) { sandbox.location.pathname = String(url); },
+    pushState(_s, _t, url) {
+      const s = String(url || "/");
+      const qIdx = s.indexOf("?");
+      sandbox.location.pathname = qIdx >= 0 ? (s.slice(0, qIdx) || "/") : s;
+      sandbox.location.search = qIdx >= 0 ? s.slice(qIdx) : "";
+    },
+    replaceState(_s, _t, url) {
+      const s = String(url || "/");
+      const qIdx = s.indexOf("?");
+      sandbox.location.pathname = qIdx >= 0 ? (s.slice(0, qIdx) || "/") : s;
+      sandbox.location.search = qIdx >= 0 ? s.slice(qIdx) : "";
+    },
   },
   document: documentMock,
   fetch: async (url, init = {}) => {
@@ -376,9 +386,12 @@ const sandbox = {
       };
     }
     if (String(url).startsWith("/gateway/scheduled-prompts") && method === "POST" && !String(url).includes("/send-now")) {
+      const mintedCid = bodyObj.cascadeId || (bodyObj.projectId === "proj-alpha"
+        ? "33333333-2222-3333-4444-555555555555"
+        : "22222222-2222-3333-4444-555555555555");
       const item = {
         id: "sched-new-1",
-        cascadeId: bodyObj.cascadeId,
+        cascadeId: mintedCid,
         text: bodyObj.text,
         deliverAtMs: bodyObj.deliverAtMs,
         createdAtMs: Date.now(),
@@ -388,8 +401,8 @@ const sandbox = {
         targetModelName: bodyObj.targetModelName || "",
         attachmentCount: (bodyObj.mediaAttachmentIds || []).length + (bodyObj.attachments || []).length,
       };
-      serverItemsByCid[bodyObj.cascadeId] = [item];
-      return { ok: true, status: 201, json: async () => ({ ok: true, item, graceWindowSec: 1200 }) };
+      serverItemsByCid[mintedCid] = [item];
+      return { ok: true, status: 201, json: async () => ({ ok: true, cascadeId: mintedCid, item, graceWindowSec: 1200 }) };
     }
     if (String(url).includes("/send-now") && method === "POST") {
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
@@ -445,11 +458,51 @@ vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
     }
   }
 
-  // 2. Home route: button & card must stay hidden.
+  // 2. Home route (new/fresh chat): button is visible while card stays hidden with 0 items.
   const btn = documentMock.getElementById("mgy-composer-sched-btn");
   assert(btn, "schedule button should mount into composer footer");
-  assert.strictEqual(btn.style.display, "none", "button must stay hidden on home route without cascadeId");
+  assert.strictEqual(btn.style.display, "inline-flex", "button must be visible on home/new-chat composer");
   assert.strictEqual(rightSlot.children[0], btn, "button should mount immediately before #mgy-composer-ctx-btn");
+  const initialCard = documentMock.getElementById("mgy-scheduled-card");
+  assert(!initialCard || initialCard.style.display === "none", "card must stay hidden on home route");
+
+  // 2b. Schedule from project new-chat route (/?project=proj-alpha) -> POSTs createNew=true + projectId & navigates to /c/<newCid>.
+  sandbox.history.pushState(null, "", "/?project=proj-alpha");
+  mockDraftCapture = {
+    cascadeId: "",
+    projectId: "proj-alpha",
+    scopeKey: "new:project:proj-alpha",
+    text: "Start nightly project audit",
+    syncedAttachments: [{ attachmentId: "abcdef0123456789", kind: "image", filename: "shot.png", mimeType: "image/png" }],
+    hasUnsyncedNativeAttachments: false,
+    hasContextMentions: false,
+  };
+  api.openScheduleModal({ mode: "create" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(api.state.modal.isNewChat, true);
+  assert.strictEqual(api.state.modal.projectId, "proj-alpha");
+  await api.submitScheduleModal();
+  const newProjPost = fetchCalls.find((c) => c.method === "POST" && c.url === "/gateway/scheduled-prompts" && c.body.createNew === true);
+  assert(newProjPost, "new-chat POST should target /gateway/scheduled-prompts with createNew=true");
+  assert.strictEqual(newProjPost.body.projectId, "proj-alpha");
+  assert.strictEqual(newProjPost.body.cascadeId, undefined, "new-chat POST must omit cascadeId");
+  assert.strictEqual(newProjPost.body.draftScopeKey, "new:project:proj-alpha");
+  assert.strictEqual(sandbox.location.pathname, "/c/33333333-2222-3333-4444-555555555555", "should navigate to materialized cascade");
+  assert.strictEqual(clearedCalls.length, 1, "new-chat schedule should clear home/project draft");
+  clearedCalls.length = 0;
+
+  // Restore existing-chat draft fixture for remaining tests.
+  mockDraftCapture = {
+    cascadeId: "11111111-2222-3333-4444-555555555555",
+    scopeKey: "conv:11111111-2222-3333-4444-555555555555",
+    text: "Check deployment logs after reset",
+    syncedAttachments: [
+      { attachmentId: "abcdef0123456789", kind: "image", filename: "shot.png", mimeType: "image/png" },
+      { attachmentId: "0123456789abcdef", kind: "file", filename: "spec.md", mimeType: "text/markdown" },
+    ],
+    hasUnsyncedNativeAttachments: true,
+    hasContextMentions: false,
+  };
 
   // 3. Sorting: missed/failed items always come before scheduled items.
   const sorted = api.sortItems([

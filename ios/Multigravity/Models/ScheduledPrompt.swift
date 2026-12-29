@@ -156,11 +156,30 @@ public nonisolated struct ScheduledPromptsResponse: Codable, Sendable {
 
 public nonisolated struct ScheduledPromptMutationResponse: Codable, Sendable {
     public let ok: Bool?
+    public let cascadeId: String?
     public let item: ScheduledPromptItem?
     public let graceWindowSec: Int?
     public let serverNowMs: Int64?
     public let code: String?
     public let error: String?
+
+    public init(
+        ok: Bool? = nil,
+        cascadeId: String? = nil,
+        item: ScheduledPromptItem? = nil,
+        graceWindowSec: Int? = nil,
+        serverNowMs: Int64? = nil,
+        code: String? = nil,
+        error: String? = nil
+    ) {
+        self.ok = ok
+        self.cascadeId = cascadeId
+        self.item = item
+        self.graceWindowSec = graceWindowSec
+        self.serverNowMs = serverNowMs
+        self.code = code
+        self.error = error
+    }
 }
 
 public struct SchedulePromptPresentation: Identifiable {

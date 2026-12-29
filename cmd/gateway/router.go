@@ -361,6 +361,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("POST /api/v1/auth/ws-ticket", authHandler.HandleWSTicket)
 	rootMux.HandleFunc(adminShutdownEndpointPath, newAdminShutdownHandler(opts.OnAdminShutdown))
 	rootMux.HandleFunc(adminPairSessionsPrefix, newAdminPairSessionWaitHandler(authHandler, opts.ShutdownCtx))
+	rootMux.HandleFunc(adminSendEndpointPath, newAdminSendHandler(p, opts.CLIProxy))
 	rootMux.HandleFunc("/api/v1/e2ee/rpc", e2eeHandler.HandleRPC)
 	rootMux.HandleFunc("/api/v1/e2ee/pair", e2eeHandler.HandleEncryptedPair)
 	rootMux.HandleFunc("/api/v1/e2ee/ws", e2eeHandler.HandleWS)
@@ -1169,6 +1170,7 @@ func buildRouterWithOptions(
 			resp["local_shutdown"] = opts.OnAdminShutdown != nil
 			resp["local_pair_wait"] = authHandler != nil
 			resp["local_pair_quiet"] = authHandler != nil
+			resp["local_send"] = p != nil || opts.CLIProxy != nil
 			if strings.TrimSpace(opts.GatewayID) != "" {
 				resp["gateway_id"] = strings.TrimSpace(opts.GatewayID)
 			}

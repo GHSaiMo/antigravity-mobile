@@ -345,6 +345,7 @@ internal class ChatScreenUiHost(
     val requestStartDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Boolean,
     val toggleDictation: () -> Unit,
     val handleFileOrLinkClick: (String, String) -> Unit,
+    val handleFileOrLinkClickWithCascade: (String, String, String?) -> Unit,
     val preserveScrollOnReturnState: MutableState<Boolean>,
     val viewportShrinkScrollJobState: MutableState<kotlinx.coroutines.Job?>,
     val isInputFocusedState: MutableState<Boolean>,

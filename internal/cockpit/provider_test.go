@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1271,6 +1272,27 @@ func TestGetQuotas_StarterTierNormalizedAsFree(t *testing.T) {
 	}
 	if starter.GeminiWeekly == nil || starter.GeminiWeekly.RemainingPercent != 73.0 {
 		t.Errorf("starter GeminiWeekly = %+v, want 73.0%%", starter.GeminiWeekly)
+	}
+}
+
+func TestQuotaMetric_IsPlaceholderJSONSerialization(t *testing.T) {
+	placeholder := placeholderReadyMetric()
+	bPlaceholder, err := json.Marshal(placeholder)
+	if err != nil {
+		t.Fatalf("marshal placeholder failed: %v", err)
+	}
+	if !strings.Contains(string(bPlaceholder), `"is_placeholder":true`) {
+		t.Errorf("placeholder metric JSON must export is_placeholder:true, got %s", string(bPlaceholder))
+	}
+
+	frac := 0.75
+	realMetric := makeMetric(&frac, "2030-01-01T05:00:00Z")
+	bReal, err := json.Marshal(realMetric)
+	if err != nil {
+		t.Fatalf("marshal real metric failed: %v", err)
+	}
+	if strings.Contains(string(bReal), "is_placeholder") {
+		t.Errorf("real metric JSON must omit is_placeholder, got %s", string(bReal))
 	}
 }
 

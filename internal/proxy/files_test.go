@@ -2461,3 +2461,51 @@ func TestAllowedWorkspaceRoots_SingleflightAndSlowNegCache(t *testing.T) {
 		t.Fatalf("resetWorkspaceRootsForTest must clear slow failure negative cache")
 	}
 }
+
+func TestHandleFileRaw_CrossSessionParentLineageFallback(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	resetWorkspaceRootsForTest()
+	t.Cleanup(resetWorkspaceRootsForTest)
+
+	parentCID := "parent-lineage-1111"
+	childCID := "child-lineage-2222"
+	parentBrain := filepath.Join(tmpHome, ".gemini", "antigravity", "brain", parentCID)
+	if err := os.MkdirAll(parentBrain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x01, 0x02}
+	if err := os.WriteFile(filepath.Join(parentBrain, "diagram.png"), imgBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Proxy{}
+	p.allTrajectories.entries = map[string]json.RawMessage{
+		childCID: json.RawMessage(`{"forkParentConversationId":"` + parentCID + `"}`),
+	}
+
+	// 1. Bare relative image referenced from forked child session resolves safely via parent brain.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri=diagram.png&cascade_id="+childCID, nil)
+	rr := httptest.NewRecorder()
+	p.HandleFileRaw(rr, req)
+	if rr.Code != http.StatusOK || string(rr.Body.Bytes()) != string(imgBytes) {
+		t.Fatalf("child->parent bare image expected 200, got %d body=%q", rr.Code, rr.Body.String())
+	}
+
+	// 2. Missing file still returns 404 + X-Mgy-Error: file_not_found.
+	reqMiss := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri=missing.png&cascade_id="+childCID, nil)
+	rrMiss := httptest.NewRecorder()
+	p.HandleFileRaw(rrMiss, reqMiss)
+	if rrMiss.Code != http.StatusNotFound || rrMiss.Header().Get(HeaderMgyError) != ErrCodeFileNotFound {
+		t.Fatalf("missing file expected 404 + %s, got %d hdr=%q", ErrCodeFileNotFound, rrMiss.Code, rrMiss.Header().Get(HeaderMgyError))
+	}
+
+	// 3. Traversal still rejected with 403 file_access_restricted.
+	reqBad := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape("../../.ssh/id_rsa")+"&cascade_id="+childCID, nil)
+	rrBad := httptest.NewRecorder()
+	p.HandleFileRaw(rrBad, reqBad)
+	if rrBad.Code != http.StatusForbidden || rrBad.Header().Get(HeaderMgyError) != ErrCodeFileAccessRestricted {
+		t.Fatalf("traversal expected 403 + %s, got %d hdr=%q", ErrCodeFileAccessRestricted, rrBad.Code, rrBad.Header().Get(HeaderMgyError))
+	}
+}

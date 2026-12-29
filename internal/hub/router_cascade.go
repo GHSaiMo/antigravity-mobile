@@ -108,8 +108,11 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// 2. Extract cascadeId from query parameters first (works for GET + WebSocket upgrades + query-scoped POSTs without touching body)
+	// 2. Extract cascadeId from query parameters or explicit scope header first (works for GET + WebSocket upgrades + query/header-scoped POSTs without touching body)
 	cascadeID := extractCascadeIDFromQuery(r.URL.Query())
+	if cascadeID == "" {
+		cascadeID = strings.TrimSpace(r.Header.Get("X-Mgy-Cascade-Id"))
+	}
 
 	// 3. Only read/peek request body when cascadeId was NOT provided in query params.
 	// Uses a minimal targeted struct instead of map[string]any to avoid allocating full ASTs on large payloads.
@@ -454,7 +457,8 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 }
 
 // handleHubScheduledPrompts routes /gateway/scheduled-prompts[/{id}[/send-now]] to the
-// node owning cascadeId, hydrating Hub cloud drafts and replicating Hub-staged attachments on POST.
+// node owning cascadeId (or target workspace/project/node for new-chat scheduled creation),
+// hydrating Hub cloud drafts, replicating Hub-staged attachments, and indexing materialized cascades.
 func (h *Hub) handleHubScheduledPrompts(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
 	if cid == "" {
@@ -476,57 +480,198 @@ func (h *Hub) handleHubScheduledPrompts(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
+	isCreatePost := r.Method == http.MethodPost && (r.URL.Path == "/gateway/scheduled-prompts" || r.URL.Path == "/gateway/scheduled-prompts/")
+	isNewChatCreate := false
+	if isCreatePost && cid == "" && rawMap != nil {
+		createNewFlag, _ := rawMap["createNew"].(bool)
+		_, hasWS := rawMap["workspaceUri"]
+		_, hasPID := rawMap["projectId"]
+		_, hasEnv := rawMap["environmentId"]
+		_, hasCloud := rawMap["cloud"]
+		_, hasBackend := rawMap["backend"]
+		isNewChatCreate = createNewFlag || hasWS || hasPID || hasEnv || hasCloud || hasBackend
+	}
+
+	targetNodeID := ""
+	modifiedBody := false
+
 	if cid != "" {
-		if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
-			if remoteNode, found := h.lookupNode(nodeID); found && remoteNode.Enabled {
-				if r.Method == http.MethodPost && rawMap != nil && (r.URL.Path == "/gateway/scheduled-prompts" || r.URL.Path == "/gateway/scheduled-prompts/") {
-					draftScopeKey, _ := rawMap["draftScopeKey"].(string)
-					if hydrated, stripped, releaseDraft, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cid, draftScopeKey); draftErr != nil {
-						if releaseDraft != nil {
-							releaseDraft()
-						}
-						writeJSONError(w, http.StatusConflict, draftErr.Error())
-						return
-					} else {
-						if releaseDraft != nil {
-							defer releaseDraft()
-						}
-						if hydrated || stripped {
-							if updated, mErr := json.Marshal(rawMap); mErr == nil {
-								bodyBytes = updated
-							}
-						}
+		if nodeID, ok := h.lookupCascadeNode(cid); ok {
+			targetNodeID = nodeID
+		}
+	} else if isNewChatCreate && rawMap != nil {
+		if explicit := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam)); explicit != "" {
+			targetNodeID = explicit
+		}
+		if explicit, _ := rawMap["nodeId"].(string); strings.TrimSpace(explicit) != "" && targetNodeID == "" {
+			targetNodeID = strings.TrimSpace(explicit)
+			delete(rawMap, "nodeId")
+			modifiedBody = true
+		}
+		if pid, _ := rawMap["projectId"].(string); strings.TrimSpace(pid) != "" {
+			pid = strings.TrimSpace(pid)
+			if nid, orig, ok := DecodeNodeProjectID(pid); ok {
+				if targetNodeID == "" {
+					targetNodeID = nid
+				}
+				rawMap["projectId"] = orig
+				modifiedBody = true
+			} else if targetNodeID == "" {
+				if nid, ok := h.lookupProjectIDNode(pid); ok {
+					targetNodeID = nid
+				}
+			}
+		}
+		if rawWS, ok := rawMap["workspaceUri"].(string); ok && strings.TrimSpace(rawWS) != "" {
+			trimmedWS := strings.TrimSpace(rawWS)
+			if strings.HasPrefix(trimmedWS, "project://") {
+				innerPID := strings.TrimSpace(strings.TrimPrefix(trimmedWS, "project://"))
+				if nid, orig, ok := DecodeNodeProjectID(innerPID); ok {
+					if targetNodeID == "" {
+						targetNodeID = nid
 					}
-					if rewritten, changed, repErr := h.replicateAttachmentsForRemoteNode(r.Context(), remoteNode, rawMap); repErr != nil {
-						slog.Warn("[Hub] Failed to replicate scheduled-prompt attachments to remote node", "node", remoteNode.ID, "err", repErr)
-						writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("failed to transfer attachment to node %s: %v", remoteNode.Name, repErr))
-						return
-					} else if changed {
-						bodyBytes = rewritten
+					rawMap["workspaceUri"] = "project://" + orig
+					modifiedBody = true
+				} else if targetNodeID == "" && innerPID != "" {
+					if nid, ok := h.lookupProjectIDNode(innerPID); ok {
+						targetNodeID = nid
 					}
 				}
-				var hooks *forwardHooks
-				if r.Method != http.MethodGet {
-					hooks = &forwardHooks{
-						onStatus: func(statusCode int) {
-							if statusCode >= 200 && statusCode < 300 {
-								h.BumpEvents()
-							}
-						},
+			} else if strings.HasPrefix(trimmedWS, "project:") {
+				innerPID := strings.TrimSpace(strings.TrimPrefix(trimmedWS, "project:"))
+				if nid, orig, ok := DecodeNodeProjectID(innerPID); ok {
+					if targetNodeID == "" {
+						targetNodeID = nid
+					}
+					rawMap["workspaceUri"] = "project:" + orig
+					modifiedBody = true
+				} else if targetNodeID == "" && innerPID != "" {
+					if nid, ok := h.lookupProjectIDNode(innerPID); ok {
+						targetNodeID = nid
 					}
 				}
-				h.forwardHTTPToNode(w, r, remoteNode, "", nil, bodyBytes, hooks)
-				return
+			} else if clean, nid, ok := StripNodeHintFromURI(trimmedWS); ok {
+				if targetNodeID == "" {
+					targetNodeID = nid
+				}
+				rawMap["workspaceUri"] = clean
+				modifiedBody = true
+			} else if targetNodeID == "" {
+				if nid, ok := h.lookupUniqueWorkspaceNode(trimmedWS); ok {
+					targetNodeID = nid
+				}
 			}
 		}
 	}
 
+	var remoteNode NodeConfig
+	useRemote := false
+	if targetNodeID != "" {
+		if strings.EqualFold(targetNodeID, LocalNodeID) {
+			if h.opts.Headless || local == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
+				return
+			}
+		} else {
+			n, found := h.lookupNode(targetNodeID)
+			if !found || !n.Enabled {
+				if isNewChatCreate {
+					writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
+					return
+				}
+			} else {
+				remoteNode = n
+				useRemote = true
+			}
+		}
+	} else if isNewChatCreate {
+		remoteNode, useRemote = h.pickDefaultTarget()
+	}
+
+	if modifiedBody && rawMap != nil {
+		if updated, mErr := json.Marshal(rawMap); mErr == nil {
+			bodyBytes = updated
+		}
+	}
+
+	if useRemote {
+		draftScopeKey := ""
+		if isCreatePost && rawMap != nil {
+			draftScopeKey, _ = rawMap["draftScopeKey"].(string)
+			draftScopeKey = strings.TrimSpace(draftScopeKey)
+			if hydrated, stripped, releaseDraft, draftErr := proxy.HydrateCloudDraftForSend(rawMap, cid, draftScopeKey); draftErr != nil {
+				if releaseDraft != nil {
+					releaseDraft()
+				}
+				writeJSONError(w, http.StatusConflict, draftErr.Error())
+				return
+			} else {
+				if releaseDraft != nil {
+					defer releaseDraft()
+				}
+				if hydrated || stripped {
+					if updated, mErr := json.Marshal(rawMap); mErr == nil {
+						bodyBytes = updated
+					}
+				}
+			}
+			if rewritten, changed, repErr := h.replicateAttachmentsForRemoteNode(r.Context(), remoteNode, rawMap); repErr != nil {
+				slog.Warn("[Hub] Failed to replicate scheduled-prompt attachments to remote node", "node", remoteNode.ID, "err", repErr)
+				writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("failed to transfer attachment to node %s: %v", remoteNode.Name, repErr))
+				return
+			} else if changed {
+				bodyBytes = rewritten
+			}
+		}
+		var hooks *forwardHooks
+		if r.Method != http.MethodGet {
+			sentBody := bodyBytes
+			capturedScopeKey := draftScopeKey
+			capturedCID := cid
+			hooks = &forwardHooks{
+				inspectBody: func(statusCode int, respBody []byte) {
+					if statusCode >= 200 && statusCode < 300 {
+						newCID := extractNewCascadeIDFromResponse(respBody)
+						if newCID != "" {
+							h.indexCascade(newCID, remoteNode.ID)
+						}
+						tombCID := newCID
+						if tombCID == "" {
+							tombCID = capturedCID
+						}
+						if isCreatePost && capturedScopeKey != "" && tombCID != "" {
+							proxy.MarkDraftSentFromPayload(tombCID, sentBody, capturedScopeKey)
+						}
+						h.BumpEvents()
+					}
+				},
+			}
+		}
+		h.forwardHTTPToNode(w, r, remoteNode, "", nil, bodyBytes, hooks)
+		return
+	}
+
 	if h.opts.Headless || local == nil {
-		if remote, useRemote := h.pickDefaultTarget(); useRemote {
+		if remote, ok := h.pickDefaultTarget(); ok {
 			h.forwardHTTPToNode(w, r, remote, "", nil, bodyBytes, nil)
 			return
 		}
 		writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+		return
+	}
+	if isNewChatCreate {
+		rec := httptest.NewRecorder()
+		local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
+		if rec.Code >= 200 && rec.Code < 300 {
+			if newCID := extractNewCascadeIDFromResponse(rec.Body.Bytes()); newCID != "" {
+				h.indexCascade(newCID, LocalNodeID)
+			}
+			h.BumpEvents()
+		}
+		copyResponseHeaders(w.Header(), rec.Header(), true)
+		w.Header().Set("Content-Length", strconv.Itoa(rec.Body.Len()))
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
 		return
 	}
 	if len(bodyBytes) > 0 {

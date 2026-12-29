@@ -51,7 +51,8 @@ extension ChatViewModel {
         return f2.date(from: raw)
     }
 
-    /// Creates a scheduled prompt from the full-screen schedule view (carrying current composer attachments/context).
+    /// Creates a scheduled prompt from the full-screen schedule view (supporting both existing conversations
+    /// and new/fresh standalone or project-scoped chats, carrying current composer attachments/context).
     public func schedulePrompt(
         text: String,
         deliverAt: Date,
@@ -60,12 +61,21 @@ extension ChatViewModel {
         modelDisplayName: String,
         fromComposerDraft: Bool
     ) async -> String? {
-        guard !cascadeId.isEmpty, !isDraftConversation else {
+        guard !isSubagentSession else {
             return String(localized: "请先进入一个已有对话后再设置定时发送")
         }
         guard let baseURL = settings.serverURL else {
             return String(localized: "未连接到网关，请先完成配对")
         }
+
+        let isNewChat = isDraftConversation
+        let project = draftProject ?? draftSession?.project ?? ProjectItem.pureChat
+        let isPure = project.isPureChat
+        let targetProjectId: String? = isNewChat
+            ? (isPure ? "outside-of-project" : (project.rawId ?? (project.id != project.uri ? project.id : nil)))
+            : nil
+        let targetWorkspaceUri: String? = isNewChat ? (isPure ? "" : project.uri) : nil
+        let capturedDraftPermMode = isNewChat ? self.localDraftPermissionMode : nil
 
         let deliverAtMs = Int64(deliverAt.timeIntervalSince1970 * 1000.0)
         let uploadedAttachmentIDs: [String] = fromComposerDraft
@@ -74,11 +84,13 @@ extension ChatViewModel {
         let draftImages: [Data] = fromComposerDraft ? selectedImageData : []
         let ctxItems: [ContextMentionItem] = fromComposerDraft ? selectedContextItems : []
         let slashCmds: [SlashCommandOption] = fromComposerDraft ? selectedSlashCommands : []
-        let draftScope: String? = fromComposerDraft ? "conv:\(cascadeId)" : nil
+        let draftScope: String? = fromComposerDraft
+            ? (isNewChat ? RoamingDraftSyncManager.scopeKey(forLocalKey: self.draftKey) : "conv:\(cascadeId)")
+            : nil
 
         do {
             let created = try await apiClient.createScheduledPrompt(
-                cascadeId: cascadeId,
+                cascadeId: isNewChat ? "" : cascadeId,
                 deliverAtMs: deliverAtMs,
                 triggerKind: triggerKind,
                 text: text,
@@ -89,8 +101,57 @@ extension ChatViewModel {
                 contextItems: ctxItems,
                 slashCommands: slashCmds,
                 draftScopeKey: draftScope,
+                createNew: isNewChat,
+                workspaceUri: targetWorkspaceUri,
+                projectId: targetProjectId,
+                cloud: isNewChat ? project.isCloud : false,
+                backend: isNewChat ? project.backend : nil,
                 baseURL: baseURL
             )
+
+            let materializedCascadeId = created.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isNewChat, !materializedCascadeId.isEmpty {
+                if let draftPerm = capturedDraftPermMode, !draftPerm.isEmpty {
+                    if let updatedPerm = try? await apiClient.updateCascadePermissionPreset(
+                        cascadeId: materializedCascadeId,
+                        mode: draftPerm,
+                        baseURL: baseURL
+                    ) {
+                        self.permissionState = updatedPerm
+                        self.localDraftPermissionMode = nil
+                    }
+                }
+                if fromComposerDraft {
+                    clearCurrentDraftForSubmission()
+                }
+                bindVoiceCascadeId(materializedCascadeId, project: project)
+                let trimmedPreview = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let fallbackTitle: String
+                if !trimmedPreview.isEmpty {
+                    fallbackTitle = trimmedPreview.count > 48
+                        ? String(trimmedPreview.prefix(45)) + "..."
+                        : trimmedPreview
+                } else {
+                    fallbackTitle = isPure
+                        ? (project.isCloud ? String(localized: "云端对话") : String(localized: "新对话"))
+                        : project.name
+                }
+                self.currentTitle = fallbackTitle
+                let scheduledConv = ConversationItem(
+                    id: materializedCascadeId,
+                    title: fallbackTitle,
+                    status: .idle,
+                    stepCount: 0,
+                    workspaceName: isPure ? "Chat" : project.name,
+                    isCloud: project.isCloud,
+                    lastModified: Date(),
+                    scheduledCount: 1,
+                    scheduledNextAtMs: created.deliverAtMs
+                )
+                self.cacheManager.upsertConversation(scheduledConv)
+            } else if fromComposerDraft {
+                clearCurrentDraftForSubmission()
+            }
 
             // Upsert sorted into local list immediately for zero-latency feedback.
             var next = self.scheduledMessages.filter { $0.id != created.id }
@@ -98,10 +159,6 @@ extension ChatViewModel {
             next.sort(by: Self.scheduledSortOrder)
             withAnimation(.easeInOut(duration: 0.18)) {
                 self.scheduledMessages = next
-            }
-
-            if fromComposerDraft {
-                clearCurrentDraftForSubmission()
             }
             return nil
         } catch {
@@ -153,7 +210,13 @@ extension ChatViewModel {
             self.scheduledMessages.removeAll { $0.id == item.id }
         }
         do {
-            try await apiClient.sendScheduledPromptNow(id: item.id, cascadeId: cascadeId, baseURL: baseURL)
+            let resolvedCid = try await apiClient.sendScheduledPromptNow(id: item.id, cascadeId: cascadeId, baseURL: baseURL)
+            if let nextCid = resolvedCid?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !nextCid.isEmpty,
+               nextCid != self.cascadeId {
+                self.cascadeId = nextCid
+                connectStream()
+            }
             await loadMessages(isBackgroundPoll: true)
         } catch {
             self.scheduledMessages = backup

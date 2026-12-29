@@ -34,6 +34,7 @@ enum LongUserPromptPolicyTests {
         testLongAsciiPromptCollapsesAndFormatsCompactCount()
         testStickyTitleStripsMarkdownChrome()
         testCRLFNormalization()
+        testCollapsedPreviewBoundsLinesAndChars()
         print("LongUserPromptPolicyTests passed")
     }
 
@@ -105,5 +106,23 @@ enum LongUserPromptPolicyTests {
         let meta = LongUserPromptPolicy.analyze(text)
         assertTrue(meta.shouldCollapse, "CRLF lines should be counted accurately")
         assertEqual(meta.lineCount, 10, "CRLF normalized to 10 lines")
+    }
+
+    static func testCollapsedPreviewBoundsLinesAndChars() {
+        let shortText = "line 1\nline 2\nline 3"
+        assertEqual(LongUserPromptPolicy.collapsedPreviewText(for: shortText), shortText, "short text returned unchanged")
+
+        let manyLines = (1...200).map { "Line \($0): review instruction" }.joined(separator: "\n")
+        let linePreview = LongUserPromptPolicy.collapsedPreviewText(for: manyLines)
+        let previewLines = linePreview.components(separatedBy: "\n")
+        assertEqual(previewLines.count, LongUserPromptPolicy.maxPreviewLines, "preview stops at maxPreviewLines")
+        assertEqual(previewLines.first, "Line 1: review instruction", "preview preserves opening line")
+        assertEqual(previewLines.last, "Line 10: review instruction", "preview preserves 10th line intact")
+
+        let giantParagraph = String(repeating: "word1234 ", count: 500)
+        let charPreview = LongUserPromptPolicy.collapsedPreviewText(for: giantParagraph)
+        assertTrue(charPreview.count >= LongUserPromptPolicy.maxPreviewChars, "char preview fills wide bubble")
+        assertTrue(charPreview.count <= LongUserPromptPolicy.maxPreviewChars + 32, "char preview stays O(1) bounded")
+        assertTrue(charPreview.count < giantParagraph.count, "giant paragraph is truncated for collapsed layout")
     }
 }

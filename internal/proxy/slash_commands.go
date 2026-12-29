@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,8 +29,12 @@ import (
 // 网关发送前用这里缓存的权威 info 替换（expandSlashCommands）。
 
 const (
-	slashCommandsTTL     = 2 * time.Minute
-	slashCommandsTimeout = 6 * time.Second
+	slashCommandsTTL       = 2 * time.Minute
+	slashCommandsTimeout   = 6 * time.Second
+	maxScopedSlashBuckets  = 64
+	maxCascadeScopeEntries = 128
+	cascadeScopeTTL        = 10 * time.Minute
+	maxSlashRequestBody    = 64 * 1024
 )
 
 // hiddenSlashCommands are desktop-oriented commands that make no sense on a phone.
@@ -68,6 +73,54 @@ type slashCommandsSnapshotValue struct {
 	syntheticNames   map[string]bool
 }
 
+// slashCommandScope identifies the workspace/conversation context for GetSlashCommands.
+type slashCommandScope struct {
+	CascadeID     string
+	ProjectID     string
+	WorkspaceURIs []string
+}
+
+func (s slashCommandScope) isEmpty() bool {
+	return strings.TrimSpace(s.CascadeID) == "" &&
+		strings.TrimSpace(s.ProjectID) == "" &&
+		len(s.WorkspaceURIs) == 0
+}
+
+func (s slashCommandScope) cacheKey(port int) string {
+	if s.isEmpty() {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "p=%d", port)
+	if len(s.WorkspaceURIs) > 0 {
+		b.WriteString("|ws=")
+		b.WriteString(strings.Join(s.WorkspaceURIs, ","))
+	}
+	if s.CascadeID != "" {
+		b.WriteString("|cid=")
+		b.WriteString(s.CascadeID)
+	} else if s.ProjectID != "" && s.ProjectID != "outside-of-project" {
+		b.WriteString("|pid=")
+		b.WriteString(s.ProjectID)
+	}
+	return b.String()
+}
+
+type slashScopedCacheEntry struct {
+	fetchedAt time.Time
+	value     slashCommandsSnapshotValue
+}
+
+func (e *slashScopedCacheEntry) fresh() bool {
+	return e != nil && e.value.infoByName != nil && time.Since(e.fetchedAt) < slashCommandsTTL
+}
+
+type cascadeSlashScopeRecord struct {
+	projectID     string
+	workspaceURIs []string
+	recordedAt    time.Time
+}
+
 type slashCommandCache struct {
 	mu               sync.Mutex
 	fetchedAt        time.Time
@@ -75,11 +128,488 @@ type slashCommandCache struct {
 	infoByName       map[string]json.RawMessage // authoritative SlashCommandInfo per command name (hidden ones included)
 	systemInfoByName map[string]json.RawMessage // visible upstream system commands (lowercased key) eligible for plain-text leading /cmd upgrade
 	syntheticNames   map[string]bool            // gateway-synthesized menu entries absent from upstream GetSlashCommands
+	scoped           map[string]*slashScopedCacheEntry
+	cascadeScopes    map[string]cascadeSlashScopeRecord
 	flights          flightGroup[slashCommandsSnapshotValue]
 }
 
 func (c *slashCommandCache) fresh() bool {
 	return c.infoByName != nil && time.Since(c.fetchedAt) < slashCommandsTTL
+}
+
+func nonEmptyStrings(vals ...string) []string {
+	var out []string
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// RecordCascadeWorkspaceScope caches the workspace URIs / project ID of a newly created
+// conversation so an immediate SendUserCascadeMessage or /gateway/slash-commands call
+// can resolve local workspace skills before GetAllCascadeTrajectories refreshes.
+func (p *Proxy) RecordCascadeWorkspaceScope(cascadeID, projectID string, workspaceURIs []string) {
+	if p == nil {
+		return
+	}
+	cid := strings.TrimSpace(cascadeID)
+	pid := strings.TrimSpace(projectID)
+	if pid == "outside-of-project" {
+		pid = ""
+	}
+	normURIs := normalizeUpstreamSlashWorkspaceURIs(workspaceURIs)
+	if cid == "" || (pid == "" && len(normURIs) == 0) {
+		return
+	}
+	now := time.Now()
+	p.slashCache.mu.Lock()
+	defer p.slashCache.mu.Unlock()
+	if p.slashCache.cascadeScopes == nil {
+		p.slashCache.cascadeScopes = make(map[string]cascadeSlashScopeRecord, 8)
+	}
+	if len(p.slashCache.cascadeScopes) >= maxCascadeScopeEntries {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, rec := range p.slashCache.cascadeScopes {
+			if oldestKey == "" || rec.recordedAt.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = rec.recordedAt
+			}
+		}
+		if oldestKey != "" {
+			delete(p.slashCache.cascadeScopes, oldestKey)
+		}
+	}
+	p.slashCache.cascadeScopes[cid] = cascadeSlashScopeRecord{
+		projectID:     pid,
+		workspaceURIs: normURIs,
+		recordedAt:    now,
+	}
+}
+
+func (p *Proxy) lookupRecordedCascadeWorkspaceScope(cascadeID string) (string, []string) {
+	if p == nil {
+		return "", nil
+	}
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return "", nil
+	}
+	p.slashCache.mu.Lock()
+	defer p.slashCache.mu.Unlock()
+	rec, ok := p.slashCache.cascadeScopes[cid]
+	if !ok {
+		return "", nil
+	}
+	if time.Since(rec.recordedAt) > cascadeScopeTTL {
+		delete(p.slashCache.cascadeScopes, cid)
+		return "", nil
+	}
+	return rec.projectID, append([]string(nil), rec.workspaceURIs...)
+}
+
+// normalizeUpstreamSlashWorkspaceURI ensures workspace URIs passed to Antigravity's
+// GetSlashCommands always carry a valid URI scheme (file:// or safe remote URI).
+// Bare local paths without file:// cause language_server to drop all skills.
+func normalizeUpstreamSlashWorkspaceURI(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "file://" || strings.ContainsRune(s, 0) {
+		return ""
+	}
+	if isRemoteURI(s) {
+		if !isSafeRemoteSearchPath(s) {
+			return ""
+		}
+		return s
+	}
+	if len(s) >= len("file://") && strings.EqualFold(s[:len("file://")], "file://") {
+		if strings.TrimSpace(s[len("file://"):]) == "" || s == "file:///" {
+			return ""
+		}
+		return s
+	}
+	return filePathToURI(s)
+}
+
+func normalizeUpstreamSlashWorkspaceURIs(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		norm := normalizeUpstreamSlashWorkspaceURI(item)
+		if norm == "" {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (p *Proxy) lookupKnownProjectsForSlash(ctx context.Context) []ProjectItem {
+	cfgProjects := geminiConfigProjectItemsFromSnapshot(loadGeminiConfigSnapshot())
+	if p == nil {
+		return cfgProjects
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	projects, err := p.getAllProjectsCtx(lookupCtx)
+	cancel()
+	if err != nil || len(projects) == 0 {
+		return cfgProjects
+	}
+	if len(cfgProjects) == 0 {
+		return projects
+	}
+	merged := make([]ProjectItem, 0, len(projects)+len(cfgProjects))
+	merged = append(merged, projects...)
+	merged = append(merged, cfgProjects...)
+	return merged
+}
+
+func (p *Proxy) matchKnownProjectWorkspaceURI(ctx context.Context, raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "file://" {
+		return ""
+	}
+	normRaw := normalizeURI(normalizeUpstreamSlashWorkspaceURI(s))
+	if normRaw == "" {
+		return ""
+	}
+	for _, prj := range p.lookupKnownProjectsForSlash(ctx) {
+		cand := strings.TrimSpace(prj.URI)
+		if cand == "" && strings.TrimSpace(prj.Path) != "" {
+			cand = filePathToURI(prj.Path)
+		}
+		if cand == "" {
+			continue
+		}
+		normCand := normalizeURI(normalizeUpstreamSlashWorkspaceURI(cand))
+		if normCand != "" && (normCand == normRaw || sameRemoteURI(cand, s)) {
+			return normalizeUpstreamSlashWorkspaceURI(cand)
+		}
+	}
+	return ""
+}
+
+func (p *Proxy) resolveWorkspaceURIsForProjectID(ctx context.Context, projectID string) []string {
+	pid := strings.TrimSpace(projectID)
+	if pid == "" || pid == "outside-of-project" {
+		return nil
+	}
+	for _, prj := range p.lookupKnownProjectsForSlash(ctx) {
+		if strings.TrimSpace(prj.ID) != pid {
+			continue
+		}
+		cand := strings.TrimSpace(prj.URI)
+		if cand == "" && strings.TrimSpace(prj.Path) != "" {
+			cand = filePathToURI(prj.Path)
+		}
+		if norm := normalizeUpstreamSlashWorkspaceURI(cand); norm != "" {
+			return []string{norm}
+		}
+	}
+	return nil
+}
+
+func (p *Proxy) validateCallerSlashWorkspaceURI(ctx context.Context, raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "file://" || strings.ContainsRune(s, 0) {
+		return ""
+	}
+	if isRemoteURI(s) {
+		if !isSafeRemoteSearchPath(s) {
+			return ""
+		}
+		return s
+	}
+	if validDir, err := validateWorkspaceDir(s, true); err == nil {
+		return filePathToURI(validDir)
+	}
+	// Cloud or registered remote-backed project URIs (e.g. file:///home/antigravity) may not
+	// exist on local disk; permit them only when they match a known upstream/config project.
+	return p.matchKnownProjectWorkspaceURI(ctx, s)
+}
+
+func workspaceScopeFromSummaryRaw(raw json.RawMessage) ([]string, string) {
+	if len(raw) == 0 {
+		return nil, ""
+	}
+	var entry struct {
+		ProjectID     string   `json:"projectId"`
+		WorkspaceURIs []string `json:"workspaceUris"`
+		Workspaces    []struct {
+			URI string `json:"workspaceFolderAbsoluteUri"`
+		} `json:"workspaces"`
+		TrajectoryMetadata *struct {
+			ProjectID     string   `json:"projectId"`
+			WorkspaceUris []string `json:"workspaceUris"`
+		} `json:"trajectoryMetadata"`
+		Annotations *struct {
+			ProjectID string `json:"projectId"`
+		} `json:"annotations"`
+	}
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return nil, ""
+	}
+	var uris []string
+	for _, w := range entry.Workspaces {
+		if u := strings.TrimSpace(w.URI); u != "" {
+			uris = append(uris, u)
+		}
+	}
+	if entry.TrajectoryMetadata != nil {
+		uris = append(uris, entry.TrajectoryMetadata.WorkspaceUris...)
+	}
+	uris = append(uris, entry.WorkspaceURIs...)
+	pid := ""
+	if entry.Annotations != nil && strings.TrimSpace(entry.Annotations.ProjectID) != "" {
+		pid = strings.TrimSpace(entry.Annotations.ProjectID)
+	} else if entry.TrajectoryMetadata != nil && strings.TrimSpace(entry.TrajectoryMetadata.ProjectID) != "" {
+		pid = strings.TrimSpace(entry.TrajectoryMetadata.ProjectID)
+	} else if strings.TrimSpace(entry.ProjectID) != "" {
+		pid = strings.TrimSpace(entry.ProjectID)
+	}
+	if pid == "outside-of-project" {
+		pid = ""
+	}
+	return normalizeUpstreamSlashWorkspaceURIs(uris), pid
+}
+
+func workspaceScopeFromSummariesBody(body []byte, cascadeID string) ([]string, string) {
+	if len(body) == 0 || cascadeID == "" {
+		return nil, ""
+	}
+	var parsed struct {
+		Summaries map[string]json.RawMessage `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Summaries) == 0 {
+		return nil, ""
+	}
+	raw, ok := parsed.Summaries[cascadeID]
+	if !ok {
+		return nil, ""
+	}
+	return workspaceScopeFromSummaryRaw(raw)
+}
+
+func (p *Proxy) resolveWorkspaceScopeForCascade(ctx context.Context, cascadeID string, port int, token string, depth int) ([]string, string) {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" || depth > 1 {
+		return nil, ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	var uris []string
+	var projectID string
+	merge := func(foundURIs []string, foundPID string) {
+		if len(uris) == 0 && len(foundURIs) > 0 {
+			uris = foundURIs
+		}
+		if projectID == "" && foundPID != "" && foundPID != "outside-of-project" {
+			projectID = foundPID
+		}
+	}
+
+	// 1. Short-lived in-memory mapping recorded on StartCascade / CreateCascade (0ms, race-free).
+	recPID, recURIs := p.lookupRecordedCascadeWorkspaceScope(cid)
+	merge(recURIs, recPID)
+
+	// 2. Cached trajectory in memory (0ms).
+	if len(uris) == 0 && port > 0 {
+		defaultTrajCache.trajCacheMu.RLock()
+		if entry, ok := defaultTrajCache.trajCache[cid]; ok && entry != nil && entry.port == port && entry.data != nil {
+			merge(normalizeUpstreamSlashWorkspaceURIs(entry.data.Trajectory.WorkspaceUris), "")
+		}
+		defaultTrajCache.trajCacheMu.RUnlock()
+	}
+
+	// 3. Cached summary entry in memory (summariesHub / allTrajectories, 0ms).
+	if len(uris) == 0 {
+		if raw, ok := p.lookupCachedSummaryRaw(cid); ok {
+			sURIs, sPID := workspaceScopeFromSummaryRaw(raw)
+			merge(sURIs, sPID)
+		}
+	}
+
+	// 4. Local SQLite conversation summaries (fast local read, valid UUIDs only).
+	if len(uris) == 0 && cascadeIDRe.MatchString(cid) {
+		merge(normalizeUpstreamSlashWorkspaceURIs(lookupLocalCascadeWorkspaceURIs(ctx, cid)), "")
+	}
+
+	// 5. Shared GetAllCascadeTrajectories snapshot from upstream.
+	if len(uris) == 0 && port > 0 {
+		lookupCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		if body, err := p.fetchAllTrajectoriesRaw(lookupCtx, port, token); err == nil {
+			sURIs, sPID := workspaceScopeFromSummariesBody(body, cid)
+			merge(sURIs, sPID)
+		}
+		cancel()
+	}
+
+	// 6. Side-question (/btw) fallback: inherit parent conversation's workspace scope.
+	if len(uris) == 0 {
+		if sideEntry, ok := defaultBtwTracker.getSide(cid); ok {
+			parentID := strings.TrimSpace(sideEntry.ParentCascadeID)
+			if parentID != "" && parentID != cid {
+				pURIs, pPID := p.resolveWorkspaceScopeForCascade(ctx, parentID, port, token, depth+1)
+				merge(pURIs, pPID)
+			}
+		}
+	}
+
+	// 7. Fallback to single-cascade GetCascadeTrajectory when summary didn't list workspaceUris yet.
+	if len(uris) == 0 && port > 0 && cascadeIDRe.MatchString(cid) {
+		lookupCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		if raw, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(lookupCtx, cid, port, token, 5*time.Second); err == nil && raw != nil {
+			merge(normalizeUpstreamSlashWorkspaceURIs(raw.Trajectory.WorkspaceUris), "")
+		}
+		cancel()
+	}
+
+	return uris, projectID
+}
+
+func (p *Proxy) resolveSlashCommandScope(ctx context.Context, raw slashCommandScope, port int, token string, callerSupplied bool) slashCommandScope {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resolved := slashCommandScope{
+		CascadeID: strings.TrimSpace(raw.CascadeID),
+		ProjectID: strings.TrimSpace(raw.ProjectID),
+	}
+	if resolved.ProjectID == "outside-of-project" {
+		resolved.ProjectID = ""
+	}
+
+	if len(raw.WorkspaceURIs) > 0 {
+		seen := make(map[string]struct{}, len(raw.WorkspaceURIs))
+		for _, cand := range raw.WorkspaceURIs {
+			var norm string
+			if callerSupplied {
+				norm = p.validateCallerSlashWorkspaceURI(ctx, cand)
+			} else {
+				norm = normalizeUpstreamSlashWorkspaceURI(cand)
+			}
+			if norm == "" {
+				continue
+			}
+			if _, dup := seen[norm]; dup {
+				continue
+			}
+			seen[norm] = struct{}{}
+			resolved.WorkspaceURIs = append(resolved.WorkspaceURIs, norm)
+		}
+		sort.Strings(resolved.WorkspaceURIs)
+	}
+
+	if len(resolved.WorkspaceURIs) == 0 && resolved.CascadeID != "" {
+		wsURIs, foundPID := p.resolveWorkspaceScopeForCascade(ctx, resolved.CascadeID, port, token, 0)
+		if len(wsURIs) > 0 {
+			resolved.WorkspaceURIs = wsURIs
+		}
+		if resolved.ProjectID == "" && foundPID != "" {
+			resolved.ProjectID = foundPID
+		}
+	}
+
+	if len(resolved.WorkspaceURIs) == 0 && resolved.ProjectID != "" {
+		if projURIs := p.resolveWorkspaceURIsForProjectID(ctx, resolved.ProjectID); len(projURIs) > 0 {
+			resolved.WorkspaceURIs = projURIs
+		}
+	}
+
+	return resolved
+}
+
+func parseSlashScopeFromRequest(r *http.Request) (slashCommandScope, bool) {
+	q := r.URL.Query()
+	refresh := q.Get("refresh") == "1" || strings.EqualFold(q.Get("refresh"), "true")
+	var scope slashCommandScope
+	scope.CascadeID = firstNonEmptySlashStr(q.Get("cascadeId"), q.Get("cascade_id"))
+	scope.ProjectID = firstNonEmptySlashStr(q.Get("projectId"), q.Get("project_id"))
+
+	var wsList []string
+	for _, key := range []string{"workspaceUris", "workspace_uris", "workspaceUri", "workspace_uri", "workspace", "uri"} {
+		for _, v := range q[key] {
+			if s := strings.TrimSpace(v); s != "" {
+				wsList = append(wsList, s)
+			}
+		}
+	}
+
+	if r.Method == http.MethodPost && r.Body != nil {
+		bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxSlashRequestBody+1))
+		if err == nil && len(bodyBytes) > 0 && len(bodyBytes) <= maxSlashRequestBody {
+			var bodyMap map[string]interface{}
+			if json.Unmarshal(bodyBytes, &bodyMap) == nil && bodyMap != nil {
+				if !refresh {
+					if b, ok := bodyMap["refresh"].(bool); ok && b {
+						refresh = true
+					} else if s, ok := bodyMap["refresh"].(string); ok && (s == "1" || strings.EqualFold(s, "true")) {
+						refresh = true
+					}
+				}
+				if scope.CascadeID == "" {
+					scope.CascadeID = firstNonEmptySlashStr(
+						strFromMap(bodyMap, "cascadeId"),
+						strFromMap(bodyMap, "cascade_id"),
+					)
+				}
+				if scope.ProjectID == "" {
+					scope.ProjectID = firstNonEmptySlashStr(
+						strFromMap(bodyMap, "projectId"),
+						strFromMap(bodyMap, "project_id"),
+					)
+				}
+				for _, key := range []string{"workspaceUri", "workspace_uri", "workspace", "uri", "workspacePath"} {
+					if s := strFromMap(bodyMap, key); s != "" {
+						wsList = append(wsList, s)
+					}
+				}
+				for _, key := range []string{"workspaceUris", "workspace_uris"} {
+					if arr, ok := bodyMap[key].([]interface{}); ok {
+						for _, item := range arr {
+							if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+								wsList = append(wsList, strings.TrimSpace(s))
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	scope.WorkspaceURIs = wsList
+	return scope, refresh
+}
+
+func firstNonEmptySlashStr(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func strFromMap(m map[string]interface{}, key string) string {
+	if m == nil {
+		return ""
+	}
+	if s, ok := m[key].(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
 }
 
 // upstreamSlashCommand mirrors one GetSlashCommands entry.
@@ -185,8 +715,9 @@ func buildSlashCommandTablesFull(raw []upstreamSlashCommand) ([]SlashCommandOpti
 	return options, infoByName, systemInfoByName, syntheticNames
 }
 
-// fetchSlashCommands queries GetSlashCommands, which requires a model in the cascade config.
-func (p *Proxy) fetchSlashCommands(ctx context.Context, port int, token string) ([]upstreamSlashCommand, error) {
+// fetchSlashCommands queries GetSlashCommands, which requires a model in the cascade config
+// and accepts workspaceUris / cascadeId / projectId to discover workspace-local skills.
+func (p *Proxy) fetchSlashCommands(ctx context.Context, port int, token string, scope slashCommandScope) ([]upstreamSlashCommand, error) {
 	enum, name := "MODEL_PLACEHOLDER_M318", "gemini-3.8-flash-high"
 	if snap, live := liveModels.snapshot(); live {
 		if id := snap.Defaults["gemini"]; id != "" {
@@ -196,7 +727,16 @@ func (p *Proxy) fetchSlashCommands(ctx context.Context, port int, token string) 
 		}
 	}
 	cfg := applyModelToCascadeConfig(nil, enum, name)
-	body, _ := json.Marshal(map[string]interface{}{"cascadeConfig": cfg})
+	payload := map[string]interface{}{"cascadeConfig": cfg}
+	if len(scope.WorkspaceURIs) > 0 {
+		payload["workspaceUris"] = scope.WorkspaceURIs
+	}
+	if scope.CascadeID != "" {
+		payload["cascadeId"] = scope.CascadeID
+	} else if scope.ProjectID != "" && scope.ProjectID != "outside-of-project" {
+		payload["projectId"] = scope.ProjectID
+	}
+	body, _ := json.Marshal(payload)
 
 	apiURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetSlashCommands")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, strings.NewReader(string(body)))
@@ -226,33 +766,47 @@ func (p *Proxy) fetchSlashCommands(ctx context.Context, port int, token string) 
 	return parsed.Commands, nil
 }
 
-// slashCommandsSnapshot returns the cached menu and info table, refreshing when stale (or when force).
+// slashCommandsSnapshot returns the cached global menu and info table, refreshing when stale (or when force).
 func (p *Proxy) slashCommandsSnapshot(ctx context.Context, force bool) ([]SlashCommandOption, map[string]json.RawMessage, error) {
-	options, infoByName, _, _, err := p.slashCommandsSnapshotAll(ctx, force)
+	options, infoByName, _, _, err := p.slashCommandsSnapshotForScopeAll(ctx, slashCommandScope{}, force)
 	return options, infoByName, err
 }
 
 func (p *Proxy) slashCommandsSnapshotFull(ctx context.Context, force bool) ([]SlashCommandOption, map[string]json.RawMessage, map[string]json.RawMessage, error) {
-	options, infoByName, systemInfoByName, _, err := p.slashCommandsSnapshotAll(ctx, force)
+	options, infoByName, systemInfoByName, _, err := p.slashCommandsSnapshotForScopeAll(ctx, slashCommandScope{}, force)
 	return options, infoByName, systemInfoByName, err
 }
 
 func (p *Proxy) slashCommandsSnapshotAll(ctx context.Context, force bool) ([]SlashCommandOption, map[string]json.RawMessage, map[string]json.RawMessage, map[string]bool, error) {
-	p.slashCache.mu.Lock()
-	cached := slashCommandsSnapshotValue{
-		options:          p.slashCache.options,
-		infoByName:       p.slashCache.infoByName,
-		systemInfoByName: p.slashCache.systemInfoByName,
-		syntheticNames:   p.slashCache.syntheticNames,
-	}
-	hasCached := p.slashCache.infoByName != nil
-	isFresh := p.slashCache.fresh()
-	p.slashCache.mu.Unlock()
+	return p.slashCommandsSnapshotForScopeAll(ctx, slashCommandScope{}, force)
+}
 
+func (p *Proxy) slashCommandsSnapshotForScopeAll(ctx context.Context, scope slashCommandScope, force bool) ([]SlashCommandOption, map[string]json.RawMessage, map[string]json.RawMessage, map[string]bool, error) {
+	port, token := p.ActiveUpstream()
+	scopeKey := scope.cacheKey(port)
+
+	readCached := func() (slashCommandsSnapshotValue, bool, bool) {
+		p.slashCache.mu.Lock()
+		defer p.slashCache.mu.Unlock()
+		if scopeKey == "" {
+			val := slashCommandsSnapshotValue{
+				options:          p.slashCache.options,
+				infoByName:       p.slashCache.infoByName,
+				systemInfoByName: p.slashCache.systemInfoByName,
+				syntheticNames:   p.slashCache.syntheticNames,
+			}
+			return val, p.slashCache.infoByName != nil, p.slashCache.fresh()
+		}
+		if entry := p.slashCache.scoped[scopeKey]; entry != nil && entry.value.infoByName != nil {
+			return entry.value, true, entry.fresh()
+		}
+		return slashCommandsSnapshotValue{}, false, false
+	}
+
+	cached, hasCached, isFresh := readCached()
 	if !force && isFresh {
 		return cached.options, cached.infoByName, cached.systemInfoByName, cached.syntheticNames, nil
 	}
-	port, token := p.ActiveUpstream()
 	if port == 0 {
 		if hasCached {
 			return cached.options, cached.infoByName, cached.systemInfoByName, cached.syntheticNames, nil // 上游暂时不可用：继续用旧缓存
@@ -264,10 +818,13 @@ func (p *Proxy) slashCommandsSnapshotAll(ctx context.Context, force bool) ([]Sla
 	// flightGroup.doCtx so fresh readers never block behind a slow force refresh and cancelled
 	// callers return promptly without aborting sibling waiters.
 	flightKey := fmt.Sprintf("slash:%d", port)
+	if scopeKey != "" {
+		flightKey = "slash:" + scopeKey
+	}
 	val, err := p.slashCache.flights.doCtx(ctx, flightKey, func() (slashCommandsSnapshotValue, error) {
 		fetchCtx, cancel := context.WithTimeout(context.Background(), slashCommandsTimeout)
 		defer cancel()
-		raw, fetchErr := p.fetchSlashCommands(fetchCtx, port, token)
+		raw, fetchErr := p.fetchSlashCommands(fetchCtx, port, token, scope)
 		if fetchErr != nil {
 			return slashCommandsSnapshotValue{}, fetchErr
 		}
@@ -278,12 +835,38 @@ func (p *Proxy) slashCommandsSnapshotAll(ctx context.Context, force bool) ([]Sla
 			systemInfoByName: sysInfoByName,
 			syntheticNames:   synNames,
 		}
+		now := time.Now()
 		p.slashCache.mu.Lock()
-		p.slashCache.options = next.options
-		p.slashCache.infoByName = next.infoByName
-		p.slashCache.systemInfoByName = next.systemInfoByName
-		p.slashCache.syntheticNames = next.syntheticNames
-		p.slashCache.fetchedAt = time.Now()
+		if scopeKey == "" {
+			p.slashCache.options = next.options
+			p.slashCache.infoByName = next.infoByName
+			p.slashCache.systemInfoByName = next.systemInfoByName
+			p.slashCache.syntheticNames = next.syntheticNames
+			p.slashCache.fetchedAt = now
+		} else {
+			if p.slashCache.scoped == nil {
+				p.slashCache.scoped = make(map[string]*slashScopedCacheEntry, 8)
+			}
+			if _, exists := p.slashCache.scoped[scopeKey]; !exists && len(p.slashCache.scoped) >= maxScopedSlashBuckets {
+				var oldestKey string
+				var oldestAt time.Time
+				for k, entry := range p.slashCache.scoped {
+					if oldestKey == "" || entry == nil || entry.fetchedAt.Before(oldestAt) {
+						oldestKey = k
+						if entry != nil {
+							oldestAt = entry.fetchedAt
+						}
+					}
+				}
+				if oldestKey != "" {
+					delete(p.slashCache.scoped, oldestKey)
+				}
+			}
+			p.slashCache.scoped[scopeKey] = &slashScopedCacheEntry{
+				fetchedAt: now,
+				value:     next,
+			}
+		}
 		p.slashCache.mu.Unlock()
 		return next, nil
 	})
@@ -292,17 +875,7 @@ func (p *Proxy) slashCommandsSnapshotAll(ctx context.Context, force bool) ([]Sla
 		if ctx != nil && ctx.Err() != nil {
 			return nil, nil, nil, nil, err
 		}
-		p.slashCache.mu.Lock()
-		if p.slashCache.infoByName != nil {
-			cached = slashCommandsSnapshotValue{
-				options:          p.slashCache.options,
-				infoByName:       p.slashCache.infoByName,
-				systemInfoByName: p.slashCache.systemInfoByName,
-				syntheticNames:   p.slashCache.syntheticNames,
-			}
-			hasCached = true
-		}
-		p.slashCache.mu.Unlock()
+		cached, hasCached, _ = readCached()
 		if hasCached {
 			slog.Warn("[Slash] refresh failed, serving cached commands", "err", err)
 			return cached.options, cached.infoByName, cached.systemInfoByName, cached.syntheticNames, nil
@@ -360,7 +933,13 @@ func (p *Proxy) HandleSlashCommands(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uiLang := resolveRequestUILang(r)
-	options, _, err := p.slashCommandsSnapshot(r.Context(), r.URL.Query().Get("refresh") == "1")
+	rawScope, refresh := parseSlashScopeFromRequest(r)
+	port, token := p.ActiveUpstream()
+	resolvedScope := slashCommandScope{}
+	if !rawScope.isEmpty() {
+		resolvedScope = p.resolveSlashCommandScope(r.Context(), rawScope, port, token, true)
+	}
+	options, _, _, _, err := p.slashCommandsSnapshotForScopeAll(r.Context(), resolvedScope, refresh)
 	if err != nil {
 		status := http.StatusBadGateway
 		if strings.Contains(err.Error(), "no active") {
@@ -381,6 +960,78 @@ func (p *Proxy) HandleSlashCommands(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
+}
+
+// handleGetAllSkillsProxy enriches GetAllSkills with workspaceUris when the caller supplies
+// a cascadeId / projectId / workspaceUri hint via query or X-Mgy-* header (used by mobile
+// MCP & Skills sheets opened inside a conversation so local workspace skills appear too).
+func (p *Proxy) handleGetAllSkillsProxy(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string, port int, token string) {
+	q := r.URL.Query()
+	rawScope := slashCommandScope{
+		CascadeID: firstNonEmptySlashStr(q.Get("cascadeId"), q.Get("cascade_id"), r.Header.Get("X-Mgy-Cascade-Id")),
+		ProjectID: firstNonEmptySlashStr(q.Get("projectId"), q.Get("project_id")),
+	}
+	for _, key := range []string{"workspaceUris", "workspace_uris", "workspaceUri", "workspace_uri", "workspace", "uri"} {
+		for _, v := range q[key] {
+			if s := strings.TrimSpace(v); s != "" {
+				rawScope.WorkspaceURIs = append(rawScope.WorkspaceURIs, s)
+			}
+		}
+	}
+	if hdrWS := strings.TrimSpace(r.Header.Get("X-Mgy-Workspace-Uri")); hdrWS != "" {
+		rawScope.WorkspaceURIs = append(rawScope.WorkspaceURIs, hdrWS)
+	}
+
+	fwdReq := r.Clone(r.Context())
+	fwdReq.Header = make(http.Header, len(r.Header))
+	copyHeadersCloned(fwdReq.Header, r.Header)
+	fwdReq.Header.Del("X-Mgy-Cascade-Id")
+	fwdReq.Header.Del("X-Mgy-Workspace-Uri")
+	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
+	fwdReq.URL.RawQuery = ""
+
+	if rawScope.isEmpty() {
+		rp.ServeHTTP(w, fwdReq)
+		return
+	}
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxSlashRequestBody+1))
+	if err != nil {
+		writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if len(bodyBytes) > maxSlashRequestBody {
+		fwdReq.Body = io.NopCloser(io.MultiReader(bytes.NewReader(bodyBytes), r.Body))
+		rp.ServeHTTP(w, fwdReq)
+		return
+	}
+	bodyMap := map[string]interface{}{}
+	if len(bytes.TrimSpace(bodyBytes)) > 0 {
+		if json.Unmarshal(bodyBytes, &bodyMap) != nil || bodyMap == nil {
+			fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+			fwdReq.ContentLength = int64(len(bodyBytes))
+			rp.ServeHTTP(w, fwdReq)
+			return
+		}
+	}
+	existingWS, _ := bodyMap["workspaceUris"].([]interface{})
+	if len(existingWS) == 0 {
+		resolved := p.resolveSlashCommandScope(r.Context(), rawScope, port, token, true)
+		if len(resolved.WorkspaceURIs) > 0 {
+			bodyMap["workspaceUris"] = resolved.WorkspaceURIs
+		}
+	}
+	if encoded, mErr := json.Marshal(bodyMap); mErr == nil {
+		bodyBytes = encoded
+	}
+	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	fwdReq.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(bodyBytes)), nil
+	}
+	fwdReq.ContentLength = int64(len(bodyBytes))
+	fwdReq.Header.Set("Content-Length", fmt.Sprintf("%d", len(bodyBytes)))
+	rp.ServeHTTP(w, fwdReq)
 }
 
 // extractSlashCommandItem inspects an items[] element for either camelCase ("slashCommand")
@@ -461,6 +1112,10 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 }
 
 func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[string]interface{}, uiLang string) (bool, error) {
+	return p.expandSlashCommandsForScopeAndLang(ctx, rawMap, slashCommandScope{}, uiLang)
+}
+
+func (p *Proxy) expandSlashCommandsForScopeAndLang(ctx context.Context, rawMap map[string]interface{}, explicitScope slashCommandScope, uiLang string) (bool, error) {
 	uiLang = i18n.ResolveLang(uiLang)
 	items, _ := rawMap["items"].([]interface{})
 	hasSlash := false
@@ -476,7 +1131,43 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 		return p.upgradeLeadingPlainTextSystemSlash(ctx, rawMap, items)
 	}
 
-	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
+	rawScope := explicitScope
+	callerSuppliedWS := false
+	if strings.TrimSpace(rawScope.CascadeID) == "" {
+		rawScope.CascadeID = firstNonEmptySlashStr(
+			strFromMap(rawMap, "cascadeId"),
+			strFromMap(rawMap, "cascade_id"),
+		)
+	}
+	if strings.TrimSpace(rawScope.ProjectID) == "" {
+		rawScope.ProjectID = firstNonEmptySlashStr(
+			strFromMap(rawMap, "projectId"),
+			strFromMap(rawMap, "project_id"),
+		)
+	}
+	if len(rawScope.WorkspaceURIs) == 0 {
+		for _, key := range []string{"workspaceUri", "workspace_uri", "workspace", "uri"} {
+			if s := strFromMap(rawMap, key); s != "" {
+				rawScope.WorkspaceURIs = append(rawScope.WorkspaceURIs, s)
+				callerSuppliedWS = true
+			}
+		}
+		if arr, ok := rawMap["workspaceUris"].([]interface{}); ok {
+			for _, item := range arr {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					rawScope.WorkspaceURIs = append(rawScope.WorkspaceURIs, strings.TrimSpace(s))
+					callerSuppliedWS = true
+				}
+			}
+		}
+	}
+	port, token := p.ActiveUpstream()
+	resolvedScope := slashCommandScope{}
+	if !rawScope.isEmpty() {
+		resolvedScope = p.resolveSlashCommandScope(ctx, rawScope, port, token, callerSuppliedWS)
+	}
+
+	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotForScopeAll(ctx, resolvedScope, false)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", i18n.CatFor(uiLang, "proxy.slash_commands.slash_commands_unavailable"), err)
 	}
@@ -514,7 +1205,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 		if !known && !refreshed {
 			// 刚装的技能：强制刷新一次再判断
 			refreshed = true
-			if _, fresh, _, freshSyn, rerr := p.slashCommandsSnapshotAll(ctx, true); rerr == nil {
+			if _, fresh, _, freshSyn, rerr := p.slashCommandsSnapshotForScopeAll(ctx, resolvedScope, true); rerr == nil {
 				infoByName = fresh
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {

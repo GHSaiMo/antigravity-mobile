@@ -2367,3 +2367,293 @@ func TestOrchestrator_PrefersUserStatusRolesAndSkipsRetiredByIDExecutors(t *test
 		}
 	})
 }
+
+func TestOrchestrator_RescuesFromUserStatusAndSecondarySortsAndForwardsForceRefresh(t *testing.T) {
+	const regularOnlyAvailableModelsJSON = `{
+		"response": {
+			"defaultAgentModelId": "gemini-4-neon-high",
+			"models": {
+				"gemini-4-neon-high": {"displayName":"Gemini 4 Neon (High)","model":"MODEL_PLACEHOLDER_M532","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"maxTokens":1048576},
+				"gemini-4-neon-medium": {"displayName":"Gemini 4 Neon (Medium)","model":"MODEL_PLACEHOLDER_M533","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"maxTokens":1048576},
+				"gemini-helium-high": {"displayName":"Gemini Helium (High)","model":"MODEL_PLACEHOLDER_M690","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"supportsImages":true,"supportsThinking":true,"maxTokens":1048576},
+				"claude-opus-5-5-high": {"displayName":"Claude Opus 5.5 (High)","model":"MODEL_PLACEHOLDER_M402","modelProvider":"MODEL_PROVIDER_ANTHROPIC","recommended":true,"supportsImages":true,"supportsThinking":true,"maxTokens":250000}
+			},
+			"agentModelSorts": [{
+				"displayName": "Recommended",
+				"groups": [{"modelIds": [
+					"gemini-4-neon-high","gemini-4-neon-medium",
+					"gemini-helium-high",
+					"claude-opus-5-5-high"
+				]}]
+			}]
+		}
+	}`
+
+	t.Run("ultra_coordinator_anchor_in_userStatus_rescued_and_expanded_even_when_mendel_unavailable", func(t *testing.T) {
+		resetLiveModels(t)
+		testutil.TempHome(t)
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(regularOnlyAvailableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				// Simulate Mendel endpoint error / missing flag while GetUserStatus already carries
+				// Antigravity 2.42+/2.43+ server-pushed clientModelConfigs + orchestratorModelRoles.
+				http.Error(w, "mendel unavailable", http.StatusServiceUnavailable)
+			case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+				_, _ = w.Write([]byte(`{
+					"userStatus": {
+						"email": "ultra-coord@example.com",
+						"cascadeModelConfigData": {
+							"clientModelConfigs": [
+								{"label":"Gemini 4 Neon (High)","modelId":"gemini-4-neon-high","modelOrAlias":{"model":"MODEL_PLACEHOLDER_M532"}},
+								{"label":"Orchestrator","modelId":"gemini-pro-coordinator","modelOrAlias":{"model":"MODEL_PLACEHOLDER_M667"},"disabled":false,"supportsImages":true,"tagTitle":"New"}
+							],
+							"orchestratorModelRoles": {
+								"orchestrators": ["gemini-4-neon", "claude-opus-5-5"],
+								"executors": ["gemini-helium", "gemini-4-neon"]
+							}
+						}
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
+		var res ModelsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		orch := idsOf(res.Models, "orchestrator")
+		want := []string{
+			"gemini-pro-orchestrator-neon-high",
+			"gemini-pro-orchestrator-neon-medium",
+			"gemini-pro-orchestrator-opus-5-5-high",
+		}
+		if strings.Join(orch, ",") != strings.Join(want, ",") {
+			t.Fatalf("rescued & expanded orchestrators = %v, want %v", orch, want)
+		}
+		if len(res.OrchestratorExecutorOptions) == 0 {
+			t.Fatalf("expected OrchestratorExecutorOptions populated after rescuing Ultra anchor")
+		}
+		if spec, ok := liveModels.orchestratorSpecForID("gemini-pro-orchestrator-neon-high"); !ok || spec.ExecutionEnum != "MODEL_PLACEHOLDER_M690" {
+			t.Fatalf("neon-high spec = %+v (ok=%v), want ExecutionEnum=MODEL_PLACEHOLDER_M690", spec, ok)
+		}
+	})
+
+	t.Run("non_ultra_disabled_coordinator_in_userStatus_never_leaks_orchestrator", func(t *testing.T) {
+		resetLiveModels(t)
+		testutil.TempHome(t)
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(regularOnlyAvailableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				_, _ = w.Write([]byte(`{
+					"experimentConfig": {
+						"experiments": [
+							{"keyString": "enable-orchestrator-model-selection"},
+							{"keyString": "orchestrator-model-roles", "string": "{\"orchestrators\":[\"gemini-4-neon\"],\"executors\":[\"gemini-helium\"]}"}
+						]
+					}
+				}`))
+			case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+				_, _ = w.Write([]byte(`{
+					"userStatus": {
+						"email": "pro@example.com",
+						"cascadeModelConfigData": {
+							"clientModelConfigs": [
+								{"label":"Gemini 4 Neon (High)","modelId":"gemini-4-neon-high","modelOrAlias":{"model":"MODEL_PLACEHOLDER_M532"}},
+								{"label":"Orchestrator","modelId":"gemini-pro-coordinator","modelOrAlias":{"model":"MODEL_PLACEHOLDER_M667"},"disabled":true,"tagTitle":"Ultra"}
+							],
+							"orchestratorModelRoles": {
+								"orchestrators": ["gemini-4-neon"],
+								"executors": ["gemini-helium"]
+							}
+						}
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		var res ModelsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if orch := idsOf(res.Models, "orchestrator"); len(orch) != 0 {
+			t.Fatalf("disabled coordinator must never leak Orchestrator to non-Ultra account, got %v", orch)
+		}
+		if len(res.OrchestratorExecutorOptions) != 0 {
+			t.Fatalf("non-Ultra account must have empty OrchestratorExecutorOptions, got %+v", res.OrchestratorExecutorOptions)
+		}
+	})
+
+	t.Run("secondary_sort_and_isInternal_curated_anchor_preserved_without_leaking_extra_regular_models", func(t *testing.T) {
+		resetLiveModels(t)
+		testutil.TempHome(t)
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(`{
+					"response": {
+						"defaultAgentModelId": "gemini-4-neon-high",
+						"models": {
+							"gemini-4-neon-high": {"displayName":"Gemini 4 Neon (High)","model":"MODEL_PLACEHOLDER_M532","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true},
+							"gemini-helium-high": {"displayName":"Gemini Helium (High)","model":"MODEL_PLACEHOLDER_M690","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true},
+							"gemini-extra-secondary": {"displayName":"Gemini Extra Secondary","model":"MODEL_PLACEHOLDER_M999","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true},
+							"gemini-pro-coordinator": {"displayName":"","model":"MODEL_PLACEHOLDER_M667","modelProvider":"MODEL_PROVIDER_GOOGLE","isInternal":true,"recommended":false}
+						},
+						"agentModelSorts": [
+							{"displayName":"Recommended","groups":[{"modelIds":["gemini-4-neon-high","gemini-helium-high"]}]},
+							{"displayName":"All","groups":[{"modelIds":["gemini-extra-secondary","gemini-pro-coordinator"]}]}
+						]
+					}
+				}`))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				_, _ = w.Write([]byte(`{
+					"experimentConfig": {
+						"experiments": [
+							{"keyString": "enable-orchestrator-model-selection", "disabled": true}
+						]
+					}
+				}`))
+			case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+				_, _ = w.Write([]byte(`{"userStatus":{"email":"ultra-sort2@example.com"}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		var res ModelsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		// Explicit mendel disable keeps bare anchor unexpanded, and secondary sort must NOT pull in unrelated regular models.
+		for _, m := range res.Models {
+			if m.ID == "gemini-extra-secondary" {
+				t.Fatalf("non-orchestrator model from AgentModelSorts[1] leaked into curated options: %+v", res.Models)
+			}
+		}
+		orch := idsOf(res.Models, "orchestrator")
+		if len(orch) != 1 || orch[0] != "gemini-pro-coordinator" {
+			t.Fatalf("expected bare rescued coordinator anchor, got %v", orch)
+		}
+		for _, m := range res.Models {
+			if m.ID == "gemini-pro-coordinator" && m.Name != "Orchestrator" {
+				t.Fatalf("empty displayName coordinator anchor should default to Orchestrator, got %q", m.Name)
+			}
+		}
+	})
+
+	t.Run("refresh_1_forwards_forceRefresh_true_while_routine_fetch_sends_empty_body", func(t *testing.T) {
+		resetLiveModels(t)
+		testutil.TempHome(t)
+
+		var mu sync.Mutex
+		var bodies []string
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(r.URL.Path, "/GetAvailableModels") {
+				var raw map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&raw)
+				b, _ := json.Marshal(raw)
+				mu.Lock()
+				bodies = append(bodies, string(b))
+				mu.Unlock()
+				_, _ = w.Write([]byte(regularOnlyAvailableModelsJSON))
+				return
+			}
+			http.NotFound(w, r)
+		})
+		t.Cleanup(p.Shutdown)
+
+		// Wait for SetTestUpstream initial background fetch (non-force) to settle.
+		liveModels.waitIdle(2 * time.Second)
+		p.HandleModels(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/gateway/models", nil))
+		p.HandleModels(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(bodies) < 2 {
+			t.Fatalf("expected >= 2 GetAvailableModels calls (initial + forced), got %v", bodies)
+		}
+		if bodies[0] != "{}" {
+			t.Fatalf("routine GetAvailableModels body = %s, want {}", bodies[0])
+		}
+		if bodies[len(bodies)-1] != `{"forceRefresh":true}` {
+			t.Fatalf("forced /gateway/models?refresh=1 body = %s, want {\"forceRefresh\":true}", bodies[len(bodies)-1])
+		}
+	})
+
+	t.Run("cli_upstream_rescues_bare_coordinator_without_client_expansion", func(t *testing.T) {
+		resetLiveModels(t)
+		home := testutil.TempHome(t)
+
+		p := newFakeTypedLSProxy(t, inspector.InstanceInfo{
+			PID:        5901,
+			Version:    "2.43.1",
+			AppDataDir: filepath.Join(home, ".gemini", "antigravity-cli"),
+			IsCLI:      true,
+		}, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetAvailableModels"):
+				_, _ = w.Write([]byte(regularOnlyAvailableModelsJSON))
+			case strings.HasSuffix(r.URL.Path, "/GetMendelFlags"):
+				_, _ = w.Write([]byte(`{
+					"experimentConfig": {
+						"experiments": [
+							{"keyString": "enable-orchestrator-model-selection"},
+							{"keyString": "orchestrator-model-roles", "string": "{\"orchestrators\":[\"gemini-4-neon\"],\"executors\":[\"gemini-helium\"]}"}
+						]
+					}
+				}`))
+			case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+				_, _ = w.Write([]byte(`{
+					"userStatus": {
+						"email": "ultra-cli@example.com",
+						"cascadeModelConfigData": {
+							"clientModelConfigs": [
+								{"label":"Orchestrator","modelId":"gemini-pro-coordinator","modelOrAlias":{"model":"MODEL_PLACEHOLDER_M667"},"disabled":false}
+							]
+						}
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		w := httptest.NewRecorder()
+		p.HandleModels(w, httptest.NewRequest(http.MethodGet, "/gateway/models?refresh=1", nil))
+		var res ModelsResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		orch := idsOf(res.Models, "orchestrator")
+		if len(orch) != 1 || orch[0] != "gemini-pro-coordinator" {
+			t.Fatalf("CLI upstream should expose rescued bare coordinator anchor only, got %v", orch)
+		}
+		if len(res.OrchestratorExecutorOptions) != 0 {
+			t.Fatalf("CLI upstream must omit OrchestratorExecutorOptions, got %+v", res.OrchestratorExecutorOptions)
+		}
+	})
+}

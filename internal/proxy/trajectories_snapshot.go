@@ -1713,7 +1713,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 				}
 			}
 		}
-		if stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
+		if stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle && !p.HasScheduledPrompts(id) {
 			continue
 		}
 

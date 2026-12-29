@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -673,19 +674,182 @@ func (p *Proxy) resolveCascadeWorkspaceDirs(ctx context.Context, cascadeID strin
 	return dirs
 }
 
+// extractExplicitURICascadeID returns the owning cascade ID explicitly embedded in rawURI
+// (either `/static/artifacts/<cascadeId>/...` or a genuine Antigravity brain artifact path),
+// or empty string when rawURI does not name a specific conversation.
+func extractExplicitURICascadeID(rawURI string) string {
+	clean := strings.TrimSpace(rawURI)
+	if clean == "" {
+		return ""
+	}
+	if unescaped, err := url.PathUnescape(clean); err == nil {
+		clean = unescaped
+	}
+	clean = stripURILocationSuffix(clean, false)
+	if strings.HasPrefix(clean, "/static/artifacts/") {
+		sub := strings.TrimLeft(strings.TrimPrefix(clean, "/static/artifacts/"), "/")
+		seg := strings.SplitN(strings.ReplaceAll(sub, `\`, "/"), "/", 2)[0]
+		if cascadeIDRe.MatchString(seg) {
+			return seg
+		}
+		return ""
+	}
+	clean = stripFileSchemePrefix(clean)
+	if strings.Contains(clean, "%") {
+		if unescaped, err := url.PathUnescape(clean); err == nil {
+			clean = unescaped
+		}
+	}
+	clean = stripWindowsLeadingSlashForOS(runtime.GOOS, clean)
+	home, _ := os.UserHomeDir()
+	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, `~\`) {
+		if home != "" {
+			clean = filepath.Join(home, clean[2:])
+		}
+	}
+	if sub, _, ok := extractAntigravityBrainSubPath(home, clean); ok {
+		slashSub := strings.TrimLeft(filepath.ToSlash(sub), "/")
+		seg := strings.SplitN(slashSub, "/", 2)[0]
+		if cascadeIDRe.MatchString(seg) {
+			return seg
+		}
+	}
+	return ""
+}
+
+// effectiveFileCascadeID returns the cascade ID that should govern file routing/lookup:
+// when rawURI explicitly targets another conversation's brain/artifact path, that URI-embedded
+// cascade ID overrides the caller's active conversation cascade_id query parameter.
+func effectiveFileCascadeID(rawURI, reqCascadeID string) (string, bool) {
+	if uriCID := extractExplicitURICascadeID(rawURI); uriCID != "" {
+		return uriCID, true
+	}
+	return strings.TrimSpace(reqCascadeID), false
+}
+
+// lookupParentCascadeID returns the parent/origin cascade ID for a forked, side-question, or
+// subagent conversation using in-memory lineage/summary/trajectory caches (zero extra RPCs).
+func (p *Proxy) lookupParentCascadeID(cascadeID string) string {
+	cid := strings.TrimSpace(cascadeID)
+	if p == nil || cid == "" || !cascadeIDRe.MatchString(cid) {
+		return ""
+	}
+	validParent := func(cand string) string {
+		cand = strings.TrimSpace(cand)
+		if cand == "" || strings.EqualFold(cand, cid) || !cascadeIDRe.MatchString(cand) {
+			return ""
+		}
+		return cand
+	}
+
+	if rec, ok := lookupForkLineage(cid); ok {
+		if parent := validParent(rec.ParentCascadeID); parent != "" {
+			return parent
+		}
+		if parent := validParent(rec.PromotedFromCascadeID); parent != "" {
+			return parent
+		}
+	}
+
+	if raw := p.LookupSummaryRaw(cid); len(raw) > 0 {
+		var entry struct {
+			ForkParentConversationID string `json:"forkParentConversationId"`
+			BranchParentID           string `json:"branchParentId"`
+			ParentConversationID     string `json:"parentConversationId"`
+			TrajectoryMetadata       *struct {
+				ParentConversationID string `json:"parentConversationId"`
+			} `json:"trajectoryMetadata"`
+		}
+		if json.Unmarshal(raw, &entry) == nil {
+			for _, cand := range []string{
+				entry.ForkParentConversationID,
+				entry.BranchParentID,
+				entry.ParentConversationID,
+			} {
+				if parent := validParent(cand); parent != "" {
+					return parent
+				}
+			}
+			if entry.TrajectoryMetadata != nil {
+				if parent := validParent(entry.TrajectoryMetadata.ParentConversationID); parent != "" {
+					return parent
+				}
+			}
+		}
+	}
+
+	defaultTrajCache.trajCacheMu.RLock()
+	if entry, ok := defaultTrajCache.trajCache[cid]; ok && entry != nil && entry.data != nil {
+		if entry.data.Trajectory.Metadata != nil {
+			if parent := validParent(entry.data.Trajectory.Metadata.ParentConversationID); parent != "" {
+				defaultTrajCache.trajCacheMu.RUnlock()
+				return parent
+			}
+		}
+		if origin := extractBranchOrigin(entry.data, entry.data.Trajectory.Steps); origin != nil {
+			if parent := validParent(origin.ParentCascadeID); parent != "" {
+				defaultTrajCache.trajCacheMu.RUnlock()
+				return parent
+			}
+		}
+	}
+	defaultTrajCache.trajCacheMu.RUnlock()
+
+	return ""
+}
+
 func (p *Proxy) resolveFilePathForRequest(ctx context.Context, rawURI, cascadeID string) (string, error) {
-	filePath, err := resolveLocalFilePathWithWorkspaces(rawURI, cascadeID, nil)
+	effectiveCID, _ := effectiveFileCascadeID(rawURI, cascadeID)
+	filePath, err := resolveLocalFilePathWithWorkspaces(rawURI, effectiveCID, nil)
 	if err == nil && isExistingReadableFile(filePath) {
 		return filePath, nil
 	}
-	if p == nil || strings.TrimSpace(cascadeID) == "" || !shouldTryCascadeWorkspaceLookup(rawURI, err) {
+	if p == nil || effectiveCID == "" || !shouldTryCascadeWorkspaceLookup(rawURI, err) {
 		return filePath, err
 	}
-	wsDirs := p.resolveCascadeWorkspaceDirs(ctx, cascadeID)
-	if len(wsDirs) == 0 {
+	if wsDirs := p.resolveCascadeWorkspaceDirs(ctx, effectiveCID); len(wsDirs) > 0 {
+		wsPath, wsErr := resolveLocalFilePathWithWorkspaces(rawURI, effectiveCID, wsDirs)
+		if wsErr == nil && isExistingReadableFile(wsPath) {
+			return wsPath, nil
+		}
+		if errors.Is(wsErr, errAccessRestricted) {
+			return wsPath, wsErr
+		}
+		filePath, err = wsPath, wsErr
+	}
+
+	if errors.Is(err, errAccessRestricted) {
 		return filePath, err
 	}
-	return resolveLocalFilePathWithWorkspaces(rawURI, cascadeID, wsDirs)
+
+	// Cross-session parent lineage fallback: when viewing a forked conversation, side question,
+	// or subagent that references a relative/bare image or document from its parent session,
+	// walk up to 3 ancestor sessions' brain & workspace directories safely.
+	visited := map[string]struct{}{strings.ToLower(effectiveCID): {}}
+	curCID := effectiveCID
+	for depth := 0; depth < 3; depth++ {
+		parentCID := p.lookupParentCascadeID(curCID)
+		if parentCID == "" {
+			break
+		}
+		key := strings.ToLower(parentCID)
+		if _, seen := visited[key]; seen {
+			break
+		}
+		visited[key] = struct{}{}
+		curCID = parentCID
+
+		if pPath, pErr := resolveLocalFilePathWithWorkspaces(rawURI, parentCID, nil); pErr == nil && isExistingReadableFile(pPath) {
+			return pPath, nil
+		}
+		if parentWsDirs := p.resolveCascadeWorkspaceDirs(ctx, parentCID); len(parentWsDirs) > 0 {
+			if pPath, pErr := resolveLocalFilePathWithWorkspaces(rawURI, parentCID, parentWsDirs); pErr == nil && isExistingReadableFile(pPath) {
+				return pPath, nil
+			}
+		}
+	}
+
+	return filePath, err
 }
 
 func isWindowsDriveLetter(b byte) bool {

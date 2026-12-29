@@ -1184,6 +1184,7 @@ public final class ChatViewModel {
     /// 进程内按网关与作用域缓存的斜杠命令列表：新建草稿首帧即可复用，切会话后按目标节点作用域刷新。
     static var cachedSlashCommandsByServer: [String: [SlashCommandOption]] = [:]
     @ObservationIgnored var slashCommandsLoadedScopeKey: String = ""
+    @ObservationIgnored var slashCommandsInFlightScopeKey: String = ""
     /// 斜杠命令菜单（首次键入 "/" 时懒加载）与输入框里已选中的命令标签列表（有序去重）。
     public var slashCommands: [SlashCommandOption] = []
     public var isLoadingSlashCommands: Bool = false
@@ -1946,10 +1947,24 @@ public final class ChatViewModel {
         self.cacheManager = resolvedCacheManager
         self.streamClient = StreamWebSocketClient()
         self.activeModel = resolvedSettings.favoriteModel1
-        if let serverKey = resolvedSettings.serverURL?.absoluteString,
-           let cachedSlashes = Self.cachedSlashCommandsByServer[serverKey],
-           !cachedSlashes.isEmpty {
-            self.slashCommands = cachedSlashes
+        if let serverKey = resolvedSettings.serverURL?.absoluteString {
+            let draftScopeSuffix: String = {
+                if !isPure {
+                    let pid = (draftSession.project.rawId?.isEmpty == false) ? draftSession.project.rawId : nil
+                    let uri = draftSession.project.uri.isEmpty ? nil : draftSession.project.uri
+                    if let key = pid ?? uri {
+                        return "d:\(key)"
+                    }
+                }
+                return "global"
+            }()
+            let scopedKey = "\(serverKey)|\(draftScopeSuffix)"
+            if let scopedSlashes = Self.cachedSlashCommandsByServer[scopedKey], !scopedSlashes.isEmpty {
+                self.slashCommands = scopedSlashes
+                self.slashCommandsLoadedScopeKey = scopedKey
+            } else if let cachedSlashes = Self.cachedSlashCommandsByServer[serverKey], !cachedSlashes.isEmpty {
+                self.slashCommands = cachedSlashes
+            }
         }
         let memImgs = resolvedCacheManager.getMemoryDraftImages(for: draftSession.id)
         let sessionImages = !draftSession.draftImages.isEmpty ? draftSession.draftImages : (memImgs ?? [])

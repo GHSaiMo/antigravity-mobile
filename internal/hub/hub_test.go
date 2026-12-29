@@ -1648,6 +1648,136 @@ func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
 	}
 }
 
+func TestHubSlashCommandsPreservesNodeNativeScopeParams(t *testing.T) {
+	testutil.TempHome(t)
+
+	var mu sync.Mutex
+	var m1Queries []string
+	var m1Bodies []map[string]any
+	var m1SkillHits int
+	var localBodies []map[string]any
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gateway/slash-commands":
+			mu.Lock()
+			m1Queries = append(m1Queries, r.URL.RawQuery)
+			if r.Method == http.MethodPost {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				m1Bodies = append(m1Bodies, body)
+			}
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, proxy.SlashCommandsResponse{
+				Commands: []proxy.SlashCommandOption{
+					{Name: "m1-ws-skill", Title: "M1 WS Skill", Kind: "skill"},
+				},
+			})
+		case "/api/exa.language_server_pb.LanguageServerService/GetAllSkills":
+			mu.Lock()
+			m1SkillHits++
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"skills": []any{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/slash-commands", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		localBodies = append(localBodies, body)
+		mu.Unlock()
+		writeJSON(w, http.StatusOK, proxy.SlashCommandsResponse{
+			Commands: []proxy.SlashCommandOption{
+				{Name: "local-ws-skill", Title: "Local WS Skill", Kind: "skill"},
+			},
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-slash-scope",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 44444},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.indexCascade("cid-m1", "m1")
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// 1. POST to remote node m1 carrying cascadeId, Hub-encoded projectId, Hub-hinted workspaceUri, and refresh=1.
+	encodedPID := EncodeNodeProjectID("m1", "proj-42")
+	hintedWS := "file:///Users/remote/app?mgy_node=m1"
+	postBody, _ := json.Marshal(map[string]any{
+		"cascadeId":    "cid-m1",
+		"projectId":    encodedPID,
+		"workspaceUri": hintedWS,
+	})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/slash-commands?refresh=1", bytes.NewReader(postBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST remote slash-commands => %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. GET to remote node m1 with cascadeId + hinted workspaceUri.
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/gateway/slash-commands?cascadeId=cid-m1&workspaceUri="+url.QueryEscape(hintedWS), nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET remote slash-commands => %d %s", rec2.Code, rec2.Body.String())
+	}
+
+	// 3. POST to local node with Hub-encoded projectId strips local| prefix before hitting local proxy.
+	localBody, _ := json.Marshal(map[string]any{
+		"projectId":    EncodeNodeProjectID(LocalNodeID, "local-proj-7"),
+		"workspaceUri": "file:///Users/local/app?mgy_node=" + LocalNodeID,
+	})
+	rec3 := httptest.NewRecorder()
+	handler.ServeHTTP(rec3, httptest.NewRequest(http.MethodPost, "/gateway/slash-commands", bytes.NewReader(localBody)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("POST local slash-commands => %d %s", rec3.Code, rec3.Body.String())
+	}
+
+	// 4. POST /api/.../GetAllSkills with X-Mgy-Cascade-Id routes to m1.
+	req4 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllSkills", strings.NewReader(`{}`))
+	req4.Header.Set("Content-Type", "application/json")
+	req4.Header.Set("X-Mgy-Cascade-Id", "cid-m1")
+	rec4 := httptest.NewRecorder()
+	handler.ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusOK {
+		t.Fatalf("POST GetAllSkills via X-Mgy-Cascade-Id => %d %s", rec4.Code, rec4.Body.String())
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(m1Bodies) != 1 {
+		t.Fatalf("expected 1 POST to m1, got %d", len(m1Bodies))
+	}
+	if m1Bodies[0]["cascadeId"] != "cid-m1" || m1Bodies[0]["projectId"] != "proj-42" || m1Bodies[0]["workspaceUri"] != "file:///Users/remote/app" {
+		t.Fatalf("m1 POST body lost/uncleaned scope params: %+v", m1Bodies[0])
+	}
+	if len(m1Queries) != 2 || m1Queries[0] != "refresh=1" {
+		t.Fatalf("unexpected m1 queries: %+v", m1Queries)
+	}
+	getQ, _ := url.ParseQuery(m1Queries[1])
+	if getQ.Get("cascadeId") != "cid-m1" || getQ.Get("workspaceUris") != "file:///Users/remote/app" {
+		t.Fatalf("m1 GET query lost/uncleaned scope params: %q", m1Queries[1])
+	}
+	if len(localBodies) != 1 || localBodies[0]["projectId"] != "local-proj-7" || localBodies[0]["workspaceUri"] != "file:///Users/local/app" {
+		t.Fatalf("local POST body did not strip Hub prefixes: %+v", localBodies)
+	}
+	if m1SkillHits != 1 {
+		t.Fatalf("expected GetAllSkills with X-Mgy-Cascade-Id to route to m1, hits=%d", m1SkillHits)
+	}
+}
+
 func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
 	testutil.TempHome(t)
 
@@ -2783,5 +2913,102 @@ func TestProbeCascadeOwner_NoDataRaceOnConcurrentHitAndNodeFailure(t *testing.T)
 	}
 	if h.isCascadeNegativelyCached("miss-503-cid") {
 		t.Fatalf("expected miss-503-cid not to be negatively cached when a node failed")
+	}
+}
+
+func TestHub_ScheduledPromptsNewChatRoutingAndIndexing(t *testing.T) {
+	testutil.TempHome(t)
+
+	const remoteNewCID = "bbbbbbbb-1111-2222-3333-444444444499"
+	var receivedCreate map[string]any
+	var remoteListCalls atomic.Int32
+	var mu sync.Mutex
+
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gateway/scheduled-prompts" && r.Method == http.MethodPost:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			receivedCreate = body
+			mu.Unlock()
+			writeJSON(w, http.StatusCreated, map[string]any{
+				"ok":        true,
+				"cascadeId": remoteNewCID,
+				"item": map[string]any{
+					"id":          "sched-remote-1",
+					"cascadeId":   remoteNewCID,
+					"text":        "Run remote build",
+					"deliverAtMs": time.Now().Add(time.Hour).UnixMilli(),
+					"status":      "scheduled",
+				},
+			})
+		case r.URL.Path == "/gateway/scheduled-prompts" && r.Method == http.MethodGet:
+			remoteListCalls.Add(1)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"items": []map[string]any{
+					{
+						"id":        "sched-remote-1",
+						"cascadeId": remoteNewCID,
+						"text":      "Run remote build",
+						"status":    "scheduled",
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer remoteSrv.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("local handler should not receive remote project scheduled create: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-sched-new",
+		HubName:          "HubSchedNew",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + remoteSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	encodedPID := EncodeNodeProjectID("m1", "proj-remote-42")
+	createBody, _ := json.Marshal(map[string]any{
+		"createNew":   true,
+		"projectId":   encodedPID,
+		"deliverAtMs": time.Now().Add(time.Hour).UnixMilli(),
+		"text":        "Run remote build",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(createBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from Hub new-chat scheduled prompt, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	mu.Lock()
+	gotPID, _ := receivedCreate["projectId"].(string)
+	mu.Unlock()
+	if gotPID != "proj-remote-42" {
+		t.Fatalf("expected decoded projectId=proj-remote-42 forwarded to m1, got %q", gotPID)
+	}
+
+	// Subsequent GET with newly minted cascadeId must route directly to m1 via Hub indexCascade.
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/gateway/scheduled-prompts?cascadeId="+remoteNewCID, nil))
+	if listRec.Code != http.StatusOK || remoteListCalls.Load() != 1 {
+		t.Fatalf("expected GET routed to m1 (code=%d calls=%d body=%s)", listRec.Code, remoteListCalls.Load(), listRec.Body.String())
 	}
 }

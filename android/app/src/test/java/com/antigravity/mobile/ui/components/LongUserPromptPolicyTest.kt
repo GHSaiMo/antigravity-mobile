@@ -64,4 +64,23 @@ class LongUserPromptPolicyTest {
         assertTrue(meta.shouldCollapse)
         assertEquals(10, meta.lineCount)
     }
+
+    @Test
+    fun collapsedPreviewBoundsLinesAndChars() {
+        val shortText = "line 1\nline 2\nline 3"
+        assertEquals(shortText, LongUserPromptPolicy.collapsedPreviewText(shortText))
+
+        val manyLines = (1..200).joinToString("\n") { "Line $it: review instruction" }
+        val linePreview = LongUserPromptPolicy.collapsedPreviewText(manyLines)
+        val lines = linePreview.split("\n")
+        assertEquals(LongUserPromptPolicy.MAX_PREVIEW_LINES, lines.size)
+        assertEquals("Line 1: review instruction", lines.first())
+        assertEquals("Line 10: review instruction", lines.last())
+
+        val giantParagraph = "word1234 ".repeat(500)
+        val charPreview = LongUserPromptPolicy.collapsedPreviewText(giantParagraph)
+        assertTrue(charPreview.length >= LongUserPromptPolicy.MAX_PREVIEW_CHARS)
+        assertTrue(charPreview.length <= LongUserPromptPolicy.MAX_PREVIEW_CHARS + 32)
+        assertTrue(charPreview.length < giantParagraph.length)
+    }
 }

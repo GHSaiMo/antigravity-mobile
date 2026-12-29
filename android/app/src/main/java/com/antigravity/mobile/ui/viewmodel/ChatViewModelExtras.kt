@@ -84,10 +84,13 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
     val nextTitle = if (isPure) "新对话".loc else project.displayName
     val nextWs = if (isPure) "Chat" else project.name
     currentDraftProject = project
+    slashCommandsLoadedScopeKey = ""
+    slashCommandsInFlightScopeKey = ""
     _uiState.value = state.copy(
         title = nextTitle,
         workspaceName = nextWs,
         workspaceFolder = if (isPure) null else project.path.takeIf { it.isNotBlank() },
+        slashCommands = emptyList(),
         gitBranch = null,
         uncommittedFileCount = 0,
         hasUncommittedFiles = false,
@@ -112,6 +115,7 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
         refreshActionAvailability(changesSupported = false)
         refreshProjectTrust()
     }
+    ensureSlashCommands()
 }
 
 fun ChatViewModel.updateGlobalBackgroundTasks(tasks: List<com.antigravity.mobile.data.model.GlobalBackgroundTaskItem>) {
@@ -397,8 +401,12 @@ fun ChatViewModel.ensureSlashCommands() {
     val scope = currentSlashCommandScope()
     if (slashCommandsLoadedScopeKey == scope.key && st.slashCommands.isNotEmpty()) return
     if (st.isLoadingSlashCommands && slashCommandsInFlightScopeKey == scope.key) return
+    val scopeChanged = slashCommandsLoadedScopeKey.isNotEmpty() && slashCommandsLoadedScopeKey != scope.key
     slashCommandsInFlightScopeKey = scope.key
-    _uiState.value = st.copy(isLoadingSlashCommands = true)
+    _uiState.value = st.copy(
+        slashCommands = if (scopeChanged) emptyList() else st.slashCommands,
+        isLoadingSlashCommands = true
+    )
     viewModelScope.launch {
         apiClient.getSlashCommands(
             cascadeId = scope.cascadeId,

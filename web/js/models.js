@@ -70,6 +70,7 @@ const MODEL_STATIC_NAMES = {
   "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
   "orchestrator-neon": "Orchestrator (Neon)",
   "gemini-pro-orchestrator": "Orchestrator (Carbon)",
+  "gemini-pro-coordinator": "Orchestrator",
   "gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
   "gemini-pro-orchestrator-helium": "Orchestrator (Helium)",
   "orchestrator-carbon": "Orchestrator (Carbon)",
@@ -96,9 +97,9 @@ function isClaudeModel(id) {
 }
 
 function modelProviderKind(id) {
-  const lower = String(id || "").toLowerCase();
+  const lower = String(id || "").trim().toLowerCase();
   if (isClaudeModel(lower)) return "claude";
-  if (lower.includes("orch") || ORCHESTRATOR_ENUM_TOKENS.some((tok) => lower.includes(tok))) return "orchestrator";
+  if (lower === "gemini-pro-coordinator" || lower.includes("orch") || ORCHESTRATOR_ENUM_TOKENS.some((tok) => lower.includes(tok))) return "orchestrator";
   if (lower.includes("gpt")) return "other";
   return "gemini";
 }

@@ -631,22 +631,28 @@ const ScheduledQueueManager = {
       if (!resp.ok || (data && data.ok === false)) {
         throw new Error((data && data.error) || `HTTP ${resp.status}`);
       }
+      const resolvedCascadeId = String(data?.cascadeId || targetCascadeId).trim() || targetCascadeId;
       this.items = this.items.filter((it) => it.id !== item.id);
       this._reconcileExpandState();
       this.render();
       this._syncAttachMenuBadge();
       if (typeof showToast === "function") showToast(this._tr("已立即发送"));
-      if (typeof currentTrajectories !== "undefined" && currentTrajectories[targetCascadeId]) {
-        currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
-      }
-      if (typeof updateChatControls === "function") updateChatControls(true, null, false);
-      if (
-        typeof activeCascadeId === "string" &&
-        activeCascadeId === targetCascadeId &&
-        (typeof activeWs === "undefined" || !activeWs || activeWs.readyState !== WebSocket.OPEN) &&
-        typeof connectStreamWs === "function"
-      ) {
-        connectStreamWs(targetCascadeId);
+      if (resolvedCascadeId !== targetCascadeId) {
+        if (typeof navigateTo === "function") navigateTo("#c=" + resolvedCascadeId);
+        if (typeof loadConversations === "function") loadConversations();
+      } else {
+        if (typeof currentTrajectories !== "undefined" && currentTrajectories[targetCascadeId]) {
+          currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
+        }
+        if (typeof updateChatControls === "function") updateChatControls(true, null, false);
+        if (
+          typeof activeCascadeId === "string" &&
+          activeCascadeId === targetCascadeId &&
+          (typeof activeWs === "undefined" || !activeWs || activeWs.readyState !== WebSocket.OPEN) &&
+          typeof connectStreamWs === "function"
+        ) {
+          connectStreamWs(targetCascadeId);
+        }
       }
     } catch (err) {
       this.fetchFromServer(targetCascadeId);
@@ -1079,7 +1085,11 @@ const ScheduledQueueManager = {
   openCreateModal() {
     this.closeAttachMenu();
     const targetCascadeId = typeof activeCascadeId === "string" ? activeCascadeId : "";
-    if (!targetCascadeId) {
+    const currentDraftSession =
+      !targetCascadeId && typeof activeDraftSession !== "undefined" && activeDraftSession
+        ? { ...activeDraftSession }
+        : null;
+    if (!targetCascadeId && !currentDraftSession) {
       if (typeof showToast === "function") showToast(this._tr("请先发送首条消息后再使用定时发送"));
       return;
     }
@@ -1116,11 +1126,15 @@ const ScheduledQueueManager = {
     const contextItems = Array.isArray(window.Phase3?.contextItems) ? [...window.Phase3.contextItems] : [];
     const attCount = images.length + attachments.length;
     const defaultModel = typeof activeModel === "string" ? activeModel : "";
+    const draftPermMode = !targetCascadeId ? (window.Phase3?.localDraftPermissionMode || null) : null;
 
     this._modalState = {
       mode: "create",
       editingId: null,
       cascadeId: targetCascadeId,
+      isNewChat: !targetCascadeId,
+      draftSession: currentDraftSession,
+      draftPermMode,
       model: defaultModel,
       triggerKind: "preset_1h",
       deliverAtMs: this._computePresetMs("preset_1h", defaultModel),
@@ -1339,10 +1353,16 @@ const ScheduledQueueManager = {
         const attachmentsToSend = Array.isArray(snap.attachments) ? snap.attachments : [];
         const sentSlashes = Array.isArray(snap.slashes) ? snap.slashes : [];
         const ctxItems = Array.isArray(snap.contextItems) ? snap.contextItems : [];
+        const isNewChat = Boolean(st.isNewChat && !st.cascadeId);
+        const sessionToCreate = isNewChat
+          ? (st.draftSession || { isPure: true, uri: "", rawId: "outside-of-project", name: this._tr("新对话") })
+          : null;
         const targetCascadeId = st.cascadeId;
-        const targetConvScope = window.MgyDraftsSync
-          ? window.MgyDraftsSync.scopeForConversation(targetCascadeId)
-          : `conv:${targetCascadeId}`;
+        const targetDraftScope = isNewChat
+          ? String(sessionToCreate?.draftScopeKey || (typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "") || "").trim()
+          : (window.MgyDraftsSync
+              ? window.MgyDraftsSync.scopeForConversation(targetCascadeId)
+              : `conv:${targetCascadeId}`);
 
         const effectiveText =
           editedText || (attachmentsToSend.length > 0 && !imagesToSend.length ? this._tr("请查收附件") : "");
@@ -1358,15 +1378,26 @@ const ScheduledQueueManager = {
             : { mediaPayload: [], mediaAttachmentIds: [], attachmentRefs: [] };
 
         const payload = {
-          cascadeId: targetCascadeId,
           deliverAtMs: Math.round(st.deliverAtMs),
           triggerKind: st.triggerKind || "custom",
           text: editedText,
           items,
           model: selectedModel,
           targetModelName: selectedModelName,
-          draftScopeKey: targetConvScope,
         };
+        if (isNewChat) {
+          const isPure = Boolean(sessionToCreate.isPure);
+          payload.createNew = true;
+          payload.workspaceUri = isPure ? "" : (sessionToCreate.uri || "");
+          payload.projectId = isPure ? "outside-of-project" : (sessionToCreate.rawId || undefined);
+          if (sessionToCreate.isCloud) {
+            payload.cloud = true;
+            if (sessionToCreate.backend) payload.backend = sessionToCreate.backend;
+          }
+        } else {
+          payload.cascadeId = targetCascadeId;
+        }
+        if (targetDraftScope) payload.draftScopeKey = targetDraftScope;
         if (ctxItems.length > 0) payload.contextItems = ctxItems;
         if (partitioned.mediaPayload.length > 0) payload.media = partitioned.mediaPayload;
         if (partitioned.mediaAttachmentIds.length > 0) payload.mediaAttachmentIds = partitioned.mediaAttachmentIds;
@@ -1386,8 +1417,19 @@ const ScheduledQueueManager = {
           this.graceWindowSec = data.graceWindowSec;
         }
 
+        const materializedCascadeId = String(data.cascadeId || data.item?.cascadeId || targetCascadeId || "").trim();
+        if (isNewChat && materializedCascadeId && st.draftPermMode && window.Phase3?.applyDraftPermissionToCascade) {
+          try {
+            await window.Phase3.applyDraftPermissionToCascade(materializedCascadeId, st.draftPermMode);
+            window.Phase3.localDraftPermissionMode = null;
+          } catch (_) {}
+        }
+
         // Clear main composer & synced draft cleanly after scheduling succeeds
-        if (typeof activeCascadeId === "string" && activeCascadeId === targetCascadeId) {
+        const isStillSameComposer = isNewChat
+          ? (!activeCascadeId && (!targetDraftScope || (typeof activeDraftSession !== "undefined" && activeDraftSession?.draftScopeKey === targetDraftScope)))
+          : (typeof activeCascadeId === "string" && activeCascadeId === targetCascadeId);
+        if (isStillSameComposer) {
           const chatInput = document.getElementById("chat-input");
           if (chatInput) {
             chatInput.value = "";
@@ -1398,12 +1440,12 @@ const ScheduledQueueManager = {
             ...partitioned.mediaAttachmentIds,
             ...partitioned.attachmentRefs.map((ref) => (typeof ref === "string" ? ref : ref?.id)).filter(Boolean),
           ];
-          if (window.MgyDraftsSync && targetConvScope) {
-            window.MgyDraftsSync.markSentLocal(targetConvScope, {
+          if (window.MgyDraftsSync && targetDraftScope) {
+            window.MgyDraftsSync.markSentLocal(targetDraftScope, {
               text: effectiveText,
               attachmentIds: submittedAttIds,
             });
-          } else if (typeof DraftManager !== "undefined") {
+          } else if (typeof DraftManager !== "undefined" && targetCascadeId) {
             DraftManager.clear(targetCascadeId);
           }
           if (typeof pendingImages !== "undefined") pendingImages = [];
@@ -1416,21 +1458,60 @@ const ScheduledQueueManager = {
             for (const img of imagesToSend) if (img?.previewUrl) revokeMediaBlobUrl(img.previewUrl);
             for (const att of attachmentsToSend) if (att?.previewUrl) revokeMediaBlobUrl(att.previewUrl);
           }
-          if (typeof updateChatControls === "function" && typeof isCascadeRunning === "function") {
+          if (!isNewChat && typeof updateChatControls === "function" && typeof isCascadeRunning === "function") {
             updateChatControls(isCascadeRunning(targetCascadeId), null, false);
           }
           window.Phase3?.syncExpandInputButton?.();
           window.Phase3?.syncHoldVoiceUi?.();
         }
 
-        if (data.item) {
-          const rest = this.items.filter((it) => it.id !== data.item.id);
-          this.items = this._sortItems([...rest, data.item]);
-          this._reconcileExpandState();
-          this.render();
-          this._syncAttachMenuBadge();
+        if (isNewChat && materializedCascadeId) {
+          const isPure = Boolean(sessionToCreate?.isPure);
+          const isCloud = Boolean(sessionToCreate?.isCloud);
+          const previewTitle = editedText
+            ? (editedText.length > 48 ? `${editedText.slice(0, 45)}...` : editedText)
+            : (isPure ? (isCloud ? this._tr("云端对话") : this._tr("新对话")) : (sessionToCreate?.name || this._tr("新对话")));
+          if (typeof currentTrajectories !== "undefined" && currentTrajectories) {
+            currentTrajectories[materializedCascadeId] = {
+              id: materializedCascadeId,
+              summary: previewTitle,
+              annotations: {},
+              status: "CASCADE_RUN_STATUS_IDLE",
+              stepCount: 0,
+              scheduledCount: 1,
+              scheduledNextAtMs: data.item?.deliverAtMs || Math.round(st.deliverAtMs),
+              workspaceUris: isPure ? [] : (sessionToCreate?.uri ? [sessionToCreate.uri] : []),
+              workspaceName: isPure ? "Chat" : (sessionToCreate?.name || "Chat"),
+              cloud: isCloud || undefined,
+              lastModifiedTime: new Date().toISOString(),
+            };
+          }
+          try {
+            localStorage.setItem(`ag_last_view_${materializedCascadeId}`, Date.now().toString());
+          } catch (_) {}
+          if (typeof activeDraftSession !== "undefined") {
+            activeDraftSession = null;
+          }
+          dialog?.close("scheduled");
+          if (typeof navigateTo === "function") {
+            navigateTo("#c=" + materializedCascadeId);
+          }
+          if (data.item) {
+            this.syncFromServer(materializedCascadeId, [data.item]);
+          }
+          if (typeof loadConversations === "function") {
+            loadConversations();
+          }
+        } else {
+          if (data.item) {
+            const rest = this.items.filter((it) => it.id !== data.item.id);
+            this.items = this._sortItems([...rest, data.item]);
+            this._reconcileExpandState();
+            this.render();
+            this._syncAttachMenuBadge();
+          }
+          dialog?.close("scheduled");
         }
-        dialog?.close("scheduled");
         if (typeof showToast === "function") {
           showToast(this._fmt("已预约定时发送 · {time}", { time: this._formatShortClock(st.deliverAtMs) }));
         }
@@ -1655,8 +1736,10 @@ const ScheduledQueueManager = {
     this._attachMenuEl = menu;
 
     const hasCascade = Boolean(typeof activeCascadeId === "string" && activeCascadeId);
+    const hasDraftSession = Boolean(!hasCascade && typeof activeDraftSession !== "undefined" && activeDraftSession);
+    const canSchedule = hasCascade || hasDraftSession;
     const schedCount = hasCascade ? this.items.length : 0;
-    const schedSub = hasCascade ? this._tr("当前对话单次定时") : this._tr("发送首条消息后可用");
+    const schedSub = canSchedule ? this._tr("当前对话单次定时") : this._tr("发送首条消息后可用");
 
     menu.innerHTML = `
       <button type="button" class="mgy-attach-menu-item" role="menuitem" data-attach-act="files">
@@ -1683,7 +1766,7 @@ const ScheduledQueueManager = {
         </span>
       </button>
       <div class="mgy-attach-menu-divider" role="separator"></div>
-      <button type="button" class="mgy-attach-menu-item${hasCascade ? "" : " is-disabled"}" role="menuitem" data-attach-act="schedule"${hasCascade ? "" : " disabled aria-disabled=\"true\""}>
+      <button type="button" class="mgy-attach-menu-item${canSchedule ? "" : " is-disabled"}" role="menuitem" data-attach-act="schedule"${canSchedule ? "" : " disabled aria-disabled=\"true\""}>
         <span class="mgy-attach-menu-icon is-indigo" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="9"></circle>

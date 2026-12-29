@@ -737,7 +737,7 @@ public struct ChatView: View {
                         viewModel.openMentionPicker(manual: true)
                     },
                     onFilesPicked: { urls in viewModel.addFiles(from: urls) },
-                    canScheduleSend: !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation,
+                    canScheduleSend: !viewModel.isSubagentSession,
                     scheduledCount: viewModel.scheduledMessages.count,
                     onOpenScheduleSend: {
                         handleOpenSchedulePrompt(editing: nil)

@@ -35,6 +35,51 @@
     return m ? m[1] : "";
   }
 
+  function getActiveProjectId() {
+    try {
+      const sp = new URLSearchParams(String(location.search || ""));
+      const qPid = (sp.get("project") || sp.get("projectId") || "").trim();
+      if (qPid && qPid !== "outside-of-project") return qPid;
+    } catch (_) {}
+    try {
+      const pm = String(location.pathname || "").match(/^\/(?:p|project|projects)\/([^/?#]+)/);
+      if (pm && pm[1]) {
+        const decoded = decodeURIComponent(pm[1]).trim();
+        if (decoded && decoded !== "outside-of-project") return decoded;
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function navigateToConversation(cid) {
+    const cleanCid = String(cid || "").trim();
+    if (!cleanCid) return;
+    const draftsBridge = window.__MGY_DESKTOP_DRAFTS__;
+    if (draftsBridge && typeof draftsBridge.navigateToConversation === "function") {
+      draftsBridge.navigateToConversation(cleanCid);
+      return;
+    }
+    const targetPath = "/c/" + encodeURIComponent(cleanCid);
+    if (location.pathname === targetPath) return;
+    try {
+      if (typeof history !== "undefined" && typeof history.pushState === "function") {
+        history.pushState(null, "", targetPath);
+        const popEv = (typeof PopStateEvent === "function")
+          ? new PopStateEvent("popstate")
+          : (typeof Event === "function" ? new Event("popstate") : null);
+        if (popEv && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(popEv);
+        }
+        return;
+      }
+    } catch (_) {}
+    if (typeof location.assign === "function") {
+      location.assign(targetPath);
+    } else {
+      location.href = targetPath;
+    }
+  }
+
   function serverNowMs() {
     return Date.now() + (Number(state.serverClockOffsetMs) || 0);
   }
@@ -367,9 +412,13 @@
       if (!resp.ok || !data || data.ok === false) {
         throw new Error((data && data.error) || `HTTP ${resp.status}`);
       }
+      const resolvedCid = String((data && data.cascadeId) || cid).trim() || cid;
       state.items = state.items.filter((it) => it.id !== item.id);
       syncCountdownTimer();
       showToast(fmt("toastSentNow"), false);
+      if (resolvedCid !== cid) {
+        navigateToConversation(resolvedCid);
+      }
     } catch (err) {
       showToast((err && err.message) || fmt("actionFailed"), true);
       fetchScheduledPrompts(cid, true);
@@ -503,18 +552,20 @@
     }
 
     const cid = getActiveCascadeId();
-    if (!cid) {
+    const isNewChat = !cid && Boolean(findMainComposerBox());
+    if (!cid && !isNewChat) {
       btn.style.display = "none";
       state.lastBtnSig = "";
       return;
     }
 
-    const count = state.items.length;
-    const errCount = state.items.filter((it) => isErrorStatus(it.status)).length;
-    const nextItem = state.items.find((it) => it.status === "scheduled" || it.status === "dispatching") || null;
+    const count = cid ? state.items.length : 0;
+    const errCount = cid ? state.items.filter((it) => isErrorStatus(it.status)).length : 0;
+    const nextItem = cid ? (state.items.find((it) => it.status === "scheduled" || it.status === "dispatching") || null) : null;
     const nextLabel = nextItem ? formatTargetTime(nextItem.deliverAtMs) : "";
     const modalOpen = Boolean(state.modal);
-    const sig = `${cid}:${count}:${errCount}:${nextLabel}:${modalOpen ? 1 : 0}`;
+    const scopeKeySig = cid || ("new:" + (getActiveProjectId() || "home"));
+    const sig = `${scopeKeySig}:${count}:${errCount}:${nextLabel}:${modalOpen ? 1 : 0}`;
 
     btn.style.display = "inline-flex";
     if (!force && state.lastBtnSig === sig) return;
@@ -1034,13 +1085,15 @@
 
   function openScheduleModal(opts) {
     const cid = getActiveCascadeId();
-    if (!cid) return;
     const mode = opts && opts.mode === "edit" && opts.item ? "edit" : "create";
     const item = mode === "edit" ? opts.item : null;
+    if (mode === "edit" && !cid && !(item && item.cascadeId)) return;
+    const isNewChat = mode === "create" && !cid;
 
     let initialText = "";
     let syncedAttachments = [];
     let draftScopeKey = "";
+    let projectId = isNewChat ? getActiveProjectId() : "";
     let capturedFromComposer = false;
     let hasNativeWarn = false;
     let initialDeliverAt = serverNowMs() + 60 * 60 * 1000;
@@ -1069,20 +1122,25 @@
         if (snap) {
           initialText = String(snap.text || "");
           syncedAttachments = Array.isArray(snap.syncedAttachments) ? snap.syncedAttachments.slice() : [];
-          draftScopeKey = String(snap.scopeKey || ("conv:" + cid));
+          draftScopeKey = String(snap.scopeKey || (cid ? ("conv:" + cid) : (projectId ? ("new:project:" + projectId) : "new:home")));
+          if (isNewChat && !projectId && snap.projectId) {
+            projectId = String(snap.projectId || "").trim();
+          }
           capturedFromComposer = Boolean(initialText.trim() || syncedAttachments.length > 0);
           hasNativeWarn = Boolean(snap.hasUnsyncedNativeAttachments || snap.hasContextMentions);
         }
       } else {
         initialText = readFallbackComposerText();
-        draftScopeKey = "conv:" + cid;
+        draftScopeKey = cid ? ("conv:" + cid) : (projectId ? ("new:project:" + projectId) : "new:home");
         capturedFromComposer = Boolean(initialText.trim());
       }
     }
 
     state.modal = {
       mode,
-      cascadeId: cid,
+      cascadeId: cid || (item ? String(item.cascadeId || "") : ""),
+      isNewChat,
+      projectId,
       editingId: item ? item.id : "",
       editingItem: item,
       text: initialText,
@@ -1219,11 +1277,16 @@
       } else {
         const part = partitionSyncedAttachments(m.syncedAttachments);
         const payload = {
-          cascadeId: m.cascadeId,
           deliverAtMs: Math.round(m.deliverAtMs),
           triggerKind: m.triggerKind || "custom",
           text: editedText,
         };
+        if (m.isNewChat) {
+          payload.createNew = true;
+          payload.projectId = m.projectId || "outside-of-project";
+        } else {
+          payload.cascadeId = m.cascadeId;
+        }
         if (editedText) {
           payload.items = [{ text: editedText }];
         }
@@ -1242,7 +1305,10 @@
           payload.draftScopeKey = m.draftScopeKey;
         }
 
-        const resp = await fetch(`${SCHED_ENDPOINT}?cascadeId=${encodeURIComponent(m.cascadeId)}`, {
+        const postUrl = m.isNewChat
+          ? SCHED_ENDPOINT
+          : `${SCHED_ENDPOINT}?cascadeId=${encodeURIComponent(m.cascadeId)}`;
+        const resp = await fetch(postUrl, {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
@@ -1255,22 +1321,37 @@
         if (typeof data.graceWindowSec === "number" && data.graceWindowSec > 0) {
           state.graceWindowSec = data.graceWindowSec;
         }
-        if (data.item) {
-          state.items = sortItems([...state.items.filter((it) => it.id !== data.item.id), data.item]);
-          state.isExpanded = true;
-          saveExpandedPref(m.cascadeId, true);
-          syncCountdownTimer();
-        }
+        const newCid = String((data && (data.cascadeId || (data.item && data.item.cascadeId))) || m.cascadeId || "").trim();
         if (shouldConsumeComposerDraft) {
           const draftsBridge = window.__MGY_DESKTOP_DRAFTS__;
           if (draftsBridge && typeof draftsBridge.clearComposerAfterScheduled === "function") {
-            draftsBridge.clearComposerAfterScheduled(m.cascadeId, m.draftScopeKey);
+            draftsBridge.clearComposerAfterScheduled(m.isNewChat ? "" : m.cascadeId, m.draftScopeKey);
           }
         }
         const scheduledTimeLabel = formatTargetTime(m.deliverAtMs);
         closeScheduleModal();
-        renderComposerScheduleButton(true);
-        renderScheduledCard(true);
+        if (m.isNewChat && newCid) {
+          navigateToConversation(newCid);
+          onRouteChanged();
+          if (data.item) {
+            state.cascadeId = newCid;
+            state.items = sortItems([data.item]);
+            state.isExpanded = true;
+            saveExpandedPref(newCid, true);
+            syncCountdownTimer();
+          }
+          renderComposerScheduleButton(true);
+          renderScheduledCard(true);
+        } else {
+          if (data.item) {
+            state.items = sortItems([...state.items.filter((it) => it.id !== data.item.id), data.item]);
+            state.isExpanded = true;
+            saveExpandedPref(m.cascadeId, true);
+            syncCountdownTimer();
+          }
+          renderComposerScheduleButton(true);
+          renderScheduledCard(true);
+        }
         showToast(fmt("toastScheduled", { time: scheduledTimeLabel }), false);
       }
     } catch (err) {
