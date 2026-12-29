@@ -490,6 +490,11 @@ func formatCloudFileURI(slashPath string) string {
 	return u.String()
 }
 
+func isCloudWindowsDriveAbsPath(p string) bool {
+	return (len(p) >= 2 && isWindowsDriveLetter(p[0]) && p[1] == ':') ||
+		(len(p) >= 3 && p[0] == '/' && isWindowsDriveLetter(p[1]) && p[2] == ':')
+}
+
 func cloudWorkspacePathFromURI(wsURI string) (scheme string, slashDir string, ok bool) {
 	u := strings.TrimSpace(wsURI)
 	if u == "" {
@@ -639,6 +644,14 @@ func buildCloudReadURICandidates(rawURI, cascadeID string, wsURIs []string, arti
 		if strings.HasPrefix(cleanPath, "~/") {
 			homePrefix := cloudHomePrefixFromWorkspaces(wsURIs)
 			addCandidate(formatCloudFileURI(stdpath.Join(homePrefix, cleanPath[2:])))
+			continue
+		}
+
+		// 2c. Windows drive-letter absolute path (e.g. "C:/Users/..." or "/C:/Users/..."):
+		// emit a canonical RFC 8089 file:///C:/... candidate and never join it under a
+		// Unix cloud workspace (which would synthesize "/home/.../C:/..." and trip NTFS ADS checks).
+		if isCloudWindowsDriveAbsPath(cleanPath) {
+			addCandidate(formatCloudFileURI(cleanPath))
 			continue
 		}
 

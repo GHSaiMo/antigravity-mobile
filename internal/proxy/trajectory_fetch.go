@@ -901,6 +901,9 @@ func (p *Proxy) fetchUpstreamTrajectoryWithMaxAgeHintContext(
 			return cached.data, nil
 		}
 	}
+	// Capture cascade generation BEFORE registering the singleflight entry so any ClearTrajectoryCache
+	// arriving after this fetch starts (even before the background goroutine runs) invalidates its write-back.
+	startGen := defaultTrajCache.cascadeGenLocked(cascadeID)
 	defaultTrajCache.trajCacheMu.RUnlock()
 
 	// 稳态 Watcher 尾部增量拉取运行在独立单飞键下，确保普通权威调用方（含 RUNNING->IDLE 切换、
@@ -908,18 +911,14 @@ func (p *Proxy) fetchUpstreamTrajectoryWithMaxAgeHintContext(
 	// 单飞通道执行全量拉取，避免两路并发全量拉取互相覆盖缓存。
 	if hint.enabled {
 		return trajFlights.doCtx(ctx, watcherTailFlightPrefix+cascadeID, func(upCtx context.Context) (*upstreamTrajectoryResp, error) {
-			defaultTrajCache.trajCacheMu.RLock()
-			gen := defaultTrajCache.cascadeGenLocked(cascadeID)
-			defaultTrajCache.trajCacheMu.RUnlock()
-
 			maxBytes := effectiveMaxUpstreamTrajectoryBytes()
-			if patched, ok := p.tryIncrementalTrajectoryPatch(upCtx, cascadeID, port, token, maxBytes, gen, hint); ok {
+			if patched, ok := p.tryIncrementalTrajectoryPatch(upCtx, cascadeID, port, token, maxBytes, startGen, hint); ok {
 				return patched, nil
 			}
 			// 尾部增量不满足或回退（如 30s 全量对齐、步数缩水、锚点不匹配）时，直接委托权威单飞通道
 			// 执行完整 GetCascadeTrajectory 拉取，避免再次落入无 hint 的增量分支。
 			return trajFlights.doCtx(upCtx, cascadeID, func(authCtx context.Context) (*upstreamTrajectoryResp, error) {
-				return p.fetchUpstreamTrajectoryFullUncached(authCtx, cascadeID, port, token)
+				return p.fetchUpstreamTrajectoryFullUncachedWithGen(authCtx, cascadeID, port, token, startGen)
 			})
 		})
 	}
@@ -928,6 +927,6 @@ func (p *Proxy) fetchUpstreamTrajectoryWithMaxAgeHintContext(
 	// using a detached upstream context so a short-deadline caller (e.g. 500ms probe)
 	// cannot cancel a shared in-flight fetch for stream subscribers.
 	return trajFlights.doCtx(ctx, cascadeID, func(upCtx context.Context) (*upstreamTrajectoryResp, error) {
-		return p.fetchUpstreamTrajectoryUncached(upCtx, cascadeID, port, token)
+		return p.fetchUpstreamTrajectoryUncachedWithGen(upCtx, cascadeID, port, token, startGen)
 	})
 }

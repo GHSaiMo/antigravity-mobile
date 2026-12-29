@@ -321,6 +321,9 @@ func isBrowsableDirAllowed(p string) bool {
 // D:\Projects\app\windows untouched.
 func isBlockedWindowsSystemPath(resolved string) bool {
 	slash := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(resolved), `\`, "/"), "/"))
+	if len(slash) >= 3 && slash[0] == '/' && isWindowsDriveLetter(slash[1]) && slash[2] == ':' {
+		slash = slash[1:]
+	}
 	if len(slash) < 3 || !isWindowsDriveLetter(slash[0]) || slash[1] != ':' {
 		return false
 	}
