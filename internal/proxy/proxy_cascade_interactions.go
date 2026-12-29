@@ -217,7 +217,9 @@ func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
 
 type statusPassThroughWriter struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode  int
+	captureBody bool
+	captured    bytes.Buffer
 }
 
 func (w *statusPassThroughWriter) WriteHeader(code int) {
@@ -230,6 +232,14 @@ func (w *statusPassThroughWriter) WriteHeader(code int) {
 func (w *statusPassThroughWriter) Write(p []byte) (int, error) {
 	if w.statusCode == 0 {
 		w.statusCode = http.StatusOK
+	}
+	if w.captureBody && w.captured.Len() < 8192 {
+		rem := 8192 - w.captured.Len()
+		if len(p) <= rem {
+			w.captured.Write(p)
+		} else {
+			w.captured.Write(p[:rem])
+		}
 	}
 	return w.ResponseWriter.Write(p)
 }
@@ -304,10 +314,21 @@ func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, 
 	r.URL.Path = reqPath
 	r.URL.RawPath = ""
 
-	sw := &statusPassThroughWriter{ResponseWriter: w}
+	sw := &statusPassThroughWriter{
+		ResponseWriter: w,
+		captureBody:    startedProjectID != "" || len(startedWSURIs) > 0,
+	}
 	rp.ServeHTTP(sw, r)
 
 	if sw.statusCode >= 200 && sw.statusCode < 300 {
+		if sw.captureBody && sw.captured.Len() > 0 {
+			var startResp struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			if json.Unmarshal(sw.captured.Bytes(), &startResp) == nil && strings.TrimSpace(startResp.CascadeID) != "" {
+				p.RecordCascadeWorkspaceScope(startResp.CascadeID, startedProjectID, startedWSURIs)
+			}
+		}
 		if startedProjectID != "" && startedProjectID != "outside-of-project" {
 			defaultProjectActivity.RecordProject(startedProjectID, nil, time.Now().UTC())
 			p.invalidateProjectsListCache()

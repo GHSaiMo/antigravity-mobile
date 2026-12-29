@@ -549,14 +549,23 @@ internal suspend fun ApiClient.fetchMcpServerStatesImpl() : Result<List<McpServe
         "获取 MCP 服务状态失败".loc
     ).mapCatching { json.decodeFromString<GetMcpServerStatesResponse>(it).states ?: emptyList() }
 
-/** 获取当前挂载的所有技能清单（language_server GetAllSkills，经网关透传）。 */
+/** 获取当前挂载的所有技能清单（language_server GetAllSkills，经网关透传；携带 cascadeId 时自动补全工作区局部技能）。 */
 
-internal suspend fun ApiClient.fetchAllSkillsImpl() : Result<List<SkillInfo>> =
-    postGatewayJson(
-        "/api/exa.language_server_pb.LanguageServerService/GetAllSkills",
+internal suspend fun ApiClient.fetchAllSkillsImpl(cascadeId: String? = null) : Result<List<SkillInfo>> {
+    val cleanCid = cascadeId?.trim()?.takeIf {
+        it.isNotEmpty() && !it.startsWith("local_draft_") && !it.startsWith("draft_")
+    }
+    val path = if (cleanCid != null) {
+        "/api/exa.language_server_pb.LanguageServerService/GetAllSkills?cascadeId=${android.net.Uri.encode(cleanCid)}"
+    } else {
+        "/api/exa.language_server_pb.LanguageServerService/GetAllSkills"
+    }
+    return postGatewayJson(
+        path,
         "{}",
         "获取技能清单失败".loc
     ).mapCatching { json.decodeFromString<GetAllSkillsResponse>(it).skills ?: emptyList() }
+}
 
 // endregion
 

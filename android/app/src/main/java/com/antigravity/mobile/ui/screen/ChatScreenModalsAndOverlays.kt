@@ -779,6 +779,8 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         }
     }
     if (showWorkflowTemplateSheet) {
+        val activeCid = uiState.cascadeId.takeIf { it.isNotBlank() && !it.startsWith("local_draft_") && !it.startsWith("draft_") }
+        val draftProj = if (activeCid == null) viewModel.currentDraftProject?.takeUnless { it.isPureChat } else null
         WorkflowTemplateSheet(
             onDismissRequest = {
                 showWorkflowTemplateSheet = false
@@ -791,6 +793,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             },
             initialEditing = workflowSheetStartEditing,
             slashCommands = uiState.slashCommands,
+            cascadeId = activeCid,
+            workspaceUri = draftProj?.uri?.takeIf { it.isNotBlank() },
+            projectId = draftProj?.rawId?.takeIf { it.isNotBlank() },
             onTemplatesChanged = { workflowTemplates = it }
         )
     }

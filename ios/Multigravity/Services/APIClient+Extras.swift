@@ -250,12 +250,21 @@ extension APIClient {
         return resp.states ?? []
     }
 
-    /// 获取当前挂载的所有技能清单（language_server GetAllSkills，经网关透传）。
-    public func fetchAllSkills(baseURL: URL) async throws -> [SkillInfo] {
+    /// 获取当前挂载的所有技能清单（language_server GetAllSkills，经网关透传；携带 cascadeId 时自动补全工作区局部技能）。
+    public func fetchAllSkills(baseURL: URL, cascadeId: String? = nil) async throws -> [SkillInfo] {
+        let cleanCid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headers: [String: String]? = {
+            guard let cid = cleanCid, !cid.isEmpty,
+                  !cid.hasPrefix("local_draft_"), !cid.hasPrefix("draft_") else {
+                return nil
+            }
+            return ["X-Mgy-Cascade-Id": cid]
+        }()
         let resp: GetAllSkillsResponse = try await rpc(
             method: "GetAllSkills",
             body: EmptyRequest(),
-            baseURL: baseURL
+            baseURL: baseURL,
+            additionalHeaders: headers
         )
         return resp.skills ?? []
     }

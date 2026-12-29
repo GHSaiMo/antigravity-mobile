@@ -1136,14 +1136,14 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), msgMap, resolveRequestUILang(r)); slashErr != nil {
+	parentID := strings.TrimSpace(req.ParentCascadeID)
+	if _, slashErr := p.expandSlashCommandsForScopeAndLang(r.Context(), msgMap, slashCommandScope{CascadeID: parentID}, resolveRequestUILang(r)); slashErr != nil {
 		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 		writeRPCError(w, http.StatusBadRequest, slashErr.Error())
 		return
 	}
 	applyClientMessageID(msgMap, clientMsgID)
 
-	parentID := strings.TrimSpace(req.ParentCascadeID)
 	port, token := p.ActiveUpstream()
 	startPayload := map[string]interface{}{
 		"source":         "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",

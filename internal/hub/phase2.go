@@ -1906,50 +1906,84 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 		}
 	}
 
-	// Resolve projectId hint (query or body)
-	if targetNodeID == "" {
-		pid := strings.TrimSpace(q.Get("projectId"))
-		if pid == "" && rawMap != nil {
-			pid, _ = rawMap["projectId"].(string)
-			pid = strings.TrimSpace(pid)
+	// Resolve projectId hint (query or body) and extract node-native projectId.
+	rawProjectID := firstNonEmpty(strings.TrimSpace(q.Get("projectId")), strings.TrimSpace(q.Get("project_id")))
+	if rawProjectID == "" && rawMap != nil {
+		for _, k := range []string{"projectId", "project_id"} {
+			if v, _ := rawMap[k].(string); strings.TrimSpace(v) != "" {
+				rawProjectID = strings.TrimSpace(v)
+				break
+			}
 		}
-		if pid != "" {
-			if nid, _, ok := DecodeNodeProjectID(pid); ok {
+	}
+	cleanProjectID := rawProjectID
+	if rawProjectID != "" {
+		if nid, decodedPID, ok := DecodeNodeProjectID(rawProjectID); ok {
+			cleanProjectID = decodedPID
+			if targetNodeID == "" {
 				targetNodeID = nid
-			} else if nid, ok := h.lookupProjectIDNode(pid); ok {
+			}
+		} else if targetNodeID == "" {
+			if nid, ok := h.lookupProjectIDNode(rawProjectID); ok {
 				targetNodeID = nid
 			}
 		}
 	}
 
-	// Resolve workspaceUri hint (query or body)
-	if targetNodeID == "" {
-		var wsCandidates []string
-		for _, k := range []string{"workspaceUri", "workspace", "uri"} {
-			if v := strings.TrimSpace(q.Get(k)); v != "" {
-				wsCandidates = append(wsCandidates, v)
+	// Resolve workspaceUri / workspaceUris hints (query or body) and strip Hub node query hints.
+	var wsCandidates []string
+	for _, k := range []string{"workspaceUris", "workspace_uris", "workspaceUri", "workspace_uri", "workspace", "uri"} {
+		for _, v := range q[k] {
+			if s := strings.TrimSpace(v); s != "" {
+				wsCandidates = append(wsCandidates, s)
 			}
 		}
-		if rawMap != nil {
-			for _, k := range []string{"workspaceUri", "workspace", "uri", "workspacePath"} {
-				if v, _ := rawMap[k].(string); strings.TrimSpace(v) != "" {
-					wsCandidates = append(wsCandidates, strings.TrimSpace(v))
+	}
+	if rawMap != nil {
+		for _, k := range []string{"workspaceUri", "workspace_uri", "workspace", "uri", "workspacePath"} {
+			if v, _ := rawMap[k].(string); strings.TrimSpace(v) != "" {
+				wsCandidates = append(wsCandidates, strings.TrimSpace(v))
+			}
+		}
+		for _, k := range []string{"workspaceUris", "workspace_uris"} {
+			if arr, ok := rawMap[k].([]any); ok {
+				for _, item := range arr {
+					if s, _ := item.(string); strings.TrimSpace(s) != "" {
+						wsCandidates = append(wsCandidates, strings.TrimSpace(s))
+					}
 				}
 			}
 		}
-		for _, rawWS := range wsCandidates {
-			if _, nid, ok := StripNodeHintFromURI(rawWS); ok {
+	}
+	cleanWorkspaceURIs := make([]string, 0, len(wsCandidates))
+	seenCleanWS := make(map[string]struct{}, len(wsCandidates))
+	for _, rawWS := range wsCandidates {
+		cleanWS := rawWS
+		if stripped, nid, ok := StripNodeHintFromURI(rawWS); ok {
+			cleanWS = stripped
+			if targetNodeID == "" {
 				targetNodeID = nid
-				break
 			}
+		} else if targetNodeID == "" {
 			if nid, ok := h.lookupUniqueWorkspaceNode(rawWS); ok {
 				targetNodeID = nid
-				break
 			}
 		}
+		cleanWS = strings.TrimSpace(cleanWS)
+		if cleanWS == "" {
+			continue
+		}
+		if _, dup := seenCleanWS[cleanWS]; dup {
+			continue
+		}
+		seenCleanWS[cleanWS] = struct{}{}
+		cleanWorkspaceURIs = append(cleanWorkspaceURIs, cleanWS)
 	}
 
-	// Clean query forwarded downstream: preserve only refresh=1 (strip Hub routing hints)
+	// Build cleaned downstream query/body:
+	// - scoped forwarding preserves node-native cascadeId / projectId / workspaceUri(s) + refresh=1
+	//   while stripping Hub-only routing parameters (node, mgy_node, nodeId, encoded nodeId| prefixes).
+	// - multi-node unscoped aggregation preserves only refresh=1.
 	forwardQ := ""
 	if q.Get("refresh") == "1" {
 		forwardQ = "refresh=1"
@@ -1959,6 +1993,38 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 		fwdBody = []byte("{}")
 	}
 
+	scopedQ := url.Values{}
+	if q.Get("refresh") == "1" {
+		scopedQ.Set("refresh", "1")
+	}
+	var scopedFwdBody []byte
+	if r.Method == http.MethodPost {
+		bodyObj := make(map[string]any, 4)
+		if cascadeID != "" {
+			bodyObj["cascadeId"] = cascadeID
+		}
+		if cleanProjectID != "" {
+			bodyObj["projectId"] = cleanProjectID
+		}
+		if len(cleanWorkspaceURIs) == 1 {
+			bodyObj["workspaceUri"] = cleanWorkspaceURIs[0]
+		} else if len(cleanWorkspaceURIs) > 1 {
+			bodyObj["workspaceUris"] = cleanWorkspaceURIs
+		}
+		scopedFwdBody, _ = json.Marshal(bodyObj)
+	} else {
+		if cascadeID != "" {
+			scopedQ.Set("cascadeId", cascadeID)
+		}
+		if cleanProjectID != "" {
+			scopedQ.Set("projectId", cleanProjectID)
+		}
+		for _, ws := range cleanWorkspaceURIs {
+			scopedQ.Add("workspaceUris", ws)
+		}
+	}
+	scopedForwardQ := scopedQ.Encode()
+
 	// 1. Scoped single-node routing (fail closed when explicit/resolved target node is unavailable)
 	if targetNodeID != "" {
 		if strings.EqualFold(targetNodeID, LocalNodeID) {
@@ -1966,7 +2032,9 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
 				return
 			}
-			local.ServeHTTP(w, r)
+			req := cloneLocalRequest(r, scopedFwdBody)
+			req.URL.RawQuery = scopedForwardQ
+			local.ServeHTTP(w, req)
 			return
 		}
 		node, ok := h.lookupNode(targetNodeID)
@@ -1974,7 +2042,7 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
 			return
 		}
-		h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+		h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &scopedForwardQ, scopedFwdBody, nil)
 		return
 	}
 
@@ -1983,11 +2051,13 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 	remoteNodes := h.filteredRemoteNodes()
 
 	if includeLocal && len(remoteNodes) == 0 {
-		local.ServeHTTP(w, r)
+		req := cloneLocalRequest(r, scopedFwdBody)
+		req.URL.RawQuery = scopedForwardQ
+		local.ServeHTTP(w, req)
 		return
 	}
 	if !includeLocal && len(remoteNodes) == 1 {
-		h.forwardHTTPToNode(w, r, remoteNodes[0], "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+		h.forwardHTTPToNode(w, r, remoteNodes[0], "/gateway/slash-commands", &scopedForwardQ, scopedFwdBody, nil)
 		return
 	}
 

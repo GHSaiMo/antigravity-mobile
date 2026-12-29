@@ -943,7 +943,12 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	}
 
 	uiLang := resolveRequestUILang(r)
-	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), payload, uiLang); slashErr != nil {
+	slashScope := slashCommandScope{
+		CascadeID:     cascadeID,
+		ProjectID:     resolvedCreateSpec.projectID,
+		WorkspaceURIs: nonEmptyStrings(resolvedCreateSpec.wsURI),
+	}
+	if _, slashErr := p.expandSlashCommandsForScopeAndLang(r.Context(), payload, slashScope, uiLang); slashErr != nil {
 		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 		writeJSONError(w, slashErr.Error(), http.StatusBadRequest)
 		return

@@ -336,6 +336,9 @@ fun WorkflowTemplateSheet(
     onSelectTemplate: (String) -> Unit,
     initialEditing: Boolean = false,
     slashCommands: List<SlashCommandOption> = emptyList(),
+    cascadeId: String? = null,
+    workspaceUri: String? = null,
+    projectId: String? = null,
     onTemplatesChanged: (List<WorkflowTemplateRecord>) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -516,7 +519,11 @@ fun WorkflowTemplateSheet(
             }
         if (availableSlashCommands.isEmpty()) {
             isLoadingSlashCommands = true
-            apiClient.getSlashCommands()
+            apiClient.getSlashCommands(
+                cascadeId = cascadeId,
+                workspaceUri = workspaceUri,
+                projectId = projectId
+            )
                 .onSuccess { fetched ->
                     if (fetched.isNotEmpty()) availableSlashCommands = fetched
                 }

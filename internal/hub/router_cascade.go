@@ -108,8 +108,11 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// 2. Extract cascadeId from query parameters first (works for GET + WebSocket upgrades + query-scoped POSTs without touching body)
+	// 2. Extract cascadeId from query parameters or explicit scope header first (works for GET + WebSocket upgrades + query/header-scoped POSTs without touching body)
 	cascadeID := extractCascadeIDFromQuery(r.URL.Query())
+	if cascadeID == "" {
+		cascadeID = strings.TrimSpace(r.Header.Get("X-Mgy-Cascade-Id"))
+	}
 
 	// 3. Only read/peek request body when cascadeId was NOT provided in query params.
 	// Uses a minimal targeted struct instead of map[string]any to avoid allocating full ASTs on large payloads.
