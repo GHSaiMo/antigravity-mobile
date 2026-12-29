@@ -71,8 +71,6 @@ type AccountQuota struct {
 	Email               string             `json:"email"`
 	Name                string             `json:"name"`
 	SubscriptionTier    string             `json:"subscription_tier,omitempty"`
-	TierDetail          string             `json:"tier_detail,omitempty"`
-	IsSharedQuota       bool               `json:"is_shared_quota,omitempty"`
 	OrganizationName    string             `json:"organization_name,omitempty"`
 	LicenseType         string             `json:"license_type,omitempty"`
 	IsCurrent           bool               `json:"is_current"`
