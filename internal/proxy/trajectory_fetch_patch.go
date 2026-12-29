@@ -2181,8 +2181,14 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 	ttftSec := parseDurationToSec(cm.TimeToFirstToken)
 	streamSec := parseDurationToSec(cm.StreamingDuration)
 	var tps float64
-	if outp > 0 && streamSec > 0.05 {
-		tps = float64(outp) / streamSec
+	if outp > 0 && streamSec >= cockpit.MinValidStreamDurationSec {
+		rawTPS := float64(outp) / streamSec
+		if cockpit.IsPlausibleSpeedTPS(rawTPS) {
+			rounded := math.Round(rawTPS*10) / 10
+			if cockpit.IsPlausibleSpeedTPS(rounded) {
+				tps = rounded
+			}
+		}
 	}
 
 	lastErr := ""
@@ -2209,7 +2215,7 @@ func parseGeneratorMetadataDetailedWithOffset(r io.Reader, offset int) (*Context
 		ThinkingTokens:    thinking,
 		TimeToFirstToken:  ttftSec,
 		StreamingDuration: streamSec,
-		TokensPerSecond:   float64(int(tps*10+0.5)) / 10,
+		TokensPerSecond:   tps,
 		IsOverflow:        errKind == "context_overflow",
 		ErrorKind:         errKind,
 		CacheHitRate:      cacheHitRate,

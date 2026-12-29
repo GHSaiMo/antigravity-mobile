@@ -18,7 +18,20 @@ const (
 	modelSpeedMaxPerModel   = 200
 	modelSpeedFlushDebounce = 20 * time.Second
 	modelSpeedFilename      = "model_speed_stats.json"
+
+	// MinValidStreamDurationSec filters ultra-short burst streaming windows where
+	// upstream server-side buffering (e.g., large tool calls) inflates outputTokens/streamSec.
+	MinValidStreamDurationSec = 0.25
+	// MinValidSpeedTPS and MaxValidSpeedTPS bound plausible per-step generation speeds.
+	MinValidSpeedTPS = 0.5
+	MaxValidSpeedTPS = 1000.0
 )
+
+// IsPlausibleSpeedTPS reports whether a computed output throughput (tokens/sec)
+// is finite and within physically plausible bounds.
+func IsPlausibleSpeedTPS(tps float64) bool {
+	return !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > MinValidSpeedTPS && tps < MaxValidSpeedTPS
+}
 
 type modelSpeedSample struct {
 	TS         int64   `json:"ts"`
@@ -121,7 +134,7 @@ func pruneSpeedSamples(list []modelSpeedSample, cutoffMs int64) []modelSpeedSamp
 	}
 	out := make([]modelSpeedSample, 0, len(list))
 	for _, s := range list {
-		if s.TS >= cutoffMs && s.TPS > 0.5 && s.TPS < 2000 {
+		if s.TS >= cutoffMs && IsPlausibleSpeedTPS(s.TPS) {
 			out = append(out, s)
 		}
 	}
@@ -207,7 +220,7 @@ func scheduleSpeedTrailingFlushLocked(expectedPath string, delay time.Duration) 
 
 // RecordModelSpeedSample records a validated generation throughput / TTFT sample for a model.
 func RecordModelSpeedSample(rawModel string, tps float64, ttftSec float64, responseID string, ts time.Time) {
-	if tps <= 0.5 || tps >= 2000 || math.IsNaN(tps) || math.IsInf(tps, 0) {
+	if !IsPlausibleSpeedTPS(tps) {
 		return
 	}
 	if ttftSec < 0 || ttftSec > 300 || math.IsNaN(ttftSec) || math.IsInf(ttftSec, 0) {

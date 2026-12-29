@@ -104,6 +104,10 @@ func TestModelSpeedStatsMedianAndDedup(t *testing.T) {
 	RecordModelSpeedSample("Gemini 4 Neon", 60.0, 1.00, "r3", now.Add(-1*time.Minute))
 	// Duplicate responseID should be ignored
 	RecordModelSpeedSample("Gemini 4 Neon", 999.0, 9.99, "r3", now)
+	// Outlier throughput spikes (>= MaxValidSpeedTPS) and sub-floor values (<= MinValidSpeedTPS) must be rejected
+	RecordModelSpeedSample("Gemini 4 Neon", 2446.3, 15.93, "r-spike-1", now)
+	RecordModelSpeedSample("Gemini 4 Neon", 1000.0, 1.00, "r-spike-2", now)
+	RecordModelSpeedSample("Gemini 4 Neon", 0.5, 1.00, "r-floor", now)
 
 	snap := SnapshotModelSpeedStats()
 	st, ok := snap["Gemini 4 Neon"]

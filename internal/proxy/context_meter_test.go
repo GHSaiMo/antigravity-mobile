@@ -60,6 +60,83 @@ func TestParseGeneratorMetadataProtoJSONStrings(t *testing.T) {
 	}
 }
 
+func TestParseGeneratorMetadataTPSOutlierFiltering(t *testing.T) {
+	tests := []struct {
+		name      string
+		ttft      string
+		stream    string
+		outTokens string
+		thinking  string
+		wantTPS   float64
+	}{
+		{
+			name:      "buffered burst spike above ceiling filtered to zero",
+			ttft:      "15.93s",
+			stream:    "0.8s",
+			outTokens: "1957",
+			thinking:  "26",
+			wantTPS:   0,
+		},
+		{
+			name:      "ultra short streaming window filtered even when raw tps under ceiling",
+			ttft:      "8.50s",
+			stream:    "0.15s",
+			outTokens: "100",
+			thinking:  "12",
+			wantTPS:   0,
+		},
+		{
+			name:      "boundary rounding to max ceiling filtered",
+			ttft:      "2.00s",
+			stream:    "1.0s",
+			outTokens: "1000",
+			thinking:  "10",
+			wantTPS:   0,
+		},
+		{
+			name:      "normal streaming window keeps rounded tps",
+			ttft:      "4.20s",
+			stream:    "3.5s",
+			outTokens: "700",
+			thinking:  "120",
+			wantTPS:   200.0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := `{
+				"generatorMetadata": [
+					{
+						"chatModel": {
+							"model": "MODEL_PLACEHOLDER_M535",
+							"modelDisplayName": "Gemini 4 Neon (XHigh)",
+							"timeToFirstToken": "` + tc.ttft + `",
+							"streamingDuration": "` + tc.stream + `",
+							"usage": {
+								"inputTokens": "2300",
+								"cacheReadTokens": "240800",
+								"outputTokens": "` + tc.outTokens + `",
+								"thinkingOutputTokens": "` + tc.thinking + `"
+							}
+						}
+					}
+				]
+			}`
+			item := parseGeneratorMetadata(strings.NewReader(payload))
+			if item == nil {
+				t.Fatal("expected non-nil ContextMeterItem")
+			}
+			if item.TokensPerSecond != tc.wantTPS {
+				t.Fatalf("TokensPerSecond = %v, want %v", item.TokensPerSecond, tc.wantTPS)
+			}
+			if item.TimeToFirstToken <= 0 || item.StreamingDuration <= 0 {
+				t.Fatalf("expected raw TTFT and StreamingDuration preserved, got ttft=%v stream=%v", item.TimeToFirstToken, item.StreamingDuration)
+			}
+		})
+	}
+}
+
 func TestParseGeneratorMetadataQuotedContextWindowAndOverflow(t *testing.T) {
 	payload := `{
 		"generatorMetadata": [
