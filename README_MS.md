@@ -113,6 +113,22 @@ Dibina khusus untuk **iPhone Duo** dan iOS 27.1+: skrin luaran yang padat memanf
 
 </details>
 
+## 📊 Widget Penjejak Kuota iOS & Android (Had 5 Jam & Mingguan)
+
+Multigravity menyediakan **widget skrin utama dan skrin kunci natif** untuk **iOS** (`WidgetKit`: Skrin Kunci, Skrin Utama, StandBy, iPad, CarPlay dan Apple Watch) serta **Android**:
+
+- **Pantau baki kuota 5 jam dan mingguan secara langsung:** Lihat peratusan baki Gemini dan Claude bersama undur masa tetapan semula serta penunjuk kadar penggunaan tanpa membuka aplikasi.
+- **Makluman proaktif:** Terima pemberitahuan tolak dalam Bahasa Melayu apabila kuota rendah (`≤20%` / `≤5%`) dan apabila tetapan semula awal tersedia.
+- **Seni bina utamakan setempat:** Dalam penggunaan lalai, get laluan `mgy` berhubung terus ke Antigravity pada komputer anda melalui LAN, Tailscale, IPv6 atau geganti tersulit hujung-ke-hujung (`mgy-e2ee-v1`) tanpa log masuk Google pada telefon. [Panduan Widget Kuota](https://multigravity.app/ms-quota-widget.html) · [Keselamatan & E2EE](https://multigravity.app/ms-security.html)
+
+## 🔔 Kelulusan Skrin Kunci & Dynamic Island + Pemantauan `/swarm` pada iPhone & iPad
+
+Pantau tugas berbilang ejen `/swarm` Google Antigravity dan luluskan arahan terminal daripada **iPhone, iPad, Apple Watch dan Android** tanpa desktop jauh (VNC/RDP) atau SSH/tmux mudah alih:
+
+- **Kelulusan satu ketikan pada Skrin Kunci, Dynamic Island & Apple Watch:** Pemberitahuan APNs/FCM tiba walaupun aplikasi di latar belakang; semak arahan dan diff lalu benarkan atau tolak tanpa terputus sambungan.
+- **Paparan sarang `/swarm` natif (dwi-anak tetingkap pada iPad):** Lihat penyelaras, status semua worker selari dan lencana model sebenar, kemudian ketik untuk membuka transkrip mana-mana ejen.
+- **Aliran jauh berterusan:** Host Sleep Guard menghalang komputer daripada tidur semasa tugas aktif dan geganti `mgy-e2ee-v1` mengekalkan sesi yang stabil antara Wi-Fi dan data mudah alih. [Panduan `/swarm` & Kelulusan](https://multigravity.app/ms-swarm-mobile.html) · [Aplikasi Rasmi vs Multigravity](https://multigravity.app/ms-mobile-guide.html)
+
 ## ❓ Soalan Lazim (FAQ)
 
 **Bolehkah saya mematikan komputer?**

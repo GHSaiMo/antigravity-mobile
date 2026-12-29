@@ -113,6 +113,22 @@ https://github.com/user-attachments/assets/11b8d378-68ec-4d39-9136-050e8f330487
 
 </details>
 
+## 📊 iOS ve Android Kota Takip Widget’ları (5 Saatlik ve Haftalık Limit)
+
+Multigravity, hem **iOS** (`WidgetKit`: Kilit Ekranı, Ana Ekran, StandBy, iPad, CarPlay ve Apple Watch komplikasyonları) hem de **Android** için yerel **5 saatlik ve haftalık kota takip widget’ları** sunar:
+
+- **Canlı 5 saatlik ve haftalık havuz takibi:** Gemini ve Claude kalan yüzdelerini, sıfırlama geri sayımlarını ve tüketim hızı göstergelerini uygulamayı açmadan izleyin.
+- **Akıllı düşük kota uyarıları:** Varsayılan `≤20%` uyarı / `≤5%` kritik bildirimleri ve erken sıfırlama uyarılarını Türkçe alın.
+- **Yerel öncelikli güvenlik:** Varsayılan kullanımda `mgy` ağ geçidi doğrudan bilgisayarınızdaki Antigravity örneğine LAN, Tailscale, IPv6 veya `mgy-e2ee-v1` uçtan uca şifreli aktarım ile bağlanır; telefonda Google şifresi gerekmez. [Kota Widget Rehberi](https://multigravity.app/tr-quota-widget.html) · [Güvenlik ve E2EE](https://multigravity.app/tr-security.html)
+
+## 🔔 Kilit Ekranı ve Dynamic Island Tek Dokunuşla Onay + `/swarm` İzleme (iPhone ve iPad)
+
+Bilgisayar başından ayrıldığınızda uzak masaüstü (VNC/RDP) veya SSH/tmux açmadan **iPhone, iPad, Apple Watch ve Android** üzerinden `/swarm` çoklu ajan görevlerini izleyin ve terminal komutlarını onaylayın:
+
+- **Kilit Ekranı, Dynamic Island ve Apple Watch tek dokunuşla onay:** Bir ajan kabuk komutu veya dosya değişikliği için izin istediğinde APNs/FCM bildirimi anında ulaşır; arka planda kopma olmadan farkı inceleyip onaylayın veya reddedin.
+- **Yerel `/swarm` petek görünümü (iPad çift bölmeli):** Tüm paralel çalışan ajanların durumunu ve gerçek model etiketlerini görün, tek dokunuşla herhangi bir ajanın konuşmasına geçin.
+- **Kesintisiz uzaktan akış:** Host Sleep Guard görev sürerken bilgisayarın uykuya geçmesini engeller; `mgy-e2ee-v1` şifreli aktarım Wi-Fi ve mobil veri geçişlerinde oturumu korur. [`/swarm` ve Kilit Ekranı Onay Rehberi](https://multigravity.app/tr-swarm-mobile.html) · [Resmî Uygulama vs Multigravity](https://multigravity.app/tr-mobile-guide.html)
+
 ## ❓ SSS
 
 **Bilgisayarı kapatabilir miyim?**

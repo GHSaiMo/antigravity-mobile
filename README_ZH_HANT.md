@@ -113,6 +113,22 @@ https://github.com/user-attachments/assets/c8f0d10e-c3e8-42bb-9a65-2eafb1dd0677
 
 </details>
 
+## 📊 iOS / Android 5 小時與每週額度小工具（桌面與鎖定畫面）
+
+Multigravity 原生提供 **iOS**（WidgetKit：鎖定畫面、主畫面 Small–ExtraLarge、待機模式 StandBy、iPad、CarPlay 與 Apple Watch 錶面）與 **Android**（主畫面小工具）雙端額度追蹤：
+
+- **5 小時滾動窗與每週額度即時掌握：** 並排顯示 Gemini 與 Claude 額度剩餘百分比、倒數計時與消耗配速指針，避免離席誤觸限額。
+- **主動額度提醒：** 支援低額度推播預警（預設 `≤20%` 警告、`≤5%` 危急並附預估耗盡時間）與提前重置通知。
+- **本機優先信任架構：** 日常對話、審批與額度小工具皆由本機 `mgy` 閘道直接連線已登入的 Antigravity（支援區網、Tailscale、IPv6 或 `mgy-e2ee-v1` 端對端加密中繼），手機端免登入 Google 帳號。 [額度小工具與審批指南](https://multigravity.app/zh-hant-quota-widget.html) · [安全與加密架構](https://multigravity.app/zh-hant-security.html)
+
+## 🔔 鎖定畫面與動態島（Dynamic Island）一鍵審批指令與 `/swarm` 多智能體監控
+
+離開電腦桌時不需開遠端桌面或手機 SSH/tmux，即可透過 **iPhone、iPad、Apple Watch 與 Android** 持續監控 Google Antigravity `/swarm` 任務並遠端審批終端指令：
+
+- **鎖定畫面、Dynamic Island 即時動態與手錶一鍵審批：** 透過 APNs/FCM 推播接收高風險終端指令與 Diff 預覽，切換 App 或鎖定螢幕不斷線，免開主畫面即可核准或拒絕。
+- **原生 `/swarm` 蜂巢拓樸（支援 iPad 雙欄與摺疊機）：** 即時檢視主協調器與所有平行 Worker 進度、實際模型標籤，點擊即可深入檢視任一子任務軌跡。
+- **主機防休眠與跨網續連：** 任務進行中自動防止電腦閒置休眠，搭配區網與 `mgy-e2ee-v1` 加密中繼，行動網路切換也能穩定接續。 [`/swarm` 監控與鎖定畫面審批指南](https://multigravity.app/zh-hant-swarm-mobile.html) · [官方 App 與 Multigravity 比較](https://multigravity.app/zh-hant-mobile-guide.html)
+
 ## ❓ 常見問題（FAQ）
 
 **電腦關機後還能繼續嗎？**

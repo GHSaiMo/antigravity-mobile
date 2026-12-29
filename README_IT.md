@@ -113,6 +113,22 @@ Progettato su misura per **iPhone Duo** e iOS 27.1+: lo schermo esterno compatto
 
 </details>
 
+## 📊 Widget di Monitoraggio Quote iOS e Android (Limite 5 Ore e Settimanale)
+
+Multigravity include **widget nativi per schermata Home e schermata di blocco** su **iOS** (`WidgetKit`: schermata di blocco, StandBy, iPad, CarPlay e complicazioni Apple Watch) e **Android**:
+
+- **Quote a 5 ore e settimanali in tempo reale:** Controlla la percentuale residua di Gemini e Claude con conto alla rovescia del ripristino e indicatore del ritmo di consumo senza aprire l’app.
+- **Avvisi proattivi:** Ricevi notifiche push in italiano per quota bassa (`≤20%` / `≤5%`) e ripristini anticipati.
+- **Architettura local-first:** Nell’uso predefinito, il gateway `mgy` comunica direttamente con l’istanza Antigravity sul tuo computer tramite LAN, Tailscale, IPv6 o relay crittografato end-to-end (`mgy-e2ee-v1`), senza accesso Google sul telefono. [Guida Widget Quote](https://multigravity.app/it-quota-widget.html) · [Sicurezza & E2EE](https://multigravity.app/it-security.html)
+
+## 🔔 Approvazioni da Schermata di Blocco e Dynamic Island + Monitoraggio `/swarm` su iPhone e iPad
+
+Monitora le attività multi-agente `/swarm` di Google Antigravity e approva comandi da terminale su **iPhone, iPad, Apple Watch e Android** senza desktop remoto (VNC/RDP) né SSH/tmux mobile:
+
+- **Approvazione con un tocco su Schermata di Blocco, Dynamic Island e Apple Watch:** Ricevi notifiche APNs/FCM anche in background, controlla comando e diff e consenti o nega senza disconnessioni.
+- **Vista Hive `/swarm` nativa (doppio riquadro su iPad):** Visualizza il coordinatore, lo stato dei worker paralleli e i modelli reali in esecuzione, aprendo con un tocco la cronologia di qualsiasi agente.
+- **Flusso remoto continuo:** Host Sleep Guard evita la sospensione del computer durante le attività in corso e il relay `mgy-e2ee-v1` mantiene stabile la sessione tra Wi-Fi e rete mobile. [Guida `/swarm` e Approvazioni](https://multigravity.app/it-swarm-mobile.html) · [App Ufficiale vs Multigravity](https://multigravity.app/it-mobile-guide.html)
+
 ## ❓ Domande frequenti (FAQ)
 
 **Posso spegnere il computer?**

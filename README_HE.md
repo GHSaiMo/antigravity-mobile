@@ -124,6 +124,22 @@ https://github.com/user-attachments/assets/5b66cbb8-7a22-4fb6-ad16-b488a597e0f3
 
 </details>
 
+## 📊 יישומוני מעקב מכסות ל־iOS ו־Android (חלון 5 שעות ומכסה שבועית)
+
+Multigravity כולל **יישומונים מקוריים למסך הבית ולמסך הנעילה** ב־**iOS** (`WidgetKit`: מסך נעילה, StandBy, iPad, CarPlay ו־Apple Watch) וב־**Android**:
+
+- **מעקב חי אחר מכסת 5 שעות ומכסה שבועית:** צפו באחוזים הנותרים של Gemini ו־Claude, בספירה לאחור לאיפוס ובקצב הצריכה בלי לפתוח את האפליקציה.
+- **התראות יזומות:** קבלו התראות דחיפה בעברית על מכסה נמוכה (`≤20%` / `≤5%`) ועל איפוס מוקדם.
+- **תפיסה מקומית תחילה:** בשימוש רגיל, שער `mgy` מתחבר ישירות ל־Antigravity במחשב שלכם דרך LAN, Tailscale, IPv6 או ממסר מוצפן מקצה לקצה (`mgy-e2ee-v1`) ללא כניסה לחשבון Google בטלפון. [מדריך יישומוני מכסות](https://multigravity.app/he-quota-widget.html) · [אבטחה ו־E2EE](https://multigravity.app/he-security.html)
+
+## 🔔 אישורי פקודות ממסך הנעילה ומ־Dynamic Island + ניטור `/swarm` ב־iPhone וב־iPad
+
+עקבו אחר משימות מרובות־סוכנים `/swarm` של Google Antigravity ואשרו פקודות מסוף מ־**iPhone, iPad, Apple Watch ו־Android** ללא שולחן עבודה מרוחק (VNC/RDP) או SSH/tmux:
+
+- **אישור בהקשה אחת ממסך הנעילה, Dynamic Island ו־Apple Watch:** התראות APNs/FCM מגיעות גם כשהאפליקציה ברקע — בדקו את הפקודה וה־diff ואשרו או דחו בלי ניתוקים.
+- **תצוגת `/swarm` מקורית (תצוגה מפוצלת ב־iPad):** עקבו אחר המתאם, סטטוס כל סוכן מקבילי ותגי המודלים בפועל, והיכנסו לכל שיחה בהקשה אחת.
+- **עבודה רציפה מרחוק:** Host Sleep Guard מונע שינה של המחשב בזמן משימות פעילות, וממסר `mgy-e2ee-v1` שומר על חיבור יציב במעבר בין Wi-Fi לסלולר. [מדריך `/swarm` ואישורים](https://multigravity.app/he-swarm-mobile.html) · [האפליקציה הרשמית מול Multigravity](https://multigravity.app/he-mobile-guide.html)
+
 ## ❓ שאלות נפוצות (FAQ)
 
 **האם אפשר לכבות את המחשב?**

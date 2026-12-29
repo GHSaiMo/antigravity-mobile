@@ -117,8 +117,16 @@ https://github.com/user-attachments/assets/6b28a2e4-6e12-4282-a2e7-f5a1bb96b1e0
 
 Multigravity は **iOS**（WidgetKit：ホーム画面・ロック画面・スタンバイ・iPad・CarPlay・Apple Watch コンプリケーション）と **Android**（ホーム画面ウィジェット）の両方で、**5 時間枠と週間枠のクォータ残量・リセットカウントダウン**をリアルタイムに表示します。
 
-- **5 時間枠・週間枠と消費ペースをひと目で確認：** Gemini・Claude 各枠の残量%、リセットまでのカウントダウン、消費ペース針をアプリを開かずに確認でき、残量低下アラート（既定 20% 警告・5% 危険、60 分消費ペース ETA 付き）や早期ボーナスリセット通知も日本語で受信できます。
-- **ローカル直結の動作モデル（外部への認証情報送信なし）：** 通常の利用（チャット・クォータ残量ウィジェット・ロック画面承認）では、自分の PC 上でログイン済みの Antigravity へローカル（LAN / Tailscale / IPv6 / E2EE 中継 `mgy-e2ee-v1`）から直接接続するだけで動作し、スマホでの Google ログインや外部サーバーへのトークン送信・リバースプロキシは一切行いません。任意のアカウント切替機能のみ、利用者が明示的に使った場合にかぎり自分のホスト内で完結動作します。[クォータ残量ウィジェット・承認ガイド](https://multigravity.app/ja-quota-widget.html) · [セキュリティ](https://multigravity.app/ja-security.html) · [SECURITY.md](SECURITY.md)
+- **5 時間枠・週間枠と消費ペースをひと目で確認：** Gemini・Claude 各枠の残量%、リセットまでのカウントダウン、消費ペース針をアプリを開かずに確認でき、残量低下アラート（既定 `≤20%` 警告・`≤5%` 危険、60 分消費ペース ETA 付き）や早期ボーナスリセット通知も日本語で受信できます。
+- **ローカル直結の動作モデル：** 通常の利用（チャット・クォータ残量ウィジェット・ロック画面承認）では、自分の PC 上でログイン済みの Antigravity へローカル（LAN / Tailscale / IPv6 / E2EE 中継 `mgy-e2ee-v1`）から直接接続するだけで動作し、スマホでの Google ログインや外部クラウドへの認証保管は不要です。 [クォータ残量ウィジェット・承認ガイド](https://multigravity.app/ja-quota-widget.html) · [セキュリティと E2EE](https://multigravity.app/ja-security.html)
+
+## 🔔 iPhone ロック画面・Dynamic Island ワンタップ承認＆`/swarm` マルチエージェント監視
+
+PC から離れていても、リモートデスクトップ（VNC/RDP）やモバイル SSH/tmux を開かずに **iPhone・iPad・Apple Watch・Android** から Google Antigravity のコマンド承認と `/swarm` 監視を完結できます。
+
+- **iPhone ロック画面・Dynamic Island（ライブアクティビティ）・Apple Watch でワンタップ承認：** ターミナルコマンド実行やファイル変更の確認待ちが発生すると APNs/FCM で即座に通知。アプリをバックグラウンドに置いたまま Dynamic Island やロック画面で進捗と Diff を確認し、その場で **許可 / 拒否** できます（MIT ライセンス・無料・追加サブスク不要）。
+- **iPhone / iPad ネイティブ `/swarm` ハニカム監視：** 並列エージェントの稼働状況（`working` / `waiting` / `stopped`）と実稼働モデル（Gemini 4 Neon / Hydrogen / Carbon / Claude）を六角形ハニカムで一覧表示。iPadOS と折りたたみ Android の 2 ペイン表示にも対応します。
+- **バックグラウンド維持＆ホストスリープ防止：** Host Sleep Guard がタスク実行中の PC アイドルスリープを防ぎつつ、`mgy-e2ee-v1` 暗号化中継で Wi-Fi / 5G 切替後も途切れず操作を継続できます。 [`/swarm` 監視・Dynamic Island ロック画面承認ガイド](https://multigravity.app/ja-swarm-mobile.html) · [公式アプリ vs Multigravity 比較](https://multigravity.app/ja-mobile-guide.html)
 
 ## ❓ よくある質問（FAQ）
 

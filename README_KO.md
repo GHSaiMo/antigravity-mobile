@@ -113,6 +113,22 @@ https://github.com/user-attachments/assets/575a40d2-853c-4a61-86c7-2919594180aa
 
 </details>
 
+## 📊 iOS & Android 할당량 추적 위젯 (5시간 롤링 및 주간 한도)
+
+Multigravity는 **iOS**(`WidgetKit`: 잠금 화면, 홈 화면 Small–ExtraLarge, 스탠바이, iPad, CarPlay, Apple Watch 컴플리케이션)와 **Android** 홈 화면용 네이티브 **5시간·주간 할당량 위젯**을 제공합니다:
+
+- **5시간 및 주간 한도 실시간 확인:** Gemini와 Claude 잔여 비율, 초기화 카운트다운, 소진 속도 게이지를 앱을 열지 않고 한눈에 확인합니다.
+- **선제적 푸시 알림:** 기본 `≤20%` 주의 / `≤5%` 위험 알림과 조기 보너스 리셋 알림을 한국어로 받아보세요.
+- **로컬 우선 신뢰 구조:** 기본 사용 시 `mgy` 게이트웨이가 LAN, Tailscale, IPv6 또는 `mgy-e2ee-v1` 종단간 암호화 중계를 통해 본인 컴퓨터의 Antigravity에 직접 연결되며 휴대폰에 Google 로그인을 요구하지 않습니다. [할당량 위젯 가이드](https://multigravity.app/ko-quota-widget.html) · [보안 및 E2EE](https://multigravity.app/ko-security.html)
+
+## 🔔 잠금 화면·Dynamic Island 원탭 명령 승인 및 iPhone/iPad `/swarm` 모니터링
+
+원격 데스크톱(VNC/RDP)이나 모바일 SSH/tmux 없이 **iPhone, iPad, Apple Watch, Android**에서 Google Antigravity `/swarm` 멀티 에이전트 작업을 추적하고 터미널 명령을 승인할 수 있습니다:
+
+- **잠금 화면, Dynamic Island 및 Apple Watch 원탭 승인:** 에이전트가 셸 명령이나 파일 수정 승인을 요청하면 APNs/FCM 푸시가 즉시 도착하며, 백그라운드에서도 끊김 없이 Diff를 확인하고 승인·거부할 수 있습니다.
+- **네이티브 `/swarm` 하이브 보드 (iPad 분할 화면 지원):** 병렬 워커 상태(`working`, `waiting`, `stopped`)와 실제 실행 모델 배지(Gemini 4 Neon, Hydrogen, Carbon, Claude)를 확인하고 각 워커 대화를 바로 열어볼 수 있습니다.
+- **끊김 없는 원격 제어:** Host Sleep Guard가 작업 중 호스트 절전을 방지하며, `mgy-e2ee-v1` 암호화 중계가 Wi-Fi와 셀룰러 전환 시에도 연결을 안정적으로 유지합니다. [`/swarm` 및 잠금 화면 승인 가이드](https://multigravity.app/ko-swarm-mobile.html) · [공식 앱 vs Multigravity 비교](https://multigravity.app/ko-mobile-guide.html)
+
 ## ❓ 자주 묻는 질문 (FAQ)
 
 **컴퓨터를 꺼도 되나요?**

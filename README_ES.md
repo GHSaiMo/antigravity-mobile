@@ -113,6 +113,22 @@ Diseñado específicamente para **iPhone Duo** e iOS 27.1+: la pantalla externa 
 
 </details>
 
+## 📊 Widgets de Cuota para iOS y Android (Límite de 5 Horas y Semanal)
+
+Multigravity incluye **widgets nativos para la pantalla de inicio y de bloqueo** en **iOS** (`WidgetKit`: pantalla de bloqueo, StandBy, iPad, CarPlay y complicaciones de Apple Watch) y **Android**:
+
+- **Control en vivo de 5 horas y cuota semanal:** Consulta el porcentaje restante de Gemini y Claude, la cuenta regresiva de reinicio y el ritmo de consumo sin abrir la app.
+- **Alertas proactivas:** Recibe avisos push de cuota baja (`≤20%` / `≤5%`) y reinicios anticipados en español.
+- **Modelo local-first:** En uso normal, la pasarela `mgy` se conecta directamente al Antigravity ya iniciado en tu equipo por LAN, Tailscale, IPv6 o relay cifrado de extremo a extremo (`mgy-e2ee-v1`), sin iniciar sesión con Google en el teléfono. [Guía de Widgets de Cuota](https://multigravity.app/es-quota-widget.html) · [Seguridad y E2EE](https://multigravity.app/es-security.html)
+
+## 🔔 Aprobaciones en Pantalla de Bloqueo y Dynamic Island + Monitoreo `/swarm` en iPhone y iPad
+
+Supervisa tareas multiagente `/swarm` de Google Antigravity y aprueba comandos de terminal desde **iPhone, iPad, Apple Watch y Android** sin abrir escritorios remotos (VNC/RDP) ni SSH/tmux móvil:
+
+- **Aprobación en un toque en Pantalla de Bloqueo, Dynamic Island y Apple Watch:** Recibe notificaciones APNs/FCM al instante aunque la app esté en segundo plano, revisa el comando y el diff y autoriza o rechaza sin perder la conexión.
+- **Panel nativo `/swarm` (vista dividida en iPad y plegables):** Consulta el coordinador, el estado de cada worker paralelo y los modelos reales en ejecución, y entra al detalle de cualquier subagente con un toque.
+- **Sesión remota sin cortes:** Host Sleep Guard evita la suspensión del equipo mientras hay tareas activas y el relay `mgy-e2ee-v1` mantiene la conexión estable al cambiar entre Wi-Fi y datos móviles. [Guía de `/swarm` y Aprobaciones](https://multigravity.app/es-swarm-mobile.html) · [App Oficial vs Multigravity](https://multigravity.app/es-mobile-guide.html)
+
 ## ❓ Preguntas frecuentes (FAQ)
 
 **¿Puedo apagar el ordenador?**

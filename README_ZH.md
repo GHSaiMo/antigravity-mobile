@@ -113,6 +113,22 @@ https://github.com/user-attachments/assets/4efff5ed-fe08-47ca-a999-93bfef2e124a
 
 </details>
 
+## 📊 iOS / Android 5 小时与 7 天额度小组件（桌面与锁屏）
+
+Multigravity 原生提供 **iOS**（WidgetKit：锁屏单行/圆形/矩形、桌面 Small–ExtraLarge、待机显示 StandBy、iPad、CarPlay 与 Apple Watch 表盘组件）与 **Android**（桌面小组件）双端额度监控：
+
+- **5 小时滚动窗与每周额度同屏直看：** 实时展示 Gemini 与 Claude 额度池剩余百分比、走秒级重置倒计时与消耗速率配速指针，离席也能避开突发限流。
+- **主动预警推送：** 支持低额度预警（默认 `≤20%` 警告、`≤5%` 危急并附 60 分钟耗尽预计时间）、官方提前重置提醒与 Prompt Cache 命中率波动提示。
+- **本地直连架构：** 日常聊天、审批与 5h/7d 额度小组件均由本机 `mgy` 网关直连已登录的桌面 Antigravity（支持局域网、Tailscale、IPv6 或 `mgy-e2ee-v1` 端到端加密中继），手机端无需登录 Google 账号。 [5h/7d 额度小组件与审批指南](https://multigravity.app/zh-quota-widget.html) · [安全与加密架构](https://multigravity.app/zh-security.html)
+
+## 🔔 手机远程审批终端命令（不断连推送）与 iPhone / iPad `/swarm` 多智能体监控
+
+离开工位时无需打开远程桌面（VNC/RDP）或手机 SSH/tmux，即可在 **iPhone、iPad、Apple Watch 和 Android** 上实现终端命令远程审批、切后台不断连推送与 `/swarm` 多智能体监控：
+
+- **锁屏、灵动岛（Dynamic Island）与手表一键审批终端命令：** Agent 执行高危终端命令、修改文件或等待计划确认时，通过 APNs/FCM 立即推送到锁屏与灵动岛实时活动，切到微信或锁屏不中断任务，预览命令与代码 Diff 后一键批准或拒绝。
+- **原生 `/swarm` 蜂巢多智能体看板（iPad 双栏分屏）：** 直观查看协调器与各并行子智能体状态（`working` / `waiting` / `stopped`）、真实模型标识（Gemini 4 Neon / Hydrogen / Carbon / Claude），点击任意节点穿透查看完整对话轨迹。
+- **防休眠与断网重连：** 内置 Host Sleep Guard 防止电脑空闲休眠（屏幕可正常熄灭），配合局域网/公网自动切换与 `mgy-e2ee-v1` 端到端加密中继，通勤切换 Wi-Fi/5G 仍稳定续接。 [`/swarm` 监控与锁屏审批指南](https://multigravity.app/zh-swarm-mobile.html) · [官方 App / Remote Control 对比指南](https://multigravity.app/zh-mobile-guide.html)
+
 ## ❓ 常见问题（FAQ）
 
 **电脑关机后还能继续吗？**

@@ -113,6 +113,22 @@ Thiết kế chuyên biệt cho **iPhone Duo** và iOS 27.1+: màn hình ngoài 
 
 </details>
 
+## 📊 Tiện ích Theo dõi Hạn mức iOS & Android (Khung 5 Giờ & Hàng Tuần)
+
+Multigravity tích hợp sẵn **tiện ích theo dõi hạn mức trên Màn hình chính và Màn hình khóa** cho cả **iOS** (`WidgetKit`: Inline, Circular, Rectangular, StandBy, iPad, CarPlay, Apple Watch) và **Android**:
+
+- **Theo dõi trực tiếp hạn mức 5 giờ và hàng tuần:** Xem tỷ lệ còn lại của Gemini và Claude kèm đồng hồ đếm ngược đặt lại và kim tốc độ tiêu thụ ngay trên màn hình.
+- **Cảnh báo chủ động:** Nhận thông báo đẩy khi sắp hết hạn mức (mặc định `≤20%` / `≤5%`) và thông báo đặt lại sớm bằng tiếng Việt.
+- **Kiến trúc ưu tiên cục bộ:** Ở chế độ mặc định, cổng `mgy` kết nối trực tiếp tới Antigravity trên máy tính của bạn qua LAN, Tailscale, IPv6 hoặc relay mã hóa đầu cuối `mgy-e2ee-v1`, không cần đăng nhập Google trên điện thoại. [Hướng dẫn Tiện ích Hạn mức](https://multigravity.app/vi-quota-widget.html) · [Bảo mật & E2EE](https://multigravity.app/vi-security.html)
+
+## 🔔 Phê duyệt Lệnh trên Màn hình khóa & Dynamic Island + Giám sát `/swarm` (iPhone & iPad)
+
+Theo dõi tác vụ đa tác nhân `/swarm` của Google Antigravity và phê duyệt lệnh terminal từ **iPhone, iPad, Apple Watch và Android** mà không cần mở VNC/RDP hay SSH/tmux:
+
+- **Phê duyệt một chạm trên Màn hình khóa, Dynamic Island & Apple Watch:** Nhận thông báo đẩy APNs/FCM tức thì khi tác nhân cần duyệt lệnh hoặc thay đổi mã nguồn, xem nhanh diff và cho phép hoặc từ chối ngay cả khi ứng dụng chạy nền.
+- **Giao diện tổ ong `/swarm` gốc (chia đôi màn hình trên iPad):** Xem trạng thái từng worker song song (`working`, `waiting`, `stopped`) cùng nhãn mô hình thực tế và chạm để xem chi tiết từng luồng.
+- **Duy trì kết nối ổn định:** Host Sleep Guard ngăn máy tính ngủ khi đang chạy tác vụ, còn relay mã hóa `mgy-e2ee-v1` giữ phiên làm việc liền mạch giữa Wi-Fi và 5G. [Hướng dẫn `/swarm` & Phê duyệt Màn hình khóa](https://multigravity.app/vi-swarm-mobile.html) · [So sánh Ứng dụng Chính thức vs Multigravity](https://multigravity.app/vi-mobile-guide.html)
+
 ## ❓ Câu hỏi thường gặp (FAQ)
 
 **Tắt máy tính có được không?**

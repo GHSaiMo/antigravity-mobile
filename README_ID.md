@@ -113,6 +113,22 @@ Dirancang khusus untuk **iPhone Duo** dan iOS 27.1+: layar luar yang ringkas mem
 
 </details>
 
+## 📊 Widget Pelacak Kuota iOS & Android (Batas 5 Jam & Mingguan)
+
+Multigravity menyediakan **widget layar utama dan layar kunci asli** untuk **iOS** (`WidgetKit`: Layar Kunci, Layar Utama, StandBy, iPad, CarPlay, Apple Watch) dan **Android**:
+
+- **Pantau kuota 5 jam & mingguan secara langsung:** Lihat sisa persentase Gemini dan Claude lengkap dengan hitung mundur reset dan indikator laju pemakaian tanpa membuka aplikasi.
+- **Notifikasi proaktif:** Terima peringatan push saat kuota menipis (`≤20%` / `≤5%`) dan saat reset lebih awal tersedia.
+- **Arsitektur local-first:** Dalam pemakaian standar, gateway `mgy` terhubung langsung ke Antigravity di komputer Anda lewat LAN, Tailscale, IPv6, atau relay terenkripsi ujung-ke-ujung (`mgy-e2ee-v1`) tanpa perlu login Google di ponsel. [Panduan Widget Kuota](https://multigravity.app/id-quota-widget.html) · [Keamanan & E2EE](https://multigravity.app/id-security.html)
+
+## 🔔 Persetujuan Layar Kunci & Dynamic Island + Pemantauan `/swarm` di iPhone & iPad
+
+Pantau tugas multi-agen `/swarm` Google Antigravity dan setujui perintah terminal dari **iPhone, iPad, Apple Watch, dan Android** tanpa remote desktop (VNC/RDP) atau SSH/tmux:
+
+- **Persetujuan satu ketukan di Layar Kunci, Dynamic Island & Apple Watch:** Notifikasi push APNs/FCM masuk meski aplikasi di latar belakang; tinjau perintah dan diff lalu izinkan atau tolak tanpa putus koneksi.
+- **Tampilan Hive `/swarm` asli (dua panel di iPad):** Lihat status koordinator, seluruh worker paralel, serta badge model asli, dan ketuk untuk memeriksa riwayat tiap agen.
+- **Sesi jarak jauh tetap aktif:** Host Sleep Guard mencegah komputer tidur saat tugas berjalan dan relay `mgy-e2ee-v1` menjaga koneksi tetap stabil saat berpindah Wi-Fi dan seluler. [Panduan `/swarm` & Persetujuan](https://multigravity.app/id-swarm-mobile.html) · [Aplikasi Resmi vs Multigravity](https://multigravity.app/id-mobile-guide.html)
+
 ## ❓ FAQ
 
 **Bolehkah komputer dimatikan?**

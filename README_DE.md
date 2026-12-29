@@ -113,6 +113,22 @@ Gezielt für das **iPhone Duo** und iOS 27.1+ entwickelt: Das kompakte Außendis
 
 </details>
 
+## 📊 iOS- & Android-Kontingent-Widgets (5-Stunden- & Wochenlimit)
+
+Multigravity bietet native **Widgets für Start- und Sperrbildschirm** unter **iOS** (`WidgetKit`: Sperrbildschirm, StandBy, iPad, CarPlay und Apple-Watch-Komplikationen) sowie **Android**:
+
+- **5-Stunden- und Wochenkontingent im Blick:** Verfolge Restprozentwerte für Gemini und Claude samt laufendem Reset-Countdown und Verbrauchsrate direkt auf dem Bildschirm.
+- **Proaktive Push-Warnungen:** Erhalte deutschsprachige Warnungen bei niedrigem Kontingent (`≤20%` / `≤5%`) und vorzeitigen Resets.
+- **Local-First-Architektur:** Im Standardbetrieb verbindet sich das `mgy`-Gateway direkt über LAN, Tailscale, IPv6 oder Ende-zu-Ende-verschlüsseltes Relay (`mgy-e2ee-v1`) mit deiner lokalen Antigravity-Instanz — ohne Google-Login auf dem Smartphone. [Leitfaden Kontingent-Widgets](https://multigravity.app/de-quota-widget.html) · [Sicherheit & E2EE](https://multigravity.app/de-security.html)
+
+## 🔔 Sperrbildschirm- & Dynamic-Island-Freigaben + `/swarm`-Monitoring auf iPhone & iPad
+
+Überwache laufende Google-Antigravity-`/swarm`-Multi-Agent-Aufgaben und bestätige Terminal-Befehle auf **iPhone, iPad, Apple Watch und Android** ohne VNC/RDP oder mobiles SSH/tmux:
+
+- **Ein-Tipp-Freigabe auf Sperrbildschirm, Dynamic Island & Apple Watch:** APNs/FCM-Benachrichtigungen treffen auch im Hintergrund zuverlässig ein — prüfe Befehl sowie Diff und tippe direkt auf Zulassen oder Ablehnen.
+- **Native `/swarm`-Hive-Ansicht (iPad-Split-View):** Zeigt Koordinator, parallele Worker-Status (`working`, `waiting`, `stopped`) und echte Modell-Badges an; tippe jeden Worker für den vollständigen Verlauf an.
+- **Unterbrechungsfreier Remote-Betrieb:** Host Sleep Guard verhindert den Ruhemodus während aktiver Aufgaben, und `mgy-e2ee-v1` hält die Verbindung bei WLAN-/Mobilfunkwechseln stabil. [`/swarm`- & Freigabe-Leitfaden](https://multigravity.app/de-swarm-mobile.html) · [Offizielle App vs. Multigravity](https://multigravity.app/de-mobile-guide.html)
+
 ## ❓ FAQ
 
 **Kann ich den Rechner ausschalten?**

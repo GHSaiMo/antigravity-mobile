@@ -113,6 +113,22 @@ Zaprojektowane specjalnie dla **iPhone Duo** i iOS 27.1+: kompaktowy ekran zewn�
 
 </details>
 
+## 📊 Widżety Limitów dla iOS i Androida (Okno 5-Godzinne i Limit Tygodniowy)
+
+Multigravity udostępnia natywne **widżety ekranu głównego i ekranu blokady** na **iOS** (`WidgetKit`: ekran blokady, StandBy, iPad, CarPlay oraz komplikacje Apple Watch) i **Android**:
+
+- **Podgląd limitów 5h i tygodniowych na żywo:** Sprawdzaj pozostały procent pul Gemini i Claude, odliczanie do resetu oraz tempo zużycia bez otwierania aplikacji.
+- **Proaktywne powiadomienia push:** Otrzymuj po polsku alerty o niskim limicie (`≤20%` / `≤5%`) i wcześniejszych resetach.
+- **Model local-first:** W domyślnym użyciu brama `mgy` łączy się bezpośrednio z lokalnym Antigravity na Twoim komputerze przez LAN, Tailscale, IPv6 lub przekaźnik z szyfrowaniem end-to-end (`mgy-e2ee-v1`) — bez logowania Google na telefonie. [Przewodnik po Widżetach Limitów](https://multigravity.app/pl-quota-widget.html) · [Bezpieczeństwo i E2EE](https://multigravity.app/pl-security.html)
+
+## 🔔 Zatwierdzanie Poleceń z Ekranu Blokady i Dynamic Island + Monitoring `/swarm` na iPhonie i iPadzie
+
+Monitoruj wieloagentowe zadania `/swarm` Google Antigravity i zatwierdzaj polecenia terminala z **iPhone’a, iPada, Apple Watcha i Androida** bez pulpitu zdalnego (VNC/RDP) ani mobilnego SSH/tmux:
+
+- **Zatwierdzanie jednym stuknięciem z ekranu blokady, Dynamic Island i Apple Watcha:** Powiadomienia APNs/FCM docierają również w tle — przejrzyj polecenie oraz diff i zatwierdź lub odrzuć bez zrywania sesji.
+- **Natywna mapa `/swarm` (widok dwupanelowy na iPadzie):** Sprawdzaj koordynatora, status równoległych workerów oraz rzeczywiste etykiety modeli i przechodź jednym stuknięciem do wybranego wątku.
+- **Ciągłość pracy zdalnej:** Host Sleep Guard blokuje uśpienie komputera podczas aktywnych zadań, a szyfrowany przekaźnik `mgy-e2ee-v1` utrzymuje połączenie między Wi-Fi a siecią komórkową. [Przewodnik `/swarm` i Zatwierdzania](https://multigravity.app/pl-swarm-mobile.html) · [Oficjalna Aplikacja vs Multigravity](https://multigravity.app/pl-mobile-guide.html)
+
 ## ❓ FAQ
 
 **Czy mogę wyłączyć komputer?**
