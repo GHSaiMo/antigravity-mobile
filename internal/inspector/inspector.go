@@ -751,6 +751,8 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	managedOK, managedPrio := managedCandidatePriority(managed)
 
 	// Evaluate whether the currently connected instance is still healthy and not excluded.
+	// Verify the fast loopback endpoint before invoking lookupCmdlines (which may run WMI/PowerShell
+	// on Windows) so a stopped or restarted upstream never stalls reconnection on dead-PID lookups.
 	currHealthy := false
 	currValidMeta := false
 	if curr != nil && curr.IsHealthy && curr.Port > 0 {
@@ -760,47 +762,50 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 				currExcluded = true
 			}
 		}
-		currCmdline := ""
-		if !currExcluded && curr.PID > 0 {
-			cmdlines := i.lookupCmdlines([]int{curr.PID})
-			currCmdline = strings.TrimSpace(cmdlines[curr.PID])
+		endpointOK := false
+		if !currExcluded {
+			_, endpointOK = i.verifyEndpoint(curr.Port, curr.CSRFToken, curr.UpstreamScheme())
 		}
-		if !currExcluded && currCmdline != "" {
-			ok, prio := ClassifyDaemonProcessCmdline(currCmdline)
-			if !ok {
-				currExcluded = true
-			} else if !scopeMatches(scope, IsAntigravityCLIProcess("", currCmdline) || IsAntigravityCLIDataDir(curr.AppDataDir)) {
-				currExcluded = true
-			} else if currMeta.matches(curr) {
-				currMeta.priority = prio
-				currValidMeta = true
-			} else {
+		if !currExcluded && endpointOK {
+			currCmdline := ""
+			if curr.PID > 0 {
+				cmdlines := i.lookupCmdlines([]int{curr.PID})
+				currCmdline = strings.TrimSpace(cmdlines[curr.PID])
+			}
+			if currCmdline != "" {
+				ok, prio := ClassifyDaemonProcessCmdline(currCmdline)
+				if !ok {
+					currExcluded = true
+				} else if !scopeMatches(scope, IsAntigravityCLIProcess("", currCmdline) || IsAntigravityCLIDataDir(curr.AppDataDir)) {
+					currExcluded = true
+				} else if currMeta.matches(curr) {
+					currMeta.priority = prio
+					currValidMeta = true
+				} else {
+					currMeta = instanceMeta{
+						pid:        curr.PID,
+						port:       curr.Port,
+						scheme:     curr.UpstreamScheme(),
+						csrfToken:  curr.CSRFToken,
+						fromDaemon: false,
+						priority:   prio,
+					}
+					currValidMeta = true
+				}
+			} else if managedOK && curr.PID == managed.PID && curr.CSRFToken == strings.TrimSpace(managed.CSRFToken) {
 				currMeta = instanceMeta{
 					pid:        curr.PID,
 					port:       curr.Port,
 					scheme:     curr.UpstreamScheme(),
 					csrfToken:  curr.CSRFToken,
 					fromDaemon: false,
-					priority:   prio,
+					priority:   managedPrio,
 				}
 				currValidMeta = true
+			} else if currMeta.matches(curr) {
+				currValidMeta = true
 			}
-		} else if !currExcluded && managedOK && curr.PID == managed.PID && curr.CSRFToken == strings.TrimSpace(managed.CSRFToken) {
-			currMeta = instanceMeta{
-				pid:        curr.PID,
-				port:       curr.Port,
-				scheme:     curr.UpstreamScheme(),
-				csrfToken:  curr.CSRFToken,
-				fromDaemon: false,
-				priority:   managedPrio,
-			}
-			currValidMeta = true
-		} else if !currExcluded && currMeta.matches(curr) {
-			currValidMeta = true
-		}
-
-		if !currExcluded {
-			if _, ok := i.verifyEndpoint(curr.Port, curr.CSRFToken, curr.UpstreamScheme()); ok {
+			if !currExcluded {
 				currHealthy = true
 			}
 		}

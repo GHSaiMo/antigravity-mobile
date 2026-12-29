@@ -112,6 +112,7 @@ func TestInspectorCLIMissingCSRFReasonAndEnvFallback(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		return processScanResult{
 			Candidates: []processCandidate{
@@ -176,6 +177,7 @@ func TestCLISupervisorLaunchesAndConnectsManagedCLI(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		return processScanResult{}
 	}
@@ -361,6 +363,7 @@ func TestCLISupervisorStandbyWhenDesktopHealthyAndNotPreferringCLI(t *testing.T)
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		if desktopAlive.Load() {
 			return processScanResult{
@@ -508,6 +511,7 @@ func TestCLISupervisorDoesNotDuplicateHealthyExternalCLI(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		return processScanResult{
 			Candidates: []processCandidate{{PID: 7501, CSRFToken: "ext-cli-tok", Priority: 24, IsCLI: true}},
@@ -575,6 +579,7 @@ func TestCLISupervisorReportsExternalConflictAndAutoClearsWhenStopped(t *testing
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		if externalAlive.Load() {
 			return processScanResult{
@@ -741,6 +746,7 @@ func TestCLISupervisorRestartManaged(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		return processScanResult{}
 	}
@@ -779,6 +785,8 @@ func TestCLISupervisorRestartManaged(t *testing.T) {
 	sup.standbyTick = 30 * time.Second
 	sup.probeDelays = []time.Duration{15 * time.Millisecond, 30 * time.Millisecond, 60 * time.Millisecond}
 	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.cliLockPIDFn = func() int { return 0 }
+	sup.lookupCmdlineFn = func(int) string { return "" }
 	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
 		mu.Lock()
 		starts++
@@ -869,6 +877,7 @@ func TestCLISupervisorPauseManagedAndWakeup(t *testing.T) {
 
 	insp := NewInspector(5 * time.Second)
 	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
 	insp.findCandidatesFn = func(context.Context) processScanResult {
 		return processScanResult{}
 	}

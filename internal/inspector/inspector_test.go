@@ -1202,6 +1202,52 @@ func TestScanCooldownAndBackoff_MarkDeadCurrentInstanceUnhealthy(t *testing.T) {
 	})
 }
 
+func TestInspectorSkipsCmdlineLookupOnUnreachablePreviousPID(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var lookedUpPIDs []int
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func(pids []int) map[int]string {
+		lookedUpPIDs = append(lookedUpPIDs, pids...)
+		return nil
+	}
+	insp.findCandidatesFn = func(context.Context) processScanResult { return processScanResult{} }
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		if pid == 8202 {
+			return []int{58202}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		return port == 58202 && token == "tok-new"
+	}
+
+	// Simulate stale connection to stopped PID 8201 and replacement managed PID 8202.
+	insp.update(&InstanceInfo{PID: 8201, Port: 58201, CSRFToken: "tok-old", IsHealthy: true, IsCLI: true})
+	insp.SetManagedCandidateProvider(func() *ManagedCandidate {
+		return &ManagedCandidate{PID: 8202, CSRFToken: "tok-new", IsCLI: true}
+	})
+
+	got := insp.ForceScan()
+	if got == nil || !got.IsHealthy || got.PID != 8202 || got.Port != 58202 {
+		t.Fatalf("ForceScan() = %+v, want healthy PID 8202 on port 58202", got)
+	}
+	if len(lookedUpPIDs) != 0 {
+		t.Fatalf("expected ForceScan to skip expensive lookupCmdlines for unreachable PID 8201, got lookups %v", lookedUpPIDs)
+	}
+}
+
 
 
 
