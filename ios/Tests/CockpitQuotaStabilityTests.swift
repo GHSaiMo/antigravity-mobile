@@ -25,6 +25,8 @@ enum CockpitQuotaStabilityTests {
         testThrottleRetriesPromptlyWhenPeriodicRefreshReturnsEmpty()
         testThrottleForceAlwaysBypassesAndBackwardClockSafe()
         testAutoSwitchResponseDecodesNullAndMissingCandidates()
+        testTierQuotaSummaryAggregation()
+        testTierQuotaSummaryDeduplicatesCurrentAccountAndFallback()
         print("CockpitQuotaStabilityTests passed")
     }
 
@@ -459,5 +461,106 @@ enum CockpitQuotaStabilityTests {
         precondition(decodedNonEmpty.config.candidates == ["a@example.com", "b@example.com"])
         precondition(decodedNonEmpty.status.state == "disabled")
         precondition(decodedNonEmpty.cockpitInstalled == false)
+    }
+
+    private static func makeBucket(percent: Double, isPlaceholder: Bool = false) -> CockpitQuotaBucket {
+        let json = """
+        {"remaining_fraction":\(percent / 100.0),"remaining_percent":\(percent),"reset_time":"2030-01-01T05:00:00Z","reset_friendly":"4h 12m","is_placeholder":\(isPlaceholder)}
+        """
+        return try! JSONDecoder().decode(CockpitQuotaBucket.self, from: Data(json.utf8))
+    }
+
+    private static func testTierQuotaSummaryAggregation() {
+        let pro1 = CockpitAccountQuota(
+            id: "p1", email: "p1@example.com", name: "",
+            subscriptionTier: "PRO", tierDetail: "PRO", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: true,
+            claude5h: makeBucket(percent: 100), claudeWeekly: makeBucket(percent: 40),
+            gemini5h: makeBucket(percent: 100), geminiWeekly: makeBucket(percent: 80),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let pro2 = CockpitAccountQuota(
+            id: "p2", email: "p2@example.com", name: "",
+            subscriptionTier: "PRO", tierDetail: "PRO", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: makeBucket(percent: 100, isPlaceholder: true), claudeWeekly: makeBucket(percent: 50),
+            gemini5h: makeBucket(percent: 73.4), geminiWeekly: makeBucket(percent: 100, isPlaceholder: true),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let ultra5 = CockpitAccountQuota(
+            id: "u5", email: "u5@example.com", name: "",
+            subscriptionTier: "ULTRA", tierDetail: "ULTRA 5X", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: makeBucket(percent: 90), claudeWeekly: makeBucket(percent: 60),
+            gemini5h: makeBucket(percent: 50), geminiWeekly: makeBucket(percent: 25),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let ultra20 = CockpitAccountQuota(
+            id: "u20", email: "u20@example.com", name: "",
+            subscriptionTier: "ULTRA", tierDetail: "ULTRA 20X", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: nil, claudeWeekly: nil,
+            gemini5h: makeBucket(percent: 100), geminiWeekly: makeBucket(percent: 100),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let teamShared = CockpitAccountQuota(
+            id: "t1", email: "team@example.com", name: "",
+            subscriptionTier: "TEAMS", tierDetail: "TEAM STD", isSharedQuota: true,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: makeBucket(percent: 100), claudeWeekly: makeBucket(percent: 100),
+            gemini5h: makeBucket(percent: 100), geminiWeekly: makeBucket(percent: 100),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let freeAcc = CockpitAccountQuota(
+            id: "f1", email: "free@example.com", name: "",
+            subscriptionTier: "FREE", tierDetail: "FREE", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: nil, claudeWeekly: makeBucket(percent: 100),
+            gemini5h: nil, geminiWeekly: makeBucket(percent: 100),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let placeholderOnly = CockpitAccountQuota(
+            id: "po", email: "po@example.com", name: "",
+            subscriptionTier: "PRO", tierDetail: "PRO", isSharedQuota: false,
+            organizationName: nil, licenseType: nil, isCurrent: false,
+            claude5h: makeBucket(percent: 100, isPlaceholder: true), claudeWeekly: makeBucket(percent: 100, isPlaceholder: true),
+            gemini5h: makeBucket(percent: 100, isPlaceholder: true), geminiWeekly: makeBucket(percent: 100, isPlaceholder: true),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+
+        let resp = CockpitQuotaResponse(
+            currentAccount: pro1,
+            accounts: [pro1, pro2, ultra5, ultra20, teamShared, freeAcc, placeholderOnly],
+            updatedAt: 1000
+        )
+
+        let geminiSummaries = resp.tierQuotaSummaries(family: .gemini)
+        precondition(geminiSummaries.count == 3, "expected PRO, ULTRA 5X, ULTRA 20X")
+        precondition(geminiSummaries[0].tier == .pro && geminiSummaries[0].accountCount == 2)
+        precondition(geminiSummaries[0].shortText == "173.4%", "got \(geminiSummaries[0].shortText)")
+        precondition(geminiSummaries[0].weekText == "80%", "placeholder weekly must be excluded, got \(geminiSummaries[0].weekText)")
+        precondition(geminiSummaries[1].tier == .ultra5x && geminiSummaries[1].shortText == "50%" && geminiSummaries[1].weekText == "25%")
+        precondition(geminiSummaries[2].tier == .ultra20x && geminiSummaries[2].shortText == "100%" && geminiSummaries[2].weekText == "100%")
+
+        let claudeSummaries = resp.tierQuotaSummaries(family: .claude)
+        precondition(claudeSummaries.count == 3)
+        precondition(claudeSummaries[0].tier == .pro && claudeSummaries[0].shortText == "100%" && claudeSummaries[0].weekText == "90%")
+        precondition(claudeSummaries[2].tier == .ultra20x && claudeSummaries[2].shortText == "--" && claudeSummaries[2].weekText == "--")
+    }
+
+    private static func testTierQuotaSummaryDeduplicatesCurrentAccountAndFallback() {
+        let cur = CockpitAccountQuota(
+            id: "live:u1", email: "u1@example.com", name: "",
+            subscriptionTier: "ULTRA", tierDetail: nil, isSharedQuota: nil,
+            organizationName: nil, licenseType: nil, isCurrent: true,
+            claude5h: nil, claudeWeekly: nil,
+            gemini5h: makeBucket(percent: 65), geminiWeekly: makeBucket(percent: 90),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let resp = CockpitQuotaResponse(currentAccount: cur, accounts: [], updatedAt: 1000)
+        let summaries = resp.tierQuotaSummaries(family: .gemini)
+        precondition(summaries.count == 1)
+        precondition(summaries[0].tier == .ultra5x && summaries[0].accountCount == 1)
+        precondition(summaries[0].shortText == "65%" && summaries[0].weekText == "90%")
     }
 }

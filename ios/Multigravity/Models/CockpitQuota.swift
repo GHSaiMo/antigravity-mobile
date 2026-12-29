@@ -164,6 +164,137 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         }
         return false
     }
+    public func tierQuotaSummaries(family: QuotaSummaryFamily) -> [TierQuotaSummary] {
+        TierQuotaSummary.summarize(accounts: allAccountsForSummary, family: family)
+    }
+
+    /// Deduplicates `currentAccount` and `accounts` so single-account live responses and
+    /// multi-account snapshots both feed tier aggregation without double-counting.
+    public var allAccountsForSummary: [CockpitAccountQuota] {
+        var result = accounts
+        if let cur = currentAccount {
+            let curEmail = cur.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let alreadyIncluded = result.contains { existing in
+                existing.id == cur.id ||
+                    (!curEmail.isEmpty && existing.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == curEmail)
+            }
+            if !alreadyIncluded {
+                result.insert(cur, at: 0)
+            }
+        }
+        return result
+    }
+}
+
+public enum QuotaSummaryFamily: String, CaseIterable, Sendable {
+    case gemini = "Gemini"
+    case claude = "Claude"
+}
+
+/// Aggregated remaining-quota summary grouped by subscription tier (aligned with GravitySwitch).
+public struct TierQuotaSummary: Equatable, Identifiable, Sendable {
+    public enum TierGroup: String, CaseIterable, Sendable {
+        case pro = "PRO"
+        case ultra5x = "ULTRA 5X"
+        case ultra20x = "ULTRA 20X"
+
+        public var displayName: String { rawValue }
+
+        public static func classify(tierDetail: String?, subscriptionTier: String?) -> TierGroup? {
+            let detail = tierDetail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let raw = detail.isEmpty ? (subscriptionTier ?? "") : detail
+            let upper = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard !upper.isEmpty else { return nil }
+            if upper.contains("ULTRA") {
+                return upper.contains("20") ? .ultra20x : .ultra5x
+            }
+            if upper == "PRO" || upper.contains(" PRO") || upper.hasPrefix("PRO ") {
+                return .pro
+            }
+            return nil
+        }
+    }
+
+    public let tier: TierGroup
+    public let accountCount: Int
+    public let shortTotal: Double
+    public let shortCount: Int
+    public let weekTotal: Double
+    public let weekCount: Int
+
+    public var id: String { tier.rawValue }
+
+    public var shortAverage: Double? {
+        shortCount > 0 ? shortTotal / Double(shortCount) : nil
+    }
+
+    public var weekAverage: Double? {
+        weekCount > 0 ? weekTotal / Double(weekCount) : nil
+    }
+
+    public var shortText: String {
+        Self.formatTotal(shortTotal, count: shortCount)
+    }
+
+    public var weekText: String {
+        Self.formatTotal(weekTotal, count: weekCount)
+    }
+
+    public static func formatTotal(_ value: Double, count: Int) -> String {
+        guard count > 0 else { return "--" }
+        let rounded = (value * 10).rounded() / 10
+        if abs(rounded.rounded() - rounded) < 0.001 {
+            return "\(Int(rounded.rounded()))%"
+        }
+        return String(format: "%.1f%%", rounded)
+    }
+
+    public static func summarize(accounts: [CockpitAccountQuota], family: QuotaSummaryFamily) -> [TierQuotaSummary] {
+        struct Accumulator {
+            var accountCount = 0
+            var shortTotal = 0.0
+            var shortCount = 0
+            var weekTotal = 0.0
+            var weekCount = 0
+        }
+
+        var bucketsByTier: [TierGroup: Accumulator] = [:]
+        for acc in accounts {
+            guard acc.isSharedQuota != true,
+                  acc.hasNonPlaceholderQuota,
+                  let group = TierGroup.classify(tierDetail: acc.tierDetail, subscriptionTier: acc.subscriptionTier) else {
+                continue
+            }
+            var accTotals = bucketsByTier[group] ?? Accumulator()
+            accTotals.accountCount += 1
+
+            let shortBucket = (family == .gemini) ? acc.gemini5h : acc.claude5h
+            if let shortBucket, !shortBucket.isSyntheticPlaceholder {
+                accTotals.shortTotal += shortBucket.remainingPercent
+                accTotals.shortCount += 1
+            }
+
+            let weekBucket = (family == .gemini) ? acc.geminiWeekly : acc.claudeWeekly
+            if let weekBucket, !weekBucket.isSyntheticPlaceholder {
+                accTotals.weekTotal += weekBucket.remainingPercent
+                accTotals.weekCount += 1
+            }
+
+            bucketsByTier[group] = accTotals
+        }
+
+        return TierGroup.allCases.compactMap { group in
+            guard let acc = bucketsByTier[group], acc.accountCount > 0 else { return nil }
+            return TierQuotaSummary(
+                tier: group,
+                accountCount: acc.accountCount,
+                shortTotal: acc.shortTotal,
+                shortCount: acc.shortCount,
+                weekTotal: acc.weekTotal,
+                weekCount: acc.weekCount
+            )
+        }
+    }
 }
 
 public enum QuotaBucketKind: String, CaseIterable, Codable, Sendable {
@@ -454,6 +585,8 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     public let email: String
     public let name: String
     public let subscriptionTier: String?
+    public let tierDetail: String?
+    public let isSharedQuota: Bool?
     public let organizationName: String?
     public let licenseType: String?
     public let isCurrent: Bool
@@ -468,6 +601,8 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, email, name
         case subscriptionTier = "subscription_tier"
+        case tierDetail = "tier_detail"
+        case isSharedQuota = "is_shared_quota"
         case organizationName = "organization_name"
         case licenseType = "license_type"
         case isCurrent = "is_current"
@@ -478,6 +613,49 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
         case gemini4Argon = "gemini_4_argon"
         case bankedResets = "banked_resets"
         case updatedAt = "updated_at"
+    }
+
+    public init(
+        id: String,
+        email: String,
+        name: String,
+        subscriptionTier: String?,
+        tierDetail: String? = nil,
+        isSharedQuota: Bool? = nil,
+        organizationName: String?,
+        licenseType: String?,
+        isCurrent: Bool,
+        claude5h: CockpitQuotaBucket?,
+        claudeWeekly: CockpitQuotaBucket?,
+        gemini5h: CockpitQuotaBucket?,
+        geminiWeekly: CockpitQuotaBucket?,
+        gemini4Argon: CockpitQuotaBucket?,
+        bankedResets: [BankedQuotaReset]?,
+        updatedAt: Int64
+    ) {
+        self.id = id
+        self.email = email
+        self.name = name
+        self.subscriptionTier = subscriptionTier
+        self.tierDetail = tierDetail
+        self.isSharedQuota = isSharedQuota
+        self.organizationName = organizationName
+        self.licenseType = licenseType
+        self.isCurrent = isCurrent
+        self.claude5h = claude5h
+        self.claudeWeekly = claudeWeekly
+        self.gemini5h = gemini5h
+        self.geminiWeekly = geminiWeekly
+        self.gemini4Argon = gemini4Argon
+        self.bankedResets = bankedResets
+        self.updatedAt = updatedAt
+    }
+
+    public var hasNonPlaceholderQuota: Bool {
+        [gemini5h, geminiWeekly, claude5h, claudeWeekly].contains { bucket in
+            guard let bucket else { return false }
+            return !bucket.isSyntheticPlaceholder
+        }
     }
 
     public var activeBankedResets: [BankedQuotaReset] {
@@ -555,6 +733,7 @@ public struct CockpitQuotaBucket: Codable, Sendable {
     public let estRemainingTokens: Int64?
     public let estTotalTokens: Int64?
     public let estReliable: Bool?
+    public let isPlaceholder: Bool?
     
     enum CodingKeys: String, CodingKey {
         case remainingFraction = "remaining_fraction"
@@ -565,6 +744,11 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         case estRemainingTokens = "est_remaining_tokens"
         case estTotalTokens = "est_total_tokens"
         case estReliable = "est_reliable"
+        case isPlaceholder = "is_placeholder"
+    }
+
+    public var isSyntheticPlaceholder: Bool {
+        isPlaceholder == true
     }
 
     /// Compact reset display for space-constrained single-line bars (e.g. top `QuotaStatusBarView`):

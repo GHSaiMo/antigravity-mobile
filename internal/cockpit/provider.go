@@ -39,8 +39,8 @@ type QuotaMetric struct {
 	EstTotalTokens     int64   `json:"est_total_tokens,omitempty"`
 	EstReliable        bool    `json:"est_reliable,omitempty"`
 	// IsPlaceholder marks synthetic UI fallback defaults ("100% 就绪") created when a cache
-	// snapshot omits a bucket; alert evaluation and calibration must ignore it.
-	IsPlaceholder bool `json:"-"`
+	// snapshot omits a bucket; alert evaluation, calibration, and tier quota aggregation must ignore it.
+	IsPlaceholder bool `json:"is_placeholder,omitempty"`
 	// IsCachedFallback marks a metric retained from Cockpit's stale disk cache when the
 	// live language-server overlay only succeeded partially (e.g. RetrieveUserQuotaSummary
 	// failed so weekly buckets were not returned live). Alert evaluation, calibration, and
@@ -71,6 +71,8 @@ type AccountQuota struct {
 	Email               string             `json:"email"`
 	Name                string             `json:"name"`
 	SubscriptionTier    string             `json:"subscription_tier,omitempty"`
+	TierDetail          string             `json:"tier_detail,omitempty"`
+	IsSharedQuota       bool               `json:"is_shared_quota,omitempty"`
 	OrganizationName    string             `json:"organization_name,omitempty"`
 	LicenseType         string             `json:"license_type,omitempty"`
 	IsCurrent           bool               `json:"is_current"`
