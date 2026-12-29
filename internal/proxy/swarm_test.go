@@ -731,3 +731,94 @@ func TestInspectSwarmActivityForWatcher(t *testing.T) {
 		t.Fatalf("expected stale (>6h) disk-only wake_mode=working worker NOT to mark Swarm active, got %+v", st)
 	}
 }
+
+func TestSwarmMembersCachePartialEvictionAndImmediateReload(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	swarmMembersCacheMu.Lock()
+	origLimit := swarmMembersCacheLimit
+	swarmMembersCacheLimit = 4
+	swarmMembersCache = make(map[string]cachedSwarmMembersEntry)
+	swarmMembersCacheMu.Unlock()
+	t.Cleanup(func() {
+		swarmMembersCacheMu.Lock()
+		swarmMembersCacheLimit = origLimit
+		swarmMembersCache = make(map[string]cachedSwarmMembersEntry)
+		swarmMembersCacheMu.Unlock()
+	})
+
+	writeMembersFile := func(id string, workers int) (string, os.FileInfo) {
+		p := filepath.Join(tmpDir, id+".json")
+		var payload string
+		if workers == 1 {
+			payload = fmt.Sprintf(`{"members":{"w1":{"conversation_id":"%s-w1","role":"worker","killed":false}}}`, id)
+		} else {
+			payload = fmt.Sprintf(`{"members":{"w1":{"conversation_id":"%s-w1","role":"worker","killed":false},"w2":{"conversation_id":"%s-w2","role":"worker","killed":false}}}`, id, id)
+		}
+		if err := os.WriteFile(p, []byte(payload), 0644); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		return p, fi
+	}
+
+	paths := make(map[string]string)
+	infos := make(map[string]os.FileInfo)
+	for i := 1; i <= 5; i++ {
+		id := fmt.Sprintf("coord-%d", i)
+		paths[id], infos[id] = writeMembersFile(id, 1)
+	}
+
+	// Fill cache to limit (4 entries) with distinct lastUsedAt timestamps.
+	for i := 1; i <= 4; i++ {
+		id := fmt.Sprintf("coord-%d", i)
+		if _, err := loadCachedSwarmMembers(id, paths[id], infos[id]); err != nil {
+			t.Fatalf("load %s: %v", id, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	// Refresh coord-1 so coord-2 becomes the oldest entry.
+	if _, err := loadCachedSwarmMembers("coord-1", paths["coord-1"], infos["coord-1"]); err != nil {
+		t.Fatalf("refresh coord-1: %v", err)
+	}
+	time.Sleep(2 * time.Millisecond)
+
+	// Inserting coord-5 exceeds limit=4 and must partially evict only the oldest entry (coord-2),
+	// NOT clear the entire cache.
+	if _, err := loadCachedSwarmMembers("coord-5", paths["coord-5"], infos["coord-5"]); err != nil {
+		t.Fatalf("load coord-5: %v", err)
+	}
+
+	swarmMembersCacheMu.RLock()
+	cacheLen := len(swarmMembersCache)
+	_, hasC1 := swarmMembersCache["coord-1"]
+	_, hasC2 := swarmMembersCache["coord-2"]
+	_, hasC3 := swarmMembersCache["coord-3"]
+	_, hasC4 := swarmMembersCache["coord-4"]
+	_, hasC5 := swarmMembersCache["coord-5"]
+	swarmMembersCacheMu.RUnlock()
+
+	if cacheLen != 4 {
+		t.Fatalf("expected partial eviction to leave 4 entries (3 retained + new), got %d", cacheLen)
+	}
+	if hasC2 {
+		t.Fatalf("expected oldest entry coord-2 to be evicted")
+	}
+	if !hasC1 || !hasC3 || !hasC4 || !hasC5 {
+		t.Fatalf("expected coord-1, coord-3, coord-4, coord-5 to remain cached (got c1=%v c3=%v c4=%v c5=%v)", hasC1, hasC3, hasC4, hasC5)
+	}
+
+	// Modifying members.json must be detected and reloaded immediately via (modTime, size) validation.
+	p5, fi5Updated := writeMembersFile("coord-5", 2)
+	members, err := loadCachedSwarmMembers("coord-5", p5, fi5Updated)
+	if err != nil {
+		t.Fatalf("reload coord-5: %v", err)
+	}
+	if len(members) != 2 {
+		t.Fatalf("expected updated coord-5 members.json to reload 2 workers immediately, got %d", len(members))
+	}
+}
