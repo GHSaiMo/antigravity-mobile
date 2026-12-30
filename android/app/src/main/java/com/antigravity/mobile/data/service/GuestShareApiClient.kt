@@ -48,13 +48,27 @@ private data class GuestShareRenewFlagBody(
 
 private val guestShareJsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-internal fun encodeGuestShareIdPathSegment(shareId: String): String? {
-    val clean = shareId.trim()
-    if (clean.isEmpty() || clean.contains('/') || clean.contains('\\') || clean.contains("..") || clean.any { it.isISOControl() }) {
+/**
+ * Validates and percent-encodes a single URL path segment ID (rejecting blank, `.`, `..`,
+ * path separators, and control characters so untrusted/malformed IDs cannot traverse routes).
+ */
+internal fun encodeSinglePathSegment(raw: String): String? {
+    val clean = raw.trim()
+    if (clean.isEmpty() ||
+        clean == "." ||
+        clean == ".." ||
+        clean.contains('/') ||
+        clean.contains('\\') ||
+        clean.contains("..") ||
+        clean.any { it.isISOControl() }
+    ) {
         return null
     }
     return URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
 }
+
+internal fun encodeGuestShareIdPathSegment(shareId: String): String? =
+    encodeSinglePathSegment(shareId)
 
 /**
  * In-memory offline Guest Share store backing Demo Mode (1:1 parity with iOS DemoGuestShareStore).

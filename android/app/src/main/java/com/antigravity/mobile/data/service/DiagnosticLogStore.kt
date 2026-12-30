@@ -152,11 +152,15 @@ object DiagnosticLogStore {
     private val authHeaderRegex = Regex("""(?i)((?:authorization["']?\s*[:=]\s*["']?\s*)?(?:bearer|basic)\s+)([A-Za-z0-9._\-+/=]{6,})""")
     private val cookieHeaderRegex = Regex("""(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*["']?)([^\r\n"']+)""")
     private val sensitiveKvRegex = Regex(
-        """(?i)(["']?\b(?:[a-z0-9_\-]*(?:token|secret|password|passwd)|(?:[a-z0-9_\-]*[_-])?(?:api|private|device|e2ee|shared|signing|session|auth|master)[_-]?key|apikey|csrf|pair_code|pairing_code|invite_code|jwt|sig|signature|x-amz-signature|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\]\}]+)"""
+        """(?i)(["']?\b(?:[a-z0-9_\-]*(?:token|secret|password|passwd)|(?:[a-z0-9_\-]*[_-])?(?:api|private|device|e2ee|shared|signing|session|auth|master)[_-]?key|apikey|csrf|cf-access-client-id|pair_code|pairing_code|invite_code|jwt|sig|signature|x-amz-signature|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\]\}]+)"""
     )
     private val pairUriRegex = Regex("""(?i)\b(?:agy|antigravity|multigravity)://pair\?[^\s"']+""")
     private val querySecretRegex = Regex(
-        """(?i)([?&](?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature)=)([^&\s"']+)"""
+        """(?i)([?&](?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature|g)=)([^&#\s"']+)"""
+    )
+    private val urlFragmentRegex = Regex("""#[^\s"']+""")
+    private val fragmentSecretParamRegex = Regex(
+        """(?i)((?:[#&])(?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature|g|t|k)=)([^&#\s"']+)"""
     )
     private val cliTokenArgRegex = Regex(
         """(?i)(--[a-z0-9_\-]*(?:token|secret|password|passwd|api[_-]?key|csrf|auth)[a-z0-9_\-]*(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s"']+)"""
@@ -243,6 +247,9 @@ object DiagnosticLogStore {
         s = authHeaderRegex.replace(s, "$1<redacted>")
         s = cookieHeaderRegex.replace(s, "$1<redacted>")
         s = querySecretRegex.replace(s, "$1<redacted>")
+        s = urlFragmentRegex.replace(s) { frag ->
+            fragmentSecretParamRegex.replace(frag.value, "$1<redacted>")
+        }
         s = cliTokenArgRegex.replace(s, "$1<redacted>")
         s = sensitiveKvRegex.replace(s, "$1<redacted>")
         s = standaloneTokenRegex.replace(s, "<redacted>")

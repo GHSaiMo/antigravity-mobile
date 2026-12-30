@@ -2,6 +2,7 @@ package com.antigravity.mobile.ui.components
 
 import android.app.KeyguardManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,6 +10,7 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -108,10 +110,16 @@ internal fun ShareDevicePairingDialog(
     var resolvedRouteDescription by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    fun copyToClipboard(label: String, text: String, toast: String) {
+    fun copyToClipboard(label: String, text: String, toast: String, sensitive: Boolean = true) {
         haptic.light()
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        val clip = ClipData.newPlainText(label, text)
+        if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        cm?.setPrimaryClip(clip)
         Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
     }
 
@@ -121,6 +129,8 @@ internal fun ShareDevicePairingDialog(
             uiState = SharePairUiState.Failed("当前主机未连接，请待连接恢复后再试。".loc, canRetry = false)
             return
         }
+        val previousSessionId = activeSessionIdForCleanup
+        val previousBaseUrl = activeBaseUrlForCleanup
         isRefreshing = true
         if (!keepCurrentCard) {
             uiState = SharePairUiState.Loading
@@ -128,6 +138,15 @@ internal fun ShareDevicePairingDialog(
         val res = client.createDelegatedPairSession(targetContext = targetContext)
         isRefreshing = false
         res.onSuccess { session ->
+            if (!previousSessionId.isNullOrBlank() && previousSessionId != session.sessionId) {
+                delegatedCleanupScope.launch {
+                    client.cancelDelegatedPairSession(
+                        sessionId = previousSessionId,
+                        targetContext = targetContext,
+                        baseUrlOverride = previousBaseUrl
+                    )
+                }
+            }
             val bmp = withContext(Dispatchers.Default) { buildDelegatedQrBitmap(session.uri, 512) }
             activeSessionIdForCleanup = session.sessionId
             activeBaseUrlForCleanup = session.resolvedBaseUrl.takeIf { it.isNotBlank() }
@@ -1134,6 +1153,9 @@ private fun buildDelegatedQrBitmap(text: String, size: Int = 512): Bitmap? = try
     null
 }
 
+internal fun shouldAllowBiometricAuthErrorPassthrough(errorCode: Int): Boolean =
+    errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL
+
 @Suppress("DEPRECATION")
 private suspend fun verifyAndroidDeviceOwner(context: Context): Boolean {
     val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -1173,17 +1195,14 @@ private suspend fun verifyAndroidDeviceOwner(context: Context): Boolean {
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                         if (!cont.isActive) return
-                        // Gracefully pass through only when hardware/enrollment is genuinely unavailable.
-                        val hardwareUnavailable = errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
-                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT ||
-                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE ||
-                            errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL
-                        cont.resume(hardwareUnavailable)
+                        // Fail closed whenever a lock screen credential is configured; only allow
+                        // passthrough if Android reports no device credential exists at all.
+                        cont.resume(shouldAllowBiometricAuthErrorPassthrough(errorCode))
                     }
                 }
             )
         } catch (_: Exception) {
-            if (cont.isActive) cont.resume(true)
+            if (cont.isActive) cont.resume(false)
         }
     }
 }

@@ -2184,16 +2184,20 @@ object ErrorDiagnostics {
         )
     }
 
+    private val reportPairUriRegex = Regex("""(?i)\b(?:agy|antigravity|multigravity)://pair\?[^\s"']+""")
     private val reportBearerRegex = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+""")
-    private val reportHeaderSecretRegex = Regex("""(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\s*:\s*)[^\r\n]+""")
-    private val reportQuerySecretRegex = Regex("""(?i)([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)""")
+    private val reportHeaderSecretRegex = Regex("""(?i)((?:Authorization|X-Device-Token|X-Mgy-Token|X-Mgy-E2EE-Device|X-Sidecar-Token|X-Codeium-Csrf-Token|CF-Access-Client-Id|CF-Access-Client-Secret|(?:Set-)?Cookie)\s*:\s*)[^\r\n]+""")
+    private val reportQuerySecretRegex = Regex("""(?i)([?&#]|\b)(token|t|k|g|pk|secret|key|ticket|auth|csrf|sig|signature|jwt|x-amz-signature|(?:pair_|pairing_|invite_|auth_)?code|password|authorization)=([^&#\s,;]+)""")
+    private val reportStandaloneTokenRegex = Regex("""(?:\bmgyr1\.[A-Za-z0-9._\-+/=]{6,}|\btok_[A-Za-z0-9_\-]{8,}|\bya29\.[A-Za-z0-9._\-]{10,}|\beyJ[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}|\bAIza[0-9A-Za-z_\-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,})""")
     private val reportRelaySidRegex = Regex("""(?i)\br-[a-f0-9]{6,}\.""")
 
-    private fun sanitizeForReport(input: String): String {
+    internal fun sanitizeForReport(input: String): String {
         if (input.isEmpty()) return input
-        var out = reportBearerRegex.replace(input, "$1[REDACTED]")
+        var out = reportPairUriRegex.replace(input, "<redacted-pair-uri>")
+        out = reportBearerRegex.replace(out, "$1[REDACTED]")
         out = reportHeaderSecretRegex.replace(out, "$1[REDACTED]")
         out = reportQuerySecretRegex.replace(out, "$1$2=[REDACTED]")
+        out = reportStandaloneTokenRegex.replace(out, "[REDACTED]")
         out = reportRelaySidRegex.replace(out, "r-[REDACTED].")
         return out
     }

@@ -159,7 +159,8 @@ internal suspend fun ApiClient.updateScheduledPromptImpl(
     targetModelName: String?
 ): Result<ScheduledPromptMutationResponse> = withContext(Dispatchers.IO) {
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-    val encodedId = URLEncoder.encode(id.trim(), "UTF-8")
+    val encodedId = encodeSinglePathSegment(id)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的定时任务 ID".loc))
     val encodedCid = URLEncoder.encode(cascadeId.trim(), "UTF-8")
     val url = "$baseUrl/gateway/scheduled-prompts/$encodedId?cascadeId=$encodedCid"
 
@@ -196,7 +197,8 @@ internal suspend fun ApiClient.sendScheduledPromptNowImpl(
     cascadeId: String
 ): Result<ScheduledPromptMutationResponse> = withContext(Dispatchers.IO) {
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-    val encodedId = URLEncoder.encode(id.trim(), "UTF-8")
+    val encodedId = encodeSinglePathSegment(id)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的定时任务 ID".loc))
     val encodedCid = URLEncoder.encode(cascadeId.trim(), "UTF-8")
     val url = "$baseUrl/gateway/scheduled-prompts/$encodedId/send-now?cascadeId=$encodedCid"
 
@@ -223,7 +225,8 @@ internal suspend fun ApiClient.deleteScheduledPromptImpl(
     cascadeId: String
 ): Result<ScheduledPromptMutationResponse> = withContext(Dispatchers.IO) {
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-    val encodedId = URLEncoder.encode(id.trim(), "UTF-8")
+    val encodedId = encodeSinglePathSegment(id)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的定时任务 ID".loc))
     val encodedCid = URLEncoder.encode(cascadeId.trim(), "UTF-8")
     val url = "$baseUrl/gateway/scheduled-prompts/$encodedId?cascadeId=$encodedCid"
 

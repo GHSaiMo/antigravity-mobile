@@ -1,8 +1,11 @@
 package com.antigravity.mobile.ui.viewmodel
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.GatewayMessageItem
 import com.antigravity.mobile.data.model.GuestShareCreatePrompt
@@ -283,5 +286,11 @@ internal fun ChatViewModel.copyActiveGuestShareUrl(
 
 private fun copyTextToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cm?.setPrimaryClip(ClipData.newPlainText("Multigravity Share Link", text))
+    val clip = ClipData.newPlainText("Multigravity Share Link", text)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm?.setPrimaryClip(clip)
 }

@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.time.Instant
 
 data class DelegatedPairSessionResponse(
@@ -206,8 +205,11 @@ internal suspend fun ApiClient.pollDelegatedPairSessionImpl(
             ?: return@withContext Result.failure(
                 DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
             )
+        val encoded = encodeSinglePathSegment(sessionId)
+            ?: return@withContext Result.failure(
+                DelegatedPairException("session_not_found", "配对会话已失效或不存在。".loc, retryable = false)
+            )
         try {
-            val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded"
             val req = buildDelegatedRequest(endpoint, targetContext).get().build()
             client.newCall(req).await().use { resp ->
@@ -248,8 +250,8 @@ internal suspend fun ApiClient.cancelDelegatedPairSessionImpl(
 ) =
     withContext(Dispatchers.IO) {
         val baseUrl = resolveDelegatedCandidates(targetContext, baseUrlOverride).firstOrNull() ?: return@withContext
+        val encoded = encodeSinglePathSegment(sessionId) ?: return@withContext
         try {
-            val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded"
             val req = buildDelegatedRequest(endpoint, targetContext).delete().build()
             client.newCall(req).await().use { _ -> }
@@ -267,8 +269,11 @@ internal suspend fun ApiClient.revokeDelegatedPairedDeviceImpl(
             ?: return@withContext Result.failure(
                 DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
             )
+        val encoded = encodeSinglePathSegment(sessionId)
+            ?: return@withContext Result.failure(
+                DelegatedPairException("session_not_found", "配对会话已失效或不存在。".loc, retryable = false)
+            )
         try {
-            val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded/revoke-device"
             val req = buildDelegatedRequest(endpoint, targetContext)
                 .post("{}".toRequestBody(jsonMediaType))

@@ -81,10 +81,16 @@ object ShareZipArchiveValidator {
             clean == "multipart/x-zip"
     }
 
+    internal fun exceedsCompressionRatio(uncompressedBytes: Long, compressedBytes: Long): Boolean {
+        if (compressedBytes <= 0L || uncompressedBytes < RATIO_CHECK_MIN_UNCOMPRESSED_BYTES) return false
+        return (uncompressedBytes.toDouble() / compressedBytes.toDouble()) > MAX_COMPRESSION_RATIO
+    }
+
     fun inspect(file: File, displayName: String = file.name): InspectionResult {
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
             return InspectionResult.Rejected("压缩包为空或无法读取：%s".loc(displayName))
         }
+        val archiveBytes = file.length()
         var entryCount = 0
         var textEntryCount = 0
         var mediaEntryCount = 0
@@ -130,14 +136,13 @@ object ShareZipArchiveValidator {
                         if (entryBytes > MAX_SINGLE_ENTRY_UNCOMPRESSED_BYTES || totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
                             return InspectionResult.Rejected("压缩包解压体积超过安全上限，已拦截：%s".loc(displayName))
                         }
-                    }
-
-                    val compressed = entry.compressedSize
-                    if (compressed > 0L && entryBytes >= RATIO_CHECK_MIN_UNCOMPRESSED_BYTES) {
-                        val ratio = entryBytes.toDouble() / compressed.toDouble()
-                        if (ratio > MAX_COMPRESSION_RATIO) {
+                        if (exceedsCompressionRatio(totalUncompressed, archiveBytes)) {
                             return InspectionResult.Rejected("压缩包压缩率异常，已拦截：%s".loc(displayName))
                         }
+                    }
+
+                    if (exceedsCompressionRatio(entryBytes, entry.compressedSize)) {
+                        return InspectionResult.Rejected("压缩包压缩率异常，已拦截：%s".loc(displayName))
                     }
 
                     if (sniffBuf != null && sniffBuf.size() > 0) {
