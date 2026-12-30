@@ -72,6 +72,7 @@ type GuestShare struct {
 	Status                   string    `json:"status"`                    // "active" | "expired" | "revoked"
 	PermissionMode           string    `json:"permission_mode,omitempty"` // "strict" | "auto" | "turbo"
 	OriginalPermissionPreset string    `json:"-"`                         // "inherit" | "strict" | "auto" | "turbo"
+	OwnerUpstream            string    `json:"-"`                         // "desktop" | "cli" | "" (single-upstream legacy)
 	GuestDeviceID            string    `json:"guest_device_id"`
 	ShareFragment            string    `json:"share_fragment,omitempty"` // host-only #g=<fragment> payload; stripped in guest responses
 	ShareURL                 string    `json:"share_url,omitempty"`
@@ -136,6 +137,14 @@ type CreateGuestShareParams struct {
 	TTL                      time.Duration
 	OriginalPermissionPreset string
 	PermissionMode           string
+	OwnerUpstream            string
+}
+
+type guestShareCallbackEntry struct {
+	ownerKey  string
+	onExpired func(share *GuestShare)
+	onRevoked func(share *GuestShare)
+	onUpdated func(share *GuestShare)
 }
 
 // GuestShareStore manages ephemeral in-memory single-conversation share links.
@@ -149,9 +158,7 @@ type GuestShareStore struct {
 	maxTTL             time.Duration
 	maxTurns           int
 
-	onExpired func(share *GuestShare)
-	onRevoked func(share *GuestShare)
-	onUpdated func(share *GuestShare)
+	callbacks []guestShareCallbackEntry
 
 	stopCh    chan struct{}
 	closeOnce sync.Once
@@ -197,16 +204,104 @@ func (s *GuestShareStore) SetClock(fn func() time.Time) {
 	s.mu.Unlock()
 }
 
-// SetCallbacks registers lifecycle callbacks invoked outside store locks.
+// SetCallbacks replaces all registered lifecycle callbacks with a single callback set
+// invoked outside store locks. Prefer RegisterCallbacks when multiple listeners (such as
+// Desktop and CLI proxies in dual-upstream mode) share one GuestShareStore.
 func (s *GuestShareStore) SetCallbacks(onExpired, onRevoked, onUpdated func(share *GuestShare)) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
-	s.onExpired = onExpired
-	s.onRevoked = onRevoked
-	s.onUpdated = onUpdated
+	if onExpired == nil && onRevoked == nil && onUpdated == nil {
+		s.callbacks = nil
+	} else {
+		s.callbacks = []guestShareCallbackEntry{{
+			ownerKey:  "__default__",
+			onExpired: onExpired,
+			onRevoked: onRevoked,
+			onUpdated: onUpdated,
+		}}
+	}
 	s.mu.Unlock()
+}
+
+// RegisterCallbacks adds or replaces lifecycle callbacks keyed by ownerKey without
+// clobbering other registered listeners (e.g. Desktop + CLI proxies in dual-upstream mode).
+func (s *GuestShareStore) RegisterCallbacks(ownerKey string, onExpired, onRevoked, onUpdated func(share *GuestShare)) {
+	if s == nil {
+		return
+	}
+	key := strings.TrimSpace(ownerKey)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key != "" {
+		for i := range s.callbacks {
+			if s.callbacks[i].ownerKey == key {
+				if onExpired == nil && onRevoked == nil && onUpdated == nil {
+					s.callbacks = append(s.callbacks[:i], s.callbacks[i+1:]...)
+				} else {
+					s.callbacks[i] = guestShareCallbackEntry{
+						ownerKey:  key,
+						onExpired: onExpired,
+						onRevoked: onRevoked,
+						onUpdated: onUpdated,
+					}
+				}
+				return
+			}
+		}
+	}
+	if onExpired == nil && onRevoked == nil && onUpdated == nil {
+		return
+	}
+	s.callbacks = append(s.callbacks, guestShareCallbackEntry{
+		ownerKey:  key,
+		onExpired: onExpired,
+		onRevoked: onRevoked,
+		onUpdated: onUpdated,
+	})
+}
+
+func (s *GuestShareStore) snapshotCallbacksLocked() []guestShareCallbackEntry {
+	if len(s.callbacks) == 0 {
+		return nil
+	}
+	cp := make([]guestShareCallbackEntry, len(s.callbacks))
+	copy(cp, s.callbacks)
+	return cp
+}
+
+func fireGuestShareExpired(cbs []guestShareCallbackEntry, sh *GuestShare) {
+	if sh == nil {
+		return
+	}
+	for _, cb := range cbs {
+		if cb.onExpired != nil {
+			cb.onExpired(sh)
+		}
+	}
+}
+
+func fireGuestShareRevoked(cbs []guestShareCallbackEntry, sh *GuestShare) {
+	if sh == nil {
+		return
+	}
+	for _, cb := range cbs {
+		if cb.onRevoked != nil {
+			cb.onRevoked(sh)
+		}
+	}
+}
+
+func fireGuestShareUpdated(cbs []guestShareCallbackEntry, sh *GuestShare) {
+	if sh == nil {
+		return
+	}
+	for _, cb := range cbs {
+		if cb.onUpdated != nil {
+			cb.onUpdated(sh)
+		}
+	}
 }
 
 func (s *GuestShareStore) now() time.Time {
@@ -438,7 +533,6 @@ func (s *GuestShareStore) Create(p CreateGuestShareParams) (share *GuestShare, r
 	exp := now.Add(ttl)
 
 	s.mu.Lock()
-	var onUpdated func(*GuestShare)
 	if oldID, exists := s.shareIDByCascade[cid]; exists {
 		if oldSh, ok := s.sharesByID[oldID]; ok {
 			// Carry forward the original pre-share permission preset when replacing an active share.
@@ -461,6 +555,7 @@ func (s *GuestShareStore) Create(p CreateGuestShareParams) (share *GuestShare, r
 		Status:                   GuestShareStatusActive,
 		PermissionMode:           permMode,
 		OriginalPermissionPreset: origPreset,
+		OwnerUpstream:            strings.TrimSpace(p.OwnerUpstream),
 		GuestDeviceID:            deviceID,
 		ShareFragment:            fragment,
 		CreatedAt:                now,
@@ -477,12 +572,10 @@ func (s *GuestShareStore) Create(p CreateGuestShareParams) (share *GuestShare, r
 	s.shareIDByDevice[deviceID] = shareID
 	s.shareIDByTokenHash[tokHash] = shareID
 	snap := cloneShareLocked(sh, now)
-	onUpdated = s.onUpdated
+	cbs := s.snapshotCallbacksLocked()
 	s.mu.Unlock()
 
-	if onUpdated != nil {
-		onUpdated(snap)
-	}
+	fireGuestShareUpdated(cbs, snap)
 	return snap, rawToken, e2eeKeyB64, replaced, nil
 }
 
@@ -506,12 +599,10 @@ func (s *GuestShareStore) SetMode(shareID, mode string) (*GuestShare, error) {
 	}
 	sh.Mode = mode
 	snap := cloneShareLocked(sh, now)
-	onUpdated := s.onUpdated
+	cbs := s.snapshotCallbacksLocked()
 	s.mu.Unlock()
 
-	if onUpdated != nil {
-		onUpdated(snap)
-	}
+	fireGuestShareUpdated(cbs, snap)
 	return snap, nil
 }
 
@@ -546,12 +637,10 @@ func (s *GuestShareStore) SetPermissionModeForCascade(cascadeID, permMode string
 	}
 	sh.PermissionMode = pm
 	snap := cloneShareLocked(sh, now)
-	onUpdated := s.onUpdated
+	cbs := s.snapshotCallbacksLocked()
 	s.mu.Unlock()
 
-	if onUpdated != nil {
-		onUpdated(snap)
-	}
+	fireGuestShareUpdated(cbs, snap)
 	return snap, true
 }
 
@@ -572,12 +661,10 @@ func (s *GuestShareStore) Renew(shareID string, ttl time.Duration) (*GuestShare,
 	if !now.Before(sh.GraceExpiresAt) {
 		purged := cloneShareLocked(sh, now)
 		purged.Status = GuestShareStatusRevoked
-		onRevoked := s.onRevoked
+		cbs := s.snapshotCallbacksLocked()
 		s.removeLocked(sh)
 		s.mu.Unlock()
-		if onRevoked != nil {
-			onRevoked(purged)
-		}
+		fireGuestShareRevoked(cbs, purged)
 		return nil, ErrGuestShareNotFound
 	}
 	sh.Status = GuestShareStatusActive
@@ -589,12 +676,10 @@ func (s *GuestShareStore) Renew(shareID string, ttl time.Duration) (*GuestShare,
 	sh.GuestTurnCount = 0
 	sh.rateWindow = nil
 	snap := cloneShareLocked(sh, now)
-	onUpdated := s.onUpdated
+	cbs := s.snapshotCallbacksLocked()
 	s.mu.Unlock()
 
-	if onUpdated != nil {
-		onUpdated(snap)
-	}
+	fireGuestShareUpdated(cbs, snap)
 	return snap, nil
 }
 
@@ -613,12 +698,10 @@ func (s *GuestShareStore) Revoke(shareID string) (*GuestShare, bool) {
 	snap := cloneShareLocked(sh, now)
 	snap.Status = GuestShareStatusRevoked
 	s.removeLocked(sh)
-	onRevoked := s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	s.mu.Unlock()
 
-	if onRevoked != nil {
-		onRevoked(snap)
-	}
+	fireGuestShareRevoked(cbs, snap)
 	return snap, true
 }
 
@@ -649,8 +732,7 @@ func (s *GuestShareStore) Sweep(now time.Time) {
 	var newlyPurged []*GuestShare
 
 	s.mu.Lock()
-	onExpired := s.onExpired
-	onRevoked := s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	for _, sh := range s.sharesByID {
 		if !now.Before(sh.GraceExpiresAt) {
 			snap := cloneShareLocked(sh, now)
@@ -667,14 +749,10 @@ func (s *GuestShareStore) Sweep(now time.Time) {
 	s.mu.Unlock()
 
 	for _, snap := range newlyExpired {
-		if onExpired != nil {
-			onExpired(snap)
-		}
+		fireGuestShareExpired(cbs, snap)
 	}
 	for _, snap := range newlyPurged {
-		if onRevoked != nil {
-			onRevoked(snap)
-		}
+		fireGuestShareRevoked(cbs, snap)
 	}
 }
 
@@ -725,20 +803,16 @@ func (s *GuestShareStore) GetByID(shareID string) (*GuestShare, bool) {
 		return nil, false
 	}
 	expNow, purgedNow := s.lazyTransitionLocked(sh, now)
-	onExpired, onRevoked := s.onExpired, s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	var snap *GuestShare
 	if purgedNow == nil {
 		snap = cloneShareLocked(sh, now)
 	}
 	s.mu.Unlock()
 
-	if expNow != nil && onExpired != nil {
-		onExpired(expNow)
-	}
+	fireGuestShareExpired(cbs, expNow)
 	if purgedNow != nil {
-		if onRevoked != nil {
-			onRevoked(purgedNow)
-		}
+		fireGuestShareRevoked(cbs, purgedNow)
 		return nil, false
 	}
 	return snap, true
@@ -846,20 +920,16 @@ func (s *GuestShareStore) ValidateGuestToken(rawToken string) (*GuestShare, stri
 		return nil, "invalid"
 	}
 	expNow, purgedNow := s.lazyTransitionLocked(sh, now)
-	onExpired, onRevoked := s.onExpired, s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	var snap *GuestShare
 	if purgedNow == nil {
 		snap = cloneShareLocked(sh, now)
 	}
 	s.mu.Unlock()
 
-	if expNow != nil && onExpired != nil {
-		onExpired(expNow)
-	}
+	fireGuestShareExpired(cbs, expNow)
 	if purgedNow != nil {
-		if onRevoked != nil {
-			onRevoked(purgedNow)
-		}
+		fireGuestShareRevoked(cbs, purgedNow)
 		return nil, "invalid"
 	}
 	if snap.Status == GuestShareStatusExpired {
@@ -935,19 +1005,15 @@ func (s *GuestShareStore) CheckAndRecordGuestMessage(shareID string, textRuneLen
 		return ErrGuestShareNotFound
 	}
 	expNow, purgedNow := s.lazyTransitionLocked(sh, now)
-	onExpired, onRevoked := s.onExpired, s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	if purgedNow != nil {
 		s.mu.Unlock()
-		if onRevoked != nil {
-			onRevoked(purgedNow)
-		}
+		fireGuestShareRevoked(cbs, purgedNow)
 		return ErrGuestShareNotFound
 	}
 	if expNow != nil || sh.Status != GuestShareStatusActive {
 		s.mu.Unlock()
-		if expNow != nil && onExpired != nil {
-			onExpired(expNow)
-		}
+		fireGuestShareExpired(cbs, expNow)
 		return ErrGuestShareExpired
 	}
 	if sh.Mode != GuestShareModeCollaborate {
@@ -991,19 +1057,15 @@ func (s *GuestShareStore) AcquireConn(shareID string) (release func(), err error
 		return nil, ErrGuestShareNotFound
 	}
 	expNow, purgedNow := s.lazyTransitionLocked(sh, now)
-	onExpired, onRevoked := s.onExpired, s.onRevoked
+	cbs := s.snapshotCallbacksLocked()
 	if purgedNow != nil {
 		s.mu.Unlock()
-		if onRevoked != nil {
-			onRevoked(purgedNow)
-		}
+		fireGuestShareRevoked(cbs, purgedNow)
 		return nil, ErrGuestShareNotFound
 	}
 	if sh.Status != GuestShareStatusActive {
 		s.mu.Unlock()
-		if expNow != nil && onExpired != nil {
-			onExpired(expNow)
-		}
+		fireGuestShareExpired(cbs, expNow)
 		return nil, ErrGuestShareExpired
 	}
 	if sh.ActiveConns >= GuestShareMaxConns {

@@ -52,6 +52,20 @@ type GuestShareHostConfig struct {
 	RelayWebDisabled bool
 }
 
+func (p *Proxy) guestShareOwnerKey() string {
+	if p == nil {
+		return ""
+	}
+	return fmt.Sprintf("proxy:%p", p)
+}
+
+func (p *Proxy) ownsGuestShareUpstream(sh *auth.GuestShare) bool {
+	if sh == nil || strings.TrimSpace(sh.OwnerUpstream) == "" {
+		return true
+	}
+	return strings.TrimSpace(sh.OwnerUpstream) == p.guestShareOwnerKey()
+}
+
 // SetGuestShareHostConfig attaches the ephemeral GuestShareStore and registers B1-B5 lifecycle callbacks.
 func (p *Proxy) SetGuestShareHostConfig(cfg GuestShareHostConfig) {
 	if p == nil || cfg.Store == nil {
@@ -65,7 +79,8 @@ func (p *Proxy) SetGuestShareHostConfig(cfg GuestShareHostConfig) {
 	p.guestRelayWebDisabled = cfg.RelayWebDisabled
 	p.mu.Unlock()
 
-	cfg.Store.SetCallbacks(
+	cfg.Store.RegisterCallbacks(
+		fmt.Sprintf("proxy:%p", p),
 		func(sh *auth.GuestShare) {
 			p.handleGuestShareExpiredOrRevoked(sh, false)
 		},
@@ -91,21 +106,41 @@ func (p *Proxy) GuestShares() *auth.GuestShareStore {
 	return st
 }
 
-// RestoreGuestSharesOnShutdown restores any modified OriginalPermissionPreset before gateway exit.
+// RestoreGuestSharesOnShutdown restores any modified OriginalPermissionPreset before gateway exit
+// across both this proxy and any registered dual-upstream sibling proxies.
 func (p *Proxy) RestoreGuestSharesOnShutdown() {
 	st := p.GuestShares()
 	if st == nil {
 		return
 	}
 	active := st.DrainForShutdown()
+	p.siblingProxiesMu.RLock()
+	siblings := append([]*Proxy(nil), p.siblingProxies...)
+	p.siblingProxiesMu.RUnlock()
+
 	for _, sh := range active {
 		if sh == nil || sh.CascadeID == "" {
 			continue
 		}
 		p.disconnectGuestDevice(sh.GuestDeviceID)
+		for _, sib := range siblings {
+			if sib != nil {
+				sib.disconnectGuestDevice(sh.GuestDeviceID)
+			}
+		}
 		p.ClearGuestManagedQueueItems(sh.CascadeID)
+
+		ownerProxy := p
+		if !p.ownsGuestShareUpstream(sh) {
+			for _, sib := range siblings {
+				if sib != nil && sib.ownsGuestShareUpstream(sh) {
+					ownerProxy = sib
+					break
+				}
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = p.setCascadePermissionPresetInternal(ctx, sh.CascadeID, sh.OriginalPermissionPreset)
+		_ = ownerProxy.setCascadePermissionPresetInternal(ctx, sh.CascadeID, sh.OriginalPermissionPreset)
 		cancel()
 	}
 }
@@ -138,8 +173,9 @@ func (p *Proxy) handleGuestShareExpiredOrRevoked(sh *auth.GuestShare, revoked bo
 	// Restore pre-share permission preset asynchronously so store callbacks never block on upstream RPC.
 	origPreset := sh.OriginalPermissionPreset
 	cid := sh.CascadeID
+	shouldRestorePerm := p.ownsGuestShareUpstream(sh)
 	safeGo("guestShare.restorePermission", func() {
-		if cid != "" && origPreset != "" {
+		if shouldRestorePerm && cid != "" && origPreset != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			if err := p.setCascadePermissionPresetInternal(ctx, cid, origPreset); err != nil {
 				slog.Warn("[GuestShare] Failed to restore original permission preset",
@@ -473,6 +509,7 @@ func (p *Proxy) HandleShares(w http.ResponseWriter, r *http.Request) {
 			TTL:                      ttl,
 			OriginalPermissionPreset: origPreset,
 			PermissionMode:           effAfter,
+			OwnerUpstream:            p.guestShareOwnerKey(),
 		})
 		if err != nil {
 			writeJSONError(w, err.Error(), http.StatusBadRequest)

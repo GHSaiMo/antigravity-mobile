@@ -36,8 +36,92 @@ const (
 	minScheduledLeadTime          = 30 * time.Second
 	maxScheduledHorizon           = 30 * 24 * time.Hour
 
+	maxScheduledPromptBodyBytes       = 25 << 20
+	maxScheduledPromptUpdateBodyBytes = 2 << 20
+	maxScheduledPromptEntryBytes      = 512 << 10
+	maxScheduledPromptsTotalBytes     = 16 << 20
+
 	scheduledPromptRateLimitMaxRetries = 3
 )
+
+var allowedScheduledPayloadKeys = map[string]struct{}{
+	"cascadeId":          {},
+	"items":              {},
+	"text":               {},
+	"media":              {},
+	"mediaAttachmentIds": {},
+	"attachments":        {},
+	"contextItems":       {},
+	"metadata":           {},
+	"cascadeConfig":      {},
+	"model":              {},
+	"artifactComments":   {},
+	"clientType":         {},
+	"agentSpec":          {},
+}
+
+func sanitizeScheduledPayloadMap(payload map[string]interface{}) map[string]interface{} {
+	if payload == nil {
+		return make(map[string]interface{})
+	}
+	clean := make(map[string]interface{}, len(payload))
+	for k, v := range payload {
+		if _, allowed := allowedScheduledPayloadKeys[k]; allowed {
+			clean[k] = v
+		}
+	}
+	return clean
+}
+
+func measureScheduledEntryBytes(e scheduledPromptEntry) int {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+func totalScheduledBytesLocked() int {
+	total := 0
+	for _, list := range schedPromptsByCascade {
+		for i := range list {
+			if list[i].persistedBytes <= 0 {
+				list[i].persistedBytes = measureScheduledEntryBytes(list[i])
+			}
+			total += list[i].persistedBytes
+		}
+	}
+	return total
+}
+
+func mergeUniqueAttachmentIDs(base []string, extra []string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, id := range base {
+		clean := strings.ToLower(strings.TrimSpace(id))
+		if clean == "" {
+			continue
+		}
+		if _, dup := seen[clean]; !dup {
+			seen[clean] = struct{}{}
+			out = append(out, clean)
+		}
+	}
+	for _, id := range extra {
+		clean := strings.ToLower(strings.TrimSpace(id))
+		if clean == "" {
+			continue
+		}
+		if _, dup := seen[clean]; !dup {
+			seen[clean] = struct{}{}
+			out = append(out, clean)
+		}
+	}
+	return out
+}
 
 // Overridable in tests.
 var (
@@ -114,6 +198,7 @@ type scheduledPromptEntry struct {
 	NextRetryAtMs      int64                  `json:"nextRetryAtMs,omitempty"`
 	ErrorNotifiedAtMs  int64                  `json:"errorNotifiedAtMs,omitempty"`
 	LastBusyObserved   bool                   `json:"lastBusyObserved,omitempty"`
+	persistedBytes     int                    `json:"-"`
 }
 
 type scheduledPromptsDiskSnapshot struct {
@@ -189,6 +274,7 @@ func ensureScheduledPromptsLoadedLocked() {
 			if item.Status == ScheduledStatusDispatching || item.Status == "" {
 				item.Status = ScheduledStatusScheduled
 			}
+			item.persistedBytes = measureScheduledEntryBytes(item)
 			valid = append(valid, item)
 		}
 		if len(valid) > 0 {
@@ -793,9 +879,20 @@ func (p *Proxy) handleListScheduledPrompts(w http.ResponseWriter, r *http.Reques
 }
 
 func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxScheduledPromptBodyBytes+1))
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+			writeJSONError(w, "scheduled prompt payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if len(bodyBytes) > maxScheduledPromptBodyBytes {
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt payload too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	var rawMap map[string]interface{}
@@ -915,14 +1012,34 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Enforce a strict allowlist of upstream SendUserCascadeMessage keys so legacy duplicate
+	// images[] arrays and arbitrary unvalidated blobs can never bloat RAM, disk, or WS frames.
+	payload = sanitizeScheduledPayloadMap(payload)
+
 	mediaAttIDs, fileAttIDs := extractAttachmentIDsFromRawMap(payload)
 
-	// Validate inline images if any are supplied directly.
-	if imgErr := validateInlineMediaImages(payload); imgErr != nil {
+	// Validate and normalize inline images if any are supplied directly.
+	if _, imgErr := validateAndNormalizeInlineMediaImages(payload); imgErr != nil {
 		w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
 		writeJSONError(w, imgErr.Error(), http.StatusBadRequest)
 		return
 	}
+
+	// Spill inline media[].inlineData blobs into the host Attachment Inbox and reference them
+	// via mediaAttachmentIds so scheduled_prompts.json and WS frames never retain multi-MB base64.
+	spilledMediaIDs, spillErr := spillInlineMediaToInbox(payload, 0)
+	if spillErr != nil {
+		status := http.StatusBadRequest
+		errCode := ErrCodeInvalidImage
+		if errors.Is(spillErr, errInboxQuotaExceeded) {
+			status = http.StatusInsufficientStorage
+			errCode = "quota_exceeded"
+		}
+		w.Header().Set(HeaderMgyError, errCode)
+		writeJSONError(w, spillErr.Error(), status)
+		return
+	}
+	mediaAttIDs = mergeUniqueAttachmentIDs(mediaAttIDs, spilledMediaIDs)
 
 	// Synthesize items[] from "text" when missing.
 	if items, ok := payload["items"].([]interface{}); !ok || len(items) == 0 {
@@ -979,9 +1096,17 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Derive display image URLs from mediaAttachmentIds so client thumbnails render across devices.
-	if len(displayImageURLs) == 0 && len(mediaAttIDs) > 0 {
+	if len(mediaAttIDs) > 0 {
+		seenURL := make(map[string]struct{}, len(displayImageURLs)+len(mediaAttIDs))
+		for _, u := range displayImageURLs {
+			seenURL[u] = struct{}{}
+		}
 		for _, id := range mediaAttIDs {
-			displayImageURLs = append(displayImageURLs, "/api/v1/attachments/"+id)
+			u := "/api/v1/attachments/" + id
+			if _, dup := seenURL[u]; !dup {
+				seenURL[u] = struct{}{}
+				displayImageURLs = append(displayImageURLs, u)
+			}
 		}
 	}
 
@@ -999,36 +1124,6 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	attCount := len(mediaAttIDs) + len(fileAttIDs)
 	if attCount == 0 {
 		attCount = len(displayMedia)
-	}
-
-	// Pre-check global capacity before calling upstream StartCascade so failed validations
-	// never create orphaned empty conversations.
-	if isNewChat {
-		schedPromptMu.Lock()
-		ensureScheduledPromptsLoadedLocked()
-		preTotal := 0
-		for _, list := range schedPromptsByCascade {
-			preTotal += len(list)
-		}
-		schedPromptMu.Unlock()
-		if preTotal >= maxScheduledPromptsTotal {
-			writeJSONError(w, fmt.Sprintf("maximum %d total scheduled prompts reached", maxScheduledPromptsTotal), http.StatusConflict)
-			return
-		}
-
-		newCID, createErrCode, createStatus, createErr := p.materializeEmptyCascade(r.Context(), resolvedCreateSpec, targetModel, clientMsgID)
-		if createErr != nil {
-			if createErrCode != "" {
-				w.Header().Set(HeaderMgyError, createErrCode)
-			}
-			if createStatus < 400 {
-				createStatus = http.StatusBadGateway
-			}
-			writeJSONError(w, createErr.Error(), createStatus)
-			return
-		}
-		cascadeID = newCID
-		payload["cascadeId"] = cascadeID
 	}
 
 	var persistedCreateParams *ScheduledCascadeCreateParams
@@ -1059,6 +1154,50 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		CreateParams:       persistedCreateParams,
 		CreatedForSchedule: isNewChat,
 	}
+	entry.persistedBytes = measureScheduledEntryBytes(entry)
+	if entry.persistedBytes > maxScheduledPromptEntryBytes {
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt payload exceeds per-entry size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	// Pre-check global count & persisted byte capacity before calling upstream StartCascade
+	// so failed validations never create orphaned empty conversations.
+	if isNewChat {
+		schedPromptMu.Lock()
+		ensureScheduledPromptsLoadedLocked()
+		preTotal := 0
+		for _, list := range schedPromptsByCascade {
+			preTotal += len(list)
+		}
+		preBytes := totalScheduledBytesLocked()
+		schedPromptMu.Unlock()
+		if preTotal >= maxScheduledPromptsTotal {
+			writeJSONError(w, fmt.Sprintf("maximum %d total scheduled prompts reached", maxScheduledPromptsTotal), http.StatusConflict)
+			return
+		}
+		if preBytes+entry.persistedBytes > maxScheduledPromptsTotalBytes {
+			w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+			writeJSONError(w, "scheduled prompt store size limit reached", http.StatusRequestEntityTooLarge)
+			return
+		}
+
+		newCID, createErrCode, createStatus, createErr := p.materializeEmptyCascade(r.Context(), resolvedCreateSpec, targetModel, clientMsgID)
+		if createErr != nil {
+			if createErrCode != "" {
+				w.Header().Set(HeaderMgyError, createErrCode)
+			}
+			if createStatus < 400 {
+				createStatus = http.StatusBadGateway
+			}
+			writeJSONError(w, createErr.Error(), createStatus)
+			return
+		}
+		cascadeID = newCID
+		payload["cascadeId"] = cascadeID
+		entry.CascadeID = cascadeID
+		entry.persistedBytes = measureScheduledEntryBytes(entry)
+	}
 
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
@@ -1066,6 +1205,7 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	for _, list := range schedPromptsByCascade {
 		totalCount += len(list)
 	}
+	totalBytes := totalScheduledBytesLocked()
 	if len(schedPromptsByCascade[cascadeID]) >= maxScheduledPromptsPerCascade {
 		schedPromptMu.Unlock()
 		writeJSONError(w, fmt.Sprintf("maximum %d scheduled prompts per conversation reached", maxScheduledPromptsPerCascade), http.StatusConflict)
@@ -1074,6 +1214,12 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	if totalCount >= maxScheduledPromptsTotal {
 		schedPromptMu.Unlock()
 		writeJSONError(w, fmt.Sprintf("maximum %d total scheduled prompts reached", maxScheduledPromptsTotal), http.StatusConflict)
+		return
+	}
+	if totalBytes+entry.persistedBytes > maxScheduledPromptsTotalBytes {
+		schedPromptMu.Unlock()
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt store size limit reached", http.StatusRequestEntityTooLarge)
 		return
 	}
 	schedPromptsByCascade[cascadeID] = append(schedPromptsByCascade[cascadeID], entry)
@@ -1103,6 +1249,22 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 }
 
 func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Request, itemID string) {
+	bodyBytes, readErr := io.ReadAll(io.LimitReader(r.Body, maxScheduledPromptUpdateBodyBytes+1))
+	if readErr != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(readErr, &maxErr) {
+			w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+			writeJSONError(w, "scheduled prompt update payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		writeJSONError(w, "failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if len(bodyBytes) > maxScheduledPromptUpdateBodyBytes {
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt update payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	var req struct {
 		Text            *string `json:"text"`
 		DeliverAtMs     *int64  `json:"deliverAtMs"`
@@ -1111,7 +1273,7 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		TargetModel     *string `json:"targetModel"`
 		TargetModelName *string `json:"targetModelName"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		writeJSONError(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
@@ -1224,6 +1386,24 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	e.UpdatedAtMs = now.UnixMilli()
+	oldSize := schedPromptsByCascade[targetCID][targetIdx].persistedBytes
+	if oldSize <= 0 {
+		oldSize = measureScheduledEntryBytes(schedPromptsByCascade[targetCID][targetIdx])
+	}
+	newSize := measureScheduledEntryBytes(e)
+	if newSize > maxScheduledPromptEntryBytes {
+		schedPromptMu.Unlock()
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt payload exceeds per-entry size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if totalScheduledBytesLocked()-oldSize+newSize > maxScheduledPromptsTotalBytes {
+		schedPromptMu.Unlock()
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
+		writeJSONError(w, "scheduled prompt store size limit reached", http.StatusRequestEntityTooLarge)
+		return
+	}
+	e.persistedBytes = newSize
 	schedPromptsByCascade[targetCID][targetIdx] = e
 	sortScheduledEntries(schedPromptsByCascade[targetCID])
 	persistWrite := prepareScheduledPromptsPersistLocked()

@@ -60,6 +60,159 @@ var attachmentIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // ErrAttachmentNotFoundInInbox indicates a client-referenced attachment ID is missing or expired in host Inbox.
 var ErrAttachmentNotFoundInInbox = errors.New("attachment not found in inbox")
 
+var errInboxQuotaExceeded = errors.New("attachment inbox quota exceeded")
+
+const maxManagedQueueInlineMediaB64Bytes = 32 * 1024
+
+func inlineMediaExtForMime(mimeType string, decoded []byte) string {
+	canonical := canonicalImageMime(detectImageFormatFromHead(decoded))
+	if canonical == "" {
+		canonical = strings.ToLower(strings.TrimSpace(mimeType))
+	}
+	switch canonical {
+	case "image/png":
+		return ".png"
+	case "image/jpeg", "image/jpg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "image/heic":
+		return ".heic"
+	case "image/heif":
+		return ".heif"
+	case "image/avif":
+		return ".avif"
+	case "image/bmp":
+		return ".bmp"
+	case "image/svg+xml":
+		return ".svg"
+	case "application/pdf":
+		return ".pdf"
+	default:
+		return ".bin"
+	}
+}
+
+// spillInlineMediaToInbox persists inline media[].inlineData payloads whose base64 length
+// exceeds minB64Len (pass 0 to spill all inline media entries) into the host Attachment Inbox,
+// removing those inline base64 blobs from payload["media"] and returning their deduplicated
+// 16-hex attachment IDs. Non-inline URI media entries are preserved.
+func spillInlineMediaToInbox(payload map[string]interface{}, minB64Len int) ([]string, error) {
+	if payload == nil {
+		return nil, nil
+	}
+	mediaList, ok := payload["media"].([]interface{})
+	if !ok || len(mediaList) == 0 {
+		return nil, nil
+	}
+	needsSpill := false
+	for _, item := range mediaList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if b64, ok := m["inlineData"].(string); ok {
+			trimmed := strings.TrimSpace(b64)
+			if trimmed != "" && len(trimmed) > minB64Len {
+				needsSpill = true
+				break
+			}
+		}
+	}
+	if !needsSpill {
+		return nil, nil
+	}
+
+	inbox, err := AttachmentInboxDir()
+	if err != nil {
+		return nil, err
+	}
+	tmpDir := filepath.Join(inbox, ".tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return nil, err
+	}
+	quota := int64(envInt("MGY_INBOX_QUOTA_MB", defaultInboxQuotaMB)) * 1024 * 1024
+
+	keptMedia := make([]interface{}, 0, len(mediaList))
+	var spilledIDs []string
+	seenID := make(map[string]struct{})
+	for _, item := range mediaList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			keptMedia = append(keptMedia, item)
+			continue
+		}
+		b64, hasInline := m["inlineData"].(string)
+		trimmed := strings.TrimSpace(b64)
+		if !hasInline || trimmed == "" || len(trimmed) <= minB64Len {
+			keptMedia = append(keptMedia, m)
+			continue
+		}
+		decoded, decErr := decodeBase64MediaData(trimmed)
+		if decErr != nil {
+			return nil, decErr
+		}
+		if len(decoded) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(decoded)
+		id := hex.EncodeToString(sum[:])[:attachmentIDLen]
+		if att, exists := findAttachment(inbox, id); exists {
+			now := time.Now()
+			_ = os.Chtimes(att.Path, now, now)
+		} else {
+			size := int64(len(decoded))
+			if !commitInboxBytes(inbox, size, quota) {
+				return nil, errInboxQuotaExceeded
+			}
+			tmpFile, tmpErr := os.CreateTemp(tmpDir, "inline-*")
+			if tmpErr != nil {
+				commitInboxBytes(inbox, -size, 0)
+				return nil, tmpErr
+			}
+			tmpPath := tmpFile.Name()
+			_ = tmpFile.Chmod(0o600)
+			if _, wErr := tmpFile.Write(decoded); wErr != nil {
+				_ = tmpFile.Close()
+				_ = os.Remove(tmpPath)
+				commitInboxBytes(inbox, -size, 0)
+				return nil, wErr
+			}
+			if cErr := tmpFile.Close(); cErr != nil {
+				_ = os.Remove(tmpPath)
+				commitInboxBytes(inbox, -size, 0)
+				return nil, cErr
+			}
+			monthDir := filepath.Join(inbox, time.Now().Format("2006-01"))
+			if mkErr := os.MkdirAll(monthDir, 0o700); mkErr != nil {
+				_ = os.Remove(tmpPath)
+				commitInboxBytes(inbox, -size, 0)
+				return nil, mkErr
+			}
+			mimeType, _ := m["mimeType"].(string)
+			finalPath := filepath.Join(monthDir, id+"-inline"+inlineMediaExtForMime(mimeType, decoded))
+			if rnErr := os.Rename(tmpPath, finalPath); rnErr != nil {
+				_ = os.Remove(tmpPath)
+				commitInboxBytes(inbox, -size, 0)
+				return nil, rnErr
+			}
+		}
+		ClearAttachmentsOrphanedInInbox(inbox, []string{id})
+		if _, dup := seenID[id]; !dup {
+			seenID[id] = struct{}{}
+			spilledIDs = append(spilledIDs, id)
+		}
+	}
+	if len(keptMedia) > 0 {
+		payload["media"] = keptMedia
+	} else {
+		delete(payload, "media")
+	}
+	return spilledIDs, nil
+}
+
 type attachmentNotFoundError struct {
 	id  string
 	msg string
@@ -1585,6 +1738,14 @@ func CleanupInbox(inbox string, ttl time.Duration) int {
 			protectedIDs = make(map[string]struct{}, len(schedIDs))
 		}
 		for id := range schedIDs {
+			protectedIDs[id] = struct{}{}
+		}
+	}
+	if queueIDs := ActiveManagedQueueAttachmentIDs(); len(queueIDs) > 0 {
+		if protectedIDs == nil {
+			protectedIDs = make(map[string]struct{}, len(queueIDs))
+		}
+		for id := range queueIDs {
 			protectedIDs[id] = struct{}{}
 		}
 	}

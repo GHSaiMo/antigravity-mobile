@@ -1058,15 +1058,13 @@ func (h *AuthHandler) hasValidToken(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	token := ExtractToken(r)
+	token, source := ExtractTokenWithSource(r)
 	if token == "" {
 		return false
 	}
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
-	if e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context()) {
-		if adminTok := GetAdminToken(); adminTok != "" && ConstantTimeTokenEquals(token, adminTok) {
-			return true
-		}
+	if adminTok := GetAdminToken(); adminTok != "" && ConstantTimeTokenEquals(token, adminTok) {
+		return source == TokenSourceBearer && e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context())
 	}
 	device, ok := h.store.ValidateToken(token)
 	if !ok || device == nil {
@@ -1848,7 +1846,7 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := ExtractToken(r)
+	token, source := ExtractTokenWithSource(r)
 	if token == "" {
 		// Unauthenticated callers use the public limiter so they can never fill wsTicketLimiter.
 		if h.limiter != nil && !h.limiter.Allow("wsticket-unauth:"+rateKey, 30, time.Minute) {
@@ -1867,6 +1865,12 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 			auditWarn("AUTH_FAILURE", "action", "issue_wsticket", "reason", "e2ee_admin_token_rejected", "e2ee_device", e2eeDevID, "ip", CleanIP(r.RemoteAddr))
 			w.Header().Set("X-Mgy-Error", "invalid_auth")
 			writeAuthJSONError(w, r, http.StatusUnauthorized, "e2ee_device_mismatch", "api.err.e2ee_device_mismatch")
+			return
+		}
+		if source != TokenSourceBearer {
+			auditWarn("AUTH_FAILURE", "action", "issue_wsticket", "reason", "admin_token_non_bearer_rejected", "ip", CleanIP(r.RemoteAddr))
+			w.Header().Set("X-Mgy-Error", "invalid_auth")
+			writeAuthJSONError(w, r, http.StatusUnauthorized, "invalid_token", "api.err.invalid_token")
 			return
 		}
 		issueDeviceID = "admin-local"

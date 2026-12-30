@@ -1126,27 +1126,49 @@ func (p *Proxy) tryEnqueueGuestManagedQueueItem(cascadeID, clientMsgID string, r
 	return p.enqueueManagedQueueItemInternal(cascadeID, clientMsgID, "", rawMap, nil, "", maxGuestItems)
 }
 
+// ActiveManagedQueueAttachmentIDs returns all inbox attachment IDs referenced by persisted
+// managed-queue entries so CleanupInbox never garbage-collects files awaiting dispatch.
+func ActiveManagedQueueAttachmentIDs() map[string]struct{} {
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	var out map[string]struct{}
+	for _, list := range managedQueues {
+		for _, e := range list {
+			for _, id := range e.MediaAttachmentIDs {
+				if out == nil {
+					out = make(map[string]struct{})
+				}
+				out[id] = struct{}{}
+			}
+		}
+	}
+	queueCoordMu.Unlock()
+	return out
+}
+
 func (p *Proxy) enqueueManagedQueueItemInternal(cascadeID, clientMsgID, targetModel string, rawMap map[string]interface{}, hydratedMediaIDs []string, uiLang string, maxGuestItems int) (QueuedMessageItem, bool) {
 	cid := strings.TrimSpace(cascadeID)
 	cmid := strings.TrimSpace(clientMsgID)
-	text, media, imageURLs := extractDisplayFromRawMessage(rawMap)
 	nowMs := time.Now().UnixMilli()
 	payloadCopy := cloneRawPayloadMap(rawMap)
 	delete(payloadCopy, "deliveryStrategy")
 	delete(payloadCopy, "draftScopeKey")
 	delete(payloadCopy, "useCloudDraft")
 	delete(payloadCopy, "draftRev")
+	if _, hasMedia := payloadCopy["media"]; hasMedia || len(hydratedMediaIDs) > 0 {
+		delete(payloadCopy, "images")
+	}
 
 	var storedMediaIDs []string
+	var extraImageURLs []string
 	if len(hydratedMediaIDs) > 0 {
 		for _, id := range hydratedMediaIDs {
 			if clean := strings.ToLower(strings.TrimSpace(id)); clean != "" {
 				storedMediaIDs = append(storedMediaIDs, clean)
-				imageURLs = append(imageURLs, "/api/v1/attachments/"+clean)
+				extraImageURLs = append(extraImageURLs, "/api/v1/attachments/"+clean)
 			}
 		}
 		// Strip multi-MB inlineData copies from disk/WS when Inbox IDs can re-hydrate at dispatch time.
-		media = nil
 		if mList, ok := payloadCopy["media"].([]interface{}); ok {
 			keptMedia := make([]interface{}, 0, len(mList))
 			for _, it := range mList {
@@ -1164,6 +1186,43 @@ func (p *Proxy) enqueueManagedQueueItemInternal(cascadeID, clientMsgID, targetMo
 			} else {
 				delete(payloadCopy, "media")
 			}
+		}
+	} else {
+		// Spill large direct inline media (>32 KiB base64) to host Attachment Inbox instead of
+		// duplicating multi-MB base64 blobs in RAM, managed_queue.json, and WS frames.
+		if spilledIDs, err := spillInlineMediaToInbox(payloadCopy, maxManagedQueueInlineMediaB64Bytes); err == nil && len(spilledIDs) > 0 {
+			for _, id := range spilledIDs {
+				storedMediaIDs = append(storedMediaIDs, id)
+				extraImageURLs = append(extraImageURLs, "/api/v1/attachments/"+id)
+			}
+		}
+	}
+
+	text, media, imageURLs := extractDisplayFromRawMessage(payloadCopy)
+	if len(storedMediaIDs) > 0 {
+		seenURL := make(map[string]struct{}, len(imageURLs)+len(extraImageURLs))
+		for _, u := range imageURLs {
+			seenURL[u] = struct{}{}
+		}
+		for _, u := range extraImageURLs {
+			if _, dup := seenURL[u]; !dup {
+				seenURL[u] = struct{}{}
+				imageURLs = append(imageURLs, u)
+			}
+		}
+	}
+	// Never retain multi-MB base64 thumbnails inside QueuedMessageItem.Media / WS frames.
+	if len(media) > 0 {
+		filtered := media[:0]
+		for _, b64 := range media {
+			if len(b64) <= maxManagedQueueInlineMediaB64Bytes {
+				filtered = append(filtered, b64)
+			}
+		}
+		if len(filtered) > 0 {
+			media = filtered
+		} else {
+			media = nil
 		}
 	}
 

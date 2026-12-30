@@ -532,6 +532,18 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			}
 
 			if adminTok := GetAdminToken(); adminTok != "" && ConstantTimeTokenEquals(token, adminTok) {
+				if e2eeDevID != "" || e2ee.IsRelayTransport(r.Context()) {
+					auditWarn("AUTH_FAILURE", "reason", "e2ee_admin_token_rejected", "ip", ExtractClientIP(r), "path", r.URL.Path, "e2ee_device", e2eeDevID)
+					w.Header().Set("X-Mgy-Error", "invalid_auth")
+					writeAuthJSONError(w, r, http.StatusUnauthorized, "e2ee_device_mismatch", "api.err.e2ee_device_mismatch")
+					return
+				}
+				if source != TokenSourceBearer {
+					auditWarn("AUTH_FAILURE", "reason", "admin_token_non_bearer_rejected", "ip", ExtractClientIP(r), "path", r.URL.Path)
+					w.Header().Set("X-Mgy-Error", "invalid_auth")
+					writeAuthJSONError(w, r, http.StatusUnauthorized, "invalid_token", "api.err.invalid_token")
+					return
+				}
 				device = &PairedDevice{
 					DeviceID:   "admin-local",
 					DeviceName: "Local Administrator",
