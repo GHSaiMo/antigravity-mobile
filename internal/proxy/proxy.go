@@ -862,6 +862,23 @@ func (p *Proxy) streamingHTTPClient() *http.Client {
 	return nil
 }
 
+// fallbackUpstreamHTTPClient is used only when a Proxy instance was constructed without
+// explicit timeout-tiered clients (e.g. partial test structs). Unlike http.DefaultClient,
+// it bypasses HTTP_PROXY via localtls.DialContext, trusts loopback self-signed TLS, refuses
+// non-loopback dials, and enforces a bounded timeout so upstream calls cannot hang forever.
+var fallbackUpstreamHTTPClient = &http.Client{
+	Timeout: 60 * time.Second,
+	Transport: &http.Transport{
+		TLSClientConfig:     localtls.ClientConfig(),
+		DialContext:         localtls.DialContext,
+		ForceAttemptHTTP2:   true,
+		DisableCompression:  true,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
+
 // trajectoryHTTPClient returns an HTTP client with generous headroom (60s) for fetching
 // potentially huge GetCascadeTrajectory responses (tens or hundreds of MiB), while preserving
 // custom test transports when unit tests only initialize mediumClient or shortClient.
@@ -882,7 +899,7 @@ func (p *Proxy) trajectoryHTTPClient() *http.Client {
 	if p.shortClient != nil {
 		return p.shortClient
 	}
-	return http.DefaultClient
+	return fallbackUpstreamHTTPClient
 }
 
 // Shutdown gracefully closes all tracked WebSocket connections and releases upstream resources.

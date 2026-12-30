@@ -758,7 +758,7 @@ func (p *Proxy) fetchWorkspaceGitHubPullRequests(parent context.Context, repoRoo
 
 	client := p.shortClient
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 	resp, err := client.Do(req)
 

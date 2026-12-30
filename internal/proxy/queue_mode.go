@@ -2361,7 +2361,7 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 		client = p.shortClient
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {

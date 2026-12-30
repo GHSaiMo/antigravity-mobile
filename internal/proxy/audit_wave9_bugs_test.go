@@ -1,13 +1,17 @@
 package proxy
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/testutil"
@@ -97,3 +101,88 @@ func TestCustomSTTAndPlugins_UTF8SafeTruncation(t *testing.T) {
 		t.Fatalf("hooksJson exceeded 16 KiB: %d", len(gotHooks))
 	}
 }
+
+func TestScheduledPrompts_BusyDeferSkipsRedundantPersistAndConcurrentUpdateRaceFree(t *testing.T) {
+	p, _ := newScheduledTestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	baseNow := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	setScheduledPromptNow(func() time.Time { return baseNow })
+
+	cid := "33333333-4444-5555-6666-777777777701"
+	createRaw, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":   cid,
+		"deliverAtMs": baseNow.Add(10 * time.Minute).UnixMilli(),
+		"text":        "Initial scheduled text",
+	})
+	rec := httptest.NewRecorder()
+	p.HandleScheduledPrompts(rec, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(createRaw)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Item ScheduledPromptItem `json:"item"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	// First busy defer persists LastBusyObserved=true (advances seq by 1).
+	setScheduledPromptNow(func() time.Time { return baseNow.Add(11 * time.Minute) })
+	p.deferScheduledEntry(cid, created.Item.ID, 5*time.Second, true, false, "", "")
+	schedPromptMu.RLock()
+	seqAfterFirstBusy := schedPromptPersistSeq
+	schedPromptMu.RUnlock()
+
+	// Subsequent routine busy defers within grace window must NOT bump persist seq or rewrite disk.
+	setScheduledPromptNow(func() time.Time { return baseNow.Add(11*time.Minute + 5*time.Second) })
+	p.deferScheduledEntry(cid, created.Item.ID, 5*time.Second, true, false, "", "")
+	p.deferScheduledEntry(cid, created.Item.ID, 5*time.Second, true, false, "", "")
+	schedPromptMu.RLock()
+	seqAfterRepeatBusy := schedPromptPersistSeq
+	schedPromptMu.RUnlock()
+	if seqAfterRepeatBusy != seqAfterFirstBusy {
+		t.Fatalf("routine repeat busy defer persisted unnecessarily: seq %d -> %d", seqAfterFirstBusy, seqAfterRepeatBusy)
+	}
+
+	// Concurrent PUT updates while off-lock persistence marshals snapshots must be data-race free.
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		idx := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			upd, _ := json.Marshal(map[string]interface{}{
+				"text":  "Concurrent update " + strconv.Itoa(idx),
+				"model": "gemini-4-neon-high",
+			})
+			rr := httptest.NewRecorder()
+			p.HandleScheduledPrompts(rr, httptest.NewRequest(http.MethodPut, "/gateway/scheduled-prompts/"+created.Item.ID, bytes.NewReader(upd)))
+		}()
+	}
+	wg.Wait()
+}
+
+func TestFallbackUpstreamHTTPClient_LoopbackOnlyAndBoundedTimeout(t *testing.T) {
+	if fallbackUpstreamHTTPClient == nil || fallbackUpstreamHTTPClient.Timeout <= 0 {
+		t.Fatalf("expected bounded fallbackUpstreamHTTPClient timeout, got %+v", fallbackUpstreamHTTPClient)
+	}
+	p := &Proxy{}
+	if c := p.trajectoryHTTPClient(); c != fallbackUpstreamHTTPClient {
+		t.Fatalf("expected zero-value Proxy.trajectoryHTTPClient to use fallbackUpstreamHTTPClient, got %p", c)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://198.51.100.1:80/", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := fallbackUpstreamHTTPClient.Do(req)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "refusing loopback-only") {
+		t.Fatalf("expected fallbackUpstreamHTTPClient to refuse non-loopback dial, got err=%v", err)
+	}
+}
+

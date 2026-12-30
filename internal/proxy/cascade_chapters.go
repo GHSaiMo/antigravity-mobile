@@ -76,7 +76,7 @@ func (p *Proxy) callUpstreamGetChapterTitles(ctx context.Context, cascadeID stri
 
 	client := p.mediumClient
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {

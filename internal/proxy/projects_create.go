@@ -264,7 +264,7 @@ func (p *Proxy) materializeEmptyCascade(
 		client = p.shortClient
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 	startResp, doErr := client.Do(httpReq)
 	if doErr != nil {

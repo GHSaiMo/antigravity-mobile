@@ -253,7 +253,7 @@ type scheduledPromptsDiskSnapshot struct {
 type scheduledPersistWrite struct {
 	path string
 	seq  uint64
-	data []byte
+	snap *scheduledPromptsDiskSnapshot
 }
 
 var (
@@ -336,7 +336,7 @@ func prepareScheduledPromptsPersistLocked() scheduledPersistWrite {
 	}
 	schedPromptPersistSeq++
 	seq := schedPromptPersistSeq
-	snap := scheduledPromptsDiskSnapshot{
+	snap := &scheduledPromptsDiskSnapshot{
 		Version: 1,
 		Items:   make(map[string][]scheduledPromptEntry, len(schedPromptsByCascade)),
 	}
@@ -348,28 +348,34 @@ func prepareScheduledPromptsPersistLocked() scheduledPersistWrite {
 		copy(cp, list)
 		snap.Items[cid] = cp
 	}
-	data, _ := json.Marshal(snap)
 	return scheduledPersistWrite{
 		path: scheduledPromptsFilePath(dir),
 		seq:  seq,
-		data: data,
+		snap: snap,
 	}
 }
 
 func commitScheduledPromptsPersist(w scheduledPersistWrite) {
-	if w.path == "" || len(w.data) == 0 {
+	if w.path == "" || w.snap == nil {
 		return
 	}
 	schedPromptPersistMu.Lock()
 	defer schedPromptPersistMu.Unlock()
-	if w.seq < schedPromptPersistedSeq {
+	if w.seq <= schedPromptPersistedSeq {
+		return
+	}
+	data, err := json.Marshal(w.snap)
+	if err != nil || len(data) == 0 {
+		if err != nil {
+			slog.Warn("[ScheduledPrompts] failed marshaling scheduled_prompts.json", "err", err)
+		}
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
 		slog.Warn("[ScheduledPrompts] failed creating data dir", "err", err)
 		return
 	}
-	if err := writeFileAtomic(w.path, w.data, 0o600); err != nil {
+	if err := writeFileAtomic(w.path, data, 0o600); err != nil {
 		slog.Warn("[ScheduledPrompts] failed persisting scheduled_prompts.json", "err", err)
 		return
 	}
@@ -1358,6 +1364,17 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	}
 
 	e := schedPromptsByCascade[targetCID][targetIdx]
+	payloadCloned := false
+	ensurePayloadWritable := func() {
+		if !payloadCloned {
+			if e.Payload == nil {
+				e.Payload = map[string]interface{}{"cascadeId": targetCID}
+			} else {
+				e.Payload = cloneRawPayloadMap(e.Payload)
+			}
+			payloadCloned = true
+		}
+	}
 	if req.Text != nil {
 		trimmed := strings.TrimSpace(*req.Text)
 		if trimmed == "" && len(e.Media) == 0 && len(e.MediaAttachmentIDs) == 0 && len(e.FileAttachmentIDs) == 0 {
@@ -1366,9 +1383,7 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		e.Text = trimmed
-		if e.Payload == nil {
-			e.Payload = map[string]interface{}{"cascadeId": targetCID}
-		}
+		ensurePayloadWritable()
 		// Replace the primary text item while preserving any non-text scope/slash items.
 		var keptNonText []interface{}
 		if items, ok := e.Payload["items"].([]interface{}); ok {
@@ -1422,6 +1437,7 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 			e.TargetModelName = m
 		}
 		if e.Payload != nil {
+			ensurePayloadWritable()
 			if m != "" {
 				e.Payload["model"] = m
 			} else {
@@ -1777,11 +1793,12 @@ func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError strin
 			break
 		}
 	}
+	var w scheduledPersistWrite
 	if found {
 		sortScheduledEntries(list)
 		schedPromptsByCascade[cascadeID] = list
+		w = prepareScheduledPromptsPersistLocked()
 	}
-	w := prepareScheduledPromptsPersistLocked()
 	schedPromptMu.Unlock()
 
 	if found {
@@ -1797,6 +1814,7 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 	graceMs := getScheduledPromptGraceWindow().Milliseconds()
 
 	var becameError *scheduledPromptEntry
+	needsPersist := false
 
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
@@ -1807,21 +1825,28 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 			continue
 		}
 		e := &list[i]
+		wasBusy := e.LastBusyObserved
 		e.UpdatedAtMs = nowMs
 		if markBusy {
 			e.LastBusyObserved = true
+			if !wasBusy {
+				needsPersist = true
+			}
 		} else {
 			e.Attempts++
 			if isRateLimit {
 				e.RateLimitAttempts++
 			}
+			needsPersist = true
 		}
 		if errorCode != "" {
 			e.ErrorCode = errorCode
+			needsPersist = true
 		}
 		if lastError != "" {
 			e.RawLastError = strings.TrimSpace(lastError)
 			e.LastError = lastError
+			needsPersist = true
 		}
 		// If rate-limit retries exhausted or past grace window, settle deterministically into failed/missed.
 		if isRateLimit && e.RateLimitAttempts >= scheduledPromptRateLimitMaxRetries {
@@ -1830,6 +1855,7 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 			e.NextRetryAtMs = 0
 			cp := *e
 			becameError = &cp
+			needsPersist = true
 		} else if nowMs-e.DeliverAtMs > graceMs {
 			if markBusy {
 				e.Status = ScheduledStatusMissed
@@ -1847,6 +1873,7 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 			e.NextRetryAtMs = 0
 			cp := *e
 			becameError = &cp
+			needsPersist = true
 		} else {
 			e.Status = ScheduledStatusScheduled
 			if delay > 0 {
@@ -1859,10 +1886,15 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 		schedPromptsByCascade[cascadeID] = list
 		break
 	}
-	w := prepareScheduledPromptsPersistLocked()
+	var w scheduledPersistWrite
+	if needsPersist {
+		w = prepareScheduledPromptsPersistLocked()
+	}
 	schedPromptMu.Unlock()
 
-	commitScheduledPromptsPersist(w)
+	if needsPersist {
+		commitScheduledPromptsPersist(w)
+	}
 	if becameError != nil {
 		p.emitScheduledPromptErrorOnce(*becameError)
 		p.notifyScheduledStateChanged(cascadeID)
@@ -1894,6 +1926,7 @@ func (p *Proxy) rekeyScheduledCascade(oldCascadeID, newCascadeID, triggeringItem
 			e.RecreatedOnce = true
 		}
 		if e.Payload != nil {
+			e.Payload = cloneRawPayloadMap(e.Payload)
 			e.Payload["cascadeId"] = newCID
 		}
 		migrated = append(migrated, e)
@@ -2002,7 +2035,7 @@ func (p *Proxy) dispatchScheduledPromptEntry(parentCtx context.Context, entry sc
 		client = p.shortClient
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 
 	for {

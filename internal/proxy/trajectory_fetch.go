@@ -377,7 +377,7 @@ func (p *Proxy) LoadTrajectoryContext(ctx context.Context, cascadeID string, por
 
 	client := p.shortClient
 	if client == nil {
-		client = http.DefaultClient
+		client = fallbackUpstreamHTTPClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {
