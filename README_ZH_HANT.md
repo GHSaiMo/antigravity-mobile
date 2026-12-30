@@ -165,8 +165,12 @@ Multigravity 原生提供 **iOS**（WidgetKit：鎖定畫面、主畫面 Small�
 
 以下比較原生行動應用程式。實際可用性也取決於網路、商店地區與組織授權。 · 2026-12-26
 
-- **Google Antigravity Mobile** · Google 行動版跟隨裝置語言，支援 iOS / iPadOS 26+ 和 Android 14+ 手機、摺疊裝置及平板，提供核准、Android 通知回覆、差異檢視、localhost 預覽、語音聽寫與 Swarm 看板。 [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · 目前帳號的額度取自本機服務，備用帳號按需重新整理。可手動切換帳號，亦可自行開啟預設停用的自動切換。 [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/zh-hant.html)
+| 比較項目 | Google Antigravity Mobile（官方） | Multigravity（免費 · MIT 原生） |
+| :--- | :--- | :--- |
+| **支援系統與裝置** | iOS / iPadOS 26+ · Android 14+（手機、摺疊裝置、平板；跟隨裝置語言） | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA（20 種語言） |
+| **遠端操作與審批** | 核准、Android 通知回覆、差異檢視、localhost 預覽、語音聽寫與 Swarm；電腦關機可用雲端 Remote Agents | APNs / FCM 鎖屏與動態島一鍵核准、Apple Watch 二步審批、程式碼差異、localhost 預覽與 `/swarm` 蜂群看板 |
+| **額度與本機工具鏈** | [Google 官方文件](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | 5h / 每週額度小工具（目前帳號本機讀取、備用帳號按需重新整理、自動切換預設停用）、定時發送、PTY 終端、Git Commit / Push 與即時語音 |
+| **連線方式與地區限制** | Google 雲端 / 加密 WebRTC；EEA、英國、瑞士受限，尚未支援 Gemini Enterprise | 本機 `mgy` 閘道（LAN / Tailscale / IPv6 / `mgy-e2ee-v1` 或自建中繼）；支援 EEA、英國、瑞士與 Enterprise（[完整對比](https://multigravity.app/zh-hant-mobile-guide.html)） |
 
 Google 原生行動版在歐洲經濟區、英國和瑞士受限，尚未支援 Gemini Enterprise。符合資格的 Gemini Team 和按用量計費的 Workspace 帳號可能需要管理員啟用。網頁版另有適用條件。 [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

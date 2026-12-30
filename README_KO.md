@@ -165,8 +165,12 @@ Multigravity는 **iOS**(`WidgetKit`: 잠금 화면, 홈 화면 Small–ExtraLarg
 
 네이티브 앱을 기준으로 비교합니다. 네트워크, 스토어 지역, 조직 정책에 따라 이용 가능 여부가 달라집니다. · 2026-12-26
 
-- **Google Antigravity Mobile** · Google 모바일 앱은 기기 언어를 따르며 iOS / iPadOS 26+ 및 Android 14+ 휴대폰, 폴더블, 태블릿을 지원합니다. 승인, Android 알림 답장, 변경 사항 비교, localhost 미리 보기, 받아쓰기, Swarm을 제공합니다. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · 현재 계정 한도는 로컬 서비스에서 가져오고 예비 계정은 요청 시 갱신합니다. 계정을 수동으로 바꾸거나 기본적으로 꺼져 있는 자동 전환을 켤 수 있습니다. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/ko.html)
+| 비교 항목 | Google Antigravity Mobile(공식) | Multigravity(무료 · MIT 네이티브) |
+| :--- | :--- | :--- |
+| **지원 OS 및 기기** | iOS / iPadOS 26+ · Android 14+(휴대폰·폴더블·태블릿, 기기 언어 지원) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA(20개 언어) |
+| **원격 제어 및 승인** | 승인, Android 알림 답장, Diff, localhost 미리 보기, 받아쓰기, Swarm; PC 오프 시 클라우드 Remote Agents | APNs / FCM 잠금 화면·Dynamic Island 원탭 승인, Apple Watch 2단계 승인, Diff, localhost 미리 보기, `/swarm` Hive |
+| **할당량 및 로컬 도구** | [Google 개요](https://antigravity.google/docs/mobile/overview/) · [워크플로](https://antigravity.google/docs/mobile/workflows/) | 5시간/주간 할당량 위젯(현재 계정 로컬 조회·예비 계정 요청 시 갱신·자동 전환 기본 꺼짐), 예약 전송, PTY, Git Commit / Push, 실시간 음성 |
+| **연결 및 지역 제한** | Google Cloud / 암호화 WebRTC; EEA·영국·스위스 제한, Gemini Enterprise 미지원 | 로컬 `mgy` 게이트웨이(LAN / Tailscale / IPv6 / `mgy-e2ee-v1`·자체 릴레이); EEA·영국·스위스·Enterprise 지원([전체 비교](https://multigravity.app/ko-mobile-guide.html)) |
 
 Google 네이티브 앱은 유럽 경제 지역, 영국, 스위스에서 제한되며 Gemini Enterprise는 지원하지 않습니다. 대상 Gemini Team 및 사용량 기반 Workspace 계정은 관리자 승인이 필요할 수 있습니다. 웹은 별도 조건이 적용됩니다. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 
