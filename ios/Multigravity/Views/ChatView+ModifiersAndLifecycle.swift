@@ -1520,6 +1520,9 @@ extension ChatView {
 
         let activeVM = viewModel
         let voice = voiceCall
+        if wasPoppingBack && activeVM.messages.isEmpty && !activeVM.hasPendingOrInFlightSend {
+            activeVM.cancelActiveLoadMessages()
+        }
         let graceNs: UInt64 = activeVM.hasPendingOrInFlightSend ? 4_000_000_000 : 250_000_000
         sessionStore.markUnmounted(sessionKey: sessionKey, viewModel: activeVM, graceNanoseconds: graceNs) {
             if !keepScrollOnSubpage {

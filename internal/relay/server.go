@@ -1565,7 +1565,7 @@ func defaultYamuxConfig() *yamux.Config {
 	cfg := yamux.DefaultConfig()
 	cfg.LogOutput = io.Discard
 	cfg.EnableKeepAlive = true
-	cfg.KeepAliveInterval = 20 * time.Second
+	cfg.KeepAliveInterval = 12 * time.Second
 	cfg.ConnectionWriteTimeout = 20 * time.Second
 	cfg.MaxStreamWindowSize = 1 << 20 // 1 MiB per stream to avoid window stalls on lossy WAN links
 	return cfg

@@ -3012,3 +3012,75 @@ func TestHub_ScheduledPromptsNewChatRoutingAndIndexing(t *testing.T) {
 		t.Fatalf("expected GET routed to m1 (code=%d calls=%d body=%s)", listRec.Code, remoteListCalls.Load(), listRec.Body.String())
 	}
 }
+
+func TestHub_NonSummaryStatusPreservesCachedRemoteSummary(t *testing.T) {
+	tmp := t.TempDir()
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/gateway/status" {
+			st := proxy.GatewayStatus{
+				Status:      "connected",
+				GatewayID:   "m1-id",
+				GatewayName: "M1",
+			}
+			if r.URL.Query().Get("summary") == "1" {
+				st.Summary = &proxy.GatewaySummary{RunningCount: 2, TotalActive: 7}
+			}
+			_ = json.NewEncoder(w).Encode(st)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer remoteSrv.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(proxy.GatewayStatus{
+			Status:      "connected",
+			GatewayID:   "local-id",
+			GatewayName: "Local",
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-keep-summary",
+		HubName:          "HubKeepSummary",
+		DataDir:          tmp,
+		StaticNodes:      []string{"m1=" + remoteSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// 1. Seed cached remote summary via ?summary=1.
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/gateway/status?summary=1", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status?summary=1 = %d", rec1.Code)
+	}
+
+	// Age LastSeen past the 3s fast path so plain /gateway/status queries remote without summary=1.
+	h.stateMu.Lock()
+	st := h.nodeStates["m1"]
+	st.LastSeen = time.Now().Add(-5 * time.Second)
+	h.nodeStates["m1"] = st
+	h.stateMu.Unlock()
+
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/gateway/status", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status = %d", rec2.Code)
+	}
+
+	h.stateMu.RLock()
+	after := h.nodeStates["m1"].Summary
+	h.stateMu.RUnlock()
+	if after == nil || after.RunningCount != 2 || after.TotalActive != 7 {
+		t.Fatalf("plain /gateway/status wiped cached remote summary: got %+v", after)
+	}
+}

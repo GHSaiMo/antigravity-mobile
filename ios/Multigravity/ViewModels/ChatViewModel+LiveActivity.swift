@@ -220,6 +220,7 @@ extension ChatViewModel {
     @MainActor
     public func disconnectStream() {
         endBackgroundGraceTask()
+        cancelActiveLoadMessages()
         postTurnRefreshTask?.cancel()
         postTurnRefreshTask = nil
         activeDocumentDownloadID = nil

@@ -74,6 +74,7 @@ type hierarchyDBRefreshState struct {
 	stamp          sqliteDBStampKey
 	lastScannedAt  time.Time
 	lastRecheckAt  time.Time
+	lastFailedAt   time.Time
 	hasScannedOnce bool
 }
 
@@ -105,6 +106,7 @@ var (
 	// Cold scans and brand-new unknown cascade IDs bypass these cooldowns immediately.
 	hierarchyRunningRecheckCooldown = 3 * time.Second
 	visibilityMetaRefreshCooldown   = 3 * time.Second
+	hierarchyFailureCooldown        = 15 * time.Second
 	hierarchyNowFn                  = time.Now
 )
 
@@ -228,6 +230,7 @@ func recordHierarchyDBRefreshLocked(dbPath string, stampVal sqliteDBStampKey, ha
 		st.stamp = stampVal
 	}
 	st.lastScannedAt = now
+	st.lastFailedAt = time.Time{}
 	st.hasScannedOnce = true
 	if markRecheck {
 		st.lastRecheckAt = now
@@ -645,6 +648,10 @@ func storeSummariesCacheEntryLocked(dbPath string, res map[string]map[string]int
 
 // FetchLocalConversationSummariesForDB retrieves conversation summaries from a specific conversation_summaries.db path.
 func FetchLocalConversationSummariesForDB(ctx context.Context, dbPath string) (map[string]map[string]interface{}, error) {
+	return fetchLocalConversationSummariesForDB(ctx, dbPath, false)
+}
+
+func fetchLocalConversationSummariesForDB(ctx context.Context, dbPath string, skipPureAndCLI bool) (map[string]map[string]interface{}, error) {
 	localStoreMu.RLock()
 	var fallbackCache map[string]map[string]interface{}
 	var prevStamp string
@@ -693,24 +700,26 @@ func FetchLocalConversationSummariesForDB(ctx context.Context, dbPath string) (m
 		}
 		localStoreMu.RUnlock()
 
-		preStampVal, preHasStamp := readSQLiteDBStampKey(dbPath)
-		if pureRes, pureErr := fetchSummariesViaPureGo(dbPath); pureErr == nil && pureRes != nil {
-			finalStamp := sqliteDBStamp(dbPath)
-			now := time.Now()
-			localStoreMu.Lock()
-			storeSummariesCacheEntryLocked(dbPath, pureRes, finalStamp, now)
-			localStoreMu.Unlock()
-			seedHierarchyCacheFromSummariesForDB(dbPath, pureRes, preStampVal, preHasStamp, now)
-			return pureRes, nil
-		}
+		if !skipPureAndCLI {
+			preStampVal, preHasStamp := readSQLiteDBStampKey(dbPath)
+			if pureRes, pureErr := fetchSummariesViaPureGo(dbPath); pureErr == nil && pureRes != nil {
+				finalStamp := sqliteDBStamp(dbPath)
+				now := time.Now()
+				localStoreMu.Lock()
+				storeSummariesCacheEntryLocked(dbPath, pureRes, finalStamp, now)
+				localStoreMu.Unlock()
+				seedHierarchyCacheFromSummariesForDB(dbPath, pureRes, preStampVal, preHasStamp, now)
+				return pureRes, nil
+			}
 
-		if sqliteRes, sqliteErr := fetchSummariesViaSQLiteCLI(ctx, dbPath); sqliteErr == nil && sqliteRes != nil {
-			finalStamp := sqliteDBStamp(dbPath)
-			localStoreMu.Lock()
-			storeSummariesCacheEntryLocked(dbPath, sqliteRes, finalStamp, time.Now())
-			localStoreMu.Unlock()
-			seedHierarchyCacheFromSummaries(sqliteRes)
-			return sqliteRes, nil
+			if sqliteRes, sqliteErr := fetchSummariesViaSQLiteCLI(ctx, dbPath); sqliteErr == nil && sqliteRes != nil {
+				finalStamp := sqliteDBStamp(dbPath)
+				localStoreMu.Lock()
+				storeSummariesCacheEntryLocked(dbPath, sqliteRes, finalStamp, time.Now())
+				localStoreMu.Unlock()
+				seedHierarchyCacheFromSummaries(sqliteRes)
+				return sqliteRes, nil
+			}
 		}
 
 		pyBin, err := findPythonExecutable()
@@ -1085,10 +1094,27 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		}
 	}
 
+	// If all SQLite readers failed recently for this dbPath (e.g. persistent file lock or
+	// missing sqlite3/python), avoid re-running the multi-second CLI/Python fallbacks on every request.
+	if cooldown := hierarchyFailureCooldown; cooldown > 0 {
+		now := hierarchyNowFn()
+		hierarchyMu.RLock()
+		if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && !st.lastFailedAt.IsZero() && now.Sub(st.lastFailedAt) < cooldown {
+			hierarchyMu.RUnlock()
+			return
+		}
+		hierarchyMu.RUnlock()
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so continuous WAL
 	// writes during active sessions never launch overlapping parallel pure-Go SQLite scans.
+	// doCtx lets callers with tight request budgets stop waiting without aborting the shared scan.
 	flightKey := dbPath
-	_, err := hierarchyFlights.do(flightKey, func() (map[string]hierarchyMeta, error) {
+	_, err := hierarchyFlights.doCtx(ctx, flightKey, func() (map[string]hierarchyMeta, error) {
 		now := hierarchyNowFn()
 		if onlyRunningRecheck {
 			if cooldown := hierarchyRunningRecheckCooldown; cooldown > 0 {
@@ -1186,9 +1212,18 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 				}
 			}
 		} else {
-			// Final fallback if sqlite3 CLI is unavailable.
-			localSummaries, localErr := FetchLocalConversationSummariesForDB(context.Background(), dbPath)
+			// Final fallback if sqlite3 CLI is unavailable (skip duplicating the pure-Go and sqlite3 CLI attempts we just ran).
+			localSummaries, localErr := fetchLocalConversationSummariesForDB(context.Background(), dbPath, true)
 			if localErr != nil {
+				failAt := hierarchyNowFn()
+				hierarchyMu.Lock()
+				if hierarchyDBRefreshByPath == nil || len(hierarchyDBRefreshByPath) >= 8 {
+					hierarchyDBRefreshByPath = make(map[string]hierarchyDBRefreshState)
+				}
+				st := hierarchyDBRefreshByPath[dbPath]
+				st.lastFailedAt = failAt
+				hierarchyDBRefreshByPath[dbPath] = st
+				hierarchyMu.Unlock()
 				return nil, localErr
 			}
 			res = make(map[string]hierarchyMeta, len(localSummaries))

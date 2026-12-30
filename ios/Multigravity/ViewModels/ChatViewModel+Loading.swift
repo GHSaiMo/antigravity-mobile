@@ -223,6 +223,22 @@ extension ChatViewModel {
     }
     
     @MainActor
+    func cancelActiveLoadMessages() {
+        activeLoadMessagesSeq &+= 1
+        activeLoadMessagesTask?.cancel()
+        activeLoadMessagesTask = nil
+        activeLoadMessagesCascadeId = nil
+        activeLoadMessagesStartedAt = 0
+        pendingLoadMessagesFollowUp = nil
+        if isLoading {
+            isLoading = false
+        }
+        if isSyncingLive {
+            isSyncingLive = false
+        }
+    }
+
+    @MainActor
     public func loadMessages(isBackgroundPoll: Bool = false) async {
         guard !cascadeId.isEmpty else { return }
         let targetCascadeId = cascadeId
@@ -403,7 +419,7 @@ extension ChatViewModel {
                 lastMessageId: useIncremental ? lastConfirmedId : nil,
                 baseURL: url
             )
-            guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+            guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
                 self.isLoading = false
                 self.isSyncingLive = false
                 return
@@ -865,7 +881,7 @@ extension ChatViewModel {
                 }
             }
         } catch {
-            guard GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
+            guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch, self.cascadeId == targetCascadeId else {
                 self.isLoading = false
                 self.isSyncingLive = false
                 return

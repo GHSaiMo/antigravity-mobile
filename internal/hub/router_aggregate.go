@@ -100,7 +100,9 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 						st.Online = true
 						st.LSHealthy = strings.EqualFold(gs.Status, "connected")
 						st.LastSeen = time.Now()
-						st.Summary = gs.Summary
+						if wantSummary || gs.Summary != nil {
+							st.Summary = gs.Summary
+						}
 						st.CloudConversations = gs.CloudConversations
 						st.CloudBackend = gs.CloudBackend
 						h.nodeStates[node.ID] = st

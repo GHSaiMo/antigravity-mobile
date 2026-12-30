@@ -1614,12 +1614,12 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 	gwID, gwName := p.GatewayIdentity()
 	wantSummary := r != nil && (r.URL.Query().Get("summary") == "1" || strings.EqualFold(r.URL.Query().Get("summary"), "true"))
 	var summary *GatewaySummary
-	if status == "connected" {
+	if status == "connected" && wantSummary {
 		reqCtx := context.Background()
 		if r != nil {
 			reqCtx = r.Context()
 		}
-		summary = p.computeGatewaySummary(reqCtx, wantSummary)
+		summary = p.computeGatewaySummary(reqCtx, true)
 	}
 
 	cloudBackend := ""

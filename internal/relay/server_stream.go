@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -48,6 +49,18 @@ func (p *relayBufferPool) Put(b []byte) {
 	p.pool.Put(&b)
 }
 
+const (
+	defaultSlotStallThreshold  = 4 * time.Second
+	defaultSlotSuspectCooldown = 20 * time.Second
+	defaultSlotProbeTimeout    = 4 * time.Second
+)
+
+var (
+	slotStallThreshold  = defaultSlotStallThreshold
+	slotSuspectCooldown = defaultSlotSuspectCooldown
+	slotProbeTimeout    = defaultSlotProbeTimeout
+)
+
 // ServerConfig configures the mgy-relay reverse tunnel server.
 type tunnelConn struct {
 	slotID      string
@@ -55,6 +68,85 @@ type tunnelConn struct {
 	session     *yamux.Session
 	connectedAt time.Time
 	active      atomic.Int64
+
+	// Slot health tracking prevents openStream's least-loaded sort from repeatedly
+	// pinning new requests onto a half-open 0-load zombie yamux session.
+	suspectUntilNs    atomic.Int64
+	consecutiveStalls atomic.Int32
+	probing           atomic.Bool
+}
+
+func (c *tunnelConn) isSuspect(nowNs int64) bool {
+	return c.suspectUntilNs.Load() > nowNs
+}
+
+func (c *tunnelConn) markHealthy() {
+	if c.suspectUntilNs.Load() != 0 {
+		c.suspectUntilNs.Store(0)
+	}
+	if c.consecutiveStalls.Load() != 0 {
+		c.consecutiveStalls.Store(0)
+	}
+}
+
+func (c *tunnelConn) markSuspect(now time.Time, probeSession bool) {
+	stalls := c.consecutiveStalls.Add(1)
+	cooldown := slotSuspectCooldown
+	if cooldown <= 0 {
+		cooldown = defaultSlotSuspectCooldown
+	}
+	if stalls >= 2 {
+		cooldown *= 2
+	}
+	until := now.Add(cooldown).UnixNano()
+	for {
+		cur := c.suspectUntilNs.Load()
+		if cur >= until || c.suspectUntilNs.CompareAndSwap(cur, until) {
+			break
+		}
+	}
+	if probeSession {
+		c.triggerLivenessProbe()
+	}
+}
+
+// triggerLivenessProbe runs a single asynchronous yamux Ping on a suspect slot:
+// if the transport answers PONG promptly, the suspect penalty is cleared immediately
+// (avoiding false penalties when a client cancels a legitimately slow upstream RPC);
+// if the Ping errors or times out, the dead session is closed so mgy reconnects it cleanly.
+func (c *tunnelConn) triggerLivenessProbe() {
+	if c == nil || c.session == nil || c.session.IsClosed() {
+		return
+	}
+	if !c.probing.CompareAndSwap(false, true) {
+		return
+	}
+	sess := c.session
+	timeout := slotProbeTimeout
+	if timeout <= 0 {
+		timeout = defaultSlotProbeTimeout
+	}
+	go func() {
+		defer c.probing.Store(false)
+		done := make(chan error, 1)
+		go func() {
+			_, err := sess.Ping()
+			done <- err
+		}()
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case err := <-done:
+			if err == nil {
+				c.markHealthy()
+			} else {
+				_ = sess.Close()
+			}
+		case <-timer.C:
+			_ = sess.Close()
+		case <-sess.CloseChan():
+		}
+	}()
 }
 
 type trackedStreamConn struct {
@@ -64,6 +156,11 @@ type trackedStreamConn struct {
 	ipQuota   *ipQuotaState
 	closed    chan struct{}
 	closeOnce sync.Once
+
+	openedAtNs      int64
+	wroteBytes      atomic.Bool
+	gotResponse     atomic.Bool
+	preFirstByteErr atomic.Bool
 
 	readDeadlineUnixNano  atomic.Int64
 	writeDeadlineUnixNano atomic.Int64
@@ -210,6 +307,15 @@ func (c *trackedStreamConn) flushPendingAccountingOnly() {
 
 func (c *trackedStreamConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	if n > 0 && !c.gotResponse.Load() {
+		c.gotResponse.Store(true)
+		if c.tc != nil {
+			c.tc.markHealthy()
+		}
+	}
+	if err != nil && !c.gotResponse.Load() && !errors.Is(err, io.EOF) {
+		c.preFirstByteErr.Store(true)
+	}
 	if c.quota != nil || c.ipQuota != nil {
 		if n > 0 {
 			if qerr := c.accountStreamBytes(int64(n), c.getReadDeadline(), false); qerr != nil {
@@ -223,10 +329,21 @@ func (c *trackedStreamConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (c *trackedStreamConn) noteWriteResult(n int, err error) {
+	if n > 0 && !c.wroteBytes.Load() {
+		c.wroteBytes.Store(true)
+	}
+	if err != nil && !c.gotResponse.Load() {
+		c.preFirstByteErr.Store(true)
+	}
+}
+
 func (c *trackedStreamConn) Write(p []byte) (int, error) {
 	if (c.quota == nil && c.ipQuota == nil) || len(p) == 0 {
 		if len(p) <= yamuxMaxWriteChunkBytes {
-			return c.Conn.Write(p)
+			n, err := c.Conn.Write(p)
+			c.noteWriteResult(n, err)
+			return n, err
 		}
 		written := 0
 		for written < len(p) {
@@ -236,6 +353,7 @@ func (c *trackedStreamConn) Write(p []byte) (int, error) {
 			}
 			n, err := c.Conn.Write(p[written:end])
 			written += n
+			c.noteWriteResult(n, err)
 			if err != nil {
 				return written, err
 			}
@@ -251,6 +369,7 @@ func (c *trackedStreamConn) Write(p []byte) (int, error) {
 	// write directly and batch byte accounting until >= threshold or idle flush.
 	if int64(len(p)) < thresh && !c.isHardCappedFast() {
 		n, err := c.Conn.Write(p)
+		c.noteWriteResult(n, err)
 		if n > 0 {
 			if qerr := c.accountStreamBytes(int64(n), dl, err != nil); qerr != nil {
 				return n, qerr
@@ -273,6 +392,7 @@ func (c *trackedStreamConn) Write(p []byte) (int, error) {
 		}
 		n, err := c.Conn.Write(chunk)
 		written += n
+		c.noteWriteResult(n, err)
 		if err != nil {
 			return written, err
 		}
@@ -284,7 +404,16 @@ func (c *trackedStreamConn) Close() error {
 	c.closeOnce.Do(func() {
 		c.flushPendingAccountingOnly()
 		close(c.closed)
-		c.tc.active.Add(-1)
+		if c.tc != nil {
+			c.tc.active.Add(-1)
+			if !c.gotResponse.Load() && c.wroteBytes.Load() && c.tc.session != nil && !c.tc.session.IsClosed() {
+				now := time.Now()
+				stalled := c.openedAtNs > 0 && slotStallThreshold > 0 && time.Duration(now.UnixNano()-c.openedAtNs) >= slotStallThreshold
+				if c.preFirstByteErr.Load() || stalled {
+					c.tc.markSuspect(now, true)
+				}
+			}
+		}
 	})
 	return c.Conn.Close()
 }
@@ -348,15 +477,19 @@ func (g *tunnelGroup) hasLiveConn() bool {
 	return false
 }
 
-// openStream selects live yamux connections in least-loaded order (rotating ties across slots)
-// and falls back across sibling slots automatically if a slot dies right before OpenStream.
+// openStream selects live yamux connections preferring healthy slots over suspect/stalled
+// slots, then least-loaded order (rotating ties across slots), and falls back across sibling
+// slots automatically if a slot dies right before OpenStream.
 func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 	type candidate struct {
-		tc   *tunnelConn
-		load int64
-		ord  int
+		tc             *tunnelConn
+		suspect        bool
+		suspectUntilNs int64
+		load           int64
+		ord            int
 	}
 
+	nowNs := time.Now().UnixNano()
 	g.mu.RLock()
 	n := len(g.conns)
 	if n == 0 {
@@ -370,10 +503,13 @@ func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 		if c.session.IsClosed() {
 			continue
 		}
+		susUntil := c.suspectUntilNs.Load()
 		cands = append(cands, candidate{
-			tc:   c,
-			load: c.active.Load() + int64(c.session.NumStreams()),
-			ord:  i,
+			tc:             c,
+			suspect:        susUntil > nowNs,
+			suspectUntilNs: susUntil,
+			load:           c.active.Load() + int64(c.session.NumStreams()),
+			ord:            i,
 		})
 	}
 	g.mu.RUnlock()
@@ -383,6 +519,12 @@ func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 	}
 	if len(cands) > 1 {
 		sort.Slice(cands, func(i, j int) bool {
+			if cands[i].suspect != cands[j].suspect {
+				return !cands[i].suspect
+			}
+			if cands[i].suspect && cands[i].suspectUntilNs != cands[j].suspectUntilNs {
+				return cands[i].suspectUntilNs < cands[j].suspectUntilNs
+			}
 			if cands[i].load != cands[j].load {
 				return cands[i].load < cands[j].load
 			}
@@ -399,13 +541,15 @@ func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 		if err == nil {
 			cand.tc.active.Add(1)
 			return &trackedStreamConn{
-				Conn:    stream,
-				tc:      cand.tc,
-				quota:   g.quota,
-				ipQuota: g.ipQuota.Load(),
-				closed:  make(chan struct{}),
+				Conn:       stream,
+				tc:         cand.tc,
+				quota:      g.quota,
+				ipQuota:    g.ipQuota.Load(),
+				closed:     make(chan struct{}),
+				openedAtNs: time.Now().UnixNano(),
 			}, nil
 		}
+		cand.tc.markSuspect(time.Now(), !cand.tc.session.IsClosed())
 		lastErr = err
 	}
 	if lastErr != nil {

@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestGatewayStatusIncludesIdentityAndSummary(t *testing.T) {
@@ -67,5 +70,73 @@ func TestGatewayStatusIncludesIdentityAndSummary(t *testing.T) {
 	}
 	if st.GatewayID != "gw_0123456789abcdef" || st.GatewayName != "Mac-mini" {
 		t.Errorf("unexpected gateway identity: id=%q name=%q", st.GatewayID, st.GatewayName)
+	}
+	if st.Summary != nil {
+		t.Errorf("expected nil summary on plain /gateway/status without summary=1, got %+v", st.Summary)
+	}
+}
+
+func TestGatewayStatusWithoutSummarySkipsComputeSummaryAndSQLite(t *testing.T) {
+	testutil.TempHome(t)
+	resetHierarchyStoreForTest(t)
+
+	var sqliteCalls atomic.Int32
+	origReader := readConversationSummariesPureGo
+	readConversationSummariesPureGo = func(string) ([]cockpit.PureConversationSummaryRow, error) {
+		sqliteCalls.Add(1)
+		return nil, nil
+	}
+	t.Cleanup(func() { readConversationSummariesPureGo = origReader })
+
+	p := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          1002,
+		Port:         12345,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+	p.mu.Lock()
+	p.activePort = 12345
+	p.activeToken = "tok"
+	p.mu.Unlock()
+
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.port = 12345
+	p.allTrajectories.token = "tok"
+	p.allTrajectories.body = []byte(`{"trajectorySummaries":{"c-plain":{"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":2,"summary":"Busy"},"c-action":{"status":"CASCADE_RUN_STATUS_RUNNING","needsInput":true,"stepCount":4,"summary":"Approve"}}}`)
+	p.allTrajectories.fetchedAt = time.Now()
+	p.allTrajectories.mu.Unlock()
+
+	rec := httptest.NewRecorder()
+	p.handleStatus(rec, httptest.NewRequest(http.MethodGet, "/gateway/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status = %d", rec.Code)
+	}
+	var st GatewayStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if st.Status != "connected" {
+		t.Fatalf("expected connected status, got %q", st.Status)
+	}
+	if st.Summary != nil {
+		t.Fatalf("expected nil summary without ?summary=1, got %+v", st.Summary)
+	}
+	if sqliteCalls.Load() != 0 {
+		t.Fatalf("plain /gateway/status must not invoke SQLite hierarchy scans, got %d calls", sqliteCalls.Load())
+	}
+
+	// Explicit ?summary=1 MUST still compute and return GatewaySummary.
+	recSum := httptest.NewRecorder()
+	p.handleStatus(recSum, httptest.NewRequest(http.MethodGet, "/gateway/status?summary=1", nil))
+	if recSum.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status?summary=1 = %d", recSum.Code)
+	}
+	var stSum GatewayStatus
+	if err := json.Unmarshal(recSum.Body.Bytes(), &stSum); err != nil {
+		t.Fatalf("unmarshal(?summary=1): %v", err)
+	}
+	if stSum.Summary == nil || stSum.Summary.TotalActive != 2 || stSum.Summary.ActionCount != 1 || stSum.Summary.RunningCount != 1 {
+		t.Fatalf("expected populated summary on ?summary=1, got %+v", stSum.Summary)
 	}
 }

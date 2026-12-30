@@ -35,7 +35,11 @@ nonisolated extension NetworkTransport {
         }
         var outerReq = wrapped.outerRequest
         CloudflareAccessAuth.applyHeaders(to: &outerReq)
-        let (outerData, outerResp, usedCellular) = try await sendRaw(outerReq, preferCellular: preferCellular)
+        let (outerData, outerResp, usedCellular) = try await sendRaw(
+            outerReq,
+            preferCellular: preferCellular,
+            isIdempotentOverride: Self.isIdempotentForTransientRetry(req)
+        )
         guard let outerHTTP = outerResp as? HTTPURLResponse else {
             return (outerData, decorateResponse(outerResp, url: originalURL, data: outerData, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
         }
@@ -694,7 +698,11 @@ nonisolated extension NetworkTransport {
             }
             var outerReq = wrapped.outerRequest
             CloudflareAccessAuth.applyHeaders(to: &outerReq, context: context)
-            let (outerData, outerResp, _) = try await sendRaw(outerReq, preferCellular: preferCellular)
+            let (outerData, outerResp, _) = try await sendRaw(
+                outerReq,
+                preferCellular: preferCellular,
+                isIdempotentOverride: Self.isIdempotentForTransientRetry(req)
+            )
             guard let outerHTTP = outerResp as? HTTPURLResponse else {
                 return (outerData, outerResp)
             }

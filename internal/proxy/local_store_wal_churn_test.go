@@ -38,6 +38,7 @@ func resetHierarchyStoreForTest(t testing.TB) {
 
 	origRecheckCD := hierarchyRunningRecheckCooldown
 	origVisCD := visibilityMetaRefreshCooldown
+	origFailCD := hierarchyFailureCooldown
 	origNowFn := hierarchyNowFn
 
 	t.Cleanup(func() {
@@ -51,6 +52,7 @@ func resetHierarchyStoreForTest(t testing.TB) {
 		hierarchyMu.Unlock()
 		hierarchyRunningRecheckCooldown = origRecheckCD
 		visibilityMetaRefreshCooldown = origVisCD
+		hierarchyFailureCooldown = origFailCD
 		hierarchyNowFn = origNowFn
 	})
 }
@@ -392,4 +394,64 @@ func BenchmarkSnapshotLocalVisibilityMeta_WarmAndChurn(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestEnrichSummariesHierarchy_RespectsContextCancelAndFailureCooldown(t *testing.T) {
+	testutil.TempHome(t)
+	resetHierarchyStoreForTest(t)
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "locked_summaries.db")
+	if err := os.WriteFile(dbPath, []byte("not-a-valid-sqlite-db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Verify caller ctx deadline stops waiting instead of blocking behind a slow DB scan.
+	origReader := readConversationSummariesPureGo
+	unblock := make(chan struct{})
+	var calls atomic.Int32
+	readConversationSummariesPureGo = func(string) ([]cockpit.PureConversationSummaryRow, error) {
+		calls.Add(1)
+		<-unblock
+		return nil, nil
+	}
+	t.Cleanup(func() {
+		readConversationSummariesPureGo = origReader
+	})
+
+	shortCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	EnrichSummariesHierarchyForDB(shortCtx, dbPath, map[string]map[string]interface{}{
+		"cid-slow-ctx": {"status": "CASCADE_RUN_STATUS_IDLE"},
+	})
+	elapsed := time.Since(start)
+	close(unblock)
+	if elapsed > 300*time.Millisecond {
+		t.Fatalf("EnrichSummariesHierarchyForDB ignored ctx deadline: took %v", elapsed)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 leader scan call, got %d", calls.Load())
+	}
+
+	// 2. Verify failure cooldown avoids repeating expensive fallbacks on consecutive calls.
+	resetHierarchyStoreForTest(t)
+	hierarchyFailureCooldown = 5 * time.Second
+	var failScanCalls atomic.Int32
+	readConversationSummariesPureGo = func(string) ([]cockpit.PureConversationSummaryRow, error) {
+		failScanCalls.Add(1)
+		return nil, fmt.Errorf("simulated locked db")
+	}
+	// Point PATH to an empty temp dir so sqlite3/python fallbacks fail immediately without spawning tools.
+	t.Setenv("PATH", t.TempDir())
+
+	EnrichSummariesHierarchyForDB(context.Background(), dbPath, map[string]map[string]interface{}{
+		"cid-fail-1": {"status": "CASCADE_RUN_STATUS_IDLE"},
+	})
+	EnrichSummariesHierarchyForDB(context.Background(), dbPath, map[string]map[string]interface{}{
+		"cid-fail-2": {"status": "CASCADE_RUN_STATUS_IDLE"},
+	})
+	if got := failScanCalls.Load(); got != 1 {
+		t.Fatalf("expected failure cooldown to suppress repeated scans (got %d calls, want 1)", got)
+	}
 }

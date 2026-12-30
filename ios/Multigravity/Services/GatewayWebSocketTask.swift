@@ -781,6 +781,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 86_400
+            config.httpMaximumConnectionsPerHost = 12
             config.waitsForConnectivity = waitsForConnectivity
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never

@@ -12,8 +12,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// cascadeMessagesAuxBudget bounds how long GET /gateway/cascade/messages waits for secondary
+// auxiliary RPCs (side questions hydration, pending queue, generator metadata) before returning
+// cached/fast values and letting background warm-up push updates via WebSocket stream touch.
+var cascadeMessagesAuxBudget = 500 * time.Millisecond
 
 var (
 	imgRegex     = regexp.MustCompile(`!\[.*?\]\((https?://[^\s\)]+|/static/[^\s\)]+)\)`)
@@ -586,8 +592,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch or use cached trajectory
-	rawResp, err := p.fetchUpstreamTrajectory(cascadeID, port, token)
+	// Fetch or use cached trajectory, honoring request cancellation when the client leaves chat.
+	rawResp, err := p.fetchUpstreamTrajectoryWithContext(r.Context(), cascadeID, port, token)
 	if err != nil {
 		statusCode := http.StatusBadGateway
 		if errors.Is(err, ErrUpstreamCascadeNotFound) {
@@ -632,6 +638,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		p.attachWaitingSubagentPendingInteraction(r.Context(), cascadeID, &details, subFrame, port, token)
 	}
 	uiLang := resolveRequestUILang(r)
+	wantSideQuestions := !isMetaOnly && (details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion)
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessagesWithView(details.AllMessages, subFrame)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
@@ -643,9 +650,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			}
 			details.BranchOrigin = &originCopy
 		}
-		if details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion {
-			details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, uiLang)
-		}
+		wantSideQuestions = details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion
 	}
 	if details.Title == "" || details.Title == "未命名会话" {
 		if t := p.lookupCascadeTitle(cascadeID, port, token); t != "" {
@@ -653,9 +658,20 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	lastActivityAt := extractLastActivityAt(rawResp.Trajectory.Steps)
-	if !isMetaOnly {
-		if qm := p.GetCachedOrFetchPendingMessages(cascadeID, port, token); qm != nil {
-			details.QueuedMessages = qm
+
+	var baseMeta *ContextMeterItem
+	if isMetaOnly {
+		baseMeta = p.fetchUpstreamGeneratorMetadataContext(r.Context(), cascadeID, port, token)
+	} else {
+		// Fetch auxiliary metadata (sideQuestions, queuedMessages, generatorMetadata) concurrently
+		// within a tight fast-path budget so slow/busy upstream RPCs never stall chat re-entry.
+		// Any task exceeding the budget keeps warming the cache in the background and notifies the stream.
+		aux := p.fetchCascadeMessagesAuxConcurrently(r.Context(), cascadeID, details.AllMessages, port, token, uiLang, wantSideQuestions)
+		if wantSideQuestions {
+			details.SideQuestions = aux.sideQuestions
+		}
+		if aux.queuedMessages != nil {
+			details.QueuedMessages = aux.queuedMessages
 		} else if details.QueuedMessages == nil {
 			details.QueuedMessages = []QueuedMessageItem{}
 		}
@@ -664,10 +680,11 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		details.AllMessages = p.AppendPendingImmediateUserMessages(cascadeID, rawResp, rawResp.Trajectory.Steps, details.AllMessages)
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 		details.ScheduledMessages = p.GetScheduledPrompts(cascadeID)
+		baseMeta = aux.contextMeter
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
 		withActivityTimestamps(
-			p.fetchUpstreamGeneratorMetadataContext(r.Context(), cascadeID, port, token),
+			baseMeta,
 			lastActivityAt,
 			extractLastModelCallAt(rawResp.Trajectory.Steps),
 		),
@@ -1279,6 +1296,142 @@ func parseTime(str string) (time.Time, error) {
 		return t, nil
 	}
 	return time.Parse(time.RFC3339, str)
+}
+
+type cascadeMessagesAuxResult struct {
+	sideQuestions  []SideQuestionCardItem
+	queuedMessages []QueuedMessageItem
+	contextMeter   *ContextMeterItem
+}
+
+func (p *Proxy) fetchCascadeMessagesAuxConcurrently(
+	ctx context.Context,
+	cascadeID string,
+	allMessages []CascadeMessageItem,
+	port int,
+	token string,
+	uiLang string,
+	wantSideQuestions bool,
+) cascadeMessagesAuxResult {
+	var out cascadeMessagesAuxResult
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		if wantSideQuestions {
+			out.sideQuestions, _ = p.buildSideQuestionCardsForLangFast(cascadeID, allMessages, uiLang)
+		}
+		if qm, ok := p.PeekCachedPendingMessages(cascadeID); ok {
+			out.queuedMessages = qm
+		}
+		if cm, ok := p.peekCachedUpstreamGeneratorMetadata(cascadeID); ok {
+			out.contextMeter = cm
+		}
+		return out
+	}
+
+	var timedOut atomic.Bool
+	remaining := 0
+
+	var sideCh chan []BtwSideQuestionEntry
+	if wantSideQuestions {
+		sideCh = make(chan []BtwSideQuestionEntry, 1)
+		remaining++
+		cid, pPort, pTok := cascadeID, port, token
+		safeGo("cascadeMessages.sideQuestions", func() {
+			bgCtx, bgCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer bgCancel()
+			entries := p.collectSideQuestionEntries(bgCtx, cid, pPort, pTok)
+			sideCh <- entries
+			if timedOut.Load() && len(entries) > 0 {
+				p.notifyStreamTouch(cid)
+			}
+		})
+	}
+
+	queuedCh := make(chan []QueuedMessageItem, 1)
+	remaining++
+	{
+		cid, pPort, pTok := cascadeID, port, token
+		safeGo("cascadeMessages.pendingMessages", func() {
+			qm := p.GetCachedOrFetchPendingMessages(cid, pPort, pTok)
+			queuedCh <- qm
+			if timedOut.Load() && len(qm) > 0 {
+				p.notifyStreamTouch(cid)
+			}
+		})
+	}
+
+	metaCh := make(chan *ContextMeterItem, 1)
+	remaining++
+	{
+		cid, pPort, pTok := cascadeID, port, token
+		safeGo("cascadeMessages.generatorMetadata", func() {
+			bgCtx, bgCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer bgCancel()
+			m := p.fetchUpstreamGeneratorMetadataContext(bgCtx, cid, pPort, pTok)
+			metaCh <- m
+			if timedOut.Load() && m != nil {
+				p.notifyStreamTouch(cid)
+			}
+		})
+	}
+
+	budget := cascadeMessagesAuxBudget
+	if budget <= 0 {
+		budget = 500 * time.Millisecond
+	}
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+
+	gotSide := !wantSideQuestions
+	gotQueued := false
+	gotMeta := false
+	var sideEntries []BtwSideQuestionEntry
+
+	for remaining > 0 {
+		select {
+		case entries := <-sideCh:
+			sideEntries = entries
+			gotSide = true
+			sideCh = nil
+			remaining--
+		case qm := <-queuedCh:
+			out.queuedMessages = qm
+			gotQueued = true
+			queuedCh = nil
+			remaining--
+		case m := <-metaCh:
+			out.contextMeter = m
+			gotMeta = true
+			metaCh = nil
+			remaining--
+		case <-timer.C:
+			timedOut.Store(true)
+			remaining = 0
+		case <-ctx.Done():
+			remaining = 0
+		}
+	}
+
+	if wantSideQuestions {
+		if gotSide {
+			out.sideQuestions = formatSideQuestionCards(cascadeID, sideEntries, allMessages, uiLang)
+		} else {
+			out.sideQuestions, _ = p.buildSideQuestionCardsForLangFast(cascadeID, allMessages, uiLang)
+		}
+	}
+	if !gotQueued {
+		if stale, ok := p.PeekCachedPendingMessages(cascadeID); ok {
+			out.queuedMessages = stale
+		}
+	}
+	if !gotMeta {
+		if stale, ok := p.peekCachedUpstreamGeneratorMetadata(cascadeID); ok {
+			out.contextMeter = stale
+		}
+	}
+	return out
 }
 
 func formatDuration(sec int) string {

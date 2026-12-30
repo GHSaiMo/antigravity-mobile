@@ -400,6 +400,7 @@ public nonisolated final class NetworkTransport: Sendable {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 180
+        config.httpMaximumConnectionsPerHost = 12
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.httpCookieStorage = nil
@@ -409,6 +410,7 @@ public nonisolated final class NetworkTransport: Sendable {
         let longConfig = URLSessionConfiguration.default
         longConfig.timeoutIntervalForRequest = 190
         longConfig.timeoutIntervalForResource = 300
+        longConfig.httpMaximumConnectionsPerHost = 12
         longConfig.httpShouldSetCookies = false
         longConfig.httpCookieAcceptPolicy = .never
         longConfig.httpCookieStorage = nil
@@ -1064,7 +1066,7 @@ public nonisolated final class NetworkTransport: Sendable {
     }
 
     @concurrent
-    func sendRaw(_ req: URLRequest, preferCellular: Bool) async throws -> (Data, URLResponse, Bool) {
+    func sendRaw(_ req: URLRequest, preferCellular: Bool, isIdempotentOverride: Bool? = nil) async throws -> (Data, URLResponse, Bool) {
         if Self.requiresCleartextATSBypass(req.url) {
             let (data, response) = try await sendCleartextHTTP(req)
             return (data, response, preferCellular || isCellular)
@@ -1088,11 +1090,12 @@ public nonisolated final class NetworkTransport: Sendable {
                     // after a full response timeout (avoids doubling wait to 180s and duplicate non-idempotent
                     // writes such as /gateway/btw/start) or replay non-idempotent requests.
                     let isTimedOut = (underlying as? URLError)?.code == .timedOut
-                    if isTimedOut || !Self.isIdempotentForTransientRetry(req) {
+                    let canFallbackAfterDispatch = isIdempotentOverride ?? Self.isIdempotentForTransientRetry(req)
+                    if isTimedOut || !canFallbackAfterDispatch {
                         throw underlying
                     }
-                    // Safe read / explicitly idempotent request that hit a mid-flight transport reset:
-                    // fall back to system URLSession.
+                    // Safe read / explicitly idempotent request (including E2EE-wrapped GETs) that hit a
+                    // mid-flight transport reset: fall back to system URLSession immediately.
                 } catch {
                     if error is CancellationError || (error as? URLError)?.code == .cancelled {
                         throw error
