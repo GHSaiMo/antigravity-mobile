@@ -223,14 +223,40 @@ extension APIClient {
         throw lastError
     }
 
+    private static func validatedDelegatedSessionURL(
+        baseURL: URL,
+        sessionId: String,
+        trailingSegment: String? = nil
+    ) throws -> URL {
+        let cleanId = sessionId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty,
+              cleanId != ".",
+              cleanId != "..",
+              cleanId.utf8.count <= 128,
+              !cleanId.contains("/"),
+              !cleanId.contains("\\"),
+              !cleanId.contains("?"),
+              !cleanId.contains("#"),
+              !cleanId.contains("%"),
+              cleanId.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value != 0x7F }) else {
+            throw DelegatedPairError.sessionNotFound
+        }
+        var url = baseURL
+            .appendingPathComponent("api/v1/auth/device-pair-session")
+            .appendingPathComponent(cleanId)
+        if let trailingSegment, !trailingSegment.isEmpty {
+            url = url.appendingPathComponent(trailingSegment)
+        }
+        return url
+    }
+
     /// Polls the current state of a delegated pairing session owned by this device.
     public func pollDelegatedPairSession(
         baseURL: URL,
         sessionId: String,
         context: GatewayRequestContext? = nil
     ) async throws -> DelegatedPairSessionOutcome {
-        let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)")
+        let endpoint = try Self.validatedDelegatedSessionURL(baseURL: baseURL, sessionId: sessionId)
         let req = await delegatedAuthRequest(url: endpoint, method: "GET", timeout: 12.0, context: context)
         let (data, response) = try await sendDelegatedRequest(req, context: context)
         guard let httpResp = response as? HTTPURLResponse else {
@@ -248,8 +274,9 @@ extension APIClient {
         sessionId: String,
         context: GatewayRequestContext? = nil
     ) async {
-        let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)")
+        guard let endpoint = try? Self.validatedDelegatedSessionURL(baseURL: baseURL, sessionId: sessionId) else {
+            return
+        }
         let req = await delegatedAuthRequest(url: endpoint, method: "DELETE", timeout: 8.0, context: context)
         _ = try? await sendDelegatedRequest(req, context: context)
     }
@@ -260,8 +287,11 @@ extension APIClient {
         sessionId: String,
         context: GatewayRequestContext? = nil
     ) async throws {
-        let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)/revoke-device")
+        let endpoint = try Self.validatedDelegatedSessionURL(
+            baseURL: baseURL,
+            sessionId: sessionId,
+            trailingSegment: "revoke-device"
+        )
         let req = await delegatedAuthRequest(url: endpoint, method: "POST", timeout: 12.0, context: context)
         let (data, response) = try await sendDelegatedRequest(req, context: context)
         guard let httpResp = response as? HTTPURLResponse else {

@@ -142,6 +142,41 @@ extension APIClient {
         return item
     }
 
+    private static func validatedScheduledPromptURL(
+        baseURL: URL,
+        id: String,
+        trailingSegment: String? = nil,
+        cascadeId: String
+    ) throws -> URL {
+        let cleanId = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty,
+              cleanId != ".",
+              cleanId != "..",
+              cleanId.utf8.count <= 128,
+              !cleanId.contains("/"),
+              !cleanId.contains("\\"),
+              !cleanId.contains("?"),
+              !cleanId.contains("#"),
+              !cleanId.contains("%"),
+              cleanId.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value != 0x7F }) else {
+            throw APIError.invalidURL
+        }
+        var target = baseURL
+            .appendingPathComponent("gateway/scheduled-prompts")
+            .appendingPathComponent(cleanId)
+        if let trailingSegment, !trailingSegment.isEmpty {
+            target = target.appendingPathComponent(trailingSegment)
+        }
+        var comps = URLComponents(url: target, resolvingAgainstBaseURL: false)
+        if !cascadeId.isEmpty {
+            comps?.queryItems = [URLQueryItem(name: "cascadeId", value: cascadeId)]
+        }
+        guard let url = comps?.url else {
+            throw APIError.invalidURL
+        }
+        return url
+    }
+
     /// Edit prompt text, model, and/or reschedule deliverAtMs (also reactivates missed/failed items).
     public func updateScheduledPrompt(
         id: String,
@@ -153,16 +188,11 @@ extension APIClient {
         targetModelName: String? = nil,
         baseURL: URL
     ) async throws -> ScheduledPromptItem {
-        var comps = URLComponents(
-            url: baseURL.appendingPathComponent("gateway/scheduled-prompts/\(id)"),
-            resolvingAgainstBaseURL: false
+        let url = try Self.validatedScheduledPromptURL(
+            baseURL: baseURL,
+            id: id,
+            cascadeId: cascadeId
         )
-        if !cascadeId.isEmpty {
-            comps?.queryItems = [URLQueryItem(name: "cascadeId", value: cascadeId)]
-        }
-        guard let url = comps?.url else {
-            throw APIError.invalidURL
-        }
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -197,16 +227,12 @@ extension APIClient {
         cascadeId: String,
         baseURL: URL
     ) async throws -> String? {
-        var comps = URLComponents(
-            url: baseURL.appendingPathComponent("gateway/scheduled-prompts/\(id)/send-now"),
-            resolvingAgainstBaseURL: false
+        let url = try Self.validatedScheduledPromptURL(
+            baseURL: baseURL,
+            id: id,
+            trailingSegment: "send-now",
+            cascadeId: cascadeId
         )
-        if !cascadeId.isEmpty {
-            comps?.queryItems = [URLQueryItem(name: "cascadeId", value: cascadeId)]
-        }
-        guard let url = comps?.url else {
-            throw APIError.invalidURL
-        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -229,16 +255,11 @@ extension APIClient {
         cascadeId: String,
         baseURL: URL
     ) async throws {
-        var comps = URLComponents(
-            url: baseURL.appendingPathComponent("gateway/scheduled-prompts/\(id)"),
-            resolvingAgainstBaseURL: false
+        let url = try Self.validatedScheduledPromptURL(
+            baseURL: baseURL,
+            id: id,
+            cascadeId: cascadeId
         )
-        if !cascadeId.isEmpty {
-            comps?.queryItems = [URLQueryItem(name: "cascadeId", value: cascadeId)]
-        }
-        guard let url = comps?.url else {
-            throw APIError.invalidURL
-        }
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 12.0

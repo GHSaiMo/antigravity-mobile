@@ -2345,10 +2345,12 @@ public enum LinkDiagnosticRunner {
     }
 
     private static let reportSanitizeRules: [(regex: NSRegularExpression, replacement: String)] = [
+        ("(?i)\\b(?:agy|multigravity|antigravity)://pair\\?[^\\s\"']+", "[REDACTED-PAIR-URI]"),
         ("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+", "$1[REDACTED]"),
-        ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|X-Antigravity-Token|X-Device-Token|X-Auth-Token|CF-Access-Client-Id|CF-Access-Client-Secret|Cookie|Set-Cookie)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
+        ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|X-Antigravity-Token|X-Device-Token|X-Auth-Token|X-Guest-Share-Secret|CF-Access-Client-Id|CF-Access-Client-Secret|Cookie|Set-Cookie)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
         ("(?i)(/__mgy_app_boot\\?[^\\s\"']*\\bs=)([^&\\s\"']+)", "$1[REDACTED]"),
-        ("(?i)([?&]|\\b)(token|ticket|t|pk|secret|key|auth|csrf|password|authorization|__mgy_loopback_sid)=([^&\\s,;\"']+)", "$1$2=[REDACTED]"),
+        ("(?i)(#(?:g|token|ticket|code|pk|secret|key|auth)=)([^&\\s,;\"']+)", "$1[REDACTED]"),
+        ("(?i)([?&]|\\b)(token|ticket|t|code|pk|secret|key|auth|csrf|password|authorization|__mgy_loopback_sid)=([^&\\s,;\"']+)", "$1$2=[REDACTED]"),
         ("(?<![A-Za-z0-9_])(?:mgyr1\\.[A-Za-z0-9._\\-+/=]{8,}|tok_[A-Za-z0-9._\\-]{8,}|eyJ[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,})", "[REDACTED]"),
         ("(?i)\\br-[a-f0-9]{6,}\\.", "r-[REDACTED].")
     ].compactMap { pattern, replacement in

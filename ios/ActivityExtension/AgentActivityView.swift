@@ -33,10 +33,10 @@ private func redactLiveActivityCommand(_ raw: String) -> String {
 }
 
 private func agentActivityDeepLinkURL(for attributes: AgentActivityAttributes) -> URL? {
-    if let gw = attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
-        return URL(string: "antigravity://cascade/\(attributes.cascadeId)?gw=\(gw)")
-    }
-    return URL(string: "antigravity://cascade/\(attributes.cascadeId)")
+    QuotaWidgetConstants.cascadeDeepLinkURL(
+        id: attributes.cascadeId,
+        gatewayId: attributes.gatewayId
+    )
 }
 
 @available(iOS 18.0, *)

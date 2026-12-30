@@ -519,6 +519,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.preferences.setValue(false, forKey: "allowFileAccessFromFileURLs")
         let controller = WKUserContentController()
         controller.addUserScript(MGYWebViewClipboardBridge.makeUserScript())

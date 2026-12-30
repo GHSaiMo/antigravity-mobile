@@ -297,6 +297,7 @@ public struct MermaidWebView: UIViewRepresentable {
     
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.processPool = Self.sharedProcessPool
         let controller = WKUserContentController()
         let weakHandler = WeakWKScriptMessageHandler(delegate: context.coordinator)

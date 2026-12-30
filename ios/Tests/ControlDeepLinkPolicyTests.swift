@@ -33,6 +33,7 @@ enum ControlDeepLinkPolicyTests {
         testPendingApprovalSelection()
         testActiveSessionSelection()
         testWidgetDeepLinkGatewayForwarding()
+        testCascadeDeepLinkSafeEncoding()
         testWidgetGatewayHostPersistenceWithoutSecrets()
         testNotificationCenterSummaryPersistenceAndHostScoping()
         print("ControlDeepLinkPolicyTests passed")
@@ -257,6 +258,35 @@ enum ControlDeepLinkPolicyTests {
             QuotaWidgetConstants.conversationsDeepLinkURL(gatewayId: "gw_home").absoluteString,
             "antigravity://conversations?gw=gw_home",
             "conversationsDeepLinkURL should attach gw when present"
+        )
+    }
+
+    private static func testCascadeDeepLinkSafeEncoding() {
+        let traversal = QuotaWidgetConstants.cascadeDeepLinkURL(id: "abc/../../evil", gatewayId: "gw&injected=1#frag")
+        let comps = URLComponents(url: traversal, resolvingAgainstBaseURL: false)
+        assertEqual(comps?.scheme, "antigravity", "cascade deep link scheme must be antigravity")
+        assertEqual(comps?.host, "cascade", "cascade deep link host must be cascade")
+        assertTrue(
+            !(comps?.percentEncodedPath ?? "").dropFirst().contains("/"),
+            "slashes inside cascadeId must be percent-encoded into a single path segment"
+        )
+        assertEqual(
+            comps?.queryItems?.first(where: { $0.name == "gw" })?.value,
+            "gw&injected=1#frag",
+            "gatewayId query item must safely encode reserved characters without parameter injection"
+        )
+        assertEqual(
+            comps?.queryItems?.count,
+            1,
+            "gatewayId with & must not inject additional query items"
+        )
+        assertNil(comps?.fragment, "gatewayId with # must not inject URL fragment")
+
+        let emptyFallback = QuotaWidgetConstants.cascadeDeepLinkURL(id: "   ", gatewayId: "gw_mac")
+        assertEqual(
+            emptyFallback.absoluteString,
+            "antigravity://conversations?gw=gw_mac",
+            "empty cascadeId should fall back safely to conversations deep link"
         )
     }
 

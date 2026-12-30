@@ -676,6 +676,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         }
 
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.suppressesIncrementalRendering = false
         let initialFrame = CGRect(origin: .zero, size: Self.defaultStageSize)
         let wv = WKWebView(frame: initialFrame, configuration: config)

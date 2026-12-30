@@ -889,6 +889,7 @@ public struct WebMWebViewRepresentable: UIViewRepresentable {
     
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsPictureInPictureMediaPlayback = true
@@ -2490,6 +2491,7 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
     
     public func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.preferences.setValue(false, forKey: "allowFileAccessFromFileURLs")
         let prefs = WKWebpagePreferences()

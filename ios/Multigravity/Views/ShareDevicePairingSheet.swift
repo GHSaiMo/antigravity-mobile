@@ -658,8 +658,14 @@ struct ShareDevicePairingSheet: View {
         context.localizedCancelTitle = String(localized: "取消")
         var authError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) else {
-            // Gracefully degrade when passcode/biometrics are not configured (e.g. simulator or lab device).
-            return true
+            // Only degrade gracefully when the device has no passcode configured (e.g. simulator or lab device).
+            // Any other policy error (e.g. .notInteractive, .invalidContext, system failure) must fail closed.
+            if let err = authError,
+               err.domain == LAError.errorDomain,
+               LAError.Code(rawValue: err.code) == .passcodeNotSet {
+                return true
+            }
+            return false
         }
         let reason = String(localized: "验证身份以生成一次性配对二维码")
         return await withCheckedContinuation { continuation in
@@ -712,6 +718,10 @@ struct ShareDevicePairingSheet: View {
         }
         defer { isRefreshing = false }
 
+        let supersededSessionId = activeSessionIdForCleanup
+        let supersededBaseURL = activeBaseURLForCleanup
+        let supersededContext = activeContextForCleanup
+
         do {
             let result = try await APIClient.shared.createDelegatedPairSession(
                 candidates: target.candidates,
@@ -720,6 +730,18 @@ struct ShareDevicePairingSheet: View {
             guard !Task.isCancelled else { return }
             let session = result.session
             let resolvedURL = result.baseURL
+            if let oldId = supersededSessionId,
+               !oldId.isEmpty,
+               oldId != session.sessionId,
+               let oldURL = supersededBaseURL {
+                Task {
+                    await APIClient.shared.cancelDelegatedPairSession(
+                        baseURL: oldURL,
+                        sessionId: oldId,
+                        context: supersededContext
+                    )
+                }
+            }
             qrImage = Self.renderQRImage(from: session.uri)
             activeSessionIdForCleanup = session.sessionId
             activeBaseURLForCleanup = resolvedURL
@@ -878,7 +900,18 @@ struct ShareDevicePairingSheet: View {
     }
 
     private func copyText(_ text: String, toast: String) {
-        UIPasteboard.general.string = text
+        let now = Date()
+        let expiry: Date
+        if case .active(let session) = state {
+            let clampedSeconds = max(15.0, min(180.0, session.expiresAt.timeIntervalSince(now)))
+            expiry = now.addingTimeInterval(clampedSeconds)
+        } else {
+            expiry = now.addingTimeInterval(180.0)
+        }
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: text]],
+            options: [.expirationDate: expiry]
+        )
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         toastTask?.cancel()
         toastText = toast

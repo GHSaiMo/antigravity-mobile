@@ -76,13 +76,23 @@ nonisolated public enum QuotaWidgetConstants {
         return "com.ghsaimo.antigravity"
     }
 
+    private static let singlePathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+
     public static func cascadeDeepLinkURL(id: String, gatewayId: String? = nil) -> URL {
-        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        var comps = URLComponents(string: "antigravity://cascade/\(encoded)")
-        if let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGw.isEmpty {
-            comps?.queryItems = [URLQueryItem(name: "gw", value: cleanGw)]
+        let trimmedId = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty,
+              let encoded = trimmedId.addingPercentEncoding(withAllowedCharacters: singlePathSegmentAllowed),
+              !encoded.isEmpty else {
+            return conversationsDeepLinkURL(gatewayId: gatewayId)
         }
-        return comps?.url ?? conversationsDeepLinkURL(gatewayId: gatewayId)
+        var comps = URLComponents()
+        comps.scheme = "antigravity"
+        comps.host = "cascade"
+        comps.percentEncodedPath = "/\(encoded)"
+        if let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGw.isEmpty {
+            comps.queryItems = [URLQueryItem(name: "gw", value: cleanGw)]
+        }
+        return comps.url ?? conversationsDeepLinkURL(gatewayId: gatewayId)
     }
 
     public static func quotaDeepLinkURL(gatewayId: String? = nil) -> URL {
