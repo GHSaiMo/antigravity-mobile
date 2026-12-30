@@ -415,14 +415,20 @@ test("Hold-to-talk cancel threshold (-96) and voice-mode gating stay aligned acr
   assert.equal(htmlVer[1], swVer[1], "index.html and sw.js phase3.js version must match");
   assert.ok(Number(htmlVer[1]) >= 54, "phase3.js version must be bumped to >= 54");
 
-  // iOS: both Classic and Floating input rows keep enableVoiceMode + !isDemoMode gating
+  // iOS (#304): dictation is decoupled into 3-way voiceDictationMode (off / holdBar / alwaysMic);
+  // blank-box isHoldVoiceReady stays disabled (false) in both Classic and Floating rows while
+  // inline/always-on mic buttons stay gated by isDictationEnabled / isAlwaysVisibleMicEnabled and !voiceCall.isInCall.
+  const iosSettings = fs.readFileSync(new URL("../ios/Multigravity/Models/AppSettings.swift", import.meta.url), "utf8");
+  assert.match(iosSettings, /public var isWeChatHoldToTalkEnabled: Bool \{\s*voiceDictationMode == \.holdBar\s*\}/);
+  assert.match(iosSettings, /public var isAlwaysVisibleMicEnabled: Bool \{\s*voiceDictationMode == \.alwaysMic\s*\}/);
+  assert.match(iosSettings, /public var isDictationEnabled: Bool \{\s*voiceDictationMode != \.off\s*\}/);
   const holdReadyMatches = iosRows.match(/private var isHoldVoiceReady: Bool \{[\s\S]*?\n    \}/g) || [];
   assert.equal(holdReadyMatches.length, 2, "expected Classic and Floating isHoldVoiceReady properties");
   for (const block of holdReadyMatches) {
-    assert.match(block, /AppSettings\.shared\.enableVoiceMode/, "isHoldVoiceReady must stay gated by enableVoiceMode");
-    assert.match(block, /!AppSettings\.shared\.isDemoMode/, "isHoldVoiceReady must stay disabled in Demo Mode");
-    assert.match(block, /!isWeChatFeatureEnabled/, "isHoldVoiceReady must stay disabled when standalone hold-to-talk bar is enabled");
+    assert.match(block, /\bfalse\b/, "blank-box isHoldVoiceReady must stay disabled under #304 3-way dictation mode");
   }
+  assert.match(iosRows, /isAlwaysVisibleMicEnabled && !voiceCall\.isInCall/);
+  assert.match(iosRows, /isDictationEnabled[\s\S]*?!voiceCall\.isInCall/);
 
   // iOS: all 3 hold-to-talk surfaces use -96pt and TouchCatcher cancels on system interruption
   const iosThresholds = iosVoice.match(/private let cancelDragThreshold: CGFloat = -96/g) || [];
