@@ -165,8 +165,12 @@ Multigravity มาพร้อม**วิดเจ็ตหน้าจอโ�
 
 เปรียบเทียบแอปเนทีฟ การเข้าถึงขึ้นอยู่กับเครือข่าย ภูมิภาคของร้านค้า และนโยบายองค์กรด้วย · 2026-12-26
 
-- **Google Antigravity Mobile** · แอป Google ใช้ภาษาของอุปกรณ์ รองรับ iOS / iPadOS 26+ และโทรศัพท์ จอพับ แท็บเล็ต Android 14+ มีการอนุมัติ ตอบจากการแจ้งเตือน Android ดูความต่างของโค้ด ดูตัวอย่าง localhost ป้อนด้วยเสียง และ Swarm [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · โควตาบัญชีปัจจุบันมาจากบริการในเครื่อง บัญชีสำรองรีเฟรชเมื่อร้องขอ สลับด้วยตนเองหรือเปิดการสลับอัตโนมัติที่ปิดไว้โดยค่าเริ่มต้น [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/th.html)
+| หัวข้อเปรียบเทียบ | Google Antigravity Mobile (ทางการ) | Multigravity (ฟรี · MIT เนทีฟ) |
+| :--- | :--- | :--- |
+| **แพลตฟอร์มและ OS** | iOS / iPadOS 26+ · Android 14+ (โทรศัพท์ จอพับ แท็บเล็ต ใช้ภาษาอุปกรณ์) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 ภาษา) |
+| **การควบคุมระยะไกลและอนุมัติ** | อนุมัติ ตอบจากการแจ้งเตือน Android ดู diff ดูตัวอย่าง localhost ป้อนด้วยเสียงและ Swarm; Remote Agents บนคลาวด์ทำงานแม้ปิดคอม | อนุมัติแตะเดียวจากหน้าจอล็อกและ Dynamic Island (APNs / FCM), Apple Watch, diff, localhost และ `/swarm` Hive |
+| **โควตาและเครื่องมือในเครื่อง** | [ภาพรวม Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | วิดเจ็ตโควตา 5 ชม./รายสัปดาห์ (อ่านบัญชีปัจจุบันในเครื่อง รีเฟรชบัญชีสำรองเมื่อขอ สลับอัตโนมัติปิดเป็นค่าเริ่มต้น), ตั้งเวลาส่ง, PTY, Git Commit / Push และ Live Voice |
+| **การเชื่อมต่อและภูมิภาค** | Google Cloud / WebRTC เข้ารหัส; มีข้อจำกัดใน EEA สหราชอาณาจักรและสวิตเซอร์แลนด์; ยังไม่รองรับ Gemini Enterprise | เกตเวย์ในเครื่อง `mgy` ผ่าน LAN, Tailscale, IPv6 หรือรีเลย์ `mgy-e2ee-v1` / โฮสต์เอง; ใช้ได้ใน EEA สหราชอาณาจักร สวิตเซอร์แลนด์ และ Enterprise ([เปรียบเทียบฉบับเต็ม](https://multigravity.app/th-mobile-guide.html)) |
 
 แอปเนทีฟของ Google มีข้อจำกัดใน EEA สหราชอาณาจักรและสวิตเซอร์แลนด์ ยังไม่รองรับ Gemini Enterprise บัญชี Gemini Team และ Workspace ที่คิดตามการใช้งานซึ่งเข้าเกณฑ์อาจต้องให้ผู้ดูแลอนุมัติ เว็บมีเงื่อนไขแยกต่างหาก [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

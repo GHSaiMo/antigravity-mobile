@@ -165,8 +165,12 @@ Para el día a día usa la versión estable. Consulta los archivos de cada prueb
 
 Comparación de aplicaciones nativas. El acceso depende también de la red, la región de la tienda y las políticas de la organización. · 2026-12-26
 
-- **Google Antigravity Mobile** · Las aplicaciones de Google siguen el idioma del dispositivo y admiten iOS / iPadOS 26+ y móviles, plegables y tabletas con Android 14+. Permiten aprobar, responder desde avisos Android, ver diferencias, previsualizar localhost, dictar y usar Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · La cuota activa procede del servicio local. Actualiza las cuentas de reserva cuando lo necesites. Cambia de cuenta a mano o activa el cambio automático, desactivado por defecto. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/es.html)
+| Característica | Google Antigravity Mobile (Oficial) | Multigravity (Gratis · MIT Nativo) |
+| :--- | :--- | :--- |
+| **Plataformas y OS** | iOS / iPadOS 26+ · Android 14+ (móviles, plegables, tabletas; idioma del dispositivo) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 idiomas) |
+| **Control remoto y aprobaciones** | Aprobaciones, respuestas en avisos Android, diffs, vista previa localhost, dictado y Swarm; Remote Agents en la nube con PC apagado | Aprobaciones con un toque desde pantalla bloqueada y Dynamic Island (APNs / FCM), Apple Watch, diffs, localhost y `/swarm` Hive |
+| **Cuotas y herramientas locales** | [Resumen de Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | Widgets de cuota 5h/semanal (cuota activa local, reserva bajo demanda, cambio automático desactivado por defecto), envío programado, PTY, Git Commit / Push y Live Voice |
+| **Conexión y regiones** | Google Cloud / WebRTC cifrado; restricciones en EEE, Reino Unido y Suiza; sin Gemini Enterprise | Pasarela local `mgy` por LAN, Tailscale, IPv6 o relé `mgy-e2ee-v1` / propio; funciona en EEE, Reino Unido, Suiza y Enterprise ([Comparativa completa](https://multigravity.app/es-mobile-guide.html)) |
 
 Google restringe sus aplicaciones nativas en el EEE, Reino Unido y Suiza. Gemini Enterprise no es compatible en móvil. Las cuentas aptas de Gemini Team y Workspace de pago por uso pueden requerir autorización del administrador. La web tiene condiciones propias. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

@@ -165,8 +165,12 @@ Pilih versi stabil untuk kegunaan harian. Semak fail ujian di halaman Beta. Untu
 
 Perbandingan aplikasi asli. Akses turut bergantung pada rangkaian, rantau kedai dan dasar organisasi. · 2026-12-26
 
-- **Google Antigravity Mobile** · Aplikasi Google mengikut bahasa peranti dan menyokong iOS / iPadOS 26+ serta telefon, peranti boleh lipat dan tablet Android 14+. Ciri termasuk kelulusan, balasan daripada pemberitahuan Android, perbezaan kod, pratonton localhost, imlak dan Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Kuota akaun aktif datang daripada perkhidmatan setempat dan akaun sandaran disegar semula atas permintaan. Tukar secara manual atau aktifkan pertukaran automatik yang dimatikan secara lalai. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/ms.html)
+| Aspek | Google Antigravity Mobile (Rasmi) | Multigravity (Percuma · MIT Natif) |
+| :--- | :--- | :--- |
+| **Platform & OS** | iOS / iPadOS 26+ · Android 14+ (telefon, peranti boleh lipat, tablet; bahasa peranti) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 bahasa) |
+| **Kawalan Jauh & Kelulusan** | Kelulusan, balasan pemberitahuan Android, perbezaan kod, pratonton localhost, imlak & Swarm; Remote Agents awan walaupun PC ditutup | Kelulusan satu ketik skrin kunci & Dynamic Island (APNs / FCM), Apple Watch 2 ketik, perbezaan kod, localhost & `/swarm` Hive |
+| **Kuota & Alat Setempat** | [Gambaran Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | Widget kuota 5j/mingguan (akaun aktif setempat, sandaran atas permintaan, pertukaran automatik dimatikan secara lalai), hantar berjadual, PTY, Git Commit / Push & Live Voice |
+| **Sambungan & Rantau** | Google Cloud / WebRTC tersulit; sekatan di EEA, UK & Switzerland; tiada Gemini Enterprise | Gerbang setempat `mgy` melalui LAN, Tailscale, IPv6 atau geganti `mgy-e2ee-v1` / hos sendiri; berfungsi di EEA, UK, Switzerland & Enterprise ([Perbandingan Penuh](https://multigravity.app/ms-mobile-guide.html)) |
 
 Aplikasi asli Google tertakluk pada sekatan di EEA, UK dan Switzerland. Gemini Enterprise tidak disokong pada peranti mudah alih. Akaun Gemini Team dan Workspace bayar ikut penggunaan yang layak mungkin memerlukan kelulusan pentadbir. Web mempunyai syarat tersendiri. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

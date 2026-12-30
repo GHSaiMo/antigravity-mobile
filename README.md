@@ -165,8 +165,12 @@ Use Stable for everyday work. Check the rolling Beta release for available build
 
 Compare the native apps. Availability also depends on your network, store region and organization’s policy. · 2026-12-26
 
-- **Google Antigravity Mobile** · Google’s mobile apps follow the device language and support iOS / iPadOS 26+ and Android 14+ phones, foldables and tablets. They offer approvals, Android notification replies, diffs, localhost previews, dictation and Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Read the active account’s quota from the local service and refresh standby accounts on demand. Switch manually or opt in to automatic switching, off by default. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/)
+| Capability | Google Antigravity Mobile (Official) | Multigravity (Free · MIT Native) |
+| :--- | :--- | :--- |
+| **Platforms & OS** | iOS / iPadOS 26+ · Android 14+ (phones, foldables, tablets; device language) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 languages) |
+| **Remote Control & Approvals** | Approvals, Android notification replies, diffs, localhost previews, dictation & Swarm; cloud Remote Agents work with PC off | APNs / FCM Lock-Screen & Dynamic Island one-tap approvals, Apple Watch 2-tap approvals, diffs, localhost previews & `/swarm` Hive |
+| **Quotas & Local Tooling** | [Google Overview](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | 5h / weekly quota widgets (local active quota; standby refresh on demand; manual or opt-in auto-switch, off by default), Scheduled Send, PTY, Git Commit / Push & Live Voice |
+| **Connection & Regions** | Google Cloud / encrypted WebRTC; restrictions in EEA, UK & Switzerland; no Gemini Enterprise | Local `mgy` gateway over LAN, Tailscale, IPv6 or `mgy-e2ee-v1` / BYO-Relay; works in EEA, UK, Switzerland & Enterprise ([Full Comparison](https://multigravity.app/guide-mobile.html)) |
 
 Google lists restrictions for its native apps in the EEA, UK and Switzerland. Gemini Enterprise is unsupported on mobile. Eligible Gemini Team and metered Workspace accounts may need admin approval. Web access has separate conditions. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

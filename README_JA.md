@@ -164,8 +164,12 @@ PC から離れていても、リモートデスクトップ（VNC/RDP）やモ�
 
 ネイティブアプリの比較です。利用可否はネットワーク、ストアの地域、組織のポリシーにも依存します。 · 2026-12-26
 
-- **Google Antigravity Mobile** · Google のモバイル版は端末の言語に従い、iOS / iPadOS 26+ と Android 14+ のスマホ、折りたたみ端末、タブレットに対応します。承認、Android 通知からの返信、差分、localhost プレビュー、音声入力、Swarm を利用できます。 [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · 使用中のアカウントの残量はローカルサービスから取得し、待機中のアカウントは必要時に更新します。手動で切り替えられ、自動切り替えは既定で無効です。 [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/ja.html)
+| 比較項目 | Google Antigravity Mobile（公式） | Multigravity（無料 · MIT ネイティブ） |
+| :--- | :--- | :--- |
+| **対応 OS・端末** | iOS / iPadOS 26+ · Android 14+（スマホ・折りたたみ・タブレット；端末言語に追従） | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA（日本語含む 20 言語） |
+| **リモート操作・承認** | 承認、Android 通知からの返信、差分、localhost プレビュー、音声入力、Swarm；PC オフで動くクラウド Remote Agents | APNs / FCM ロック画面＆Dynamic Island ワンタップ承認、Apple Watch 2 段階承認、差分、localhost プレビュー、`/swarm` Hive |
+| **クォータ＆開発機能** | [Google 公式概要](https://antigravity.google/docs/mobile/overview/) · [ワークフロー](https://antigravity.google/docs/mobile/workflows/) | 5 時間 / 週間クォータウィジェット（使用中アカウントはローカル取得・待機分は必要時更新・自動切替は既定無効）、予約送信、PTY、Git Commit / Push、全二重音声 |
+| **接続・対応地域** | Google Cloud / 暗号化 WebRTC；EEA・英国・スイスで制限、Gemini Enterprise 未対応 | ローカル `mgy` ゲートウェイ（LAN / Tailscale / IPv6 / `mgy-e2ee-v1`・自前リレー）；EEA・英国・スイス・Enterprise 対応（[詳細比較](https://multigravity.app/ja-mobile-guide.html)） |
 
 Google のネイティブアプリは EEA、英国、スイスで制限があり、Gemini Enterprise は未対応です。対象の Gemini Team と従量課金制 Workspace では管理者の許可が必要な場合があります。Web 版は別の条件です。 [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

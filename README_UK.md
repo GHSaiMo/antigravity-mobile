@@ -165,8 +165,12 @@ Multigravity надає нативні **віджети головного ек�
 
 Порівняння нативних застосунків. Доступ також залежить від мережі, регіону магазину та правил організації. · 2026-12-26
 
-- **Google Antigravity Mobile** · Застосунки Google використовують мову пристрою та підтримують iOS / iPadOS 26+ і телефони, складані пристрої та планшети з Android 14+. Доступні схвалення, відповіді зі сповіщень Android, перегляд змін і localhost, диктування та Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Квота активного облікового запису надходить із локальної служби, резервні оновлюються за запитом. Перемикайтеся вручну або ввімкніть типово вимкнене автоматичне перемикання. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/uk.html)
+| Критерій | Google Antigravity Mobile (Офіційний) | Multigravity (Безкоштовно · MIT Нативний) |
+| :--- | :--- | :--- |
+| **Платформи та ОС** | iOS / iPadOS 26+ · Android 14+ (телефони, складані, планшети; мова пристрою) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 мов) |
+| **Віддалене керування та схвалення** | Схвалення, відповіді зі сповіщень Android, diff, перегляд localhost, диктування й Swarm; хмарні Remote Agents із вимкненим ПК | Схвалення з екрана блокування та Dynamic Island (APNs / FCM), Apple Watch, diff, localhost і `/swarm` Hive |
+| **Квоти й локальні інструменти** | [Огляд Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | Віджети квот 5год/тиждень (активний локально, резервні за запитом, автоперемикання типово вимкнене), відкладене надсилання, PTY, Git Commit / Push і Live Voice |
+| **Підключення та регіони** | Google Cloud / шифрований WebRTC; обмеження в ЄЕЗ, Великій Британії та Швейцарії; без Gemini Enterprise | Локальний шлюз `mgy` через LAN, Tailscale, IPv6 або ретранслятор `mgy-e2ee-v1` / власний; працює в ЄЕЗ, Великій Британії, Швейцарії та Enterprise ([Повне порівняння](https://multigravity.app/uk-mobile-guide.html)) |
 
 Google обмежує нативні застосунки в ЄЕЗ, Великій Британії та Швейцарії. Gemini Enterprise на мобільних пристроях не підтримується. Для відповідних облікових записів Gemini Team і Workspace з оплатою за використання може знадобитися дозвіл адміністратора. Для вебверсії діють окремі умови. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

@@ -165,8 +165,12 @@ Dùng bản ổn định hằng ngày. Xem tệp của từng đợt thử nghi�
 
 So sánh ứng dụng di động gốc. Khả năng truy cập còn tùy vào mạng, khu vực cửa hàng và chính sách tổ chức. · 2026-12-26
 
-- **Google Antigravity Mobile** · Ứng dụng Google dùng ngôn ngữ thiết bị, hỗ trợ iOS / iPadOS 26+ và điện thoại, máy gập, máy tính bảng Android 14+. Có duyệt lệnh, trả lời từ thông báo Android, xem thay đổi, xem trước localhost, nhập bằng giọng nói và Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Hạn mức tài khoản hiện tại lấy từ dịch vụ cục bộ. Tài khoản dự phòng làm mới khi cần. Có thể chuyển thủ công hoặc bật chuyển tự động, mặc định tắt. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/vi.html)
+| Tiêu chí | Google Antigravity Mobile (Chính thức) | Multigravity (Miễn phí · MIT Gốc) |
+| :--- | :--- | :--- |
+| **Nền tảng & OS** | iOS / iPadOS 26+ · Android 14+ (điện thoại, máy gập, máy tính bảng; ngôn ngữ thiết bị) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 ngôn ngữ) |
+| **Điều khiển từ xa & phê duyệt** | Duyệt lệnh, trả lời từ thông báo Android, diff, xem trước localhost, nhập giọng nói & Swarm; Remote Agents đám mây khi tắt máy | Duyệt một chạm trên màn hình khóa & Dynamic Island (APNs / FCM), Apple Watch 2 chạm, diff, localhost & `/swarm` Hive |
+| **Hạn mức & công cụ cục bộ** | [Tổng quan Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | Widget hạn mức 5h/tuần (tài khoản hiện tại cục bộ, dự phòng làm mới khi cần, chuyển tự động mặc định tắt), hẹn giờ gửi, PTY, Git Commit / Push & Live Voice |
+| **Kết nối & khu vực** | Google Cloud / WebRTC mã hóa; hạn chế ở EEA, Anh, Thụy Sĩ; chưa hỗ trợ Gemini Enterprise | Gateway cục bộ `mgy` qua LAN, Tailscale, IPv6 hoặc relay `mgy-e2ee-v1` / tự host; dùng được tại EEA, Anh, Thụy Sĩ & Enterprise ([So sánh đầy đủ](https://multigravity.app/vi-mobile-guide.html)) |
 
 Ứng dụng di động của Google bị hạn chế ở EEA, Anh và Thụy Sĩ, chưa hỗ trợ Gemini Enterprise. Tài khoản Gemini Team và Workspace tính phí theo mức dùng đủ điều kiện có thể cần quản trị viên cho phép. Bản web có điều kiện riêng. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

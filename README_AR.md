@@ -176,8 +176,12 @@ https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 
 تقارن هذه المعلومات التطبيقات الأصلية. يعتمد الوصول أيضًا على الشبكة ومنطقة المتجر وسياسة المؤسسة. · 2026-12-26
 
-- **Google Antigravity Mobile** · تتبع تطبيقات Google لغة الجهاز وتدعم iOS / iPadOS 26+ وهواتف Android 14+ والأجهزة القابلة للطي والأجهزة اللوحية. تشمل الموافقات والرد من إشعارات Android وعرض الفروق ومعاينة localhost والإملاء وSwarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · تأتي حصة الحساب النشط من الخدمة المحلية وتُحدّث الحسابات الاحتياطية عند الطلب. بدّل يدويًا أو فعّل التبديل التلقائي المعطّل افتراضيًا. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/ar.html)
+| الميزة | Google Antigravity Mobile (الرسمي) | Multigravity (مجاني · MIT أصلي) |
+| :--- | :--- | :--- |
+| **المنصات والأنظمة** | iOS / iPadOS 26+ · Android 14+ (هواتف وأجهزة قابلة للطي ولوحية؛ لغة الجهاز) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 لغة) |
+| **التحكم عن بُعد والموافقات** | موافقات، رد من إشعارات Android، فروق الكود، معاينة localhost، إملاء وSwarm؛ Remote Agents سحابي مع إطفاء الحاسوب | موافقات بلمسة واحدة من شاشة القفل وDynamic Island (APNs / FCM)، وApple Watch، وفروق الكود، وlocalhost و`/swarm` Hive |
+| **الحصص والأدوات المحلية** | [نظرة عامة Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | أدوات حصص 5 ساعات/أسبوعية (الحساب النشط محليًا والاحتياطي عند الطلب والتبديل التلقائي معطّل افتراضيًا)، إرسال مجدول، PTY، وGit Commit / Push وصوت فوري |
+| **الاتصال والمناطق** | Google Cloud / WebRTC مشفّر؛ قيود في المنطقة الاقتصادية الأوروبية والمملكة المتحدة وسويسرا؛ لا يدعم Gemini Enterprise | بوابة `mgy` محلية عبر LAN أو Tailscale أو IPv6 أو مرحّل `mgy-e2ee-v1` / ذاتي الاستضافة؛ يعمل في أوروبا وبريطانيا وسويسرا وEnterprise ([المقارنة الكاملة](https://multigravity.app/ar-mobile-guide.html)) |
 
 تفرض Google قيودًا على تطبيقاتها الأصلية في المنطقة الاقتصادية الأوروبية والمملكة المتحدة وسويسرا. لا يتوفر Gemini Enterprise على الهاتف. قد تحتاج حسابات Gemini Team وحسابات Workspace المؤهلة بالدفع حسب الاستخدام إلى موافقة المشرف. للويب شروط منفصلة. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

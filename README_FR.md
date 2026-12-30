@@ -165,8 +165,12 @@ Préférez la version stable au quotidien. Consultez les fichiers disponibles su
 
 Comparaison des applications natives. L’accès dépend aussi du réseau, de la région de la boutique et des règles de votre organisation. · 2026-12-26
 
-- **Google Antigravity Mobile** · Les applications Google suivent la langue de l’appareil et prennent en charge iOS / iPadOS 26+ et les téléphones, appareils pliables et tablettes Android 14+. Elles proposent validations, réponses depuis les notifications Android, différences, aperçu localhost, dictée et Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Le service local fournit le quota du compte actif. Actualisez les autres à la demande. Changez de compte manuellement ou activez le basculement automatique, désactivé par défaut. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/fr.html)
+| Critère | Google Antigravity Mobile (Officiel) | Multigravity (Gratuit · MIT Natif) |
+| :--- | :--- | :--- |
+| **Plateformes & OS** | iOS / iPadOS 26+ · Android 14+ (téléphones, pliables, tablettes ; langue de l’appareil) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 langues) |
+| **Contrôle à distance & validations** | Validations, réponses depuis notifications Android, diffs, aperçu localhost, dictée et Swarm ; Remote Agents cloud PC éteint | Validations écran verrouillé & Dynamic Island (APNs / FCM), Apple Watch en 2 taps, diffs, aperçu localhost & `/swarm` Hive |
+| **Quotas & outils locaux** | [Aperçu Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | Widgets de quota 5h/hebdo (compte actif local, autres à la demande, basculement auto désactivé par défaut), envoi programmé, PTY, Git Commit / Push & Live Voice |
+| **Connexion & régions** | Google Cloud / WebRTC chiffré ; restrictions dans l’EEE, au Royaume-Uni et en Suisse ; pas de Gemini Enterprise | Passerelle locale `mgy` via LAN, Tailscale, IPv6 ou relais `mgy-e2ee-v1` / auto-hébergé ; utilisable dans l’EEE, UK, Suisse et Enterprise ([Comparatif complet](https://multigravity.app/fr-mobile-guide.html)) |
 
 Les applications natives de Google sont soumises à des restrictions dans l’EEE, au Royaume-Uni et en Suisse. Gemini Enterprise n’est pas pris en charge sur mobile. Les comptes Gemini Team et Workspace facturés à l’usage éligibles peuvent nécessiter l’accord d’un administrateur. Le Web a ses propres conditions. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

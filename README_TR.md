@@ -165,8 +165,12 @@ Günlük kullanım için kararlı sürümü seçin. Test dosyalarını Beta sayf
 
 Yerel mobil uygulamalar karşılaştırılıyor. Erişim ağınıza, mağaza bölgesine ve kuruluşunuzun kurallarına da bağlıdır. · 2026-12-26
 
-- **Google Antigravity Mobile** · Google’ın mobil uygulamaları cihaz dilini kullanır ve iOS / iPadOS 26+ ile Android 14+ telefon, katlanabilir cihaz ve tabletleri destekler. Onaylar, Android bildirimlerinden yanıt, fark görünümü, localhost önizleme, dikte ve Swarm sunar. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · Etkin hesabın kotası yerel hizmetten alınır, yedek hesaplar istek üzerine yenilenir. Elle geçiş yapabilir veya varsayılan olarak kapalı olan otomatik geçişi açabilirsiniz. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/tr.html)
+| Özellik | Google Antigravity Mobile (Resmî) | Multigravity (Ücretsiz · MIT Yerel) |
+| :--- | :--- | :--- |
+| **Platformlar ve OS** | iOS / iPadOS 26+ · Android 14+ (telefon, katlanabilir, tablet; cihaz dili) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 dil) |
+| **Uzaktan Kontrol ve Onaylar** | Onaylar, Android bildirimlerinden yanıt, farklar, localhost önizleme, dikte ve Swarm; PC kapalıyken bulut Remote Agents | APNs / FCM kilit ekranı ve Dynamic Island tek dokunuş onay, Apple Watch 2 dokunuş onay, farklar, localhost ve `/swarm` Hive |
+| **Kotalar ve Yerel Araçlar** | [Google Genel Bakış](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | 5s / haftalık kota widget’ları (etkin hesap yerel, yedekler istek üzerine, otomatik geçiş varsayılan kapalı), zamanlı gönderim, PTY, Git Commit / Push ve Live Voice |
+| **Bağlantı ve Bölgeler** | Google Cloud / şifreli WebRTC; AEA, Birleşik Krallık ve İsviçre kısıtlı; Gemini Enterprise yok | Yerel `mgy` ağ geçidi (LAN, Tailscale, IPv6 veya `mgy-e2ee-v1` / kendi röleniz); AEA, Birleşik Krallık, İsviçre ve Enterprise uyumlu ([Tam Karşılaştırma](https://multigravity.app/tr-mobile-guide.html)) |
 
 Google’ın mobil uygulamaları AEA, Birleşik Krallık ve İsviçre’de kısıtlıdır. Gemini Enterprise desteklenmez. Uygun Gemini Team ve kullandıkça ödemeli Workspace hesapları yönetici onayı gerektirebilir. Web koşulları ayrıdır. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

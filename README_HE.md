@@ -176,8 +176,12 @@ Multigravity כולל **יישומונים מקוריים למסך הבית ול
 
 ההשוואה עוסקת באפליקציות המותקנות במכשיר. הגישה תלויה גם ברשת, באזור החנות ובמדיניות הארגון. · 2026-12-26
 
-- **Google Antigravity Mobile** · אפליקציות Google משתמשות בשפת המכשיר ותומכות ב־iOS / iPadOS 26+ ובטלפונים, מכשירים מתקפלים וטאבלטים עם Android 14+. יש תמיכה באישורים, מענה מהתראות Android, השוואת קוד, תצוגת localhost, הכתבה ו־Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · מכסת החשבון הפעיל מתקבלת מהשירות המקומי. חשבונות נוספים מתרעננים לפי דרישה. אפשר להחליף ידנית או להפעיל החלפה אוטומטית, שכבויה כברירת מחדל. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/he.html)
+| יכולת | Google Antigravity Mobile (רשמי) | Multigravity (חינמי · MIT מקורי) |
+| :--- | :--- | :--- |
+| **פלטפורמות ומערכות** | iOS / iPadOS 26+ · Android 14+ (טלפונים, מתקפלים וטאבלטים; שפת המכשיר) | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA (20 שפות) |
+| **שליטה מרחוק ואישורים** | אישורים, מענה מהתראות Android, השוואת קוד, תצוגת localhost, הכתבה ו־Swarm; Remote Agents בענן גם כשהמחשב כבוי | אישור בנגיעה ממסך הנעילה ומ־Dynamic Island (APNs / FCM), Apple Watch, השוואת קוד, localhost ו־`/swarm` Hive |
+| **מכסות וכלים מקומיים** | [סקירת Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | יישומוני מכסת 5 שעות/שבועית (מכסה פעילה מקומית, נוספות לפי דרישה, החלפה אוטומטית כבויה כברירת מחדל), שליחה מתוזמנת, PTY, Git Commit / Push ושיחה קולית |
+| **חיבור ואזורים** | Google Cloud / WebRTC מוצפן; הגבלות באזור הכלכלי האירופי, בריטניה ושווייץ; ללא Gemini Enterprise | שער `mgy` מקומי דרך LAN, Tailscale, IPv6 או ממסר `mgy-e2ee-v1` / אירוח עצמי; זמין באירופה, בריטניה, שווייץ ו־Enterprise ([השוואה מלאה](https://multigravity.app/he-mobile-guide.html)) |
 
 האפליקציות של Google מוגבלות באזור הכלכלי האירופי, בבריטניה ובשווייץ. אין תמיכה בנייד ב־Gemini Enterprise. חשבונות Gemini Team ו־Workspace זכאים בחיוב לפי שימוש עשויים להזדקק לאישור מנהל. לאתר תנאים נפרדים. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 

@@ -165,8 +165,12 @@ Multigravity 原生提供 **iOS**（WidgetKit：锁屏单行/圆形/矩形、桌
 
 以下比较原生移动端。实际可用性还取决于网络、商店地区和组织授权。 · 2026-12-26
 
-- **Google Antigravity Mobile** · Google 移动端跟随设备语言，支持 iOS / iPadOS 26+ 及 Android 14+ 手机、折叠屏和平板，支持审批、Android 通知内回复、查看差异、localhost 预览、语音听写和 Swarm 看板。 [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
-- **Multigravity** · 当前账号额度来自本机服务，备用账号按需刷新。可以手动切换，也可主动开启默认关闭的自动切号。 [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/zh.html)
+| 对比项 | Google Antigravity Mobile（官方） | Multigravity（免费 · MIT 原生） |
+| :--- | :--- | :--- |
+| **支持系统与设备** | iOS / iPadOS 26+ · Android 14+（手机、折叠屏、平板；跟随设备语言） | iOS 17+ · iPadOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA（20 种语言） |
+| **远程操作与审批** | 审批、Android 通知内回复、差异、localhost 预览、语音听写与 Swarm；电脑关机可走云端 Remote Agents | APNs / FCM 锁屏与灵动岛一键审批、Apple Watch 二步审批、代码差异、localhost 预览与 `/swarm` 蜂群看板 |
+| **额度与本地工具链** | [Google 官方文档](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/) | 5h / 周额度桌面与锁屏小组件（当前账号本地直读、备用账号按需刷新、自动切号默认关闭）、定时发送、PTY 终端、Git Commit / Push 与实时语音 |
+| **连接方式与地区限制** | Google 云端 / 加密 WebRTC；EEA、英国、瑞士受限，暂不支持 Gemini Enterprise | 本地 `mgy` 网关（LAN / Tailscale / IPv6 / `mgy-e2ee-v1` 或自建中继）；无地区与 Enterprise 限制（[完整对比](https://multigravity.app/zh-mobile-guide.html)） |
 
 Google 原生移动端在欧洲经济区、英国和瑞士受限，暂不支持 Gemini Enterprise。符合条件的 Gemini Team 和按量付费 Workspace 账号可能需要管理员启用。网页版另有适用条件。 [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 
