@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
@@ -1063,8 +1064,7 @@ func decodeConnectJSONRequest(t *testing.T, body []byte) map[string]interface{} 
 }
 
 func TestHandleAudioDictate_NativeLanguageCodesAndDesktopFallback(t *testing.T) {
-	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	homeDir := testutil.TempHome(t)
 	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
 	t.Setenv("MGY_STT_BASE_URL", "")
 	t.Setenv("MGY_STT_API_KEY", "")
@@ -1222,7 +1222,7 @@ func TestHandleAudioDictate_NativeLanguageCodesAndDesktopFallback(t *testing.T) 
 func TestHandleAudioDictate_NativeLegacyUnknownFieldFallback(t *testing.T) {
 	for _, mode := range []string{"http400", "connect_trailer"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
+			testutil.TempHome(t)
 			t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
 			t.Setenv("MGY_STT_BASE_URL", "")
 			t.Setenv("MGY_STT_API_KEY", "")

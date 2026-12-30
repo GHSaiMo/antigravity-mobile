@@ -401,7 +401,10 @@ func stripCachedCascadePermissionConfig(cascadeID string) {
 }
 
 func resolveLocalGeminiConfigPath() string {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
 	return filepath.Join(home, ".gemini", "config", "config.json")
 }
 

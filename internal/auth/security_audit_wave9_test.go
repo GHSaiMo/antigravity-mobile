@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestAdminToken_BearerOnlyAndRelayRejected(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const adminTok = "admin-secret-wave9-token-0123456789abcdef"
 	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", adminTok)
 
