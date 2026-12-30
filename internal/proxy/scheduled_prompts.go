@@ -1750,9 +1750,9 @@ func (p *Proxy) releaseScheduledDispatching(itemID string) {
 }
 
 func (p *Proxy) removeScheduledEntry(cascadeID, itemID string) {
+	defer p.releaseScheduledDispatching(itemID)
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
-	delete(schedDispatchingIDs, itemID)
 	cur := schedPromptsByCascade[cascadeID]
 	kept := make([]scheduledPromptEntry, 0, len(cur))
 	for _, e := range cur {
@@ -1772,13 +1772,13 @@ func (p *Proxy) removeScheduledEntry(cascadeID, itemID string) {
 }
 
 func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError string) {
+	defer p.releaseScheduledDispatching(itemID)
 	nowMs := getScheduledPromptNow().UnixMilli()
 	var updated scheduledPromptEntry
 	found := false
 
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
-	delete(schedDispatchingIDs, itemID)
 	list := schedPromptsByCascade[cascadeID]
 	for i := range list {
 		if list[i].ID == itemID {
@@ -1809,6 +1809,7 @@ func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError strin
 }
 
 func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duration, markBusy bool, isRateLimit bool, errorCode, lastError string) {
+	defer p.releaseScheduledDispatching(itemID)
 	now := getScheduledPromptNow()
 	nowMs := now.UnixMilli()
 	graceMs := getScheduledPromptGraceWindow().Milliseconds()
@@ -1818,7 +1819,6 @@ func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duratio
 
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
-	delete(schedDispatchingIDs, itemID)
 	list := schedPromptsByCascade[cascadeID]
 	for i := range list {
 		if list[i].ID != itemID {
