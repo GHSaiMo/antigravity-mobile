@@ -60,8 +60,8 @@ func newScheduledTestProxy(t *testing.T, upstreamHandler http.HandlerFunc) (*Pro
 	resetScheduledPromptsStateForTest()
 	t.Cleanup(func() {
 		resetScheduledPromptsStateForTest()
-		scheduledPromptNow = time.Now
-		scheduledPromptGraceWindow = 20 * time.Minute
+		setScheduledPromptNow(time.Now)
+		setScheduledPromptGraceWindow(20 * time.Minute)
 	})
 
 	srv := httptest.NewServer(upstreamHandler)
@@ -96,7 +96,7 @@ func TestScheduledPrompts_CRUDPersistAndAttachmentProtection(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	})
 	baseNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 
 	cid := "11111111-2222-3333-4444-555555555551"
 	deliverAt := baseNow.Add(2 * time.Hour).UnixMilli()
@@ -186,7 +186,7 @@ func TestScheduledPrompts_MissedGraceWindowSurfacesInErrorsAndBypassesErrorDismi
 	p.SetNotificationSink(sink)
 
 	baseNow := time.Date(2026, 12, 27, 2, 0, 0, 0, time.UTC)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 	cid := "11111111-2222-3333-4444-555555555552"
 
 	// Schedule for 03:00 (1h later).
@@ -207,7 +207,7 @@ func TestScheduledPrompts_MissedGraceWindowSurfacesInErrorsAndBypassesErrorDismi
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
 
 	// Simulate host waking up at 03:35 (35m late > 20m grace window).
-	scheduledPromptNow = func() time.Time { return baseNow.Add(95 * time.Minute) }
+	setScheduledPromptNow(func() time.Time { return baseNow.Add(95 * time.Minute) })
 	p.tickScheduledPrompts()
 	// Second tick must NOT double-notify.
 	p.tickScheduledPrompts()
@@ -231,7 +231,7 @@ func TestScheduledPrompts_MissedGraceWindowSurfacesInErrorsAndBypassesErrorDismi
 		"stepCount":      12,
 	}
 	p.ApplyScheduledSummaryFields(cid, sumMap, "zh")
-	cs := ComputeCanonicalSummaryState(sumMap, 0, scheduledPromptNow())
+	cs := ComputeCanonicalSummaryState(sumMap, 0, getScheduledPromptNow())
 	if cs.ResolvedStatus != ResolvedStatusError || cs.TriageBucket != TriageBucketError {
 		t.Fatalf("expected missed schedule to surface in Errors tab even with errorDismissed=true, got %+v", cs)
 	}
@@ -240,7 +240,7 @@ func TestScheduledPrompts_MissedGraceWindowSurfacesInErrorsAndBypassesErrorDismi
 	}
 
 	// Rescheduling back to a future time clears Error state immediately.
-	futureMs := scheduledPromptNow().Add(30 * time.Minute).UnixMilli()
+	futureMs := getScheduledPromptNow().Add(30 * time.Minute).UnixMilli()
 	updRaw, _ := json.Marshal(map[string]interface{}{"deliverAtMs": futureMs})
 	recUpd := httptest.NewRecorder()
 	p.HandleScheduledPrompts(recUpd, httptest.NewRequest(http.MethodPut, "/gateway/scheduled-prompts/"+created.Item.ID, bytes.NewReader(updRaw)))
@@ -248,7 +248,7 @@ func TestScheduledPrompts_MissedGraceWindowSurfacesInErrorsAndBypassesErrorDismi
 		t.Fatalf("reschedule failed: %d %s", recUpd.Code, recUpd.Body.String())
 	}
 	p.ApplyScheduledSummaryFields(cid, sumMap, "zh")
-	csAfter := ComputeCanonicalSummaryState(sumMap, 0, scheduledPromptNow())
+	csAfter := ComputeCanonicalSummaryState(sumMap, 0, getScheduledPromptNow())
 	if csAfter.ResolvedStatus == ResolvedStatusError || csAfter.TriageBucket == TriageBucketError {
 		t.Fatalf("expected Errors status to clear after reschedule, got %+v", csAfter)
 	}
@@ -280,7 +280,7 @@ func TestScheduledPrompts_AutoDispatchWithinGraceWindowAnd404Cleanup(t *testing.
 	})
 
 	baseNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 	cid := "11111111-2222-3333-4444-555555555553"
 
 	// 1. Auto-dispatch within 20m grace window (5m past deliverAt).
@@ -296,7 +296,7 @@ func TestScheduledPrompts_AutoDispatchWithinGraceWindowAnd404Cleanup(t *testing.
 		t.Fatalf("create failed: %d", rec.Code)
 	}
 
-	scheduledPromptNow = func() time.Time { return baseNow.Add(7 * time.Minute) }
+	setScheduledPromptNow(func() time.Time { return baseNow.Add(7 * time.Minute) })
 	p.tickScheduledPrompts()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && len(p.GetScheduledPrompts(cid)) > 0 {
@@ -308,7 +308,7 @@ func TestScheduledPrompts_AutoDispatchWithinGraceWindowAnd404Cleanup(t *testing.
 
 	// 2. 404 on Send Now cleans up orphan entry without polluting Errors.
 	sendStatus.Store(http.StatusNotFound)
-	deliverAt2 := scheduledPromptNow().Add(5 * time.Minute).UnixMilli()
+	deliverAt2 := getScheduledPromptNow().Add(5 * time.Minute).UnixMilli()
 	raw2, _ := json.Marshal(map[string]interface{}{
 		"cascadeId":   cid,
 		"deliverAtMs": deliverAt2,
@@ -349,7 +349,7 @@ func TestScheduledPrompts_RateLimitBoundedRetriesThenFailed(t *testing.T) {
 	p.SetNotificationSink(sink)
 
 	baseNow := time.Date(2026, 12, 27, 14, 0, 0, 0, time.UTC)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 	cid := "11111111-2222-3333-4444-555555555554"
 
 	deliverAt := baseNow.Add(1 * time.Minute).UnixMilli()
@@ -366,7 +366,8 @@ func TestScheduledPrompts_RateLimitBoundedRetriesThenFailed(t *testing.T) {
 
 	// Trigger 3 consecutive rate-limit retries advancing virtual clock past each backoff.
 	for attempt := 0; attempt < 3; attempt++ {
-		scheduledPromptNow = func() time.Time { return baseNow.Add(time.Duration(2+attempt*6) * time.Minute) }
+		at := baseNow.Add(time.Duration(2+attempt*6) * time.Minute)
+		setScheduledPromptNow(func() time.Time { return at })
 		p.tickScheduledPrompts()
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
@@ -458,7 +459,7 @@ func TestScheduledPrompts_FormatScheduledErrorSummaryAll20Locales(t *testing.T) 
 		_, _ = w.Write([]byte(`{}`))
 	})
 	baseNow := time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 	cid := "11111111-2222-3333-4444-555555555559"
 
 	createRaw, _ := json.Marshal(map[string]interface{}{
@@ -563,7 +564,7 @@ func TestScheduledPrompts_NewChatMaterializeValidationRetentionAnd404Recreate(t 
 		}
 	})
 	baseNow := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
-	scheduledPromptNow = func() time.Time { return baseNow }
+	setScheduledPromptNow(func() time.Time { return baseNow })
 
 	// 1. Validation BEFORE StartCascade: bad deliverAtMs must NOT call StartCascade.
 	badTimeRaw, _ := json.Marshal(map[string]interface{}{
@@ -734,3 +735,74 @@ func TestScheduledPrompts_NewChatMaterializeValidationRetentionAnd404Recreate(t 
 		t.Fatalf("expected standalone StartCascade projectId=outside-of-project, got %#v", lastStartPayload)
 	}
 }
+
+func TestScheduledPrompts_CancelAfterReadingStreamedErrorBody(t *testing.T) {
+	p, _ := newScheduledTestProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			// Delay body delivery after headers flush; canceling ctx before io.ReadAll(resp.Body)
+			// would abort the stream and lose the 5-hour quota limit classification.
+			time.Sleep(40 * time.Millisecond)
+			_, _ = w.Write([]byte(`{"code":"resource_exhausted","message":"5-hour rolling usage limit exceeded"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	baseNow := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	setScheduledPromptNow(func() time.Time { return baseNow })
+	cid := "11111111-2222-3333-4444-555555555599"
+
+	raw, _ := json.Marshal(map[string]interface{}{
+		"cascadeId":   cid,
+		"deliverAtMs": baseNow.Add(10 * time.Minute).UnixMilli(),
+		"text":        "Streamed 429 regression",
+	})
+	rec := httptest.NewRecorder()
+	p.HandleScheduledPrompts(rec, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts", bytes.NewReader(raw)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Item ScheduledPromptItem `json:"item"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	recNow := httptest.NewRecorder()
+	p.HandleScheduledPrompts(recNow, httptest.NewRequest(http.MethodPost, "/gateway/scheduled-prompts/"+created.Item.ID+"/send-now", nil))
+	if recNow.Code != http.StatusTooManyRequests {
+		t.Fatalf("send-now status=%d body=%s, want 429", recNow.Code, recNow.Body.String())
+	}
+	if gotCode := recNow.Header().Get(HeaderMgyError); gotCode != ErrCodeUpstreamFiveHourLimit {
+		t.Fatalf("X-Mgy-Error=%q, want %q (body=%s)", gotCode, ErrCodeUpstreamFiveHourLimit, recNow.Body.String())
+	}
+}
+
+func TestScheduledPrompts_NilStopChWatcherStopsCleanly(t *testing.T) {
+	testutil.TempHome(t)
+	resetScheduledPromptsStateForTest()
+	t.Cleanup(resetScheduledPromptsStateForTest)
+
+	// Zero-value Proxy with nil schedStopCh and queueStopCh must still start & stop cleanly without leaking.
+	p := &Proxy{}
+	p.ensureScheduledPromptWatcherStarted()
+	p.ensureManagedQueueWatcherStarted()
+
+	done := make(chan struct{})
+	go func() {
+		p.stopScheduledPromptWatcher()
+		p.stopManagedQueueWatcher()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out stopping watchers initialized with nil stopCh")
+	}
+}
+

@@ -2498,12 +2498,22 @@ func (p *Proxy) resumePersistedManagedQueues() {
 }
 
 func (p *Proxy) stopManagedQueueWatcher() {
-	if p == nil || p.queueStopCh == nil {
+	if p == nil {
 		return
 	}
-	p.queueStopOnce.Do(func() {
-		close(p.queueStopCh)
-	})
+	p.mu.Lock()
+	p.queueStopped = true
+	stopCh := p.queueStopCh
+	doneCh := p.queueWatcherDone
+	p.mu.Unlock()
+	if stopCh != nil {
+		p.queueStopOnce.Do(func() {
+			close(stopCh)
+		})
+	}
+	if doneCh != nil {
+		<-doneCh
+	}
 }
 
 func (p *Proxy) ensureManagedQueueWatcherStarted() {
@@ -2511,8 +2521,21 @@ func (p *Proxy) ensureManagedQueueWatcherStarted() {
 		return
 	}
 	p.queueWatcherOnce.Do(func() {
+		p.mu.Lock()
+		if p.queueStopped {
+			p.mu.Unlock()
+			return
+		}
+		if p.queueStopCh == nil {
+			p.queueStopCh = make(chan struct{})
+		}
 		stopCh := p.queueStopCh
+		doneCh := make(chan struct{})
+		p.queueWatcherDone = doneCh
+		p.mu.Unlock()
+
 		safeGo("queue.managedWatcher", func() {
+			defer close(doneCh)
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
 			for {

@@ -761,7 +761,7 @@ func extractSTTErrorDetail(body []byte, statusCode int) string {
 	}
 	snippet := strings.TrimSpace(string(body))
 	if len(snippet) > 200 {
-		snippet = snippet[:200] + "..."
+		snippet = truncateUTF8Head(snippet, 200)
 	}
 	if snippet != "" {
 		return fmt.Sprintf("HTTP %d: %s", statusCode, snippet)

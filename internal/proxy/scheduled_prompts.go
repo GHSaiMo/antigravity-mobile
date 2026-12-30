@@ -123,14 +123,58 @@ func mergeUniqueAttachmentIDs(base []string, extra []string) []string {
 	return out
 }
 
-// Overridable in tests.
+// Overridable in tests (synchronized via schedClockMu).
 var (
+	schedClockMu                 sync.RWMutex
 	scheduledPromptGraceWindow   = 20 * time.Minute
 	scheduledPromptTickInterval  = 2 * time.Second
 	scheduledPromptNow           = time.Now
 	scheduledPromptRateBackoffs  = []time.Duration{1 * time.Minute, 2 * time.Minute, 5 * time.Minute}
 	scheduledPromptTransBackoffs = []time.Duration{10 * time.Second, 30 * time.Second, 60 * time.Second, 2 * time.Minute}
 )
+
+func getScheduledPromptNow() time.Time {
+	schedClockMu.RLock()
+	fn := scheduledPromptNow
+	schedClockMu.RUnlock()
+	if fn == nil {
+		return time.Now()
+	}
+	return fn()
+}
+
+func setScheduledPromptNow(fn func() time.Time) {
+	schedClockMu.Lock()
+	if fn == nil {
+		scheduledPromptNow = time.Now
+	} else {
+		scheduledPromptNow = fn
+	}
+	schedClockMu.Unlock()
+}
+
+func getScheduledPromptGraceWindow() time.Duration {
+	schedClockMu.RLock()
+	d := scheduledPromptGraceWindow
+	schedClockMu.RUnlock()
+	return d
+}
+
+func setScheduledPromptGraceWindow(d time.Duration) {
+	schedClockMu.Lock()
+	scheduledPromptGraceWindow = d
+	schedClockMu.Unlock()
+}
+
+func getScheduledPromptTickInterval() time.Duration {
+	schedClockMu.RLock()
+	d := scheduledPromptTickInterval
+	schedClockMu.RUnlock()
+	if d <= 0 {
+		return 2 * time.Second
+	}
+	return d
+}
 
 // ScheduledPromptErrorSink is an optional extension of NotificationSink invoked when
 // a scheduled prompt transitions into missed or failed status so mobile/webhook devices
@@ -747,7 +791,7 @@ func (p *Proxy) emitScheduledPromptErrorOnce(entry scheduledPromptEntry) {
 	if p == nil || !isScheduledEntryErrorStatus(entry.Status) {
 		return
 	}
-	nowMs := scheduledPromptNow().UnixMilli()
+	nowMs := getScheduledPromptNow().UnixMilli()
 	// Atomically claim one-time notification so restarts or concurrent ticks never spam alerts.
 	claimed := false
 	schedPromptMu.Lock()
@@ -873,8 +917,8 @@ func (p *Proxy) handleListScheduledPrompts(w http.ResponseWriter, r *http.Reques
 	items := p.GetScheduledPromptsForLang(cid, resolveRequestUILang(r))
 	writeJSONStatus(w, http.StatusOK, ScheduledPromptsResponse{
 		Items:          items,
-		GraceWindowSec: int(scheduledPromptGraceWindow / time.Second),
-		ServerNowMs:    scheduledPromptNow().UnixMilli(),
+		GraceWindowSec: int(getScheduledPromptGraceWindow() / time.Second),
+		ServerNowMs:    getScheduledPromptNow().UnixMilli(),
 	})
 }
 
@@ -932,7 +976,7 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 	if v, ok := rawMap["deliverAtMs"].(float64); ok {
 		deliverAtMs = int64(v)
 	}
-	now := scheduledPromptNow()
+	now := getScheduledPromptNow()
 	if err := validateDeliverAtMs(deliverAtMs, now); err != nil {
 		writeJSONError(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1243,7 +1287,7 @@ func (p *Proxy) handleCreateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		"ok":             true,
 		"cascadeId":      cascadeID,
 		"item":           scheduledEntryToWire(entry),
-		"graceWindowSec": int(scheduledPromptGraceWindow / time.Second),
+		"graceWindowSec": int(getScheduledPromptGraceWindow() / time.Second),
 		"serverNowMs":    now.UnixMilli(),
 	})
 }
@@ -1278,7 +1322,7 @@ func (p *Proxy) handleUpdateScheduledPrompt(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	now := scheduledPromptNow()
+	now := getScheduledPromptNow()
 	if req.DeliverAtMs != nil {
 		if err := validateDeliverAtMs(*req.DeliverAtMs, now); err != nil {
 			writeJSONError(w, err.Error(), http.StatusBadRequest)
@@ -1541,12 +1585,22 @@ func (p *Proxy) resumePersistedScheduledPrompts() {
 }
 
 func (p *Proxy) stopScheduledPromptWatcher() {
-	if p == nil || p.schedStopCh == nil {
+	if p == nil {
 		return
 	}
-	p.schedStopOnce.Do(func() {
-		close(p.schedStopCh)
-	})
+	p.mu.Lock()
+	p.schedStopped = true
+	stopCh := p.schedStopCh
+	doneCh := p.schedWatcherDone
+	p.mu.Unlock()
+	if stopCh != nil {
+		p.schedStopOnce.Do(func() {
+			close(stopCh)
+		})
+	}
+	if doneCh != nil {
+		<-doneCh
+	}
 }
 
 func (p *Proxy) ensureScheduledPromptWatcherStarted() {
@@ -1554,10 +1608,28 @@ func (p *Proxy) ensureScheduledPromptWatcherStarted() {
 		return
 	}
 	p.schedWatcherOnce.Do(func() {
+		p.mu.Lock()
+		if p.schedStopped {
+			p.mu.Unlock()
+			return
+		}
+		if p.schedStopCh == nil {
+			p.schedStopCh = make(chan struct{})
+		}
 		stopCh := p.schedStopCh
+		doneCh := make(chan struct{})
+		p.schedWatcherDone = doneCh
+		p.mu.Unlock()
+
 		safeGo("scheduledPrompts.watcher", func() {
-			ticker := time.NewTicker(scheduledPromptTickInterval)
+			defer close(doneCh)
+			ticker := time.NewTicker(getScheduledPromptTickInterval())
 			defer ticker.Stop()
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
 			// Run one immediate evaluation pass so persisted overdue items after wake/restart
 			// are reconciled immediately instead of waiting a full tick.
 			p.tickScheduledPrompts()
@@ -1579,9 +1651,9 @@ func (p *Proxy) tickScheduledPrompts() {
 	if p == nil {
 		return
 	}
-	now := scheduledPromptNow()
+	now := getScheduledPromptNow()
 	nowMs := now.UnixMilli()
-	graceMs := scheduledPromptGraceWindow.Milliseconds()
+	graceMs := getScheduledPromptGraceWindow().Milliseconds()
 
 	var toMarkMissed []scheduledPromptEntry
 	var toDispatch []scheduledPromptEntry
@@ -1684,7 +1756,7 @@ func (p *Proxy) removeScheduledEntry(cascadeID, itemID string) {
 }
 
 func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError string) {
-	nowMs := scheduledPromptNow().UnixMilli()
+	nowMs := getScheduledPromptNow().UnixMilli()
 	var updated scheduledPromptEntry
 	found := false
 
@@ -1720,9 +1792,9 @@ func (p *Proxy) failScheduledEntry(cascadeID, itemID, errorCode, lastError strin
 }
 
 func (p *Proxy) deferScheduledEntry(cascadeID, itemID string, delay time.Duration, markBusy bool, isRateLimit bool, errorCode, lastError string) {
-	now := scheduledPromptNow()
+	now := getScheduledPromptNow()
 	nowMs := now.UnixMilli()
-	graceMs := scheduledPromptGraceWindow.Milliseconds()
+	graceMs := getScheduledPromptGraceWindow().Milliseconds()
 
 	var becameError *scheduledPromptEntry
 
@@ -1806,7 +1878,7 @@ func (p *Proxy) rekeyScheduledCascade(oldCascadeID, newCascadeID, triggeringItem
 	if oldCID == "" || newCID == "" || oldCID == newCID {
 		return
 	}
-	nowMs := scheduledPromptNow().UnixMilli()
+	nowMs := getScheduledPromptNow().UnixMilli()
 	schedPromptMu.Lock()
 	ensureScheduledPromptsLoadedLocked()
 	cur := schedPromptsByCascade[oldCID]
@@ -1981,8 +2053,8 @@ func (p *Proxy) dispatchScheduledPromptEntry(parentCtx context.Context, entry sc
 		req.Header.Set("x-codeium-csrf-token", token)
 
 		resp, doErr := client.Do(req)
-		cancel()
 		if doErr != nil {
+			cancel()
 			if manualSendNow {
 				p.failScheduledEntry(entry.CascadeID, entry.ID, ErrCodeUpstreamProxyError, doErr.Error())
 				return finalCascadeID, ErrCodeUpstreamProxyError, doErr.Error(), http.StatusBadGateway
@@ -1996,6 +2068,7 @@ func (p *Proxy) dispatchScheduledPromptEntry(parentCtx context.Context, entry sc
 		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
+		cancel()
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			dispatchedOK = true

@@ -298,10 +298,14 @@ type Proxy struct {
 	queueWatcherOnce sync.Once
 	queueStopCh      chan struct{}
 	queueStopOnce    sync.Once
+	queueStopped     bool
+	queueWatcherDone chan struct{}
 
 	schedWatcherOnce sync.Once
 	schedStopCh      chan struct{}
 	schedStopOnce    sync.Once
+	schedStopped     bool
+	schedWatcherDone chan struct{}
 
 	msgDedupMu            sync.Mutex
 	msgDedup              map[string]time.Time

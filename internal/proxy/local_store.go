@@ -1727,6 +1727,8 @@ var (
 	cachedSQLiteErr error
 )
 
+const localToolProbeTimeout = 5 * time.Second
+
 func findSQLiteExecutable() (string, bool, error) {
 	sqliteBinOnce.Do(func() {
 		path, err := exec.LookPath("sqlite3")
@@ -1734,12 +1736,18 @@ func findSQLiteExecutable() (string, bool, error) {
 			cachedSQLiteErr = fmt.Errorf("sqlite3 not found in PATH")
 			return
 		}
-		if out, err := procutil.HideWindow(exec.Command(path, "-readonly", "-json", ":memory:", "SELECT 1 AS ok")).Output(); err == nil && bytes.Contains(out, []byte(`"ok"`)) {
+		roCtx, roCancel := context.WithTimeout(context.Background(), localToolProbeTimeout)
+		roOut, roErr := procutil.HideWindow(exec.CommandContext(roCtx, path, "-readonly", "-json", ":memory:", "SELECT 1 AS ok")).Output()
+		roCancel()
+		if roErr == nil && bytes.Contains(roOut, []byte(`"ok"`)) {
 			cachedSQLiteBin = path
 			cachedSQLiteRO = true
 			return
 		}
-		if out, err := procutil.HideWindow(exec.Command(path, "-json", ":memory:", "SELECT 1 AS ok")).Output(); err == nil && bytes.Contains(out, []byte(`"ok"`)) {
+		rwCtx, rwCancel := context.WithTimeout(context.Background(), localToolProbeTimeout)
+		rwOut, rwErr := procutil.HideWindow(exec.CommandContext(rwCtx, path, "-json", ":memory:", "SELECT 1 AS ok")).Output()
+		rwCancel()
+		if rwErr == nil && bytes.Contains(rwOut, []byte(`"ok"`)) {
 			cachedSQLiteBin = path
 			cachedSQLiteRO = false
 			return
@@ -1780,8 +1788,11 @@ func findPythonExecutable() (string, error) {
 		for _, bin := range pythonCandidates() {
 			if path, err := exec.LookPath(bin); err == nil && isExecutableValid(path) {
 				// Verify candidate actually executes without crashing (filters out broken execution aliases / code 9009)
-				cmd := procutil.HideWindow(exec.Command(bin, "-c", "import sys; sys.exit(0)"))
-				if cmdErr := cmd.Run(); cmdErr == nil {
+				probeCtx, probeCancel := context.WithTimeout(context.Background(), localToolProbeTimeout)
+				cmd := procutil.HideWindow(exec.CommandContext(probeCtx, bin, "-c", "import sys; sys.exit(0)"))
+				cmdErr := cmd.Run()
+				probeCancel()
+				if cmdErr == nil {
 					cachedPyBin = bin
 					return
 				}

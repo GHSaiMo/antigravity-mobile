@@ -393,7 +393,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 				hooksJSON := strings.TrimSpace(pl.HooksJSON)
 				hasHooks := hooksJSON != "" && hooksJSON != "{}" && hooksJSON != "null"
 				if len(hooksJSON) > 16*1024 {
-					hooksJSON = hooksJSON[:16*1024] + "…"
+					hooksJSON = truncateUTF8Head(hooksJSON, 16*1024)
 				}
 
 				catalogID := strings.TrimSpace(pl.CatalogID)
