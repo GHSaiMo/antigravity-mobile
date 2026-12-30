@@ -338,6 +338,7 @@
               resizeObserver.unobserve(target);
             }
           } catch (_) {}
+          observedWrappers.delete(target);
           continue;
         }
         const wrapper = target.classList?.contains("table-wrapper")

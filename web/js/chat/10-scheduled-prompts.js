@@ -103,7 +103,7 @@ const ScheduledQueueManager = {
           : /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(s);
       }
       if (/^(?:javascript|vbscript):/i.test(s)) return false;
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && !/^(?:https?|file|blob|MEDIA):/i.test(s)) return false;
+      if (!/^[a-zA-Z]:[/\\]/.test(s) && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && !/^(?:https?|file|blob|MEDIA):/i.test(s)) return false;
       if (imgRe.test(s)) return true;
       return !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(s);
     });

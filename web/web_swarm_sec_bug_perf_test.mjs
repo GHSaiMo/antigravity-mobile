@@ -53,15 +53,21 @@ test("SEC-SWARM-01: sanitizeRasterDataImageUrl & _filterImageUrls reject SVG/HTM
     "data:text/html;base64,PHNjcmlwdD4=",
     "javascript:alert(1)",
     "vbscript:msgbox(1)",
+    "a:foo",
     "ftp://evil.example/a",
     "/api/v1/attachments/abc123",
     "https://example.com/pic.webp",
+    "C:\\Users\\alice\\photo.png",
+    "D:/work/shot.png",
+    "C:\\Users\\alice\\clip.mp4",
     "video.mp4",
   ]);
   assert.deepEqual(filteredSched, [
     "data:image/png;base64,iVBORw0KGgo=",
     "/api/v1/attachments/abc123",
     "https://example.com/pic.webp",
+    "C:\\Users\\alice\\photo.png",
+    "D:/work/shot.png",
   ]);
   assert.equal(sqm._safeInlineImageSrc("data:image/svg+xml;base64,PHN2Zz4="), "");
   assert.equal(sqm._safeInlineImageSrc("data:image/jpeg;base64,/9j/4AAQ"), "data:image/jpeg;base64,/9j/4AAQ");
@@ -85,11 +91,16 @@ test("SEC-SWARM-01: sanitizeRasterDataImageUrl & _filterImageUrls reject SVG/HTM
     "data:image/webp;base64,UklGRg==",
     "data:image/svg+xml;base64,PHN2Zz4=",
     "javascript:alert(1)",
+    "a:foo",
     "https://example.com/img.png",
+    "C:\\Users\\alice\\photo.png",
+    "D:/work/shot.png",
   ]);
   assert.deepEqual(filteredQueue, [
     "data:image/webp;base64,UklGRg==",
     "https://example.com/img.png",
+    "C:\\Users\\alice\\photo.png",
+    "D:/work/shot.png",
   ]);
   assert.equal(lqm._safeInlineImageSrc("data:image/svg+xml;base64,PHN2Zz4="), "");
   assert.equal(lqm._safeInlineImageSrc("iVBORw0KGgo="), "data:image/jpeg;base64,iVBORw0KGgo=");
@@ -703,13 +714,14 @@ test("SEC-SWARM-06: URL auto-pairing, parsePairingInput, and parseScannedPairing
 test("PERF-SWARM-01: MgyTableScroll unobserves detached targets, batches reads before writes, coalesces scheduleSync, and avoids post-write reflow", () => {
   const tableSrc = readWeb("js/media/07-table-scroll-controller.js");
   const ops = [];
+  const observed = [];
   const unobserved = [];
   let roInstance = null;
   const rafQueue = [];
 
   class SpyResizeObserver {
     constructor(cb) { this.cb = cb; roInstance = this; }
-    observe() {}
+    observe(target) { observed.push(target); }
     unobserve(target) { unobserved.push(target); }
     disconnect() {}
   }
@@ -783,11 +795,16 @@ test("PERF-SWARM-01: MgyTableScroll unobserves detached targets, batches reads b
   assert.ok(firstWriteIdx > 0 && lastReadIdx >= 0, "expected both reads and writes");
   assert.ok(lastReadIdx < firstWriteIdx, `expected all reads before writes, got ops=${JSON.stringify(ops)}`);
 
-  // 2. Detached ResizeObserver targets are unobserved
-  const detached = { isConnected: false };
+  // 2. Detached ResizeObserver targets are unobserved and cleared so re-attached wrappers can be re-observed
   assert.ok(roInstance, "ResizeObserver must be initialized");
-  roInstance.cb([{ target: detached }]);
-  assert.deepEqual(unobserved, [detached], "detached observer target must be unobserved");
+  w3.isConnected = false;
+  roInstance.cb([{ target: w3 }]);
+  assert.deepEqual(unobserved, [w3], "detached observer target must be unobserved");
+  const obsCountBeforeReattach = observed.length;
+  w3.isConnected = true;
+  ts.syncOne(w3);
+  assert.equal(observed.length, obsCountBeforeReattach + 1, "re-attached wrapper must be re-observed");
+  assert.equal(observed[observed.length - 1], w3);
 
   // 3. scheduleSync coalesces burst calls within the same animation frame
   rafQueue.length = 0;
