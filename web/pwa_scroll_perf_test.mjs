@@ -721,10 +721,110 @@ test("#11.1, #11.4, #11.8 & #11.11 Phase 2: append-only patchAgentBodyHtml, tool
   assert.match(navSrc, /if \(stickyHeaderEl\._lastStickyHtml !== quickFilterBarHtml\)/);
   assert.match(navSrc, /const canPatchInPlace = !forceReorder && layoutKey === listEl\._lastListLayoutKey/);
 
-  // 4. style.css content-visibility: auto on historical non-embed rows + display: contents for streaming wrappers
+  // 4. style.css keeps native scroll anchoring + avoids content-visibility: auto jump on bottom-anchored chat rows,
+  //    while preserving content-visibility: auto on uniform-height conversation list cards and display: contents wrappers.
   const css = readWebFile("style.css");
-  assert.match(css, /\.message-row:not\(:last-child\):not\(\.has-live-embed\)\s*\{[\s\S]*?content-visibility:\s*auto;[\s\S]*?contain-intrinsic-block-size:\s*auto 120px;/);
+  const msgContainerMatch = css.match(/\.messages-container\s*\{[^}]*\}/);
+  assert.ok(msgContainerMatch, ".messages-container rule must exist");
+  assert.match(msgContainerMatch[0], /overflow-anchor:\s*auto;/, ".messages-container must allow native scroll anchoring");
+  assert.doesNotMatch(msgContainerMatch[0], /overflow-anchor:\s*none;/, ".messages-container must not disable scroll anchoring");
+  assert.doesNotMatch(
+    css,
+    /\.message-row[^{]*\{[^}]*content-visibility:\s*auto;/,
+    "historical .message-row must not use content-visibility: auto (causes wheel & scrollbar drift in bottom-anchored chats, #303)"
+  );
+  assert.match(css, /\.conv-card-wrapper\s*\{[\s\S]*?content-visibility:\s*auto;/, "top-down .conv-card-wrapper should retain content-visibility: auto");
   assert.match(css, /\.agent-md-prefix,\s*\.agent-md-tail\s*\{\s*display:\s*contents;\s*\}/);
+});
+
+test("Issue #303: initScrollListener ignores native overflow-anchor deltaY==deltaH compensation without poisoning manual scroll or stepper", () => {
+  const chatSource = readWebFile("js/chat.js");
+  const startIdx = chatSource.indexOf("function initScrollListener()");
+  const endIdx = chatSource.indexOf("  // 桌面端滚轮上滚");
+  assert.ok(startIdx > 0 && endIdx > startIdx, "failed to slice initScrollListener");
+  const snippet = chatSource.slice(startIdx, endIdx) + "\n}";
+
+  const listeners = new Map();
+  const rafQueue = [];
+  let wakeCalls = 0;
+  let dimCalls = 0;
+  let bookmarkSaves = 0;
+
+  const userRow0 = { offsetTop: 0, getAttribute: () => "0" };
+  const userRow1 = { offsetTop: 500, getAttribute: () => "4" };
+  const streamEl = {
+    dataset: {},
+    scrollTop: 400,
+    scrollHeight: 1600,
+    clientHeight: 600,
+    offsetTop: 0,
+    childElementCount: 4,
+    querySelectorAll: () => [userRow0, userRow1],
+    querySelector: () => userRow0,
+    addEventListener(evt, fn) {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    dispatchEvent(ev) {
+      for (const fn of listeners.get(ev.type) || []) fn(ev);
+    },
+  };
+
+  const ctx = {
+    window: { onscrollend: null, MgyTurnOutline: { syncFromVisibleUserRow() {} } },
+    document: { getElementById: (id) => (id === "messages-stream" ? streamEl : null) },
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type; } },
+    requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    activeCascadeId: "cid-anchor",
+    hasInitiallyAligned: true,
+    autoFollowStream: false,
+    userIsNearBottom: false,
+    isUserTouching: false,
+    isProgrammaticScroll: false,
+    pjsLastScrollTop: 400,
+    pjsLastScrollHeight: 1600,
+    chatBookmarkSaveDebounceTimer: null,
+    pendingScrollEndBookmarkCascadeId: null,
+    chatEntryScrollContext: { cascadeId: "cid-anchor", hasUserManuallyScrolled: false },
+    initPromptJumpStepper() {},
+    getCachedStreamUserRows: () => [userRow0, userRow1],
+    getVisibleTurnIndex: () => 0,
+    markChatScrollBookmarkAtBottom() {},
+    scheduleLiveChatBookmarkCapture() {},
+    saveCurrentChatScrollBookmark() { bookmarkSaves++; },
+    hidePromptJumpStepperImmediately() {},
+    wakePromptJumpStepper() { wakeCalls++; },
+    dimPromptJumpStepperOnScrollDown() { dimCalls++; },
+    applyPromptJumpStepperButtons() {},
+    getStepsWindowState: () => null,
+    Math,
+  };
+
+  vm.runInNewContext(snippet, ctx, { filename: "web/js/chat.js#anchor-compensation" });
+  ctx.initScrollListener();
+
+  // 1. Browser overflow-anchor expands content above viewport by +240px and shifts scrollTop by +240px
+  streamEl.scrollHeight = 1840;
+  streamEl.scrollTop = 640;
+  for (const fn of listeners.get("scroll") || []) fn();
+  rafQueue.shift()();
+
+  assert.equal(ctx.chatEntryScrollContext.hasUserManuallyScrolled, false, "anchor compensation must not poison hasUserManuallyScrolled");
+  assert.equal(ctx.pendingScrollEndBookmarkCascadeId, null, "anchor compensation must not schedule a phantom bookmark");
+  assert.equal(dimCalls, 0, "anchor compensation must not falsely dim stepper as downward scroll");
+  assert.equal(wakeCalls, 0, "anchor compensation must not spuriously wake stepper");
+
+  // 2. Real manual upward scroll (deltaY = -120, deltaH = 0) works normally
+  streamEl.scrollTop = 520;
+  for (const fn of listeners.get("scroll") || []) fn();
+  rafQueue.shift()();
+
+  assert.equal(ctx.chatEntryScrollContext.hasUserManuallyScrolled, true, "real manual scroll must mark hasUserManuallyScrolled");
+  assert.equal(ctx.pendingScrollEndBookmarkCascadeId, "cid-anchor", "real manual scroll away from bottom must queue bookmark");
+  assert.equal(wakeCalls, 1, "real upward scroll must wake prompt jump stepper");
+  assert.equal(bookmarkSaves, 0);
 });
 
 test("PERF-01 i18n.js skips MutationObserver in zh-CN and caches rec.target skip checks across addedNodes", async () => {
