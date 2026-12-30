@@ -12,6 +12,7 @@ import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.ShareZipArchiveValidator
 import com.antigravity.mobile.data.service.encodeSinglePathSegment
+import com.antigravity.mobile.ui.components.BoundedExpandStateCache
 import com.antigravity.mobile.ui.components.QuickImageEditorRenderer
 import com.antigravity.mobile.ui.components.shouldAllowBiometricAuthErrorPassthrough
 import com.antigravity.mobile.ui.util.shouldReportUnexpectedVoiceWsClose
@@ -225,6 +226,23 @@ class AndroidSwarmHardeningTest {
 
         val overflow = ByteArray(129) { 1 }
         assertNull(QuickImageEditorRenderer.readBoundedEditorInputBytes(ByteArrayInputStream(overflow), maxBytes = 128))
+    }
+
+    @Test
+    fun scheduledExpandStateCache_enforcesLruCap() {
+        val cache = BoundedExpandStateCache(maxEntries = 3)
+        cache.put("c1", true)
+        cache.put("c2", false)
+        cache.put("c3", true)
+        // Touch c1 so c2 becomes least recently used
+        assertEquals(true, cache.get("c1"))
+        cache.put("c4", false)
+
+        assertEquals(3, cache.size())
+        assertEquals(true, cache.get("c1"))
+        assertNull(cache.get("c2"))
+        assertEquals(true, cache.get("c3"))
+        assertEquals(false, cache.get("c4"))
     }
 
     private class TestContext(private val rootDir: File) : ContextWrapper(null) {

@@ -988,6 +988,8 @@ private fun AgentEmbedWebViewContainer(
 
                 addJavascriptInterface(
                     object {
+                        private val bridgeMainHandler = Handler(Looper.getMainLooper())
+
                         private fun mcpHostContextJson(dark: Boolean): JSONObject {
                             val vars = JSONObject()
                             if (dark) {
@@ -1026,7 +1028,7 @@ private fun AgentEmbedWebViewContainer(
                         private fun dispatchBridgeEnvelope(env: JSONObject) {
                             val js = "window.dispatchEvent(new MessageEvent('message', { data: $env, source: window.parent }));"
                             if (isReleased.get()) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (!isReleased.get()) {
                                     runCatching { selfWebView.evaluateJavascript(js, null) }
                                 }
@@ -1105,7 +1107,7 @@ private fun AgentEmbedWebViewContainer(
                         @JavascriptInterface
                         fun postSize(height: Int) {
                             if (isReleased.get()) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (isReleased.get()) return@post
                                 val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
@@ -1117,7 +1119,7 @@ private fun AgentEmbedWebViewContainer(
                         @JavascriptInterface
                         fun postTitle(title: String) {
                             if (isReleased.get()) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (isReleased.get()) return@post
                                 val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
@@ -1131,7 +1133,7 @@ private fun AgentEmbedWebViewContainer(
                             if (isReleased.get()) return
                             val cleaned = rawText.replace("\r\n", "\n").trim()
                             if (cleaned.isEmpty() || cleaned.length > 4000) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (isReleased.get()) return@post
                                 val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
@@ -1189,7 +1191,7 @@ private fun AgentEmbedWebViewContainer(
                                     "ui/notifications/size-changed" -> {
                                         val h = payload.optDouble("height", 0.0)
                                         if (h > 0.0) {
-                                            Handler(Looper.getMainLooper()).post {
+                                            bridgeMainHandler.post {
                                                 if (!isReleased.get()) {
                                                     latestOnHeight?.invoke(h.toInt())
                                                 }
@@ -1205,7 +1207,7 @@ private fun AgentEmbedWebViewContainer(
                                         val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
                                         val scheme = parsed?.scheme?.lowercase().orEmpty()
                                         if (rawUrl.isNotEmpty() && (scheme == "http" || scheme == "https")) {
-                                            Handler(Looper.getMainLooper()).post {
+                                            bridgeMainHandler.post {
                                                 if (!isReleased.get()) {
                                                     com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(ctx, rawUrl)
                                                 }
@@ -1232,7 +1234,7 @@ private fun AgentEmbedWebViewContainer(
                                         // Ignore JS-supplied cascadeId; bind strictly to host conversation.
                                         val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
                                         if (msg.isNotBlank() && cid.isNotBlank()) {
-                                            Handler(Looper.getMainLooper()).post {
+                                            bridgeMainHandler.post {
                                                 if (isReleased.get()) return@post
                                                 if (pendingMessageConfirmation != null) {
                                                     dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Confirmation already pending")

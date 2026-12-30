@@ -94,7 +94,7 @@ object FcmTokenManager {
         lastSyncedPreferencesSignature = newSig
 
         val resolvedClient = apiClient ?: ApiClient.defaultInstance
-            ?: ApiClient(ctx, resolvedPrefs, ConnectionManager(ctx))
+            ?: ApiClient(ctx, resolvedPrefs, store.runtimeConnectionManager() ?: ConnectionManager(ctx))
 
         if (systemNotifEnabled && prevNotif == false) {
             refreshAndSyncIfPaired(ctx, resolvedPrefs, resolvedClient, force = true)
@@ -145,7 +145,7 @@ object FcmTokenManager {
         }
 
         val resolvedClient = apiClient ?: ApiClient.defaultInstance
-            ?: ApiClient(ctx, resolvedPrefs, ConnectionManager(ctx))
+            ?: ApiClient(ctx, resolvedPrefs, store.runtimeConnectionManager() ?: ConnectionManager(ctx))
 
         if (!isFirebaseConfigured(ctx)) {
             syncCachedTokenFallback(resolvedPrefs, resolvedClient)

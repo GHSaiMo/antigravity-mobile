@@ -240,7 +240,11 @@ object WidgetSnapshotStore {
         }
 
         val client = ApiClient.defaultInstance
-            ?: ApiClient(appCtx, prefs, ConnectionManager(appCtx))
+            ?: ApiClient(
+                appCtx,
+                prefs,
+                GatewayProfileStore.sharedOrNull()?.runtimeConnectionManager() ?: ConnectionManager(appCtx)
+            )
 
         var updatedAny = false
         val completed = withTimeoutOrNull(NETWORK_SYNC_TIMEOUT_MS) {

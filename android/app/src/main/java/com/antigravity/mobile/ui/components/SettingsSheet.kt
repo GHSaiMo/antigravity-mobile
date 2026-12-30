@@ -423,7 +423,10 @@ fun SettingsSheet(
 
     val colors = AntigravityTheme.colors
     val focusManager = LocalFocusManager.current
-    val resolvedConnectionManager = connectionManager ?: remember { ConnectionManager(context) }
+    val resolvedConnectionManager = connectionManager ?: remember(context) {
+        com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.runtimeConnectionManager()
+            ?: ConnectionManager(context.applicationContext)
+    }
     val currentThemeMode by prefs.themeModeFlow.collectAsState()
 
     val openProgress = remember { Animatable(0f) }

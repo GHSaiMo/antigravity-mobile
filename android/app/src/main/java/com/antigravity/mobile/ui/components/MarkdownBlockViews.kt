@@ -40,13 +40,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import com.antigravity.mobile.data.model.AutomationEventItem
 import com.antigravity.mobile.data.model.AutomationSidecarItem
 import com.antigravity.mobile.data.model.AutomationsResponse
@@ -1245,36 +1248,45 @@ internal object PluginCardCatalogCache {
             return Result.failure(IllegalStateException("未配置网关地址".loc))
         }
         val now = System.currentTimeMillis()
-        val fetchGen: Long
         val deferred: Deferred<Result<CascadePluginsResponse>> = mutex.withLock {
             val cur = cached
             if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
                 return Result.success(cur.response)
             }
-            fetchGen = generation.get()
+            val fetchGen = generation.get()
             val running = inFlight
             if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
                 running
             } else {
-                val created = cacheScope.async { client.fetchPluginsCatalog() }
+                lateinit var created: Deferred<Result<CascadePluginsResponse>>
+                created = cacheScope.async(start = CoroutineStart.LAZY) {
+                    var result: Result<CascadePluginsResponse>? = null
+                    try {
+                        result = client.fetchPluginsCatalog()
+                        result
+                    } finally {
+                        withContext(NonCancellable) {
+                            mutex.withLock {
+                                if (inFlight === created) {
+                                    inFlight = null
+                                    inFlightBaseUrl = null
+                                }
+                                if (generation.get() == fetchGen) {
+                                    result?.onSuccess { resp ->
+                                        cached = Entry(baseKey, System.currentTimeMillis(), resp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 inFlightBaseUrl = baseKey
                 inFlight = created
+                created.start()
                 created
             }
         }
-        val result = deferred.await()
-        mutex.withLock {
-            if (inFlight === deferred) {
-                inFlight = null
-                inFlightBaseUrl = null
-            }
-            if (generation.get() == fetchGen) {
-                result.onSuccess { resp ->
-                    cached = Entry(baseKey, System.currentTimeMillis(), resp)
-                }
-            }
-        }
-        return result
+        return deferred.await()
     }
 
     fun invalidate() {
@@ -1681,36 +1693,45 @@ internal object AutomationCardCatalogCache {
             return Result.failure(IllegalStateException("未配置网关地址".loc))
         }
         val now = System.currentTimeMillis()
-        val fetchGen: Long
         val deferred: Deferred<Result<AutomationsResponse>> = mutex.withLock {
             val cur = cached
             if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
                 return Result.success(cur.response)
             }
-            fetchGen = generation.get()
+            val fetchGen = generation.get()
             val running = inFlight
             if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
                 running
             } else {
-                val created = cacheScope.async { client.fetchAutomationsData() }
+                lateinit var created: Deferred<Result<AutomationsResponse>>
+                created = cacheScope.async(start = CoroutineStart.LAZY) {
+                    var result: Result<AutomationsResponse>? = null
+                    try {
+                        result = client.fetchAutomationsData()
+                        result
+                    } finally {
+                        withContext(NonCancellable) {
+                            mutex.withLock {
+                                if (inFlight === created) {
+                                    inFlight = null
+                                    inFlightBaseUrl = null
+                                }
+                                if (generation.get() == fetchGen) {
+                                    result?.onSuccess { resp ->
+                                        cached = Entry(baseKey, System.currentTimeMillis(), resp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 inFlightBaseUrl = baseKey
                 inFlight = created
+                created.start()
                 created
             }
         }
-        val result = deferred.await()
-        mutex.withLock {
-            if (inFlight === deferred) {
-                inFlight = null
-                inFlightBaseUrl = null
-            }
-            if (generation.get() == fetchGen) {
-                result.onSuccess { resp ->
-                    cached = Entry(baseKey, System.currentTimeMillis(), resp)
-                }
-            }
-        }
-        return result
+        return deferred.await()
     }
 
     fun invalidate() {

@@ -51,10 +51,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
 
                     val prefs = PreferencesManager.shared(appContext)
-                    val apiClient = ApiClient.defaultInstance
-                        ?: ApiClient(appContext, prefs, ConnectionManager(appContext))
-                    val liveMgr = LiveActivityNotificationManager.getOrCreate(appContext, prefs, apiClient)
                     val store = GatewayProfileStore.getOrCreate(appContext, prefs)
+                    val apiClient = ApiClient.defaultInstance
+                        ?: ApiClient(appContext, prefs, store.runtimeConnectionManager() ?: ConnectionManager(appContext))
+                    val liveMgr = LiveActivityNotificationManager.getOrCreate(appContext, prefs, apiClient)
 
                     val targetCtx = gatewayId?.let { store.profileMatchingGatewayId(it)?.id }?.let { store.requestContext(it) }
                         ?: store.profileIdContainingCachedCascade(cascadeId)?.let { store.requestContext(it) }

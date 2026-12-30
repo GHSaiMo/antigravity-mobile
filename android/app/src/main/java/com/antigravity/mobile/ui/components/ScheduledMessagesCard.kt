@@ -53,8 +53,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,7 +83,25 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val scheduledExpandStateByCascade = mutableMapOf<String, Boolean>()
+internal class BoundedExpandStateCache(private val maxEntries: Int = 64) {
+    private val map = object : LinkedHashMap<String, Boolean>(maxEntries, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun get(key: String): Boolean? = map[key]
+
+    @Synchronized
+    fun put(key: String, value: Boolean) {
+        map[key] = value
+    }
+
+    @Synchronized
+    fun size(): Int = map.size
+}
+
+private val scheduledExpandStateByCascade = BoundedExpandStateCache(maxEntries = 64)
 private val CARD_CLOCK_HHMM_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val CARD_TEAL_DARK = Color(0xFF2DD4BF)
 private val CARD_TEAL_LIGHT = Color(0xFF0D9488)
@@ -146,7 +167,7 @@ fun ScheduledMessagesCard(
         val defaultOpen = when {
             hasError -> true
             hasActiveQueuedMessages -> false
-            cascadeId.isNotEmpty() -> scheduledExpandStateByCascade[cascadeId] ?: true
+            cascadeId.isNotEmpty() -> scheduledExpandStateByCascade.get(cascadeId) ?: true
             else -> true
         }
         mutableStateOf(defaultOpen)
@@ -307,7 +328,7 @@ fun ScheduledMessagesCard(
                         onToggleExpand?.invoke(next)
                         isExpanded = next
                         if (cascadeId.isNotEmpty()) {
-                            scheduledExpandStateByCascade[cascadeId] = isExpanded
+                            scheduledExpandStateByCascade.put(cascadeId, isExpanded)
                         }
                     }
                     .padding(vertical = 2.dp),
@@ -663,18 +684,24 @@ private fun ScheduledPromptRow(
     val context = LocalContext.current
     val (parsedBody, parsedFiles) = remember(item.text) { AttachmentRules.parseBlock(item.text) }
     val cleanBody = parsedBody.trim()
-    val firstInlineBytes = remember(item.media) {
-        item.media?.firstOrNull()?.let { raw ->
-            runCatching {
-                val cleaned = if (raw.contains(",")) raw.substringAfter(",") else raw
-                Base64.decode(cleaned, Base64.DEFAULT).takeIf { it.isNotEmpty() }
-            }.getOrNull()
+    val firstInlineRaw = item.media?.firstOrNull()
+    val firstInlineBytes by produceState<ByteArray?>(initialValue = null, key1 = firstInlineRaw) {
+        val raw = firstInlineRaw
+        value = if (raw.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    val cleaned = if (raw.contains(",")) raw.substringAfter(",") else raw
+                    Base64.decode(cleaned, Base64.DEFAULT).takeIf { it.isNotEmpty() }
+                }.getOrNull()
+            }
         }
     }
     val firstRemoteUrl = remember(item.imageUrls) {
         item.filteredImageUrls.firstOrNull()?.let { resolveImageUrl(it) }
     }
-    val hasThumbnail = firstInlineBytes != null || !firstRemoteUrl.isNullOrBlank()
+    val hasThumbnail = !firstInlineRaw.isNullOrBlank() || !firstRemoteUrl.isNullOrBlank()
     val previewLabel = when {
         cleanBody.isNotEmpty() -> cleanBody
         parsedFiles.isNotEmpty() -> parsedFiles.first().name
@@ -761,18 +788,29 @@ private fun ScheduledPromptRow(
         // Optional Thumbnail
         if (hasThumbnail) {
             val dataModel: Any? = firstInlineBytes ?: firstRemoteUrl
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(dataModel)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "附件预览".loc,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .border(0.5.dp, colors.border, RoundedCornerShape(7.dp))
-            )
+            if (dataModel != null) {
+                SubcomposeAsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(dataModel)
+                        .size(96)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "附件预览".loc,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .border(0.5.dp, colors.border, RoundedCornerShape(7.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(colors.surfaceVariant)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(7.dp))
+                )
+            }
         }
 
         // Middle Content: 2-line preview + time/trigger/attachment pills + error hint

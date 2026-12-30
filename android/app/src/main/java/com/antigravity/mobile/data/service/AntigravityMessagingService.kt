@@ -32,7 +32,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val store = GatewayProfileStore.getOrCreate(appCtx, prefs)
         if (prefs.isPaired() || store.profiles.isNotEmpty()) {
             val apiClient = ApiClient.defaultInstance
-                ?: ApiClient(appCtx, prefs, ConnectionManager(appCtx))
+                ?: ApiClient(appCtx, prefs, store.runtimeConnectionManager() ?: ConnectionManager(appCtx))
             // Run on bounded process-lifetime appScope because FirebaseMessagingService may stop
             // and invoke onDestroy() immediately after onNewToken() returns, cancelling service scope.
             com.antigravity.mobile.MultigravityApplication.appScope.launch {

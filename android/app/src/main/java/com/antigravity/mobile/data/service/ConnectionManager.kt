@@ -126,8 +126,9 @@ class LanCleartextSecurityInterceptor : okhttp3.Interceptor {
     }
 }
 
-class ConnectionManager(private val context: Context) {
-    private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+class ConnectionManager(context: Context) {
+    private val context: Context = context.applicationContext ?: context
+    private val connectivityManager = this.context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
     private val httpConnectionPool: ConnectionPool
         get() = SharedOkHttpClient.connectionPool

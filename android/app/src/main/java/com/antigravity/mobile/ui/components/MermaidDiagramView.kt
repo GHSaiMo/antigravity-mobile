@@ -686,10 +686,12 @@ private fun MermaidWebViewContainer(
 
                 addJavascriptInterface(
                     object {
+                        private val bridgeMainHandler = Handler(Looper.getMainLooper())
+
                         @JavascriptInterface
                         fun postSize(height: Int, width: Int) {
                             if (isReleased.get()) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (!isReleased.get()) {
                                     latestOnHeightMeasured?.invoke(height)
                                 }
@@ -699,7 +701,7 @@ private fun MermaidWebViewContainer(
                         @JavascriptInterface
                         fun postError(error: String) {
                             if (isReleased.get()) return
-                            Handler(Looper.getMainLooper()).post {
+                            bridgeMainHandler.post {
                                 if (!isReleased.get()) {
                                     latestOnError?.invoke(error)
                                 }

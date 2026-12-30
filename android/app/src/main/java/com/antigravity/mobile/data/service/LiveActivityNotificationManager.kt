@@ -166,7 +166,7 @@ class LiveActivityNotificationManager(
         }
         val p = prefs ?: PreferencesManager.shared(context)
         if (!p.isPaired()) return null
-        val connMgr = ConnectionManager(context)
+        val connMgr = GatewayProfileStore.sharedOrNull()?.runtimeConnectionManager() ?: ConnectionManager(context)
         return ApiClient(context, p, connMgr).also { apiClient = it }
     }
 
