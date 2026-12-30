@@ -702,9 +702,10 @@ public struct CascadePluginsResponse: Codable, Sendable {
     public let providers: [PluginAuthProviderItem]
     public let permissionGrants: [PluginPermissionGrantItem]
     public let updates: [PluginUpdateItem]
+    public let marketplaceDisabled: Bool
 
     enum CodingKeys: String, CodingKey {
-        case plugins, providers, permissionGrants, updates
+        case plugins, providers, permissionGrants, updates, marketplaceDisabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -726,6 +727,7 @@ public struct CascadePluginsResponse: Codable, Sendable {
         }
         self.permissionGrants = try c.decodeIfPresent([PluginPermissionGrantItem].self, forKey: .permissionGrants) ?? []
         self.updates = try c.decodeIfPresent([PluginUpdateItem].self, forKey: .updates) ?? []
+        self.marketplaceDisabled = try c.decodeIfPresent(Bool.self, forKey: .marketplaceDisabled) ?? false
     }
 }
 

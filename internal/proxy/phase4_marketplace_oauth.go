@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -459,91 +460,169 @@ func detectMarketplaceKind(id, rawKind string, pluginRaw, skillRaw, bundleRaw js
 	}
 }
 
-func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([]MarketplaceItem, string) {
-	var doc struct {
-		Customizations []struct {
-			ID           string          `json:"id"`
-			DisplayName  string          `json:"displayName"`
-			Name         string          `json:"name"`
-			Description  string          `json:"description"`
-			Author       json.RawMessage `json:"author"`
-			Version      string          `json:"version"`
-			Kind         string          `json:"kind"`
-			Plugin       json.RawMessage `json:"plugin"`
-			Skill        json.RawMessage `json:"skill"`
-			Bundle       json.RawMessage `json:"bundle"`
-			InstallCount json.RawMessage `json:"installCount"`
-			UserCount    json.RawMessage `json:"userCount"`
-			Homepage     string          `json:"homepage"`
-			Repository   string          `json:"repository"`
-			Logo         string          `json:"logo"`
-			Marketplace  string          `json:"marketplace"`
-		} `json:"customizations"`
-		Featured []struct {
-			ID          string          `json:"id"`
-			MemberIDs   []string        `json:"memberIds"`
-			DisplayName string          `json:"displayName"`
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			Author      json.RawMessage `json:"author"`
-			Version     string          `json:"version"`
-			Kind        string          `json:"kind"`
-			Plugin      json.RawMessage `json:"plugin"`
-			Skill       json.RawMessage `json:"skill"`
-			Bundle      json.RawMessage `json:"bundle"`
-			Homepage    string          `json:"homepage"`
-			Repository  string          `json:"repository"`
-			Logo        string          `json:"logo"`
-			Marketplace string          `json:"marketplace"`
-		} `json:"featured"`
-		NextPageToken string `json:"nextPageToken"`
+type rawMarketplaceCustomization struct {
+	ID           string          `json:"id"`
+	DisplayName  string          `json:"displayName"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	Author       json.RawMessage `json:"author"`
+	Version      string          `json:"version"`
+	Kind         string          `json:"kind"`
+	Plugin       json.RawMessage `json:"plugin"`
+	Skill        json.RawMessage `json:"skill"`
+	Bundle       json.RawMessage `json:"bundle"`
+	InstallCount json.RawMessage `json:"installCount"`
+	UserCount    json.RawMessage `json:"userCount"`
+	Homepage     string          `json:"homepage"`
+	Repository   string          `json:"repository"`
+	Logo         string          `json:"logo"`
+	Marketplace  string          `json:"marketplace"`
+}
+
+type rawMarketplaceBundle struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Repository  string `json:"repository"`
+	Logo        string `json:"logo"`
+	Marketplace string `json:"marketplace"`
+}
+
+type rawMarketplaceFeatured struct {
+	ID               string          `json:"id"`
+	Eyebrow          string          `json:"eyebrow"`
+	MemberIDs        []string        `json:"memberIds"`
+	CustomizationIDs []string        `json:"customizationIds"`
+	DisplayName      string          `json:"displayName"`
+	Name             string          `json:"name"`
+	Description      string          `json:"description"`
+	Author           json.RawMessage `json:"author"`
+	Version          string          `json:"version"`
+	Kind             string          `json:"kind"`
+	Plugin           json.RawMessage `json:"plugin"`
+	Skill            json.RawMessage `json:"skill"`
+	Bundle           json.RawMessage `json:"bundle"`
+	Homepage         string          `json:"homepage"`
+	Repository       string          `json:"repository"`
+	Logo             string          `json:"logo"`
+	Marketplace      string          `json:"marketplace"`
+}
+
+type rawMarketplaceDoc struct {
+	Response             json.RawMessage               `json:"response"`
+	Customizations       []rawMarketplaceCustomization `json:"customizations"`
+	BundleCustomizations []rawMarketplaceCustomization `json:"bundleCustomizations"`
+	Bundles              []rawMarketplaceBundle        `json:"bundles"`
+	Featured             []rawMarketplaceFeatured      `json:"featured"`
+	NextPageToken        string                        `json:"nextPageToken"`
+	Code                 string                        `json:"code"`
+	Message              string                        `json:"message"`
+	Error                string                        `json:"error"`
+}
+
+func buildMarketplaceItemFromRaw(c rawMarketplaceCustomization, installedIDs map[string]bool) (MarketplaceItem, bool) {
+	id := strings.TrimSpace(c.ID)
+	if id == "" {
+		return MarketplaceItem{}, false
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	name := firstNonEmpty(strings.TrimSpace(c.DisplayName), strings.TrimSpace(c.Name), id)
+	kind := detectMarketplaceKind(id, c.Kind, c.Plugin, c.Skill, c.Bundle)
+	return MarketplaceItem{
+		ID:           id,
+		Name:         name,
+		Description:  strings.TrimSpace(c.Description),
+		Author:       extractMarketplaceAuthor(c.Author),
+		Version:      strings.TrimSpace(c.Version),
+		Kind:         kind,
+		InstallCount: parseFlexibleInt64(c.InstallCount),
+		UserCount:    parseFlexibleInt64(c.UserCount),
+		Homepage:     sanitizeExternalHTTPURL(c.Homepage),
+		Repository:   sanitizeExternalHTTPURL(c.Repository),
+		Logo:         strings.TrimSpace(c.Logo),
+		Marketplace:  strings.TrimSpace(c.Marketplace),
+		Installed:    installedIDs[id] || installedIDs[name],
+	}, true
+}
+
+func parseMarketplaceCustomizationsDetailed(raw []byte, installedIDs map[string]bool) ([]MarketplaceItem, string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, "", errors.New("empty marketplace response")
+	}
+	if bytes.Equal(trimmed, []byte("null")) {
+		return nil, "", errors.New("null marketplace response")
+	}
+
+	var doc rawMarketplaceDoc
+	if err := json.Unmarshal(trimmed, &doc); err != nil {
 		slog.Warn("[Marketplace] failed to decode upstream response", "err", err)
-		return nil, ""
+		return nil, "", err
+	}
+
+	// Support wrapped proto payloads (`{"response":{"featured":[...],"customizations":[...]}}`).
+	if len(doc.Customizations) == 0 && len(doc.BundleCustomizations) == 0 && len(doc.Bundles) == 0 && len(doc.Featured) == 0 && hasNonNullJSON(doc.Response) {
+		var nested rawMarketplaceDoc
+		if err := json.Unmarshal(doc.Response, &nested); err != nil {
+			slog.Warn("[Marketplace] failed to decode wrapped upstream response", "err", err)
+			return nil, "", err
+		}
+		if nested.Code == "" {
+			nested.Code = doc.Code
+		}
+		if nested.Message == "" {
+			nested.Message = doc.Message
+		}
+		if nested.Error == "" {
+			nested.Error = doc.Error
+		}
+		doc = nested
 	}
 
 	byID := make(map[string]MarketplaceItem, len(doc.Customizations))
 	customOrder := make([]string, 0, len(doc.Customizations))
 	for _, c := range doc.Customizations {
-		id := strings.TrimSpace(c.ID)
-		if id == "" {
+		item, ok := buildMarketplaceItemFromRaw(c, installedIDs)
+		if !ok {
 			continue
 		}
-		if _, exists := byID[id]; exists {
+		if _, exists := byID[item.ID]; exists {
 			continue
 		}
-		name := firstNonEmpty(strings.TrimSpace(c.DisplayName), strings.TrimSpace(c.Name), id)
-		kind := detectMarketplaceKind(id, c.Kind, c.Plugin, c.Skill, c.Bundle)
-		byID[id] = MarketplaceItem{
-			ID:           id,
-			Name:         name,
-			Description:  strings.TrimSpace(c.Description),
-			Author:       extractMarketplaceAuthor(c.Author),
-			Version:      strings.TrimSpace(c.Version),
-			Kind:         kind,
-			InstallCount: parseFlexibleInt64(c.InstallCount),
-			UserCount:    parseFlexibleInt64(c.UserCount),
-			Homepage:     sanitizeExternalHTTPURL(c.Homepage),
-			Repository:   sanitizeExternalHTTPURL(c.Repository),
-			Logo:         strings.TrimSpace(c.Logo),
-			Marketplace:  strings.TrimSpace(c.Marketplace),
-			Installed:    installedIDs[id] || installedIDs[name],
+		byID[item.ID] = item
+		customOrder = append(customOrder, item.ID)
+	}
+
+	bundleCustomByID := make(map[string]MarketplaceItem, len(doc.BundleCustomizations))
+	bundleCustomOrder := make([]string, 0, len(doc.BundleCustomizations))
+	for _, c := range doc.BundleCustomizations {
+		item, ok := buildMarketplaceItemFromRaw(c, installedIDs)
+		if !ok {
+			continue
 		}
-		customOrder = append(customOrder, id)
+		if _, exists := bundleCustomByID[item.ID]; exists {
+			continue
+		}
+		bundleCustomByID[item.ID] = item
+		bundleCustomOrder = append(bundleCustomOrder, item.ID)
 	}
 
 	// Upstream GetMarketplaceFeatured encodes `featured` as shelf descriptors
-	// (`{"id":"featured","memberIds":[...]}`) alongside full entries in `customizations`.
-	// Respect memberIds ordering without turning shelf headers into bogus plugin items,
+	// (`{"id":"featured","eyebrow":"...","memberIds":[...]}`) alongside full entries in `customizations`.
+	// Respect memberIds / customizationIds ordering without turning shelf headers into bogus plugin items,
 	// while retaining fallback support for legacy flat featured item payloads.
 	featuredOrder := make([]string, 0, len(doc.Customizations))
 	legacyFeatured := make([]MarketplaceItem, 0)
 	for _, f := range doc.Featured {
-		if len(f.MemberIDs) > 0 {
+		if len(f.MemberIDs) > 0 || len(f.CustomizationIDs) > 0 {
 			for _, mid := range f.MemberIDs {
 				if mid = strings.TrimSpace(mid); mid != "" {
 					featuredOrder = append(featuredOrder, mid)
+				}
+			}
+			for _, cid := range f.CustomizationIDs {
+				if cid = strings.TrimSpace(cid); cid != "" {
+					featuredOrder = append(featuredOrder, cid)
 				}
 			}
 			continue
@@ -551,7 +630,9 @@ func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([
 		id := strings.TrimSpace(f.ID)
 		disp := firstNonEmpty(strings.TrimSpace(f.DisplayName), strings.TrimSpace(f.Name))
 		desc := strings.TrimSpace(f.Description)
-		if id == "" || (disp == "" && desc == "") {
+		isEmptyShelfCard := strings.TrimSpace(f.Eyebrow) != "" ||
+			(strings.EqualFold(id, "featured") && !hasNonNullJSON(f.Plugin) && !hasNonNullJSON(f.Skill) && !hasNonNullJSON(f.Bundle) && strings.TrimSpace(f.Version) == "" && !hasNonNullJSON(f.Author))
+		if isEmptyShelfCard || id == "" || (disp == "" && desc == "") {
 			continue
 		}
 		name := firstNonEmpty(disp, id)
@@ -580,6 +661,9 @@ func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([
 		if item, ok := byID[id]; ok {
 			seen[id] = true
 			out = append(out, item)
+		} else if item, ok := bundleCustomByID[id]; ok {
+			seen[id] = true
+			out = append(out, item)
 		}
 	}
 	for _, id := range customOrder {
@@ -596,7 +680,48 @@ func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([
 		seen[item.ID] = true
 		out = append(out, item)
 	}
-	return out, strings.TrimSpace(doc.NextPageToken)
+	if len(out) == 0 {
+		for _, id := range bundleCustomOrder {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, bundleCustomByID[id])
+		}
+	}
+	if len(out) == 0 {
+		for _, b := range doc.Bundles {
+			id := strings.TrimSpace(b.ID)
+			if id == "" || seen[id] {
+				continue
+			}
+			name := firstNonEmpty(strings.TrimSpace(b.DisplayName), strings.TrimSpace(b.Name), id)
+			seen[id] = true
+			out = append(out, MarketplaceItem{
+				ID:          id,
+				Name:        name,
+				Description: strings.TrimSpace(b.Description),
+				Kind:        "bundle",
+				Repository:  sanitizeExternalHTTPURL(b.Repository),
+				Logo:        strings.TrimSpace(b.Logo),
+				Marketplace: strings.TrimSpace(b.Marketplace),
+				Installed:   installedIDs[id] || installedIDs[name],
+			})
+		}
+	}
+
+	if len(out) == 0 {
+		if errMsg := firstNonEmpty(strings.TrimSpace(doc.Error), strings.TrimSpace(doc.Message)); errMsg != "" && (strings.TrimSpace(doc.Error) != "" || strings.TrimSpace(doc.Code) != "") {
+			return nil, "", errors.New(errMsg)
+		}
+	}
+
+	return out, strings.TrimSpace(doc.NextPageToken), nil
+}
+
+func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([]MarketplaceItem, string) {
+	items, nextToken, _ := parseMarketplaceCustomizationsDetailed(raw, installedIDs)
+	return items, nextToken
 }
 
 func (p *Proxy) fetchInstalledPluginIDSet(ctx context.Context) map[string]bool {
@@ -679,12 +804,18 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			pageToken = strings.TrimSpace(q.Get("pageToken"))
 		}
 
+		wantFeatured := r.URL.Path == "/gateway/marketplace/featured" || (query == "" && groupID == "" && pageToken == "")
+
 		var (
-			installed map[string]bool
-			body      []byte
-			status    int
-			rpcErr    error
-			wg        sync.WaitGroup
+			installed         map[string]bool
+			items             []MarketplaceItem
+			nextToken         string
+			finalBody         []byte
+			finalStatus       int
+			finalRPCErr       error
+			finalDecodeErr    error
+			featuredSucceeded bool
+			wg                sync.WaitGroup
 		)
 		wg.Add(2)
 		safeGo("marketplace.fetchInstalledPlugins", func() {
@@ -693,10 +824,30 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 		})
 		safeGo("marketplace.searchCatalog", func() {
 			defer wg.Done()
-			if r.URL.Path == "/gateway/marketplace/featured" || (query == "" && groupID == "" && pageToken == "") {
-				body, status, rpcErr = p.callUpstreamRPC(ctx, "GetMarketplaceFeatured", map[string]interface{}{})
-				if (rpcErr == nil && status == http.StatusOK) || status == http.StatusForbidden {
+			if wantFeatured {
+				featBody, featStatus, featErr := p.callUpstreamRPC(ctx, "GetMarketplaceFeatured", map[string]interface{}{})
+				if featStatus == http.StatusForbidden {
+					finalBody, finalStatus, finalRPCErr = featBody, featStatus, featErr
 					return
+				}
+				if featErr == nil && featStatus == http.StatusOK {
+					parsedItems, parsedNext, decodeErr := parseMarketplaceCustomizationsDetailed(featBody, nil)
+					if decodeErr == nil && len(parsedItems) > 0 {
+						items = parsedItems
+						nextToken = parsedNext
+						finalStatus = featStatus
+						featuredSucceeded = true
+						return
+					}
+					slog.Warn("[Marketplace] GetMarketplaceFeatured returned empty or undecodable payload; falling back to SearchMarketplace",
+						"bytes", len(featBody),
+						"decodeErr", decodeErr,
+					)
+				} else {
+					slog.Warn("[Marketplace] GetMarketplaceFeatured failed; falling back to SearchMarketplace",
+						"status", featStatus,
+						"err", featErr,
+					)
 				}
 			}
 			payload := map[string]interface{}{}
@@ -712,21 +863,34 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			if pageToken != "" {
 				payload["pageToken"] = pageToken
 			}
-			body, status, rpcErr = p.callUpstreamRPC(ctx, "SearchMarketplace", payload)
+			finalBody, finalStatus, finalRPCErr = p.callUpstreamRPC(ctx, "SearchMarketplace", payload)
+			if finalRPCErr == nil && finalStatus == http.StatusOK {
+				items, nextToken, finalDecodeErr = parseMarketplaceCustomizationsDetailed(finalBody, nil)
+			}
 		})
 		wg.Wait()
 
-		if rpcErr != nil {
-			writeRPCError(w, status, rpcErr.Error())
-			return
+		if !featuredSucceeded {
+			if finalRPCErr != nil {
+				writeRPCError(w, finalStatus, finalRPCErr.Error())
+				return
+			}
+			if finalStatus != http.StatusOK {
+				writeRPCError(w, finalStatus, extractConnectErrorMessage(finalBody, i18n.CatFor(uiLang, "proxy.phase4_marketplace_oauth.failed_to_search_marketplace")))
+				return
+			}
+			if finalDecodeErr != nil {
+				slog.Warn("[Marketplace] failed to decode SearchMarketplace response", "err", finalDecodeErr, "bytes", len(finalBody))
+				writeRPCError(w, http.StatusBadGateway, fmt.Sprintf("%s: %v", i18n.CatFor(uiLang, "proxy.phase4_marketplace_oauth.failed_to_search_marketplace"), finalDecodeErr))
+				return
+			}
 		}
-		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.CatFor(uiLang, "proxy.phase4_marketplace_oauth.failed_to_search_marketplace")))
-			return
-		}
-		items, nextToken := parseMarketplaceCustomizations(body, installed)
+
 		if items == nil {
 			items = []MarketplaceItem{}
+		}
+		for i := range items {
+			items[i].Installed = installed[items[i].ID] || installed[items[i].Name]
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":            true,

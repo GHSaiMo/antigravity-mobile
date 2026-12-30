@@ -326,6 +326,8 @@ public struct MarketplaceItem: Codable, Hashable, Sendable, Identifiable {
 
 public struct MarketplaceSearchResponse: Codable, Sendable {
     public let ok: Bool?
+    public let code: String?
+    public let marketplaceDisabled: Bool?
     public let items: [MarketplaceItem]?
     public let nextPageToken: String?
     public let error: String?

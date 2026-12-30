@@ -286,6 +286,20 @@ extension APIClient {
             let enc = Self.encodeQueryValue(q)
             resp = try await p4Get(pathAndQuery: "gateway/marketplace/search?q=\(enc)", baseURL: baseURL, timeout: 15)
         }
+        if resp.marketplaceDisabled == true || resp.code == "MARKETPLACE_DISABLED_BY_ADMIN" {
+            let msg = resp.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw APIError.serverError(
+                statusCode: 403,
+                message: (msg?.isEmpty == false) ? msg! : "MARKETPLACE_DISABLED_BY_ADMIN"
+            )
+        }
+        if resp.ok == false {
+            let msg = resp.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw APIError.serverError(
+                statusCode: 502,
+                message: (msg?.isEmpty == false) ? msg! : String(localized: "加载插件市场失败")
+            )
+        }
         return resp.items ?? []
     }
 

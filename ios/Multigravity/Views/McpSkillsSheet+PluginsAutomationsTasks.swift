@@ -355,14 +355,17 @@ extension McpSkillsSheet {
         }
 
         // Agent Marketplace Discovery & Search
+        let trimmedMarketplaceQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasQueriedCurrentInput = hasLoadedMarketplace && lastMarketplaceQuery == trimmedMarketplaceQuery
+
         Section(header: HStack {
-            Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "插件市场推荐") : String(localized: "插件市场搜索结果"))
+            Text(trimmedMarketplaceQuery.isEmpty ? String(localized: "插件市场推荐") : String(localized: "插件市场搜索结果"))
             Spacer()
             Button(isLoadingMarketplace ? String(localized: "加载中...") : String(localized: "搜索市场")) {
                 Task { await loadMarketplace(query: searchText) }
             }
             .font(.system(size: 11.5, weight: .medium))
-            .disabled(isLoadingMarketplace)
+            .disabled(isLoadingMarketplace || marketplaceDisabledReason != nil)
         }) {
             if let disabledMsg = marketplaceDisabledReason {
                 HStack(alignment: .top, spacing: 8) {
@@ -375,87 +378,188 @@ extension McpSkillsSheet {
                 }
                 .padding(.vertical, 4)
             } else if isLoadingMarketplace && marketplaceItems.isEmpty {
-                HStack {
+                HStack(spacing: 8) {
                     ProgressView().scaleEffect(0.8)
                     Text("正在查询官方插件市场...")
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                 }
-            } else if marketplaceItems.isEmpty {
-                Button {
-                    Task { await loadMarketplace(query: searchText) }
-                } label: {
-                    Label(
-                        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? String(localized: "点击浏览官方精选插件")
-                            : String(localized: "在官方市场中搜索「\(searchText)」"),
-                        systemImage: "bag.badge.plus"
-                    )
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(.indigo)
-                }
             } else {
-                ForEach(marketplaceItems) { item in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Text(item.name)
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .lineLimit(1)
-                            Spacer()
-                            if item.isInstalled {
-                                Text("已安装")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.green)
-                            } else {
-                                Button {
-                                    installPlugin(item.id, autoResume: false)
-                                } label: {
-                                    if installingPluginIds.contains(item.id) {
-                                        ProgressView().scaleEffect(0.7)
-                                    } else {
-                                        Text("安装")
-                                            .font(.system(size: 12, weight: .semibold))
+                if let errorMsg = marketplaceErrorMessage {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.orange)
+                            .padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("加载插件市场失败")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.primary)
+                            if !errorMsg.isEmpty && errorMsg != String(localized: "加载插件市场失败") {
+                                Text(errorMsg)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Button(String(localized: "重试")) {
+                            Task { await loadMarketplace(query: searchText) }
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isLoadingMarketplace)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if marketplaceItems.isEmpty {
+                    if marketplaceErrorMessage == nil {
+                        if hasQueriedCurrentInput {
+                            HStack(alignment: .center, spacing: 10) {
+                                Image(systemName: trimmedMarketplaceQuery.isEmpty ? "bag" : "magnifyingglass")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("未找到市场插件")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                    if !trimmedMarketplaceQuery.isEmpty {
+                                        Text(trimmedMarketplaceQuery)
+                                            .font(.system(size: 11.5))
+                                            .foregroundColor(.secondary.opacity(0.85))
+                                            .lineLimit(1)
                                     }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.mini)
-                                .tint(.indigo)
-                                .disabled(installingPluginIds.contains(item.id))
+                                Spacer(minLength: 8)
+                                Button(String(localized: "重试")) {
+                                    Task { await loadMarketplace(query: searchText) }
+                                }
+                                .font(.system(size: 12, weight: .medium))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(isLoadingMarketplace)
                             }
-                        }
-                        if let desc = item.description, !desc.isEmpty {
-                            Text(desc)
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                                .lineLimit(2)
-                        }
-                        HStack(spacing: 8) {
-                            if let author = item.author, !author.isEmpty {
-                                Text(author).font(.system(size: 11)).foregroundColor(.secondary)
+                            .padding(.vertical, 4)
+                        } else {
+                            Button {
+                                Task { await loadMarketplace(query: searchText) }
+                            } label: {
+                                Label(
+                                    trimmedMarketplaceQuery.isEmpty
+                                        ? String(localized: "点击浏览官方精选插件")
+                                        : String(localized: "在官方市场中搜索「\(trimmedMarketplaceQuery)」"),
+                                    systemImage: "bag.badge.plus"
+                                )
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(.indigo)
                             }
-                            Text(item.id)
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
                         }
                     }
-                    .padding(.vertical, 3)
+                } else {
+                    ForEach(marketplaceItems) { item in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 8) {
+                                Text(item.name)
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .lineLimit(1)
+                                Spacer()
+                                if item.isInstalled {
+                                    Text("已安装")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(.green)
+                                } else {
+                                    Button {
+                                        installPlugin(item.id, autoResume: false)
+                                    } label: {
+                                        if installingPluginIds.contains(item.id) {
+                                            ProgressView().scaleEffect(0.7)
+                                        } else {
+                                            Text("安装")
+                                                .font(.system(size: 12, weight: .semibold))
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.mini)
+                                    .tint(.indigo)
+                                    .disabled(installingPluginIds.contains(item.id))
+                                }
+                            }
+                            if let desc = item.description, !desc.isEmpty {
+                                Text(desc)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(2)
+                            }
+                            HStack(spacing: 8) {
+                                if let author = item.author, !author.isEmpty {
+                                    Text(author).font(.system(size: 11)).foregroundColor(.secondary)
+                                }
+                                Text(item.id)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
                 }
             }
         }
     }
 
     @MainActor
+    func applyPluginsResponse(_ resp: CascadePluginsResponse) {
+        self.plugins = resp.plugins
+        self.pluginUpdates = resp.updates
+        self.pluginProviders = resp.providers
+        self.pluginPermissionGrants = resp.permissionGrants
+        if resp.marketplaceDisabled {
+            self.marketplaceDisabledReason = String(localized: "管理员策略已禁用官方插件市场")
+            self.marketplaceDisabledFromPlugins = true
+            self.marketplaceItems = []
+            self.marketplaceErrorMessage = nil
+        } else if self.marketplaceDisabledFromPlugins {
+            self.marketplaceDisabledReason = nil
+            self.marketplaceDisabledFromPlugins = false
+        }
+    }
+
+    @MainActor
     func loadMarketplace(query: String) async {
-        guard let url = settings.gatewayURL ?? settings.serverURL else { return }
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = settings.gatewayURL ?? settings.serverURL else {
+            hasLoadedMarketplace = true
+            lastMarketplaceQuery = trimmedQuery
+            marketplaceItems = []
+            marketplaceErrorMessage = String(localized: "未连接网关")
+            return
+        }
+        marketplaceRequestSeq += 1
+        let reqSeq = marketplaceRequestSeq
         isLoadingMarketplace = true
-        defer { isLoadingMarketplace = false; hasLoadedMarketplace = true }
+        marketplaceErrorMessage = nil
+        defer {
+            if reqSeq == marketplaceRequestSeq {
+                isLoadingMarketplace = false
+            }
+        }
         do {
             marketplaceDisabledReason = nil
-            marketplaceItems = try await APIClient.shared.searchMarketplace(query: query, baseURL: url)
+            marketplaceDisabledFromPlugins = false
+            let items = try await APIClient.shared.searchMarketplace(query: trimmedQuery, baseURL: url)
+            guard reqSeq == marketplaceRequestSeq else { return }
+            marketplaceItems = items
+            marketplaceErrorMessage = nil
+            lastMarketplaceQuery = trimmedQuery
+            hasLoadedMarketplace = true
+        } catch is CancellationError {
+            return
         } catch {
-            let desc = error.localizedDescription
+            guard reqSeq == marketplaceRequestSeq else { return }
+            let desc = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
             let guide = ErrorDiagnostics.diagnose(message: desc)
             let lower = desc.lowercased()
             let isPolicyBlocked = guide.category == .policyBlocked
@@ -464,16 +568,23 @@ extension McpSkillsSheet {
                 || lower.contains("administrator")
                 || lower.contains("禁用插件市场")
                 || lower.contains("停用外掛市場")
+                || lower.contains("停用外掛市集")
                 || lower.contains("policy")
             if isPolicyBlocked {
                 marketplaceDisabledReason = guide.category == .policyBlocked ? guide.summary : desc
+                marketplaceDisabledFromPlugins = false
+                marketplaceErrorMessage = nil
                 marketplaceItems = []
             } else if case APIError.serverError(let sc, _) = error, sc == 403 {
                 marketplaceDisabledReason = String(localized: "管理员策略已禁用官方插件市场")
+                marketplaceDisabledFromPlugins = false
+                marketplaceErrorMessage = nil
                 marketplaceItems = []
             } else {
-                actionErrorMessage = desc
+                marketplaceErrorMessage = desc.isEmpty ? String(localized: "加载插件市场失败") : desc
             }
+            lastMarketplaceQuery = trimmedQuery
+            hasLoadedMarketplace = true
         }
     }
 
@@ -486,7 +597,7 @@ extension McpSkillsSheet {
                 try await APIClient.shared.deletePlugin(pluginId: plugin.id, baseURL: url)
                 PluginCardCatalogCache.shared.invalidate()
                 plugins.removeAll { $0.id == plugin.id }
-                if hasLoadedMarketplace || !marketplaceItems.isEmpty {
+                if marketplaceDisabledReason == nil && (hasLoadedMarketplace || !marketplaceItems.isEmpty) {
                     await loadMarketplace(query: searchText)
                 }
                 showNoticeToast(String(localized: "已卸载插件 \(plugin.name)"))
@@ -617,12 +728,9 @@ extension McpSkillsSheet {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 PluginCardCatalogCache.shared.invalidate()
                 if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
-                    self.plugins = refreshed.plugins
-                    self.pluginUpdates = refreshed.updates
-                    self.pluginProviders = refreshed.providers
-                    self.pluginPermissionGrants = refreshed.permissionGrants
+                    applyPluginsResponse(refreshed)
                 }
-                if hasLoadedMarketplace || !marketplaceItems.isEmpty {
+                if marketplaceDisabledReason == nil && (hasLoadedMarketplace || !marketplaceItems.isEmpty) {
                     await loadMarketplace(query: searchText)
                 }
                 showNoticeToast(String(localized: "插件安装成功。"))
@@ -654,10 +762,7 @@ extension McpSkillsSheet {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 PluginCardCatalogCache.shared.invalidate()
                 if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
-                    self.plugins = refreshed.plugins
-                    self.pluginUpdates = refreshed.updates
-                    self.pluginProviders = refreshed.providers
-                    self.pluginPermissionGrants = refreshed.permissionGrants
+                    applyPluginsResponse(refreshed)
                 } else {
                     self.pluginUpdates.removeAll { $0.id == item.id }
                 }

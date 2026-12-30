@@ -74,7 +74,11 @@ public struct McpSkillsSheet: View {
     @State var marketplaceItems: [MarketplaceItem] = []
     @State var isLoadingMarketplace: Bool = false
     @State var hasLoadedMarketplace: Bool = false
+    @State var lastMarketplaceQuery: String? = nil
+    @State var marketplaceErrorMessage: String? = nil
     @State var marketplaceDisabledReason: String? = nil
+    @State var marketplaceDisabledFromPlugins: Bool = false
+    @State var marketplaceRequestSeq: Int = 0
     @State var pendingDeletePlugin: CascadePluginItem? = nil
     @State var deletingPluginIds: Set<String> = []
     @State var oauthSheetContext: OAuthSheetContext? = nil
@@ -203,13 +207,65 @@ public struct McpSkillsSheet: View {
         .accessibilityLabel(Text("类别"))
     }
 
+    private enum ActiveConfirmationDialog {
+        case deletePlugin(CascadePluginItem)
+        case deleteAutomation(AutomationSidecarItem)
+        case stopAllTasks
+        case stopTask(GlobalBackgroundTaskItem)
+    }
+
+    private enum ActiveAlert {
+        case deleteMemory(MemoryRuleItem)
+        case actionError(String)
+    }
+
+    private var activeConfirmationDialog: ActiveConfirmationDialog? {
+        if let plugin = pendingDeletePlugin { return .deletePlugin(plugin) }
+        if let item = pendingDeleteAutomation { return .deleteAutomation(item) }
+        if showStopAllTasksConfirm { return .stopAllTasks }
+        if let task = pendingStopTask { return .stopTask(task) }
+        return nil
+    }
+
+    private var activeConfirmationTitle: String {
+        switch activeConfirmationDialog {
+        case .deletePlugin:
+            return String(localized: "确认卸载插件？")
+        case .deleteAutomation:
+            return String(localized: "确认删除定时任务？")
+        case .stopAllTasks:
+            return String(localized: "停止全部后台任务？")
+        case .stopTask(let task):
+            return task.isDaemon ? String(localized: "停止常驻服务？") : String(localized: "停止后台任务？")
+        case nil:
+            return ""
+        }
+    }
+
+    private var activeAlert: ActiveAlert? {
+        if let item = pendingDeleteMemory { return .deleteMemory(item) }
+        if let msg = actionErrorMessage { return .actionError(msg) }
+        return nil
+    }
+
+    private var activeAlertTitle: String {
+        switch activeAlert {
+        case .deleteMemory:
+            return String(localized: "确认删除记忆条目？")
+        case .actionError:
+            return String(localized: "操作失败")
+        case nil:
+            return ""
+        }
+    }
+
     public var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Adaptive segmented / scrollable tab strip (prevents 5-tab truncation in verbose locales)
                 adaptiveTabBar
                 .onChange(of: selectedTab) { _, newTab in
-                    if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
+                    if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace && marketplaceDisabledReason == nil {
                         Task { await loadMarketplace(query: searchText) }
                     } else if newTab == .tasks {
                         Task { await refreshDevPreviewPorts(forceRefresh: false) }
@@ -248,7 +304,14 @@ public struct McpSkillsSheet: View {
                         if selectedTab == .mcp, !settings.isDemoMode, let url = settings.gatewayURL {
                             try? await APIClient.shared.refreshMcpServers(baseURL: url)
                         }
+                        if selectedTab == .plugins {
+                            marketplaceDisabledReason = nil
+                            marketplaceDisabledFromPlugins = false
+                        }
                         await loadData()
+                        if selectedTab == .plugins && marketplaceDisabledReason == nil {
+                            await loadMarketplace(query: searchText)
+                        }
                     }
                 }
             }
@@ -263,6 +326,19 @@ public struct McpSkillsSheet: View {
                     .accessibilityHidden(true)
             )
             .modifier(McpSheetSearchableModifier(text: $searchText, prompt: searchPrompt))
+            .onSubmit(of: .search) {
+                if selectedTab == .plugins && marketplaceDisabledReason == nil {
+                    Task { await loadMarketplace(query: searchText) }
+                }
+            }
+            .onChange(of: searchText) { _, newValue in
+                if selectedTab == .plugins,
+                   marketplaceDisabledReason == nil,
+                   newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let prev = lastMarketplaceQuery, !prev.isEmpty {
+                    Task { await loadMarketplace(query: "") }
+                }
+            }
             .navigationTitle("工具与任务看板")
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)
@@ -336,32 +412,105 @@ public struct McpSkillsSheet: View {
                 )
             }
             .confirmationDialog(
-                "确认卸载插件？",
+                activeConfirmationTitle,
                 isPresented: Binding(
-                    get: { pendingDeletePlugin != nil },
-                    set: { if !$0 { pendingDeletePlugin = nil } }
+                    get: { activeConfirmationDialog != nil },
+                    set: { presented in
+                        if !presented {
+                            switch activeConfirmationDialog {
+                            case .deletePlugin:
+                                pendingDeletePlugin = nil
+                            case .deleteAutomation:
+                                pendingDeleteAutomation = nil
+                            case .stopAllTasks:
+                                showStopAllTasksConfirm = false
+                            case .stopTask:
+                                pendingStopTask = nil
+                            case nil:
+                                break
+                            }
+                        }
+                    }
                 ),
                 titleVisibility: .visible,
-                presenting: pendingDeletePlugin
-            ) { plugin in
-                Button("卸载", role: .destructive) {
-                    uninstallPlugin(plugin)
-                    pendingDeletePlugin = nil
+                presenting: activeConfirmationDialog
+            ) { dialog in
+                switch dialog {
+                case .deletePlugin(let plugin):
+                    Button("卸载", role: .destructive) {
+                        uninstallPlugin(plugin)
+                        pendingDeletePlugin = nil
+                    }
+                    Button("取消", role: .cancel) {
+                        pendingDeletePlugin = nil
+                    }
+                case .deleteAutomation(let item):
+                    Button("删除", role: .destructive) {
+                        deleteAutomationItem(item)
+                        pendingDeleteAutomation = nil
+                    }
+                    Button("取消", role: .cancel) {
+                        pendingDeleteAutomation = nil
+                    }
+                case .stopAllTasks:
+                    Button("全部停止", role: .destructive) {
+                        let list = filteredBackgroundTasks
+                        Task { await stopAllBackgroundTasks(list) }
+                    }
+                    Button("取消", role: .cancel) {}
+                case .stopTask(let task):
+                    Button(task.isDaemon ? String(localized: "停止服务") : String(localized: "确认停止"), role: .destructive) {
+                        Task { await stopSingleTask(task) }
+                        pendingStopTask = nil
+                    }
+                    Button("取消", role: .cancel) {
+                        pendingStopTask = nil
+                    }
                 }
-                Button("取消", role: .cancel) {
-                    pendingDeletePlugin = nil
+            } message: { dialog in
+                switch dialog {
+                case .deletePlugin(let plugin):
+                    Text("将从电脑端移除插件「\(plugin.name)」。")
+                case .deleteAutomation(let item):
+                    Text("确定要删除定时任务「\(item.name)」吗？删除后将停止调度并移除该任务配置。")
+                case .stopAllTasks:
+                    Text("将终止当前列表中所有会话的运行命令与常驻守护进程，未保存的运行状态可能会中断。")
+                case .stopTask(let task):
+                    if task.isDaemon {
+                        Text("「\(task.displayTitle)」为常驻守护任务，终止后对应本地服务或监听端口将下线。")
+                    } else {
+                        Text("确定要终止「\(task.displayTitle)」吗？")
+                    }
                 }
-            } message: { plugin in
-                Text("将从电脑端移除插件「\(plugin.name)」。")
             }
-            .alert(
-                "确认删除记忆条目？",
-                isPresented: Binding(
-                    get: { pendingDeleteMemory != nil },
-                    set: { if !$0 { pendingDeleteMemory = nil } }
-                ),
-                presenting: pendingDeleteMemory
-            ) { item in
+            .task {
+                await loadData()
+                if selectedTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace && marketplaceDisabledReason == nil {
+                    await loadMarketplace(query: searchText)
+                }
+            }
+        }
+        .alert(
+            activeAlertTitle,
+            isPresented: Binding(
+                get: { activeAlert != nil },
+                set: { presented in
+                    if !presented {
+                        switch activeAlert {
+                        case .deleteMemory:
+                            pendingDeleteMemory = nil
+                        case .actionError:
+                            actionErrorMessage = nil
+                        case nil:
+                            break
+                        }
+                    }
+                }
+            ),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .deleteMemory(let item):
                 Button("取消", role: .cancel) {
                     pendingDeleteMemory = nil
                 }
@@ -369,74 +518,17 @@ public struct McpSkillsSheet: View {
                     deleteMemoryItem(item)
                     pendingDeleteMemory = nil
                 }
-            } message: { item in
+            case .actionError:
+                Button("确定", role: .cancel) {
+                    actionErrorMessage = nil
+                }
+            }
+        } message: { alert in
+            switch alert {
+            case .deleteMemory(let item):
                 Text("确定要删除「\(item.title)」吗？这会同时删除电脑端对应的规则或记忆文件。")
-            }
-            .confirmationDialog(
-                "确认删除定时任务？",
-                isPresented: Binding(
-                    get: { pendingDeleteAutomation != nil },
-                    set: { if !$0 { pendingDeleteAutomation = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingDeleteAutomation
-            ) { item in
-                Button("删除", role: .destructive) {
-                    deleteAutomationItem(item)
-                    pendingDeleteAutomation = nil
-                }
-                Button("取消", role: .cancel) {
-                    pendingDeleteAutomation = nil
-                }
-            } message: { item in
-                Text("确定要删除定时任务「\(item.name)」吗？删除后将停止调度并移除该任务配置。")
-            }
-            .confirmationDialog(
-                "停止全部后台任务？",
-                isPresented: $showStopAllTasksConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("全部停止", role: .destructive) {
-                    let list = filteredBackgroundTasks
-                    Task { await stopAllBackgroundTasks(list) }
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将终止当前列表中所有会话的运行命令与常驻守护进程，未保存的运行状态可能会中断。")
-            }
-            .confirmationDialog(
-                pendingStopTask?.isDaemon == true ? String(localized: "停止常驻服务？") : String(localized: "停止后台任务？"),
-                isPresented: Binding(
-                    get: { pendingStopTask != nil },
-                    set: { if !$0 { pendingStopTask = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingStopTask
-            ) { task in
-                Button(task.isDaemon ? String(localized: "停止服务") : String(localized: "确认停止"), role: .destructive) {
-                    Task { await stopSingleTask(task) }
-                    pendingStopTask = nil
-                }
-                Button("取消", role: .cancel) {
-                    pendingStopTask = nil
-                }
-            } message: { task in
-                if task.isDaemon {
-                    Text("「\(task.displayTitle)」为常驻守护任务，终止后对应本地服务或监听端口将下线。")
-                } else {
-                    Text("确定要终止「\(task.displayTitle)」吗？")
-                }
-            }
-            .alert("操作失败", isPresented: Binding(
-                get: { actionErrorMessage != nil },
-                set: { if !$0 { actionErrorMessage = nil } }
-            )) {
-                Button("确定", role: .cancel) { actionErrorMessage = nil }
-            } message: {
-                Text(actionErrorMessage ?? "")
-            }
-            .task {
-                await loadData()
+            case .actionError(let msg):
+                Text(msg)
             }
         }
         .overlay(alignment: .center) {
@@ -556,10 +648,7 @@ public struct McpSkillsSheet: View {
             }
         }
         if let pluginsResult {
-            self.plugins = pluginsResult.plugins
-            self.pluginUpdates = pluginsResult.updates
-            self.pluginProviders = pluginsResult.providers
-            self.pluginPermissionGrants = pluginsResult.permissionGrants
+            applyPluginsResponse(pluginsResult)
         }
         if let automationsResult {
             self.automations = automationsResult.automations

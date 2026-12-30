@@ -1188,3 +1188,190 @@ func TestPhase4RemotesGracefulFallbackWhenRemotingRemoved(t *testing.T) {
 		t.Fatalf("expected domain not_found to stay 404 without marking remotes unavailable, code=%d unavail=%v body=%s", recDom.Code, pDomain.isRemotesUnavailable(), recDom.Body.String())
 	}
 }
+
+func TestPhase4MarketplaceFeaturedEmptyAndDecodeFallback(t *testing.T) {
+	t.Run("featured 200 empty falls back to SearchMarketplace and marks installed", func(t *testing.T) {
+		var featuredCalls, searchCalls int
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[{"id":"linear","installedFrom":{"id":"antigravity-plugins-partners/plugin/linear"}}]}`))
+			case "/exa.language_server_pb.LanguageServerService/GetMarketplaceFeatured":
+				featuredCalls++
+				_, _ = w.Write([]byte(`{}`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				searchCalls++
+				_, _ = w.Write([]byte(`{"customizations":[{"id":"antigravity-plugins-partners/plugin/linear","displayName":"Linear","description":"Track issues","author":{"name":"Linear"}}],"nextPageToken":"tok-2"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/featured", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 after fallback, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if featuredCalls != 1 || searchCalls != 1 {
+			t.Fatalf("expected featured=1 and search=1, got featured=%d search=%d", featuredCalls, searchCalls)
+		}
+		var resp struct {
+			OK            bool              `json:"ok"`
+			Items         []MarketplaceItem `json:"items"`
+			NextPageToken string            `json:"nextPageToken"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode resp: %v", err)
+		}
+		if !resp.OK || len(resp.Items) != 1 || resp.Items[0].Name != "Linear" || !resp.Items[0].Installed || resp.NextPageToken != "tok-2" {
+			t.Fatalf("unexpected fallback response: %+v", resp)
+		}
+	})
+
+	t.Run("featured empty shelf card with eyebrow does not fabricate fake item and falls back", func(t *testing.T) {
+		var searchCalls int
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/GetMarketplaceFeatured":
+				_, _ = w.Write([]byte(`{"featured":[{"id":"featured","eyebrow":"Featured","displayName":"Staff Picks","description":"Curated plugins","memberIds":[]}],"customizations":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				searchCalls++
+				_, _ = w.Write([]byte(`{"customizations":[{"id":"antigravity-plugins-official/plugin/github","displayName":"GitHub","description":"GitHub integration"}]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/featured", nil))
+		if rec.Code != http.StatusOK || searchCalls != 1 {
+			t.Fatalf("expected fallback to SearchMarketplace, code=%d searchCalls=%d body=%s", rec.Code, searchCalls, rec.Body.String())
+		}
+		var resp struct {
+			Items []MarketplaceItem `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || len(resp.Items) != 1 || resp.Items[0].ID != "antigravity-plugins-official/plugin/github" {
+			t.Fatalf("unexpected items: err=%v body=%s", err, rec.Body.String())
+		}
+	})
+
+	t.Run("featured malformed JSON falls back to SearchMarketplace; both malformed returns 502", func(t *testing.T) {
+		var searchCalls int
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/GetMarketplaceFeatured":
+				_, _ = w.Write([]byte(`<html>upstream error</html>`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				searchCalls++
+				_, _ = w.Write([]byte(`not-valid-json`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/featured", nil))
+		if rec.Code != http.StatusBadGateway || searchCalls != 1 {
+			t.Fatalf("expected 502 diagnostic error after both malformed, code=%d searchCalls=%d body=%s", rec.Code, searchCalls, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"ok":false`) {
+			t.Fatalf("expected structured error payload, got %s", rec.Body.String())
+		}
+	})
+
+	t.Run("featured 200 empty and SearchMarketplace 500 surfaces diagnostic error", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/GetMarketplaceFeatured":
+				_, _ = w.Write([]byte(`{"featured":[],"customizations":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"unavailable","message":"marketplace catalog upstream timeout"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/featured", nil))
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "marketplace catalog upstream timeout") {
+			t.Fatalf("expected 500 diagnostic error from SearchMarketplace fallback, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("featured 403 does not fall back to SearchMarketplace", func(t *testing.T) {
+		var searchCalled bool
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/GetMarketplaceFeatured":
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"code":"permission_denied","message":"marketplace disabled by admin policy"}`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				searchCalled = true
+				_, _ = w.Write([]byte(`{"customizations":[{"id":"should-not-leak","displayName":"Leak"}]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/featured", nil))
+		if rec.Code != http.StatusForbidden || searchCalled {
+			t.Fatalf("expected 403 without SearchMarketplace fallback, code=%d searchCalled=%v body=%s", rec.Code, searchCalled, rec.Body.String())
+		}
+	})
+
+	t.Run("direct search malformed JSON returns 502 instead of silent empty array", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.language_server_pb.LanguageServerService/GetAllPlugins":
+				_, _ = w.Write([]byte(`{"plugins":[]}`))
+			case "/exa.language_server_pb.LanguageServerService/SearchMarketplace":
+				_, _ = w.Write([]byte(`{invalid`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleMarketplace(rec, httptest.NewRequest(http.MethodGet, "/gateway/marketplace/search?q=notion", nil))
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("expected 502 for malformed search JSON, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("parseMarketplaceCustomizationsDetailed unwraps response and falls back to bundleCustomizations", func(t *testing.T) {
+		wrapped := []byte(`{"response":{"featured":[{"id":"featured","customizationIds":["pkg/b","pkg/a"]}],"customizations":[{"id":"pkg/a","displayName":"Alpha"},{"id":"pkg/b","displayName":"Beta"}]}}`)
+		items, _, err := parseMarketplaceCustomizationsDetailed(wrapped, nil)
+		if err != nil || len(items) != 2 || items[0].ID != "pkg/b" || items[1].ID != "pkg/a" {
+			t.Fatalf("unexpected wrapped parse result: err=%v items=%+v", err, items)
+		}
+
+		bundlesOnly := []byte(`{"bundleCustomizations":[{"id":"pkg/c","displayName":"Bundle Member","skill":{}}]}`)
+		items, _, err = parseMarketplaceCustomizationsDetailed(bundlesOnly, nil)
+		if err != nil || len(items) != 1 || items[0].ID != "pkg/c" || items[0].Kind != "skill" {
+			t.Fatalf("unexpected bundleCustomizations parse result: err=%v items=%+v", err, items)
+		}
+
+		if _, _, err := parseMarketplaceCustomizationsDetailed([]byte(`   `), nil); err == nil {
+			t.Fatalf("expected error on empty response body")
+		}
+		if _, _, err := parseMarketplaceCustomizationsDetailed([]byte(`null`), nil); err == nil {
+			t.Fatalf("expected error on null response body")
+		}
+	})
+}
