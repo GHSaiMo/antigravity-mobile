@@ -1479,6 +1479,7 @@ public struct SettingsSheet: View {
         let isImmediate = settings.messageDeliveryStrategy == "immediate"
         let anyCustomized = settings.useFloatingComposer
             || settings.useGlassAttachmentPopover
+            || settings.voiceDictationMode != .off
             || settings.enableVoiceMode
             || (!isImmediate && settings.managedQueueMergeEnabled)
             || settings.confirmBeforeStop

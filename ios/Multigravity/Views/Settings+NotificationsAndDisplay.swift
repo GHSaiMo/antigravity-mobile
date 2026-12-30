@@ -1849,6 +1849,17 @@ struct InputInteractionSettingsView: View {
         )
     }
 
+    private var voiceDictationModeSubtitle: String {
+        switch settings.voiceDictationMode {
+        case .off:
+            return String(localized: "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。")
+        case .holdBar:
+            return String(localized: "在输入框左侧显示语音/键盘切换键，按住长条零延迟说话并记住上次状态。")
+        case .alwaysMic:
+            return String(localized: "输入框仅用于打字；右侧常驻麦克风支持按住即发、上滑锁定免按编辑、左滑删除。")
+        }
+    }
+
     private var voiceModeBinding: Binding<Bool> {
         Binding(
             get: { settings.enableVoiceMode },
@@ -1902,25 +1913,34 @@ struct InputInteractionSettingsView: View {
                     subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
                     isOn: $settings.useGlassAttachmentPopover
                 )
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("语音输入（听写）")
+                        Text(voiceDictationModeSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Picker("语音输入（听写）", selection: $settings.voiceDictationMode) {
+                        Text("关闭").tag(VoiceDictationMode.off)
+                        Text("按住长条").tag(VoiceDictationMode.holdBar)
+                        Text("常驻麦克风").tag(VoiceDictationMode.alwaysMic)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                .padding(.vertical, 2)
+                if settings.voiceDictationMode == .holdBar {
+                    settingsDisplayToggle(
+                        title: "松手后直接发送",
+                        subtitle: "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。",
+                        isOn: $settings.dictationHoldToTalkAutoSend
+                    )
+                }
                 settingsDisplayToggle(
                     title: "实时语音对话",
-                    subtitle: "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。",
+                    subtitle: "开启后，输入框为空且空闲时右侧按钮支持实时双工语音通话（与语音输入独立）。",
                     isOn: voiceModeBinding
                 )
-                if settings.enableVoiceMode {
-                    settingsDisplayToggle(
-                        title: "独立语音输入按钮",
-                        subtitle: "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。",
-                        isOn: $settings.enableWeChatHoldToTalk
-                    )
-                    if settings.enableWeChatHoldToTalk {
-                        settingsDisplayToggle(
-                            title: "松手后直接发送",
-                            subtitle: "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。",
-                            isOn: $settings.dictationHoldToTalkAutoSend
-                        )
-                    }
-                }
                 if settings.enableVoiceMode && settings.isPaired && !settings.isDemoMode && voiceSettingsSupported != false {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 12) {

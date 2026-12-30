@@ -262,9 +262,10 @@ extension ChatView {
         }
     }
 
-    private func handleStartDictation(
+    func handleStartDictation(
         source: DictationTriggerSource = .voiceButton,
-        isHoldToTalk: Bool = false
+        isHoldToTalk: Bool = false,
+        startLocked: Bool = false
     ) {
         if AppSettings.shared.isDemoMode {
             viewModel.errorMessage = String(localized: "演示模式暂不支持语音转文字，配对网关后即可使用")
@@ -274,14 +275,14 @@ extension ChatView {
             viewModel.errorMessage = String(localized: "无法构建语音识别连接")
             return
         }
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted:
+        let beginCapture = {
             dictationManager.start(
                 cascadeId: viewModel.cascadeId,
                 baseURL: gwUrl,
                 initialText: viewModel.inputText,
                 triggerSource: source,
                 isHoldToTalk: isHoldToTalk,
+                startLocked: startLocked,
                 readCurrentText: { viewModel.inputText },
                 onTranscriptUpdate: { fullText in
                     viewModel.inputText = fullText
@@ -290,10 +291,18 @@ extension ChatView {
                     viewModel.errorMessage = err
                 }
             )
+        }
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted:
+            beginCapture()
         case .undetermined:
             AVAudioApplication.requestRecordPermission { granted in
                 DispatchQueue.main.async {
-                    if !granted {
+                    if granted {
+                        if startLocked {
+                            beginCapture()
+                        }
+                    } else {
                         showMicrophonePermissionAlert = true
                     }
                 }
@@ -301,20 +310,60 @@ extension ChatView {
         case .denied:
             showMicrophonePermissionAlert = true
         @unknown default:
-            dictationManager.start(
-                cascadeId: viewModel.cascadeId,
-                baseURL: gwUrl,
-                initialText: viewModel.inputText,
-                triggerSource: source,
-                isHoldToTalk: isHoldToTalk,
-                readCurrentText: { viewModel.inputText },
-                onTranscriptUpdate: { fullText in
-                    viewModel.inputText = fullText
-                },
-                onError: { err in
-                    viewModel.errorMessage = err
+            beginCapture()
+        }
+    }
+
+    func handleFinishAlwaysMicAutoSend() {
+        guard dictationManager.isDictating || dictationManager.isFinalizing else { return }
+        dictationManager.isAutoSendingHoldResult = true
+        Task { @MainActor in
+            let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 15.0)
+            dictationManager.isAutoSendingHoldResult = false
+            let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.canAutoSend {
+                viewModel.inputText = trimmed
+                performSendNow()
+            } else if !trimmed.isEmpty {
+                viewModel.inputText = trimmed
+                isInputFocused = true
+            }
+        }
+    }
+
+    func handleShortTapAlwaysMicHint() {
+        copyToastTask?.cancel()
+        withAnimation {
+            copyToastMessage = String(localized: "按住麦克风开始说话")
+        }
+        copyToastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation {
+                    copyToastMessage = nil
                 }
-            )
+            }
+        }
+    }
+
+    func handleStopLockedDictationToEdit() {
+        dictationManager.isHoldLocked = false
+        dictationManager.stop()
+        isInputFocused = true
+    }
+
+    func handleSendLockedDictation() {
+        guard !viewModel.isSending else { return }
+        dictationManager.isAutoSendingHoldResult = true
+        Task { @MainActor in
+            let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 15.0)
+            dictationManager.isAutoSendingHoldResult = false
+            if !result.userEditedManually,
+               !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                viewModel.inputText = result.text
+            }
+            performSendNow()
         }
     }
 
@@ -716,13 +765,42 @@ extension ChatView {
                 onSelectSlideAction: handleSendSlideAction,
                 onCancel: handleCancel,
                 onStartVoiceCall: handleStartVoiceCall,
-                onStartDictation: handleStartDictation
+                onStartDictation: { source, isHold in
+                    handleStartDictation(source: source, isHoldToTalk: isHold)
+                },
+                onFinishAlwaysMicAutoSend: handleFinishAlwaysMicAutoSend,
+                onCancelAlwaysMic: { dictationManager.cancel() },
+                onShortTapAlwaysMicHint: handleShortTapAlwaysMicHint,
+                onStartLockedAlwaysMic: {
+                    isInputFocused = false
+                    handleStartDictation(source: .alwaysMic, isHoldToTalk: false, startLocked: true)
+                }
             )
+        }
+        .opacity(dictationManager.isAlwaysMicCardActive ? 0 : 1)
+        .allowsHitTesting(!dictationManager.isHoldLocked && !dictationManager.isAutoSendingHoldResult)
+        .overlay(alignment: .bottom) {
+            if dictationManager.isAlwaysMicCardActive {
+                AlwaysVisibleMicGestureCard(
+                    dictationManager: dictationManager,
+                    isWidePad: horizontalSizeClass == .regular,
+                    onDelete: { dictationManager.cancel() },
+                    onStopToEdit: handleStopLockedDictationToEdit,
+                    onSend: handleSendLockedDictation
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, max(8, chatBottomPadding))
+                .allowsHitTesting(dictationManager.isHoldLocked)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+            }
         }
         .readableChatWidth(horizontalSizeClass == .regular)
         .background(Color(uiColor: .systemBackground))
         .overlay(
-            Divider(), alignment: .top
+            Divider().opacity(dictationManager.isAlwaysMicCardActive ? 0 : 1),
+            alignment: .top
         )
     }
 
@@ -876,7 +954,9 @@ extension ChatView {
                     onPasteImages: { images in handlePickedImages(images) },
                     onSend: handleSend,
                     onAlternateSend: handleAlternateSend,
-                    onStartDictation: handleStartDictation
+                    onStartDictation: { source, isHold in
+                        handleStartDictation(source: source, isHoldToTalk: isHold)
+                    }
                 )
                 .clipped()
                 .zIndex(1)
@@ -1083,7 +1163,16 @@ extension ChatView {
                         onSelectSlideAction: handleSendSlideAction,
                         onCancel: handleCancel,
                         onStartVoiceCall: handleStartVoiceCall,
-                        onStartDictation: handleStartDictation
+                        onStartDictation: { source, isHold in
+                            handleStartDictation(source: source, isHoldToTalk: isHold)
+                        },
+                        onFinishAlwaysMicAutoSend: handleFinishAlwaysMicAutoSend,
+                        onCancelAlwaysMic: { dictationManager.cancel() },
+                        onShortTapAlwaysMicHint: handleShortTapAlwaysMicHint,
+                        onStartLockedAlwaysMic: {
+                            isInputFocused = false
+                            handleStartDictation(source: .alwaysMic, isHoldToTalk: false, startLocked: true)
+                        }
                     )
                 }
                 .padding(.horizontal, 10)
@@ -1116,6 +1205,25 @@ extension ChatView {
                 }
             }
             .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)
+        }
+        .opacity(dictationManager.isAlwaysMicCardActive ? 0 : 1)
+        .allowsHitTesting(!dictationManager.isHoldLocked && !dictationManager.isAutoSendingHoldResult)
+        .overlay(alignment: .bottom) {
+            if dictationManager.isAlwaysMicCardActive {
+                AlwaysVisibleMicGestureCard(
+                    dictationManager: dictationManager,
+                    isWidePad: horizontalSizeClass == .regular,
+                    onDelete: { dictationManager.cancel() },
+                    onStopToEdit: handleStopLockedDictationToEdit,
+                    onSend: handleSendLockedDictation
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, max(8, chatBottomPadding))
+                .allowsHitTesting(dictationManager.isHoldLocked)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+            }
         }
         .padding(.top, 4)
         .readableChatWidth(horizontalSizeClass == .regular)
@@ -1169,7 +1277,9 @@ extension ChatView {
             onSelectSlideAction: handleSendSlideAction,
             onCancel: handleCancel,
             onStartVoiceCall: handleStartVoiceCall,
-            onStartDictation: handleStartDictation
+            onStartDictation: { source, isHold in
+                handleStartDictation(source: source, isHoldToTalk: isHold)
+            }
         )
     }
     // hasSendableDraft / isSendDisabled 仅在 ChatClassicInputTextAndSendRow / ChatComposerBottomTrailingCluster 内部计算：

@@ -65,6 +65,16 @@ enum ControlDeepLinkPolicyTests {
             "newChat should encode target and gw cleanly"
         )
         assertEqual(
+            ControlDeepLinkPolicy.deepLinkURL(for: .newChat, gatewayId: "gw_mac", newChatTarget: .defaultWorkspace, newChatAction: .dictate).absoluteString,
+            "multigravity://new-chat?target=default&action=dictate&gw=gw_mac",
+            "newChat should encode target, action=dictate, and gw cleanly"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.deepLinkURL(for: .newChat, newChatTarget: .defaultWorkspace, newChatAction: .dictate).absoluteString,
+            "multigravity://new-chat?target=default&action=dictate",
+            "newChat shortcut URL with action=dictate should omit empty gw"
+        )
+        assertEqual(
             ControlDeepLinkPolicy.deepLinkURL(for: .notificationCenter).absoluteString,
             "multigravity://notification-center",
             "notificationCenter without gw should produce bare canonical URL"
@@ -141,6 +151,24 @@ enum ControlDeepLinkPolicyTests {
         assertNil(
             ControlDeepLinkPolicy.parseNewChatTarget(from: URL(string: "multigravity://new-chat")!),
             "missing target should remain nil for backward compatibility"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.parseNewChatAction(from: URL(string: "multigravity://new-chat?target=default&action=dictate")!),
+            .dictate,
+            "action=dictate should parse as .dictate"
+        )
+        assertEqual(
+            ControlDeepLinkPolicy.parseNewChatAction(from: URL(string: "multigravity://new-chat?action=VOICE")!),
+            .dictate,
+            "action=voice alias should parse case-insensitively as .dictate"
+        )
+        assertNil(
+            ControlDeepLinkPolicy.parseNewChatAction(from: URL(string: "multigravity://new-chat?target=default")!),
+            "missing action should remain nil"
+        )
+        assertNil(
+            ControlDeepLinkPolicy.parseNewChatAction(from: URL(string: "multigravity://new-chat?action=unknown")!),
+            "unknown action should be ignored safely"
         )
     }
 

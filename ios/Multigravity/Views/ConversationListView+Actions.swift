@@ -646,11 +646,18 @@ extension ConversationListView {
         return result
     }
 
-    func openQuickNewConversation(for project: ProjectItem, replaceStack: Bool = false) {
+    func openQuickNewConversation(
+        for project: ProjectItem,
+        replaceStack: Bool = false,
+        launchAction: HomeScreenQuickAction.ChatLaunchAction? = nil
+    ) {
         dismissHomeDiscoveryTooltips()
         settings.recordLastUsedQuickNewWorkspace(project)
         let session = CacheManager.shared.createLocalDraftSession(project: project)
         let newItem = session.toConversationItem()
+        if let launchAction {
+            pendingChatLaunchActions[newItem.id] = launchAction
+        }
         if replaceStack {
             navigationPath = [newItem]
         } else {
@@ -1264,7 +1271,8 @@ extension ConversationListView {
             switchGatewayIfNeeded(gatewayId: gwParam)
             handleQuickAction(
                 quickAction,
-                newChatTarget: quickAction == .newChat ? ControlDeepLinkPolicy.parseNewChatTarget(from: url) : nil
+                newChatTarget: quickAction == .newChat ? ControlDeepLinkPolicy.parseNewChatTarget(from: url) : nil,
+                newChatAction: quickAction == .newChat ? ControlDeepLinkPolicy.parseNewChatAction(from: url) : nil
             )
             return
         }
@@ -1527,7 +1535,11 @@ extension ConversationListView {
         }
     }
 
-    func handleQuickAction(_ action: HomeScreenQuickAction, newChatTarget: ControlNewChatTarget? = nil) {
+    func handleQuickAction(
+        _ action: HomeScreenQuickAction,
+        newChatTarget: ControlNewChatTarget? = nil,
+        newChatAction: ControlNewChatAction? = nil
+    ) {
         guard !isPairingInProgress else { return }
         guard settings.isPaired else {
             presentQuickActionUnpairedAlertIfNeeded()
@@ -1536,6 +1548,7 @@ extension ConversationListView {
 
         switch action {
         case .newChat:
+            let launchAction: HomeScreenQuickAction.ChatLaunchAction? = (newChatAction == .dictate) ? .dictate : nil
             switch newChatTarget {
             case .picker:
                 handleQuickAction(.newWorkspace)
@@ -1543,11 +1556,15 @@ extension ConversationListView {
                 dismissAllModals()
                 let projects = availableQuickNewChatProjects()
                 let resolved = settings.resolveQuickNewChatProject(from: projects) ?? .pureChat
-                openQuickNewConversation(for: resolved, replaceStack: true)
+                openQuickNewConversation(for: resolved, replaceStack: true, launchAction: launchAction)
             case .pureChat, .none:
                 dismissAllModals()
                 let session = CacheManager.shared.createLocalDraftSession(project: .pureChat)
-                navigationPath = [session.toConversationItem()]
+                let item = session.toConversationItem()
+                if let launchAction {
+                    pendingChatLaunchActions[item.id] = launchAction
+                }
+                navigationPath = [item]
             }
 
         case .newWorkspace:

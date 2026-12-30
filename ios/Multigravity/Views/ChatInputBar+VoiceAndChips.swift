@@ -1150,6 +1150,9 @@ struct DictationActiveBarHost: View {
     }
 
     private var shouldShow: Bool {
+        if dictationManager.triggerSource == .alwaysMic {
+            return false
+        }
         if dictationManager.isDictating {
             return true
         }
@@ -1168,6 +1171,779 @@ struct DictationActiveBarHost: View {
                 horizontalInset: horizontalInset
             )
         }
+    }
+}
+
+/// Telegram-style always-visible microphone button backed by a native UIKit touch catcher.
+/// Keeps touch tracking alive smoothly across the in-composer morph without SwiftUI gesture drops:
+/// - Quick tap (< 140ms): fires `onShortTapHint` ("Hold microphone to speak") without accidental send.
+/// - Hold & release in place: commits and auto-sends via `onFinishAutoSend`.
+/// - Slide up (>= 56pt): locks hands-free recording (`dictationManager.lockHoldDictation()`).
+/// - Slide inward (>= 96pt fixed physical distance on both iPhone and iPad, RTL-mirrored): cancels and restores draft.
+struct AlwaysVisibleMicHoldButton: View {
+    let dictationManager: AudioDictationManager
+    var diameter: CGFloat = 32
+    let onStartDictation: () -> Void
+    let onFinishAutoSend: () -> Void
+    let onCancelDictation: () -> Void
+    let onShortTapHint: () -> Void
+    let onAccessibilityStartLocked: () -> Void
+
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    var body: some View {
+        AlwaysVisibleMicTouchRepresentable(
+            dictationManager: dictationManager,
+            diameter: diameter,
+            isRTL: layoutDirection == .rightToLeft,
+            onStartDictation: onStartDictation,
+            onFinishAutoSend: onFinishAutoSend,
+            onCancelDictation: onCancelDictation,
+            onShortTapHint: onShortTapHint
+        )
+        .frame(width: diameter, height: diameter)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(String(localized: "按住说话"))
+        .accessibilityHint(String(localized: "按住麦克风开始听写，原地松手即发，上滑锁定，左滑删除"))
+        .accessibilityAction {
+            onAccessibilityStartLocked()
+        }
+    }
+}
+
+private struct AlwaysVisibleMicTouchRepresentable: UIViewRepresentable {
+    let dictationManager: AudioDictationManager
+    let diameter: CGFloat
+    let isRTL: Bool
+    let onStartDictation: () -> Void
+    let onFinishAutoSend: () -> Void
+    let onCancelDictation: () -> Void
+    let onShortTapHint: () -> Void
+
+    func makeUIView(context: Context) -> AlwaysVisibleMicTouchView {
+        let view = AlwaysVisibleMicTouchView()
+        sync(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: AlwaysVisibleMicTouchView, context: Context) {
+        sync(uiView)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AlwaysVisibleMicTouchView, context: Context) -> CGSize? {
+        CGSize(width: diameter, height: diameter)
+    }
+
+    private func sync(_ view: AlwaysVisibleMicTouchView) {
+        view.dictationManager = dictationManager
+        view.controlDiameter = diameter
+        view.isRTLLayout = isRTL
+        view.onStartDictation = onStartDictation
+        view.onFinishAutoSend = onFinishAutoSend
+        view.onCancelDictation = onCancelDictation
+        view.onShortTapHint = onShortTapHint
+        view.applyAppearance()
+    }
+}
+
+private final class AlwaysVisibleMicTouchView: UIView {
+    private let iconView = UIImageView()
+    private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private let warnHaptic = UINotificationFeedbackGenerator()
+
+    weak var dictationManager: AudioDictationManager?
+    var controlDiameter: CGFloat = 32
+    var isRTLLayout: Bool = false
+    var onStartDictation: (() -> Void)?
+    var onFinishAutoSend: (() -> Void)?
+    var onCancelDictation: (() -> Void)?
+    var onShortTapHint: (() -> Void)?
+
+    private weak var activeTouch: UITouch?
+    private var startGlobalPoint: CGPoint = .zero
+    private var hasTriggeredHold = false
+    private var didLockInPress = false
+    private var cancelledBeforeTrigger = false
+    private var dragAxis: AlwaysMicDragAxis = .none
+    private var holdWorkItem: DispatchWorkItem?
+    private var cachedSymbolSize: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupView()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func setupView() {
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+        isUserInteractionEnabled = true
+        clipsToBounds = true
+        layer.cornerCurve = .circular
+
+        iconView.contentMode = .center
+        iconView.isUserInteractionEnabled = false
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            iconView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            iconView.topAnchor.constraint(equalTo: topAnchor),
+            iconView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationWillResignActive(_:)),
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: AlwaysVisibleMicTouchView, _) in
+            self.applyAppearance()
+        }
+        applyAppearance()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let radius = min(bounds.width, bounds.height) * 0.5
+        if abs(layer.cornerRadius - radius) > 0.25 {
+            layer.cornerRadius = radius
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            mediumHaptic.prepare()
+            lightHaptic.prepare()
+            warnHaptic.prepare()
+            applyAppearance()
+        } else {
+            cancelUncommittedHoldIfNeeded()
+        }
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        activeTouch == nil
+    }
+
+    @objc private func applicationWillResignActive(_ notification: Notification) {
+        cancelUncommittedHoldIfNeeded()
+    }
+
+    func applyAppearance() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let pressed = activeTouch != nil
+        let pointSize = max(13, round(controlDiameter * 0.48))
+        if abs(cachedSymbolSize - pointSize) > 0.1 || iconView.image == nil {
+            cachedSymbolSize = pointSize
+            let cfg = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            iconView.image = UIImage(systemName: "mic", withConfiguration: cfg)?.withRenderingMode(.alwaysTemplate)
+        }
+        let indigoLight = UIColor(red: 165/255.0, green: 166/255.0, blue: 246/255.0, alpha: 1.0)
+        let fg: UIColor = isDark ? indigoLight : .systemIndigo
+        let bgAlpha: CGFloat = isDark ? (pressed ? 0.36 : 0.24) : (pressed ? 0.22 : 0.12)
+        UIView.performWithoutAnimation {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            backgroundColor = UIColor.systemIndigo.withAlphaComponent(bgAlpha)
+            layer.cornerRadius = controlDiameter * 0.5
+            iconView.tintColor = fg
+            CATransaction.commit()
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        if let manager = dictationManager, manager.isHoldLocked || manager.isAutoSendingHoldResult {
+            return
+        }
+        activeTouch = touch
+        startGlobalPoint = touch.location(in: nil)
+        hasTriggeredHold = false
+        didLockInPress = false
+        cancelledBeforeTrigger = false
+        dragAxis = .none
+        holdWorkItem?.cancel()
+        applyAppearance()
+
+        mediumHaptic.prepare()
+        lightHaptic.prepare()
+        warnHaptic.prepare()
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.activeTouch != nil, !self.cancelledBeforeTrigger else { return }
+            self.hasTriggeredHold = true
+            self.mediumHaptic.impactOccurred()
+            self.mediumHaptic.prepare()
+            self.onStartDictation?()
+        }
+        holdWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + VoiceDictationGesturePolicy.shortTapGuardSeconds,
+            execute: work
+        )
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let current = touch.location(in: nil)
+        let dx = Double(current.x - startGlobalPoint.x)
+        let dy = Double(current.y - startGlobalPoint.y)
+
+        if !hasTriggeredHold {
+            // If user starts sliding intentionally before 140ms, start recording immediately so fast slide-to-lock never feels sluggish.
+            let inward = isRTLLayout ? dx : -dx
+            let upward = -dy
+            if max(inward, upward) >= VoiceDictationGesturePolicy.axisCommitThreshold {
+                holdWorkItem?.cancel()
+                holdWorkItem = nil
+                hasTriggeredHold = true
+                mediumHaptic.impactOccurred()
+                onStartDictation?()
+            } else if hypot(dx, dy) > 22 {
+                cancelledBeforeTrigger = true
+                holdWorkItem?.cancel()
+                holdWorkItem = nil
+                return
+            } else {
+                return
+            }
+        }
+
+        guard !didLockInPress, let manager = dictationManager, manager.isDictating, manager.triggerSource == .alwaysMic else {
+            return
+        }
+
+        let eval = VoiceDictationGesturePolicy.evaluateDrag(
+            dx: dx,
+            dy: dy,
+            currentAxis: dragAxis,
+            isCurrentlyDeleting: manager.isCancellingHold,
+            isRTL: isRTLLayout
+        )
+        dragAxis = eval.axis
+        manager.holdDragOffsetX = CGFloat(eval.dragOffsetX)
+        manager.holdDragOffsetY = CGFloat(eval.dragOffsetY)
+
+        if eval.shouldLock {
+            didLockInPress = true
+            mediumHaptic.impactOccurred()
+            manager.lockHoldDictation()
+            return
+        }
+
+        if manager.isCancellingHold != eval.shouldDelete {
+            if eval.shouldDelete {
+                warnHaptic.notificationOccurred(.warning)
+                warnHaptic.prepare()
+            } else {
+                lightHaptic.impactOccurred()
+                lightHaptic.prepare()
+            }
+            manager.isCancellingHold = eval.shouldDelete
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        finishPress(touch: touch, cancelledBySystem: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        finishPress(touch: touch, cancelledBySystem: true)
+    }
+
+    private func cancelUncommittedHoldIfNeeded() {
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+        guard activeTouch != nil else { return }
+        let wasLocked = didLockInPress || (dictationManager?.isHoldLocked == true)
+        let wasHolding = hasTriggeredHold
+        resetTouchState()
+        if wasHolding && !wasLocked {
+            onCancelDictation?()
+        }
+    }
+
+    private func resetTouchState() {
+        activeTouch = nil
+        hasTriggeredHold = false
+        didLockInPress = false
+        cancelledBeforeTrigger = false
+        dragAxis = .none
+        applyAppearance()
+    }
+
+    private func finishPress(touch: UITouch, cancelledBySystem: Bool) {
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+
+        let wasLocked = didLockInPress || (dictationManager?.isHoldLocked == true)
+        let wasHolding = hasTriggeredHold
+        let wasMovedBeforeTrigger = cancelledBeforeTrigger
+        let current = touch.location(in: nil)
+        let dx = Double(current.x - startGlobalPoint.x)
+        let dy = Double(current.y - startGlobalPoint.y)
+        let finalEval = VoiceDictationGesturePolicy.evaluateDrag(
+            dx: dx,
+            dy: dy,
+            currentAxis: dragAxis,
+            isCurrentlyDeleting: dictationManager?.isCancellingHold == true,
+            isRTL: isRTLLayout
+        )
+
+        resetTouchState()
+
+        if wasLocked {
+            // Recording is locked hands-free; lifting the finger intentionally keeps recording active.
+            return
+        }
+
+        if wasHolding {
+            dictationManager?.holdDragOffsetX = 0
+            dictationManager?.holdDragOffsetY = 0
+            let shouldCancel = cancelledBySystem
+                || (dictationManager?.isCancellingHold == true)
+                || finalEval.shouldDelete
+            if shouldCancel {
+                if !cancelledBySystem {
+                    lightHaptic.impactOccurred()
+                }
+                onCancelDictation?()
+            } else {
+                mediumHaptic.impactOccurred()
+                onFinishAutoSend?()
+            }
+        } else if !cancelledBySystem && !wasMovedBeforeTrigger {
+            lightHaptic.impactOccurred()
+            onShortTapHint?()
+        }
+    }
+}
+
+/// Unified in-composer dictation card for Telegram-style always-visible mic mode (Holding / Deleting / Finalizing / Locked)
+/// and Shortcuts `action=dictate` locked sessions.
+/// On wide iPad layouts (`isWidePad == true`), anchors the slide-to-delete cue right beside the right-hand thumb (~120pt)
+/// to match the fixed 96pt physical cancellation distance without any cross-screen drag feel.
+struct AlwaysVisibleMicGestureCard: View {
+    let dictationManager: AudioDictationManager
+    let isWidePad: Bool
+    let onDelete: () -> Void
+    let onStopToEdit: () -> Void
+    let onSend: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    private var isDeleting: Bool {
+        !dictationManager.isHoldLocked && dictationManager.isCancellingHold
+    }
+
+    private var isLocked: Bool {
+        dictationManager.isHoldLocked && !dictationManager.isAutoSendingHoldResult
+    }
+
+    private var isFinalizingSend: Bool {
+        dictationManager.isAutoSendingHoldResult || (!dictationManager.isDictating && dictationManager.isFinalizing)
+    }
+
+    private var isHoldingActive: Bool {
+        !isLocked && !isFinalizingSend && !isDeleting
+    }
+
+    private var cardBackground: Color {
+        if isDeleting {
+            return colorScheme == .dark
+                ? Color(red: 0.15, green: 0.10, blue: 0.11)
+                : Color(red: 1.0, green: 0.985, blue: 0.985)
+        }
+        return colorScheme == .dark
+            ? Color(red: 0.115, green: 0.12, blue: 0.145)
+            : Color(uiColor: .systemBackground)
+    }
+
+    private var cardBorderColor: Color {
+        if isDeleting {
+            return Color.red.opacity(colorScheme == .dark ? 0.80 : 0.72)
+        }
+        return Color.indigo.opacity(colorScheme == .dark ? 0.65 : 0.55)
+    }
+
+    private var accentIndigo: Color {
+        colorScheme == .dark
+            ? Color(red: 152/255.0, green: 154/255.0, blue: 248/255.0)
+            : Color.indigo
+    }
+
+    private var displayedLevels: [CGFloat] {
+        let raw = dictationManager.soundLevels
+        guard !raw.isEmpty else { return Array(repeating: 0.12, count: isWidePad ? 24 : 16) }
+        if !isWidePad {
+            return raw
+        }
+        // Expand 16 samples smoothly to 24 balanced bars for wide iPad layout.
+        var expanded: [CGFloat] = []
+        expanded.reserveCapacity(24)
+        for i in 0..<24 {
+            let pos = Double(i) * Double(raw.count - 1) / 23.0
+            let lo = Int(floor(pos))
+            let hi = min(raw.count - 1, lo + 1)
+            let frac = CGFloat(pos - Double(lo))
+            expanded.append(raw[lo] * (1 - frac) + raw[hi] * frac)
+        }
+        return expanded
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) {
+            transcriptPreviewRow
+            controlRow
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 13)
+        .padding(.bottom, 12)
+        .background(cardBackground, in: shape)
+        .overlay(
+            shape.strokeBorder(cardBorderColor, lineWidth: 1.35)
+        )
+        .shadow(
+            color: (isDeleting ? Color.red : Color.indigo)
+                .opacity(colorScheme == .dark ? 0.22 : 0.12),
+            radius: 14,
+            x: 0,
+            y: 4
+        )
+        .overlay(alignment: .topTrailing) {
+            if isHoldingActive {
+                slideUpLockCue
+                    .offset(x: -14, y: -54 + dictationManager.holdDragOffsetY * 0.25)
+                    .transition(.opacity.combined(with: .scale(scale: 0.88, anchor: .bottom)))
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: isDeleting)
+        .animation(.easeOut(duration: 0.16), value: isLocked)
+        .animation(.easeOut(duration: 0.14), value: isFinalizingSend)
+    }
+
+    @ViewBuilder
+    private var transcriptPreviewRow: some View {
+        let committed = dictationManager.liveCommittedText
+        let interim = dictationManager.liveInterimText
+        let hasText = !committed.isEmpty || !interim.isEmpty
+
+        Group {
+            if hasText {
+                if isDeleting {
+                    (Text(committed).foregroundColor(.primary.opacity(0.38))
+                        + Text(interim).foregroundColor(.secondary.opacity(0.38)))
+                } else {
+                    (Text(committed).foregroundColor(.primary)
+                        + Text(interim).foregroundColor(.secondary.opacity(0.82)))
+                }
+            } else {
+                Text(
+                    isDeleting
+                        ? String(localized: "松开手指即可丢弃本次录音")
+                        : (isLocked
+                            ? String(localized: "已锁定录音，正在聆听...")
+                            : String(localized: "正在聆听，请说话..."))
+                )
+                .foregroundColor(isDeleting ? Color.red.opacity(0.70) : Color.secondary)
+            }
+        }
+        .font(.system(size: 15.5, weight: .regular))
+        .lineSpacing(3)
+        .lineLimit(3)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+        .padding(.trailing, isHoldingActive ? 48 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var slideUpLockCue: some View {
+        let pullProgress = min(1.0, max(0.0, Double(-dictationManager.holdDragOffsetY) / VoiceDictationGesturePolicy.lockTriggerDistance))
+        return VStack(spacing: 6) {
+            Image(systemName: pullProgress >= 0.75 ? "lock.fill" : "lock")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(accentIndigo)
+            Image(systemName: "chevron.up")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(accentIndigo.opacity(0.85))
+        }
+        .frame(width: 40, height: 64)
+        .scaleEffect(1.0 + CGFloat(pullProgress) * 0.08)
+        .background(
+            Capsule()
+                .fill(colorScheme == .dark ? Color(red: 0.17, green: 0.18, blue: 0.22) : Color(uiColor: .systemBackground))
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.14), radius: 10, x: 0, y: 3)
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.indigo.opacity(colorScheme == .dark ? 0.40 : 0.22), lineWidth: 0.9)
+        )
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var controlRow: some View {
+        if isFinalizingSend {
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.indigo)
+                Text(String(localized: "正在定稿发送…"))
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 40)
+        } else if isLocked {
+            HStack(spacing: 10) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onDelete()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "trash")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "删除本次语音"))
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onStopToEdit()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
+                            .frame(width: 36, height: 36)
+                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                            .fill(Color.primary.opacity(0.85))
+                            .frame(width: 12, height: 12)
+                    }
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "停止录音并编辑文字"))
+
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(accentIndigo)
+                    .padding(.leading, 2)
+
+                Spacer(minLength: 4)
+
+                liveWaveformBars(levels: displayedLevels, color: accentIndigo)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    onSend()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(Color.indigo)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16.5, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "发送"))
+            }
+        } else if isDeleting {
+            // Deleting state: on wide iPad, keep the red trash target & label anchored on the right side near the thumb
+            // so the gesture feels crisp and local (96pt fixed distance) rather than stretching across 700pt.
+            HStack(spacing: 12) {
+                if isWidePad {
+                    Spacer(minLength: 16)
+                }
+
+                ZStack {
+                    Circle()
+                        .fill(Color.red.opacity(colorScheme == .dark ? 0.24 : 0.12))
+                        .frame(width: 40, height: 40)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.red, lineWidth: 1.5)
+                        )
+                    Image(systemName: "trash")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.red)
+                }
+
+                deletingWaveformBars(count: isWidePad ? 14 : 11)
+
+                if !isWidePad {
+                    Spacer(minLength: 4)
+                }
+
+                Circle()
+                    .strokeBorder(
+                        Color.red.opacity(0.75),
+                        style: StrokeStyle(lineWidth: 1.4, dash: [4, 3])
+                    )
+                    .frame(width: 38, height: 38)
+
+                Text(String(localized: "松手删除"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+            }
+            .frame(height: 40)
+        } else {
+            // Holding state (release in place to send, slide up 56pt to lock, slide inward 96pt to delete).
+            let dragX = dictationManager.holdDragOffsetX
+            let visualThumbShift = dragX * 0.45
+            let slideHintChevron = layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left"
+
+            if isWidePad {
+                // iPad Telegram-style near-thumb layout: waveform & release hint on left;
+                // compact slide-to-cancel cue anchored right beside the right-hand thumb (~110pt away).
+                HStack(spacing: 12) {
+                    liveWaveformBars(levels: displayedLevels, color: accentIndigo)
+
+                    Text(String(localized: "松开立即发送"))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 12)
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Image(systemName: slideHintChevron)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                        Text(String(localized: "左滑删除"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05))
+                    )
+                    .offset(x: dragX * 0.18)
+
+                    ZStack {
+                        Circle()
+                            .fill(Color.indigo)
+                            .frame(width: 40, height: 40)
+                            .shadow(color: Color.indigo.opacity(0.35), radius: 6, x: 0, y: 2)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16.5, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .offset(x: visualThumbShift)
+                }
+                .frame(height: 40)
+            } else {
+                // iPhone compact layout: trash + slide-left cue on left, waveform in center, send circle on right.
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "trash")
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 4) {
+                        if abs(dragX) > 12 {
+                            Image(systemName: slideHintChevron)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary.opacity(0.75))
+                        }
+                        Text(abs(dragX) > 12 ? String(localized: "左滑删除") : String(localized: "松开立即发送"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .offset(x: dragX * 0.15)
+
+                    Spacer(minLength: 4)
+
+                    liveWaveformBars(levels: displayedLevels, color: accentIndigo)
+
+                    ZStack {
+                        Circle()
+                            .fill(Color.indigo)
+                            .frame(width: 40, height: 40)
+                            .shadow(color: Color.indigo.opacity(0.35), radius: 6, x: 0, y: 2)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16.5, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .offset(x: visualThumbShift)
+                }
+                .frame(height: 40)
+            }
+        }
+    }
+
+    private func liveWaveformBars(levels: [CGFloat], color: Color) -> some View {
+        let minHeight: CGFloat = 4.0
+        let maxHeight: CGFloat = 22.0
+        return HStack(spacing: 2.8) {
+            ForEach(0..<levels.count, id: \.self) { index in
+                let level = min(1.0, max(0.0, levels[index]))
+                let barHeight = minHeight + level * (maxHeight - minHeight)
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(color)
+                    .frame(width: 2.8, height: barHeight)
+                    .animation(.easeOut(duration: 0.065), value: level)
+            }
+        }
+        .frame(height: maxHeight)
+    }
+
+    private func deletingWaveformBars(count: Int) -> some View {
+        let raw = dictationManager.soundLevels
+        let minHeight: CGFloat = 4.5
+        let maxHeight: CGFloat = 20.0
+        return HStack(spacing: 2.8) {
+            ForEach(0..<count, id: \.self) { idx in
+                let sample = idx < raw.count ? min(1.0, max(0.15, raw[idx])) : 0.25
+                let progress = Double(idx) / Double(max(1, count - 1))
+                let opacity = max(0.22, 0.92 - progress * 0.68)
+                let height = minHeight + sample * (maxHeight - minHeight) * CGFloat(1.0 - progress * 0.35)
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Color.red.opacity(opacity))
+                    .frame(width: 2.8, height: height)
+            }
+        }
+        .frame(height: maxHeight)
     }
 }
 

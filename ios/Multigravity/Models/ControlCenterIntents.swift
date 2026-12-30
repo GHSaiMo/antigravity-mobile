@@ -177,14 +177,19 @@ nonisolated public struct NewChatControlIntent: AppIntent {
     @Parameter(title: "使用默认工作区", default: true)
     public var useDefaultWorkspace: Bool
 
+    @Parameter(title: "打开后直接开始听写", default: false)
+    public var startDictation: Bool
+
     public init() {
         self.gatewayId = ""
         self.useDefaultWorkspace = true
+        self.startDictation = false
     }
 
-    public init(gatewayId: String = "", useDefaultWorkspace: Bool = true) {
+    public init(gatewayId: String = "", useDefaultWorkspace: Bool = true, startDictation: Bool = false) {
         self.gatewayId = gatewayId
         self.useDefaultWorkspace = useDefaultWorkspace
+        self.startDictation = startDictation
     }
 
     @MainActor
@@ -193,7 +198,8 @@ nonisolated public struct NewChatControlIntent: AppIntent {
         let url = ControlDeepLinkPolicy.deepLinkURL(
             for: .newChat,
             gatewayId: gatewayId,
-            newChatTarget: useDefaultWorkspace ? .defaultWorkspace : .pureChat
+            newChatTarget: useDefaultWorkspace ? .defaultWorkspace : .pureChat,
+            newChatAction: startDictation ? .dictate : nil
         )
         PushNotificationManager.shared.route(.deepLink(url))
         #endif

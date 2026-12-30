@@ -1350,6 +1350,9 @@ extension ChatView {
                 handleCameraAction(focusAfterDismiss: true)
             case .documentScanner:
                 handleDocumentScannerAction(focusAfterDismiss: true)
+            case .dictate:
+                isInputFocused = false
+                handleStartDictation(source: .alwaysMic, isHoldToTalk: false, startLocked: true)
             }
         }
     }

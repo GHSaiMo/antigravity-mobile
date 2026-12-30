@@ -873,6 +873,10 @@ struct ChatComposerBottomTrailingCluster: View {
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
+    var onFinishAlwaysMicAutoSend: (() -> Void)? = nil
+    var onCancelAlwaysMic: (() -> Void)? = nil
+    var onShortTapAlwaysMicHint: (() -> Void)? = nil
+    var onStartLockedAlwaysMic: (() -> Void)? = nil
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -888,11 +892,16 @@ struct ChatComposerBottomTrailingCluster: View {
             || !hasSendableDraft
     }
 
+    private var showAlwaysVisibleMicButton: Bool {
+        AppSettings.shared.isAlwaysVisibleMicEnabled && !voiceCall.isInCall
+    }
+
     private var showInlineMicButton: Bool {
         let isHoldingInputBox = dictationManager.isDictating && dictationManager.triggerSource == .inputBox
         let isHoldingVoiceBtn = dictationManager.isDictating && dictationManager.triggerSource == .voiceButton
-        return AppSettings.shared.enableVoiceMode
+        return AppSettings.shared.isDictationEnabled
             && !AppSettings.shared.isWeChatHoldToTalkEnabled
+            && !AppSettings.shared.isAlwaysVisibleMicEnabled
             && !voiceCall.isInCall
             && !isHoldingInputBox
             && !isHoldingVoiceBtn
@@ -901,7 +910,17 @@ struct ChatComposerBottomTrailingCluster: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if showInlineMicButton {
+            if showAlwaysVisibleMicButton {
+                AlwaysVisibleMicHoldButton(
+                    dictationManager: dictationManager,
+                    diameter: 34,
+                    onStartDictation: { onStartDictation(.alwaysMic, true) },
+                    onFinishAutoSend: { onFinishAlwaysMicAutoSend?() },
+                    onCancelDictation: { onCancelAlwaysMic?() },
+                    onShortTapHint: { onShortTapAlwaysMicHint?() },
+                    onAccessibilityStartLocked: { onStartLockedAlwaysMic?() }
+                )
+            } else if showInlineMicButton {
                 InlineMicDictationButton(
                     dictationManager: dictationManager,
                     onStartDictation: onStartDictation
@@ -1024,6 +1043,10 @@ struct ChatClassicInputTextAndSendRow: View {
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
+    var onFinishAlwaysMicAutoSend: (() -> Void)? = nil
+    var onCancelAlwaysMic: (() -> Void)? = nil
+    var onShortTapAlwaysMicHint: (() -> Void)? = nil
+    var onStartLockedAlwaysMic: (() -> Void)? = nil
 
     @State private var isHoldingInputBoxLocal = false
     @State private var hasAtLeastThreeVisualLines = false
@@ -1085,22 +1108,21 @@ struct ChatClassicInputTextAndSendRow: View {
     }
 
     private var isHoldVoiceReady: Bool {
-        !isInputFocused
-            && viewModel.inputText.isEmpty
-            && AppSettings.shared.enableVoiceMode
-            && !AppSettings.shared.isDemoMode
-            && !isWeChatFeatureEnabled
-            && !voiceCall.isInCall
-            && !dictationManager.isDictating
+        false
     }
 
     private var isHoldingInputBox: Bool {
         isHoldingInputBoxLocal || (dictationManager.isDictating && dictationManager.triggerSource == .inputBox)
     }
 
+    private var showAlwaysVisibleMicButton: Bool {
+        settings.isAlwaysVisibleMicEnabled && !voiceCall.isInCall
+    }
+
     private var showInlineMicButton: Bool {
-        AppSettings.shared.enableVoiceMode
+        settings.isDictationEnabled
             && !isWeChatFeatureEnabled
+            && !showAlwaysVisibleMicButton
             && !voiceCall.isInCall
             && !isHoldingInputBox
             && (isInputFocused || !viewModel.inputText.isEmpty || dictationManager.triggerSource == .inlineMic)
@@ -1185,7 +1207,7 @@ struct ChatClassicInputTextAndSendRow: View {
                             top: 11,
                             left: 14,
                             bottom: 11,
-                            right: (shouldShowInlineExpandButton || showInlineMicButton) ? 40 : 14
+                            right: (shouldShowInlineExpandButton || showInlineMicButton || showAlwaysVisibleMicButton) ? 40 : 14
                         ),
                         visualLineThreshold: 3,
                         onVisualLineThresholdChanged: { meets in
@@ -1238,7 +1260,22 @@ struct ChatClassicInputTextAndSendRow: View {
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        if showInlineMicButton {
+                        if showAlwaysVisibleMicButton {
+                            AlwaysVisibleMicHoldButton(
+                                dictationManager: dictationManager,
+                                diameter: 30,
+                                onStartDictation: {
+                                    isInputFocused = false
+                                    onStartDictation(.alwaysMic, true)
+                                },
+                                onFinishAutoSend: { onFinishAlwaysMicAutoSend?() },
+                                onCancelDictation: { onCancelAlwaysMic?() },
+                                onShortTapHint: { onShortTapAlwaysMicHint?() },
+                                onAccessibilityStartLocked: { onStartLockedAlwaysMic?() }
+                            )
+                            .padding(.bottom, 7)
+                            .padding(.trailing, 7)
+                        } else if showInlineMicButton {
                             InlineMicDictationButton(
                                 dictationManager: dictationManager,
                                 onStartDictation: onStartDictation
@@ -1439,13 +1476,7 @@ struct ChatFloatingInputTextRow: View {
     }
 
     private var isHoldVoiceReady: Bool {
-        !isInputFocused
-            && viewModel.inputText.isEmpty
-            && AppSettings.shared.enableVoiceMode
-            && !AppSettings.shared.isDemoMode
-            && !isWeChatFeatureEnabled
-            && !voiceCall.isInCall
-            && !dictationManager.isDictating
+        false
     }
 
     private var isHoldingInputBox: Bool {
@@ -2123,7 +2154,7 @@ struct ChatExpandedComposerOverlay: View {
                         .accessibilityLabel(String(localized: "收起键盘"))
                     }
 
-                    if AppSettings.shared.enableVoiceMode && !voiceCall.isInCall && (hasSendableDraft || isInputFocused || dictationManager.triggerSource == .inlineMic) {
+                    if (AppSettings.shared.isDictationEnabled || AppSettings.shared.enableVoiceMode) && !voiceCall.isInCall && (hasSendableDraft || isInputFocused || dictationManager.triggerSource == .inlineMic) {
                         InlineMicDictationButton(
                             dictationManager: dictationManager,
                             onStartDictation: onStartDictation

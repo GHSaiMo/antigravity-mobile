@@ -33,6 +33,23 @@ public nonisolated enum ControlNewChatTarget: String, Equatable, Hashable, Senda
     }
 }
 
+public nonisolated enum ControlNewChatAction: String, Equatable, Hashable, Sendable {
+    case dictate = "dictate"
+
+    public static func parse(_ raw: String?) -> ControlNewChatAction? {
+        guard let normalized = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !normalized.isEmpty else {
+            return nil
+        }
+        switch normalized {
+        case "dictate", "dictation", "voice":
+            return .dictate
+        default:
+            return nil
+        }
+    }
+}
+
 public nonisolated enum ParsedControlRoute: Equatable, Hashable, Sendable {
     case pendingApproval(gatewayId: String?)
     case activeSession(gatewayId: String?)
@@ -94,7 +111,8 @@ public nonisolated enum ControlDeepLinkPolicy {
     public static func deepLinkURL(
         for action: ControlRouteAction,
         gatewayId: String? = nil,
-        newChatTarget: ControlNewChatTarget? = nil
+        newChatTarget: ControlNewChatTarget? = nil,
+        newChatAction: ControlNewChatAction? = nil
     ) -> URL {
         var components = URLComponents()
         components.scheme = "multigravity"
@@ -103,6 +121,9 @@ public nonisolated enum ControlDeepLinkPolicy {
         var queryItems: [URLQueryItem] = []
         if action == .newChat, let newChatTarget {
             queryItems.append(URLQueryItem(name: "target", value: newChatTarget.rawValue))
+        }
+        if action == .newChat, let newChatAction {
+            queryItems.append(URLQueryItem(name: "action", value: newChatAction.rawValue))
         }
         if let cleanGw = normalizeGatewayId(gatewayId) {
             queryItems.append(URLQueryItem(name: "gw", value: cleanGw))
@@ -148,6 +169,14 @@ public nonisolated enum ControlDeepLinkPolicy {
         }
         let raw = items.first(where: { $0.name == "target" })?.value
         return ControlNewChatTarget.parse(raw)
+    }
+
+    public static func parseNewChatAction(from url: URL) -> ControlNewChatAction? {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            return nil
+        }
+        let raw = items.first(where: { $0.name == "action" })?.value
+        return ControlNewChatAction.parse(raw)
     }
 
     /// Picks the highest-priority waiting approval conversation (most recently modified first, stable ID tie-break).

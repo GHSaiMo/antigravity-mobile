@@ -172,21 +172,28 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/scheduled-prompt-access-policy-tests"
 "$TMP_DIR/scheduled-prompt-access-policy-tests"
 
-echo "▶ [18/19] QuickNewChatTargetPolicy regression tests"
+echo "▶ [18/20] QuickNewChatTargetPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/QuickNewChatTargetPolicy.swift \
   ios/Tests/QuickNewChatTargetPolicyTests.swift \
   -o "$TMP_DIR/quick-new-chat-target-policy-tests"
 "$TMP_DIR/quick-new-chat-target-policy-tests"
 
+echo "▶ [19/20] VoiceDictationGesturePolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/VoiceDictationGesturePolicy.swift \
+  ios/Tests/VoiceDictationGesturePolicyTests.swift \
+  -o "$TMP_DIR/voice-dictation-gesture-policy-tests"
+"$TMP_DIR/voice-dictation-gesture-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 18 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 19 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [19/19] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [20/20] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -195,7 +202,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [19/19] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [20/20] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -205,4 +212,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (18 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (19 regression suites + unsigned xcodebuild, zero DerivedData retained)."

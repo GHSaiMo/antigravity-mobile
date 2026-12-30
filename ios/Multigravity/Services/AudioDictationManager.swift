@@ -219,6 +219,7 @@ public enum DictationTriggerSource: Equatable {
     case voiceButton
     case inputBox
     case inlineMic
+    case alwaysMic
 }
 
 /// Dedicated serial background runtime for AVAudioSession and AVAudioEngine lifecycle.
@@ -719,6 +720,23 @@ public final class AudioDictationManager {
     public var triggerSource: DictationTriggerSource = .none
     public var isHoldToTalkActive = false
     public var isCancellingHold = false
+    public var isHoldLocked = false
+    public var holdDragOffsetX: CGFloat = 0
+    public var holdDragOffsetY: CGFloat = 0
+    public var isAutoSendingHoldResult = false
+
+    public var isAlwaysMicCardActive: Bool {
+        triggerSource == .alwaysMic && (isDictating || isAutoSendingHoldResult || (isHoldLocked && isFinalizing))
+    }
+
+    public func lockHoldDictation() {
+        guard isDictating else { return }
+        isHoldLocked = true
+        isHoldToTalkActive = false
+        isCancellingHold = false
+        holdDragOffsetX = 0
+        holdDragOffsetY = 0
+    }
 
     public var hasLivePreviewText: Bool {
         !liveCommittedText.isEmpty || !liveInterimText.isEmpty
@@ -815,6 +833,7 @@ public final class AudioDictationManager {
         initialText: String = "",
         triggerSource: DictationTriggerSource = .voiceButton,
         isHoldToTalk: Bool = false,
+        startLocked: Bool = false,
         readCurrentText: (() -> String)? = nil,
         onTranscriptUpdate: @escaping (String) -> Void,
         onError: @escaping (String) -> Void
@@ -846,8 +865,12 @@ public final class AudioDictationManager {
         pcmGate.prepareForNewSession()
         self.soundLevels = Array(repeating: Self.idleSoundLevel, count: Self.waveformBarCount)
         self.triggerSource = triggerSource
-        self.isHoldToTalkActive = isHoldToTalk
+        self.isHoldToTalkActive = !startLocked && isHoldToTalk
         self.isCancellingHold = false
+        self.isHoldLocked = startLocked
+        self.holdDragOffsetX = 0
+        self.holdDragOffsetY = 0
+        self.isAutoSendingHoldResult = false
         self.isDictating = true
         self.isFinalizing = false
         self.isReceiving = true
@@ -1024,6 +1047,10 @@ public final class AudioDictationManager {
         triggerSource = .none
         isHoldToTalkActive = false
         isCancellingHold = false
+        isHoldLocked = false
+        holdDragOffsetX = 0
+        holdDragOffsetY = 0
+        isAutoSendingHoldResult = false
         pcmGate.markDisconnected(keepPending: false)
         webSocketTask?.cancel()
         webSocketTask = nil
@@ -1167,6 +1194,8 @@ public final class AudioDictationManager {
         isDictating = false
         isHoldToTalkActive = false
         isCancellingHold = false
+        holdDragOffsetX = 0
+        holdDragOffsetY = 0
         soundLevels = Array(repeating: Self.idleSoundLevel, count: Self.waveformBarCount)
         audioRuntime.stopCapture(deactivateImmediately: deactivateImmediately)
     }
@@ -1187,6 +1216,10 @@ public final class AudioDictationManager {
         triggerSource = .none
         isHoldToTalkActive = false
         isCancellingHold = false
+        isHoldLocked = false
+        holdDragOffsetX = 0
+        holdDragOffsetY = 0
+        isAutoSendingHoldResult = false
         socketGeneration &+= 1
         pcmGate.markDisconnected(keepPending: false)
         webSocketTask?.cancel()

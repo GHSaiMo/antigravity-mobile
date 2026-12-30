@@ -157,6 +157,7 @@ public final class AppSettings {
     private let defaultOrchestratorModelKey = "antigravity.default_orchestrator_model"
     private let defaultNewSessionProviderKey = "antigravity.default_new_session_provider"
     private let enableVoiceModeKey = "antigravity.enable_voice_mode"
+    private let voiceDictationModeKey = "antigravity.voice_dictation_mode"
     private let enableWeChatHoldToTalkKey = "antigravity.enable_wechat_hold_to_talk"
     private let suggestedReplyTapToSendKey = "antigravity.suggested_reply_tap_to_send"
     private let dictationHoldToTalkAutoSendKey = "antigravity.dictation_hold_to_talk_auto_send"
@@ -1135,10 +1136,24 @@ public final class AppSettings {
         }
     }
     
-    /// 是否在输入框右侧显示「实时语音对话」入口按钮（默认关闭，关闭时保持传统的 ↑ 发送按钮）
+    /// 是否在输入框右侧显示「实时语音对话」入口按钮（默认关闭，独立于语音转文字听写模式）
     public var enableVoiceMode: Bool {
         didSet {
             UserDefaults.standard.set(enableVoiceMode, forKey: enableVoiceModeKey)
+        }
+    }
+
+    /// 底部输入栏语音听写三选一模式（默认关闭；与「实时语音对话」解耦）：
+    /// - `.off`: 关闭（默认，零 UI 侵入）
+    /// - `.holdBar`: 按住长条（微信式左侧切换键 + 按住说话长条）
+    /// - `.alwaysMic`: 常驻麦克风（Telegram 式按住即发、上滑锁定、左滑删除）
+    public var voiceDictationMode: VoiceDictationMode {
+        didSet {
+            UserDefaults.standard.set(voiceDictationMode.rawValue, forKey: voiceDictationModeKey)
+            let legacyHoldBar = (voiceDictationMode == .holdBar)
+            if enableWeChatHoldToTalk != legacyHoldBar {
+                enableWeChatHoldToTalk = legacyHoldBar
+            }
         }
     }
 
@@ -1149,16 +1164,26 @@ public final class AppSettings {
         }
     }
 
-    /// 是否开启独立语音输入按钮（按住说话长条模式，挂载于「实时语音对话」下方，默认开启；严格受父开关 `enableVoiceMode` 约束）
+    /// 历史兼容字段：与 `voiceDictationMode == .holdBar` 保持同步
     public var enableWeChatHoldToTalk: Bool {
         didSet {
             UserDefaults.standard.set(enableWeChatHoldToTalk, forKey: enableWeChatHoldToTalkKey)
         }
     }
 
-    /// 独立左侧语音输入按钮是否真正生效（严格受父开关 `enableVoiceMode` 约束）
+    /// 是否处于「按住说话长条」听写模式（已与「实时语音对话」解耦）
     public var isWeChatHoldToTalkEnabled: Bool {
-        enableVoiceMode && enableWeChatHoldToTalk
+        voiceDictationMode == .holdBar
+    }
+
+    /// 是否处于「常驻麦克风」Telegram 手势听写模式（已与「实时语音对话」解耦）
+    public var isAlwaysVisibleMicEnabled: Bool {
+        voiceDictationMode == .alwaysMic
+    }
+
+    /// 输入栏是否开启了任意一种语音听写模式
+    public var isDictationEnabled: Bool {
+        voiceDictationMode != .off
     }
 
     /// 微信同款按住说话松手后是否直接发送（默认关闭：填入输入框确认后再发）
@@ -2618,12 +2643,25 @@ public final class AppSettings {
         let savedModel = UserDefaults.standard.string(forKey: activeModelKey).flatMap { $0.isEmpty ? nil : $0 } ?? resolvedFav1
         self.activeModel = savedModel
         
-        self.enableVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
+        let savedVoiceMode = UserDefaults.standard.bool(forKey: enableVoiceModeKey)
+        self.enableVoiceMode = savedVoiceMode
+        let legacyHoldToTalk: Bool
         if UserDefaults.standard.object(forKey: enableWeChatHoldToTalkKey) == nil {
-            self.enableWeChatHoldToTalk = true
+            legacyHoldToTalk = true
         } else {
-            self.enableWeChatHoldToTalk = UserDefaults.standard.bool(forKey: enableWeChatHoldToTalkKey)
+            legacyHoldToTalk = UserDefaults.standard.bool(forKey: enableWeChatHoldToTalkKey)
         }
+        let savedDictationModeRaw = UserDefaults.standard.string(forKey: voiceDictationModeKey)
+        let resolvedDictationMode = VoiceDictationGesturePolicy.resolveMigratedMode(
+            savedRawValue: savedDictationModeRaw,
+            legacyEnableVoiceMode: savedVoiceMode,
+            legacyEnableWeChatHoldToTalk: legacyHoldToTalk
+        )
+        self.voiceDictationMode = resolvedDictationMode
+        if savedDictationModeRaw == nil && resolvedDictationMode != .off {
+            UserDefaults.standard.set(resolvedDictationMode.rawValue, forKey: voiceDictationModeKey)
+        }
+        self.enableWeChatHoldToTalk = (resolvedDictationMode == .holdBar) || (resolvedDictationMode == .off && legacyHoldToTalk)
         self.suggestedReplyTapToSend = UserDefaults.standard.bool(forKey: suggestedReplyTapToSendKey)
         self.dictationHoldToTalkAutoSend = UserDefaults.standard.bool(forKey: dictationHoldToTalkAutoSendKey)
         self.wechatVoiceBarActive = UserDefaults.standard.bool(forKey: wechatVoiceBarActiveKey)

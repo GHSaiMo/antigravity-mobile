@@ -38,10 +38,11 @@ public enum HomeScreenQuickAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// One-shot capture action triggered immediately after `ChatView` mounts.
+    /// One-shot capture or locked dictation action triggered immediately after `ChatView` mounts.
     public enum ChatLaunchAction: Equatable, Sendable {
         case camera
         case documentScanner
+        case dictate
     }
 
     @MainActor
