@@ -2183,9 +2183,11 @@
         browserUrlForLive = bData.url || "";
         const rawImg = typeof bData.imageBase64 === "string" ? bData.imageBase64.trim() : "";
         const imgSrc = rawImg
-          ? (rawImg.startsWith("data:")
-            ? (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(rawImg) ? rawImg : "")
-            : `data:image/png;base64,${rawImg}`)
+          ? (typeof sanitizeRasterDataImageUrl === "function"
+            ? sanitizeRasterDataImageUrl(rawImg, "image/png")
+            : (rawImg.startsWith("data:")
+              ? (/^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(rawImg) ? rawImg : "")
+              : (/^[A-Za-z0-9+/=\s]+$/.test(rawImg) ? `data:image/png;base64,${rawImg}` : "")))
           : (bData.screenshotUri
             ? (typeof resolveMediaRawUrl === "function"
               ? resolveMediaRawUrl(bData.screenshotUri, cid)

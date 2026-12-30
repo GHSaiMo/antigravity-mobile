@@ -1152,20 +1152,31 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     return buildWorkflowCardHtml(item.workflow);
   }
   if (item.type === "user") {
+    const safeInlineImg = (raw) => {
+      if (typeof sanitizeRasterDataImageUrl === "function") return sanitizeRasterDataImageUrl(raw, "image/jpeg");
+      const s = String(raw || "").trim();
+      if (!s || /[\u0000-\u001F\u007F]/.test(s)) return "";
+      if (/^data:/i.test(s)) {
+        return /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(s) ? s : "";
+      }
+      return /^[A-Za-z0-9+/=\s]+$/.test(s) ? `data:image/jpeg;base64,${s}` : "";
+    };
     let imagesHtml = "";
     if (item.imageUrls && item.imageUrls.length > 0) {
-      imagesHtml = `<div class="user-message-images">` +
-        item.imageUrls.map((u, idx) => {
-          const rawUrl = resolveMediaRawUrl(u);
-          const thumb = (item.media && item.media[idx]) ? (item.media[idx].startsWith("data:") ? item.media[idx] : `data:image/jpeg;base64,${item.media[idx]}`) : "";
-          return buildImageThumbnailCard(rawUrl, thumb, "上传图片");
-        }).join("") + `</div>`;
+      const cards = item.imageUrls.map((u, idx) => {
+        const rawUrl = resolveMediaRawUrl(u);
+        const thumb = (item.media && item.media[idx]) ? safeInlineImg(item.media[idx]) : "";
+        if (!rawUrl && !thumb) return "";
+        return buildImageThumbnailCard(rawUrl, thumb, "上传图片");
+      }).filter(Boolean).join("");
+      if (cards) imagesHtml = `<div class="user-message-images">${cards}</div>`;
     } else if (item.media && item.media.length > 0) {
-      imagesHtml = `<div class="user-message-images">` +
-        item.media.map(m => {
-          const src = m.startsWith("data:") ? m : `data:image/jpeg;base64,${m}`;
-          return `<img src="${escapeHtml(src)}" class="bubble-image" data-action="open-image" alt="上传图片" />`;
-        }).join("") + `</div>`;
+      const imgs = item.media.map(m => {
+        const src = safeInlineImg(m);
+        if (!src) return "";
+        return `<img src="${escapeHtml(src)}" class="bubble-image" data-action="open-image" alt="上传图片" />`;
+      }).filter(Boolean).join("");
+      if (imgs) imagesHtml = `<div class="user-message-images">${imgs}</div>`;
     }
     const parsedUser = (typeof parseUserAttachmentBlock === "function" && item.text)
       ? parseUserAttachmentBlock(item.text)

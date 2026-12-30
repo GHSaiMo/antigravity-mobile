@@ -311,6 +311,19 @@ function isSafeRasterDataImageUrl(url) {
   return /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(String(url).trim());
 }
 
+function sanitizeRasterDataImageUrl(raw, defaultMime = "image/jpeg") {
+  const s = String(raw || "").trim();
+  if (!s || /[\u0000-\u001F\u007F]/.test(s)) return "";
+  if (/^data:/i.test(s)) {
+    return isSafeRasterDataImageUrl(s) ? s : "";
+  }
+  const mime = /^image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon)$/i.test(String(defaultMime || "").trim())
+    ? String(defaultMime).trim().toLowerCase()
+    : "image/jpeg";
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(s)) return "";
+  return `data:${mime};base64,${s}`;
+}
+
 function isSafeBlobMediaUrl(url) {
   if (!url) return false;
   const trimmed = String(url).trim();

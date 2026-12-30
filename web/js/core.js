@@ -587,6 +587,21 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (swarmMgr && typeof swarmMgr.reset === "function") {
     try { swarmMgr.reset(); } catch (_) {}
   }
+  if (window.CIRunsManager && typeof window.CIRunsManager.reset === "function") {
+    try { window.CIRunsManager.reset(); } catch (_) {}
+  }
+  if (typeof ScheduledQueueManager !== "undefined" && typeof ScheduledQueueManager.init === "function") {
+    try { ScheduledQueueManager.init(""); } catch (_) {}
+  }
+  if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.init === "function") {
+    try { LocalQueueManager.init(""); } catch (_) {}
+  }
+  if (typeof RunningTasksManager !== "undefined" && typeof RunningTasksManager.init === "function") {
+    try { RunningTasksManager.init(null); } catch (_) {}
+  }
+  if (window.MgyTurnOutline && typeof window.MgyTurnOutline.reset === "function") {
+    try { window.MgyTurnOutline.reset(true); } catch (_) {}
+  }
   if (clearDrafts) {
     try {
       window.MgyDraftsSync?.clearAllLocal?.();
@@ -594,7 +609,12 @@ async function purgeAuthSessionData(clearDrafts = false) {
       localStorage.removeItem("agy_steps_cache_lru");
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k && (k.startsWith("agy_queue_") || k.startsWith("running-tasks-card-expanded-"))) {
+        if (k && (
+          k.startsWith("agy_queue_") ||
+          k.startsWith("running-tasks-card-expanded-") ||
+          k.startsWith("scheduled-messages-card-expanded-") ||
+          k.startsWith("queued-messages-card-expanded-")
+        )) {
           localStorage.removeItem(k);
         }
       }

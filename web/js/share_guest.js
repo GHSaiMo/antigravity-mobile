@@ -350,7 +350,7 @@
   }
 
   function renderSimpleMarkdown(md) {
-    const src = String(md || "");
+    const src = String(md || "").replace(/\u0000/g, "");
     const codeBlocks = [];
     let tmp = src.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
       const idx = codeBlocks.length;
@@ -388,7 +388,8 @@
 
   function inlineMd(text) {
     const inlineCodes = [];
-    const escaped = escHtml(text).replace(/`([^`]+)`/g, (_, code) => {
+    const clean = String(text || "").replace(/\u0000/g, "");
+    const escaped = escHtml(clean).replace(/`([^`]+)`/g, (_, code) => {
       const idx = inlineCodes.length;
       inlineCodes.push(`<code>${code}</code>`);
       return `\u0000ICODE${idx}\u0000`;

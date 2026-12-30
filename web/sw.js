@@ -697,7 +697,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname === "/desktop" || url.pathname.startsWith("/desktop/") ||
     url.pathname === "/pwa" || url.pathname.startsWith("/pwa/") ||
-    url.pathname === "/share" || url.pathname === "/share.html"
+    url.pathname === "/share" || url.pathname === "/share.html" || url.pathname.startsWith("/share/")
   ) {
     return;
   }

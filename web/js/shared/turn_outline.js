@@ -219,11 +219,15 @@
     updatePill();
   }
 
-  function reset() {
+  function reset(clearCaches = false) {
     state.cascadeId = "";
     state.turns = [];
     state.turnIdxByStep.clear();
     state.currentTurnIndex = 0;
+    if (clearCaches) {
+      state.chaptersByCascade.clear();
+      state.chaptersInFlight.clear();
+    }
     updatePill();
   }
 

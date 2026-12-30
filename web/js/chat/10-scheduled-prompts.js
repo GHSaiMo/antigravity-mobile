@@ -79,16 +79,31 @@ const ScheduledQueueManager = {
     );
   },
 
+  _safeInlineImageSrc(raw) {
+    if (typeof sanitizeRasterDataImageUrl === "function") return sanitizeRasterDataImageUrl(raw, "image/jpeg");
+    const s = String(raw || "").trim();
+    if (!s || /[\u0000-\u001F\u007F]/.test(s)) return "";
+    if (/^data:/i.test(s)) {
+      return /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(s) ? s : "";
+    }
+    return /^[A-Za-z0-9+/=\s]+$/.test(s) ? `data:image/jpeg;base64,${s}` : "";
+  },
+
   _filterImageUrls(urls) {
     if (!Array.isArray(urls)) return [];
     const videoRe = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|ts|flv|wmv)(\?|#|$)/i;
     const imgRe = /\.(png|jpe?g|gif|webp|heic|heif|bmp|svg|avif)(\?|#|$)/i;
     return urls.filter((raw) => {
       const s = String(raw || "").trim();
-      if (!s) return false;
+      if (!s || /[\u0000-\u001F\u007F]/.test(s)) return false;
       if (videoRe.test(s)) return false;
-      if (/^data:image\//i.test(s)) return true;
-      if (/^data:/i.test(s)) return false;
+      if (/^data:/i.test(s)) {
+        return typeof isSafeRasterDataImageUrl === "function"
+          ? isSafeRasterDataImageUrl(s)
+          : /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(s);
+      }
+      if (/^(?:javascript|vbscript):/i.test(s)) return false;
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && !/^(?:https?|file|blob|MEDIA):/i.test(s)) return false;
       if (imgRe.test(s)) return true;
       return !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(s);
     });
@@ -532,9 +547,8 @@ const ScheduledQueueManager = {
         let thumbHtml = "";
         const cleanImgUrls = this._filterImageUrls(item.imageUrls);
         if (Array.isArray(item.media) && item.media.length > 0) {
-          const raw = String(item.media[0] || "");
-          if (raw) {
-            const src = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
+          const src = this._safeInlineImageSrc(item.media[0]);
+          if (src) {
             thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(src)}" data-action="open-image" data-original-url="${this._esc(src)}" data-thumb-url="${this._esc(src)}" data-title="${this._esc(this._tr("图片"))}" alt="attachment" />`;
           }
         } else if (cleanImgUrls.length > 0) {
@@ -542,15 +556,21 @@ const ScheduledQueueManager = {
             typeof resolveMediaRawUrl === "function"
               ? resolveMediaRawUrl(cleanImgUrls[0])
               : cleanImgUrls[0];
-          const origSrc =
-            typeof resolveImageOriginalUrl === "function"
-              ? resolveImageOriginalUrl(rawSrc)
-              : rawSrc;
-          const thumbSrc =
-            typeof resolveThumbnailRawUrl === "function"
-              ? resolveThumbnailRawUrl(cleanImgUrls[0])
-              : rawSrc;
-          thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(thumbSrc)}" data-action="open-image" data-original-url="${this._esc(origSrc)}" data-thumb-url="${this._esc(thumbSrc)}" data-title="${this._esc(this._tr("图片"))}" alt="attachment" />`;
+          if (rawSrc) {
+            const origSrc =
+              typeof resolveImageOriginalUrl === "function"
+                ? resolveImageOriginalUrl(rawSrc)
+                : rawSrc;
+            const thumbSrc =
+              typeof resolveThumbnailRawUrl === "function"
+                ? resolveThumbnailRawUrl(cleanImgUrls[0])
+                : rawSrc;
+            const safeThumb = thumbSrc || origSrc || rawSrc;
+            const safeOrig = origSrc || safeThumb;
+            if (safeThumb) {
+              thumbHtml = `<img class="queued-item-thumb sched-item-thumb" src="${this._esc(safeThumb)}" data-action="open-image" data-original-url="${this._esc(safeOrig)}" data-thumb-url="${this._esc(safeThumb)}" data-title="${this._esc(this._tr("图片"))}" alt="attachment" />`;
+            }
+          }
         }
 
         const safeId = this._esc(item.id);
@@ -1612,16 +1632,17 @@ const ScheduledQueueManager = {
     const mediaImgs = [];
     if (Array.isArray(item.media) && item.media.length > 0) {
       for (const raw of item.media) {
-        if (!raw) continue;
-        const dataSrc = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
+        const dataSrc = this._safeInlineImageSrc(raw);
+        if (!dataSrc) continue;
         mediaImgs.push({ thumb: dataSrc, orig: dataSrc });
       }
     } else {
       for (const u of this._filterImageUrls(item.imageUrls)) {
         const raw = typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u;
+        if (!raw) continue;
         const orig = typeof resolveImageOriginalUrl === "function" ? resolveImageOriginalUrl(raw) : raw;
         const thumb = typeof withImagePreviewUrl === "function" ? withImagePreviewUrl(raw, "thumb") : raw;
-        mediaImgs.push({ thumb: thumb || orig, orig: orig || thumb });
+        if (thumb || orig) mediaImgs.push({ thumb: thumb || orig, orig: orig || thumb });
       }
     }
     const mediaHtml =
