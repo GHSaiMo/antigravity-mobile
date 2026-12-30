@@ -561,6 +561,14 @@ public final class ChatViewModel {
         postSendSyncTask?.cancel()
         postTurnRefreshTask?.cancel()
         documentDownloadTask?.cancel()
+        activeLoadMessagesTask?.cancel()
+        postSendStopGuardTask?.cancel()
+        mentionSearchTask?.cancel()
+        undoPreviewTask?.cancel()
+        justSyncedDismissTask?.cancel()
+        deferredCachedPillTask?.cancel()
+        for task in deliveryClearTasks.values { task.cancel() }
+        for task in queueDeliveryClearTasks.values { task.cancel() }
         if let box = activeBackgroundTaskBox {
             let pendingId = box.withLock { current -> UIBackgroundTaskIdentifier in
                 let prev = current
@@ -1131,10 +1139,10 @@ public final class ChatViewModel {
     public var isForkingConversation: Bool = false
     /// 发送消息后的短暂防误触保护期（防止手指连点两下把刚发出的消息直接点成停止）
     public var isPostSendStopGuarded: Bool = false
-    @ObservationIgnored var postSendStopGuardTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var postSendStopGuardTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var postSendSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var postTurnRefreshTask: Task<Void, Never>? = nil
-    @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var mentionSearchTask: Task<Void, Never>? = nil
 
     @MainActor
     public func armPostSendStopGuard(duration: TimeInterval = 0.65) {
@@ -1177,7 +1185,7 @@ public final class ChatViewModel {
     public var isReverting: Bool = false
     public var isLoadingRevertPreview: Bool = false
     public var undoErrorMessage: String? = nil
-    @ObservationIgnored var undoPreviewTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var undoPreviewTask: Task<Void, Never>? = nil
     public var focusInputTrigger: Int = 0
 
     // 本会话改动 / Git 提交 / Markdown 导出
@@ -1255,8 +1263,8 @@ public final class ChatViewModel {
     public var isRetryingSync: Bool = false
     /// Briefly true (~1.1s) after a visible syncing/cached pill transitions cleanly to synced (drives green "已同步" pill).
     public var showJustSyncedPill: Bool = false
-    @ObservationIgnored var justSyncedDismissTask: Task<Void, Never>? = nil
-    @ObservationIgnored var deferredCachedPillTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var justSyncedDismissTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var deferredCachedPillTask: Task<Void, Never>? = nil
 
     static func isCancellationError(_ error: Error) -> Bool {
         let isURLCancelled: Bool = {
@@ -1578,8 +1586,8 @@ public final class ChatViewModel {
     public var inFlightQueueClientIds: Set<String> = []
     public var recentlyDeliveredQueueClientIds: Set<String> = []
     public var confirmingQueueClientIds: Set<String> = []
-    @ObservationIgnored var deliveryClearTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var queueDeliveryClearTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var deliveryClearTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var queueDeliveryClearTasks: [String: Task<Void, Never>] = [:]
 
     public var hasPendingOrInFlightSend: Bool {
         if pendingOptimisticMessageId != nil { return true }
@@ -1737,7 +1745,7 @@ public final class ChatViewModel {
     let activityManager: ActivityManager
     let cacheManager: CacheManager
     var lastResumeTime: Date = .distantPast
-    @ObservationIgnored var activeLoadMessagesTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var activeLoadMessagesTask: Task<Void, Never>? = nil
     @ObservationIgnored var activeLoadMessagesCascadeId: String? = nil
     @ObservationIgnored var activeLoadMessagesIsPoll: Bool = false
     @ObservationIgnored var activeLoadMessagesStartedAt: TimeInterval = 0

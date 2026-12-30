@@ -828,19 +828,32 @@ public final class PushNotificationManager: NSObject {
         }
 
         do {
+            let hasActiveCaptureSession = VoiceCallManager.shared.isInCall
+                || AudioRecorderManager.shared.isRecordingOrStarting
+                || AudioDictationManager.shared.isDictating
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.ambient, options: [.mixWithOthers])
-            try session.setActive(true)
+            var ownedAmbientSession = false
+            if !hasActiveCaptureSession {
+                try session.setCategory(.ambient, options: [.mixWithOthers])
+                try session.setActive(true)
+                ownedAmbientSession = true
+            }
             let player = try AVAudioPlayer(contentsOf: url)
             player.prepareToPlay()
             player.play()
             self.previewPlayer = player
             let releaseDelayNs = UInt64(max(0.5, player.duration + 0.35) * 1_000_000_000)
-            Task { @MainActor [weak self, weak player] in
+            Task { @MainActor [weak self, weak player, ownedAmbientSession] in
                 try? await Task.sleep(nanoseconds: releaseDelayNs)
                 guard let self, let player, self.previewPlayer === player else { return }
                 self.previewPlayer = nil
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                guard ownedAmbientSession else { return }
+                DispatchQueue.global(qos: .utility).async {
+                    let s = AVAudioSession.sharedInstance()
+                    if s.category == .ambient {
+                        try? s.setActive(false, options: .notifyOthersOnDeactivation)
+                    }
+                }
             }
         } catch {
             print("[APNs] Failed to preview sound \(clean): \(error.localizedDescription)")

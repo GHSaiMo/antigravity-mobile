@@ -13,8 +13,10 @@ extension ChatViewModel {
     }
 
     public func refreshScheduledMessages() async {
-        guard !cascadeId.isEmpty, !isDraftConversation, let baseURL = settings.serverURL else { return }
-        if let resp = try? await apiClient.fetchScheduledPrompts(cascadeId: cascadeId, baseURL: baseURL) {
+        let targetCid = cascadeId
+        guard !targetCid.isEmpty, !isDraftConversation, let baseURL = settings.serverURL else { return }
+        if let resp = try? await apiClient.fetchScheduledPrompts(cascadeId: targetCid, baseURL: baseURL),
+           self.cascadeId == targetCid {
             syncScheduledMessages(resp.items)
         }
     }
@@ -175,14 +177,15 @@ extension ChatViewModel {
         modelID: String,
         modelDisplayName: String
     ) async -> String? {
-        guard !cascadeId.isEmpty, let baseURL = settings.serverURL else {
+        let targetCid = cascadeId
+        guard !targetCid.isEmpty, let baseURL = settings.serverURL else {
             return String(localized: "未连接到网关，请先完成配对")
         }
         let deliverAtMs = Int64(deliverAt.timeIntervalSince1970 * 1000.0)
         do {
             let updated = try await apiClient.updateScheduledPrompt(
                 id: id,
-                cascadeId: cascadeId,
+                cascadeId: targetCid,
                 text: text,
                 deliverAtMs: deliverAtMs,
                 triggerKind: triggerKind,
@@ -190,6 +193,7 @@ extension ChatViewModel {
                 targetModelName: modelDisplayName,
                 baseURL: baseURL
             )
+            guard self.cascadeId == targetCid else { return nil }
             var next = self.scheduledMessages.filter { $0.id != updated.id }
             next.append(updated)
             next.sort(by: Self.scheduledSortOrder)
@@ -204,13 +208,14 @@ extension ChatViewModel {
 
     /// Sends a scheduled/missed/failed item immediately.
     public func sendScheduledPromptNow(_ item: ScheduledPromptItem) async {
-        guard !cascadeId.isEmpty, let baseURL = settings.serverURL else { return }
-        let backup = self.scheduledMessages
+        let targetCid = cascadeId
+        guard !targetCid.isEmpty, let baseURL = settings.serverURL else { return }
         withAnimation(.easeInOut(duration: 0.18)) {
             self.scheduledMessages.removeAll { $0.id == item.id }
         }
         do {
-            let resolvedCid = try await apiClient.sendScheduledPromptNow(id: item.id, cascadeId: cascadeId, baseURL: baseURL)
+            let resolvedCid = try await apiClient.sendScheduledPromptNow(id: item.id, cascadeId: targetCid, baseURL: baseURL)
+            guard self.cascadeId == targetCid else { return }
             if let nextCid = resolvedCid?.trimmingCharacters(in: .whitespacesAndNewlines),
                !nextCid.isEmpty,
                nextCid != self.cascadeId {
@@ -219,7 +224,15 @@ extension ChatViewModel {
             }
             await loadMessages(isBackgroundPoll: true)
         } catch {
-            self.scheduledMessages = backup
+            guard self.cascadeId == targetCid else { return }
+            if !self.scheduledMessages.contains(where: { $0.id == item.id }) {
+                var restored = self.scheduledMessages
+                restored.append(item)
+                restored.sort(by: Self.scheduledSortOrder)
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    self.scheduledMessages = restored
+                }
+            }
             self.errorMessage = error.localizedDescription
             await refreshScheduledMessages()
         }
@@ -227,15 +240,23 @@ extension ChatViewModel {
 
     /// Cancels and deletes a scheduled item.
     public func deleteScheduledPrompt(_ item: ScheduledPromptItem) async {
-        guard !cascadeId.isEmpty, let baseURL = settings.serverURL else { return }
-        let backup = self.scheduledMessages
+        let targetCid = cascadeId
+        guard !targetCid.isEmpty, let baseURL = settings.serverURL else { return }
         withAnimation(.easeInOut(duration: 0.18)) {
             self.scheduledMessages.removeAll { $0.id == item.id }
         }
         do {
-            try await apiClient.deleteScheduledPrompt(id: item.id, cascadeId: cascadeId, baseURL: baseURL)
+            try await apiClient.deleteScheduledPrompt(id: item.id, cascadeId: targetCid, baseURL: baseURL)
         } catch {
-            self.scheduledMessages = backup
+            guard self.cascadeId == targetCid else { return }
+            if !self.scheduledMessages.contains(where: { $0.id == item.id }) {
+                var restored = self.scheduledMessages
+                restored.append(item)
+                restored.sort(by: Self.scheduledSortOrder)
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    self.scheduledMessages = restored
+                }
+            }
             self.errorMessage = error.localizedDescription
         }
     }

@@ -475,13 +475,46 @@ public final class WatchAppModel {
         }
     }
 
+    private static let resolvedAPNsEnvironment: String = {
+        if let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: profileURL),
+           let env = parseAPNsEnvironment(fromMobileProvisionData: data) {
+            return env
+        }
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }()
+
+    private nonisolated static func parseAPNsEnvironment(fromMobileProvisionData data: Data) -> String? {
+        guard !data.isEmpty, data.count <= 2 * 1024 * 1024 else { return nil }
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, options: .backwards, in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let plistData = Data(data[startRange.lowerBound..<endRange.upperBound])
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let raw = entitlements["aps-environment"] as? String else {
+            return nil
+        }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "development":
+            return "sandbox"
+        case "production":
+            return "production"
+        default:
+            return nil
+        }
+    }
+
     public func syncWatchPushTokenIfReady() async {
         guard !isDemoMode, let tokenHex = watchAPNsTokenHex, !tokenHex.isEmpty else { return }
-        #if DEBUG
-        let apnsEnv = "sandbox"
-        #else
-        let apnsEnv = "production"
-        #endif
+        let apnsEnv = Self.resolvedAPNsEnvironment
         for profile in profiles {
             await WatchGatewayClient.shared.registerWatchAPNsToken(
                 profile: profile,

@@ -43,6 +43,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     @ObservationIgnored private var currentFileURL: URL?
     @ObservationIgnored private var currentActionToken: String?
     @ObservationIgnored private var isStartingRecording: Bool = false
+    @ObservationIgnored private var isResumingRecording: Bool = false
     @ObservationIgnored private var startGeneration: UInt64 = 0
     @ObservationIgnored nonisolated private let audioSessionQueue = DispatchQueue(
         label: "com.multigravity.audio-recorder.session",
@@ -86,6 +87,10 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             startGeneration &+= 1
             isStartingRecording = false
             return
+        }
+        if isResumingRecording {
+            startGeneration &+= 1
+            isResumingRecording = false
         }
         guard isRecording, !isPaused, let recorder = audioRecorder else { return }
         if recorder.isRecording {
@@ -143,10 +148,23 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         return formatter
     }()
 
+    private nonisolated static func deactivateOwnedSessionIfMatching(_ session: AVAudioSession = .sharedInstance()) {
+        let shouldDeactivate = AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+            ownedCategory: .playAndRecord,
+            ownedMode: .default,
+            currentCategory: session.category.policyKind,
+            currentMode: session.mode.policyKind
+        )
+        if shouldDeactivate {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
     private func beginRecording(generation gen: UInt64) {
         let tempDir = FileManager.default.temporaryDirectory
         let prefix = String(localized: "录音_")
-        let fileName = "\(prefix)\(Self.recordingFilenameDateFormatter.string(from: Date())).m4a"
+        let uniqueSuffix = String(UUID().uuidString.prefix(6)).lowercased()
+        let fileName = "\(prefix)\(Self.recordingFilenameDateFormatter.string(from: Date()))_\(uniqueSuffix).m4a"
         let fileURL = tempDir.appendingPathComponent(fileName)
         let queue = self.audioSessionQueue
 
@@ -168,7 +186,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
                 recorder.isMeteringEnabled = true
                 guard recorder.record() else {
                     try? FileManager.default.removeItem(at: fileURL)
-                    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                    Self.deactivateOwnedSessionIfMatching(session)
                     DispatchQueue.main.async {
                         guard let self, self.startGeneration == gen else { return }
                         self.isStartingRecording = false
@@ -189,7 +207,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
                         queue.async {
                             transfer.recorder.stop()
                             try? FileManager.default.removeItem(at: fileURL)
-                            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                            Self.deactivateOwnedSessionIfMatching()
                         }
                         return
                     }
@@ -220,7 +238,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             } catch {
                 print("Failed to record audio: \(error)")
                 try? FileManager.default.removeItem(at: fileURL)
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                Self.deactivateOwnedSessionIfMatching(session)
                 DispatchQueue.main.async {
                     guard let self, self.startGeneration == gen else { return }
                     self.isStartingRecording = false
@@ -252,26 +270,62 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     public func togglePause() {
         guard let recorder = audioRecorder else { return }
         if recorder.isRecording {
+            startGeneration &+= 1
+            isResumingRecording = false
             recorder.pause()
             timer?.invalidate()
             timer = nil
             isPaused = true
             ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
         } else {
-            do {
-                try AVAudioSession.sharedInstance().setActive(true)
-            } catch {
-                print("Failed to reactivate audio session: \(error)")
-                return
+            guard !isResumingRecording else { return }
+            isResumingRecording = true
+            let gen = startGeneration
+            let transfer = UncheckedAudioRecorderTransfer(recorder)
+            let queue = audioSessionQueue
+            queue.async { [weak self] in
+                let session = AVAudioSession.sharedInstance()
+                var activated = false
+                do {
+                    try session.setActive(true)
+                    activated = true
+                } catch {
+                    print("Failed to reactivate audio session: \(error)")
+                }
+                let started = activated && transfer.recorder.record()
+                if activated && !started {
+                    Self.deactivateOwnedSessionIfMatching(session)
+                }
+                DispatchQueue.main.async {
+                    guard let self else {
+                        if started {
+                            queue.async {
+                                transfer.recorder.pause()
+                                Self.deactivateOwnedSessionIfMatching()
+                            }
+                        }
+                        return
+                    }
+                    self.isResumingRecording = false
+                    guard self.startGeneration == gen, self.audioRecorder === transfer.recorder else {
+                        if started {
+                            queue.async {
+                                transfer.recorder.pause()
+                                Self.deactivateOwnedSessionIfMatching()
+                            }
+                        }
+                        return
+                    }
+                    guard started else {
+                        self.isPaused = true
+                        ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: self.duration)
+                        return
+                    }
+                    self.isPaused = false
+                    self.startMonitoring()
+                    ActivityManager.shared.updateRecordingActivity(isPaused: false, pausedDuration: self.duration)
+                }
             }
-            guard recorder.record() else {
-                isPaused = true
-                ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
-                return
-            }
-            isPaused = false
-            startMonitoring()
-            ActivityManager.shared.updateRecordingActivity(isPaused: false, pausedDuration: duration)
         }
     }
     
@@ -282,6 +336,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         self.currentActionToken = nil
         startGeneration &+= 1
         isStartingRecording = false
+        isResumingRecording = false
         timer?.invalidate()
         timer = nil
         audioRecorder?.stop()
@@ -290,7 +345,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         isPaused = false
         ActivityManager.shared.endRecordingActivity()
         audioSessionQueue.async {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            Self.deactivateOwnedSessionIfMatching()
         }
         NotificationCenter.default.post(name: .conversationDraftChanged, object: finishedCascadeId)
         return finishedFileURL
@@ -300,6 +355,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         let canceledCascadeId = self.currentCascadeId
         startGeneration &+= 1
         isStartingRecording = false
+        isResumingRecording = false
         timer?.invalidate()
         timer = nil
         let oldRecorder = audioRecorder
@@ -316,7 +372,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             if let url = oldFileURL {
                 try? FileManager.default.removeItem(at: url)
             }
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            Self.deactivateOwnedSessionIfMatching()
         }
         NotificationCenter.default.post(name: .conversationDraftChanged, object: canceledCascadeId)
     }

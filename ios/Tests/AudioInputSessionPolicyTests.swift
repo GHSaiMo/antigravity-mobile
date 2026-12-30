@@ -343,6 +343,46 @@ enum AudioInputSessionPolicyTests {
             assertTrue(!VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: .nan))
         }
 
+        // Recorder (.playAndRecord + .default) ownership deactivation guard: never tear down VoiceCall, Dictation, or Playback.
+        do {
+            assertTrue(
+                AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+                    ownedCategory: .playAndRecord,
+                    ownedMode: .default,
+                    currentCategory: .playAndRecord,
+                    currentMode: .default
+                ),
+                "recorder should deactivate when session is still playAndRecord/default"
+            )
+            assertTrue(
+                !AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+                    ownedCategory: .playAndRecord,
+                    ownedMode: .default,
+                    currentCategory: .playAndRecord,
+                    currentMode: .voiceChat
+                ),
+                "recorder deactivation must never tear down an active VoiceCall (.voiceChat) session"
+            )
+            assertTrue(
+                !AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+                    ownedCategory: .playAndRecord,
+                    ownedMode: .default,
+                    currentCategory: .playAndRecord,
+                    currentMode: .measurement
+                ),
+                "recorder deactivation must never tear down an active Dictation (.measurement) session"
+            )
+            assertTrue(
+                !AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+                    ownedCategory: .playAndRecord,
+                    ownedMode: .default,
+                    currentCategory: nil,
+                    currentMode: nil
+                ),
+                "recorder deactivation must not deactivate an unowned playback/ambient session"
+            )
+        }
+
         print("AudioInputSessionPolicyTests: ALL PASSED")
     }
 }

@@ -1504,6 +1504,7 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         stop()
         self.preserveVoiceSession = preserveVoiceSession
         self.onFinishedCallback = onFinished
+        Self.sessionEpochLock.withLock { $0 &+= 1 }
         isPlaying = true
         statusLabel = String(localized: "正在合成语音…")
 
@@ -1534,6 +1535,12 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         }
     }
 
+    private nonisolated static let sessionDeactivationQueue = DispatchQueue(
+        label: "com.multigravity.narration.session",
+        qos: .utility
+    )
+    private nonisolated static let sessionEpochLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+
     public func stop() {
         let wasActive = isPlaying || audioPlayer != nil || synthesizer != nil
         let shouldDeactivate = wasActive && !preserveVoiceSession
@@ -1549,7 +1556,17 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
         isPlaying = false
         statusLabel = ""
         if shouldDeactivate {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            let gen = Self.sessionEpochLock.withLock { state -> UInt64 in
+                state &+= 1
+                return state
+            }
+            Self.sessionDeactivationQueue.async {
+                guard Self.sessionEpochLock.withLock({ $0 == gen }) else { return }
+                let session = AVAudioSession.sharedInstance()
+                if session.category == .playback && session.mode == .spokenAudio {
+                    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
         }
         callback?()
     }

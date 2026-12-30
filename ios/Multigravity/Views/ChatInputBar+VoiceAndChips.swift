@@ -544,7 +544,11 @@ struct InlineMicDictationButton: View {
             holdTask?.cancel()
             holdTask = nil
             if isPressing && hasTriggeredHold && dictationManager.isDictating {
-                dictationManager.stop()
+                if dictationManager.isCancellingHold {
+                    dictationManager.cancel()
+                } else {
+                    dictationManager.stop()
+                }
             }
             isPressing = false
             hasTriggeredHold = false
@@ -895,6 +899,10 @@ private final class WeChatHoldToTalkControlView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     private func setupView() {
         isMultipleTouchEnabled = false
         isExclusiveTouch = true
@@ -937,10 +945,27 @@ private final class WeChatHoldToTalkControlView: UIView {
             contentStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12)
         ])
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationWillResignActive(_:)),
+            name: UIApplication.willResignActiveNotification,
+            object: nil
+        )
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: WeChatHoldToTalkControlView, _) in
             self.applyAppearance()
         }
         applyAppearance()
+    }
+
+    @objc private func applicationWillResignActive(_ notification: Notification) {
+        cancelActivePressIfNeeded(deferCallback: false)
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if newWindow == nil {
+            cancelActivePressIfNeeded(deferCallback: true)
+        }
+        super.willMove(toWindow: newWindow)
     }
 
     override func didMoveToWindow() {
@@ -948,6 +973,24 @@ private final class WeChatHoldToTalkControlView: UIView {
         if window != nil {
             prepareHaptics()
             applyAppearance()
+        } else {
+            cancelActivePressIfNeeded(deferCallback: true)
+        }
+    }
+
+    private func cancelActivePressIfNeeded(deferCallback: Bool) {
+        guard activeTouch != nil || pressState != .idle else { return }
+        let finish = onFinishDictation
+        activeTouch = nil
+        pressState = .idle
+        applyAppearance()
+        guard let finish else { return }
+        if deferCallback {
+            DispatchQueue.main.async {
+                finish(true)
+            }
+        } else {
+            finish(true)
         }
     }
 
@@ -975,6 +1018,9 @@ private final class WeChatHoldToTalkControlView: UIView {
         self.onStartDictation = onStartDictation
         self.onCancelStateChanged = onCancelStateChanged
         self.onFinishDictation = onFinishDictation
+        if !isVisible && (activeTouch != nil || pressState != .idle) {
+            cancelActivePressIfNeeded(deferCallback: true)
+        }
         UIView.performWithoutAnimation {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -1330,7 +1376,7 @@ private final class AlwaysVisibleMicTouchView: UIView {
             warnHaptic.prepare()
             applyAppearance()
         } else {
-            cancelUncommittedHoldIfNeeded()
+            cancelUncommittedHoldIfNeeded(deferCallback: true)
         }
     }
 
@@ -1339,7 +1385,7 @@ private final class AlwaysVisibleMicTouchView: UIView {
     }
 
     @objc private func applicationWillResignActive(_ notification: Notification) {
-        cancelUncommittedHoldIfNeeded()
+        cancelUncommittedHoldIfNeeded(deferCallback: false)
     }
 
     func applyAppearance() {
@@ -1466,15 +1512,22 @@ private final class AlwaysVisibleMicTouchView: UIView {
         finishPress(touch: touch, cancelledBySystem: true)
     }
 
-    private func cancelUncommittedHoldIfNeeded() {
+    private func cancelUncommittedHoldIfNeeded(deferCallback: Bool = false) {
         holdWorkItem?.cancel()
         holdWorkItem = nil
         guard activeTouch != nil else { return }
         let wasLocked = didLockInPress || (dictationManager?.isHoldLocked == true)
         let wasHolding = hasTriggeredHold
+        let cancelCallback = onCancelDictation
         resetTouchState()
         if wasHolding && !wasLocked {
-            onCancelDictation?()
+            if deferCallback {
+                DispatchQueue.main.async {
+                    cancelCallback?()
+                }
+            } else {
+                cancelCallback?()
+            }
         }
     }
 
