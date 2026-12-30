@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
 
 extension ChatViewModel {
     /// True while this conversation currently has an active (non-expired, non-revoked) guest share.
@@ -57,7 +58,7 @@ extension ChatViewModel {
             activeGuestShare = sh
             guestShareCreatePrompt = nil
             if let shareUrl = sh.shareUrl, !shareUrl.isEmpty {
-                UIPasteboard.general.string = shareUrl
+                Self.copyGuestShareLinkSecurely(shareUrl)
             }
             if sh.relayWebDisabled == true {
                 guestShareBannerNotice = String(localized: "已创建分享链接并复制（注意：网关已开启 MGY_RELAY_DISABLE_WEB=1，公网中继将拦截网页访问）")
@@ -198,9 +199,19 @@ extension ChatViewModel {
         }
     }
 
+    private static func copyGuestShareLinkSecurely(_ shareUrl: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: shareUrl]],
+            options: [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(120)
+            ]
+        )
+    }
+
     @MainActor
     public func copyActiveGuestShareURL() {
         guard let urlStr = activeGuestShare?.shareUrl, !urlStr.isEmpty else { return }
-        UIPasteboard.general.string = urlStr
+        Self.copyGuestShareLinkSecurely(urlStr)
     }
 }
