@@ -374,6 +374,149 @@ struct RowActions: ViewModifier {
 }
 
 
+/// iOS 26+ Home bottom-bar center New Chat capsule + surrounding spacers.
+/// - Standard horizontal bottom bar: `[Leading Menu] <-flexible-> [Two-line New Chat Capsule] <-flexible-> [Minimized Search]`
+/// - iPhone Duo vertical side bar (iOS 27.1+, `toolbarVerticalEdge != nil`): degrades cleanly to compact icon-only button with `.fixed` spacers.
+@available(iOS 26.0, *)
+struct HomeBottomNewChatToolbarContent<MenuContent: View>: ToolbarContent {
+    let targetSubtitle: String?
+    let accessibilityTargetName: String
+    let onPrimaryTap: () -> Void
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            HomeBottomNewChatToolbarContentV27(
+                targetSubtitle: targetSubtitle,
+                accessibilityTargetName: accessibilityTargetName,
+                onPrimaryTap: onPrimaryTap,
+                menuContent: menuContent
+            )
+        } else {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                HomeBottomNewChatButton(
+                    targetSubtitle: targetSubtitle,
+                    accessibilityTargetName: accessibilityTargetName,
+                    isVerticalBar: false,
+                    onPrimaryTap: onPrimaryTap,
+                    menuContent: menuContent
+                )
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+        }
+        #else
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+            HomeBottomNewChatButton(
+                targetSubtitle: targetSubtitle,
+                accessibilityTargetName: accessibilityTargetName,
+                isVerticalBar: false,
+                onPrimaryTap: onPrimaryTap,
+                menuContent: menuContent
+            )
+        }
+        ToolbarSpacer(.flexible, placement: .bottomBar)
+        #endif
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct HomeBottomNewChatToolbarContentV27<MenuContent: View>: ToolbarContent {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let targetSubtitle: String?
+    let accessibilityTargetName: String
+    let onPrimaryTap: () -> Void
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        if toolbarVerticalEdge != nil {
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                HomeBottomNewChatButton(
+                    targetSubtitle: targetSubtitle,
+                    accessibilityTargetName: accessibilityTargetName,
+                    isVerticalBar: true,
+                    onPrimaryTap: onPrimaryTap,
+                    menuContent: menuContent
+                )
+            }
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+        } else {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                HomeBottomNewChatButton(
+                    targetSubtitle: targetSubtitle,
+                    accessibilityTargetName: accessibilityTargetName,
+                    isVerticalBar: false,
+                    onPrimaryTap: onPrimaryTap,
+                    menuContent: menuContent
+                )
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+        }
+    }
+}
+#endif
+
+@available(iOS 26.0, *)
+private struct HomeBottomNewChatButton<MenuContent: View>: View {
+    let targetSubtitle: String?
+    let accessibilityTargetName: String
+    let isVerticalBar: Bool
+    let onPrimaryTap: () -> Void
+    @ViewBuilder let menuContent: () -> MenuContent
+
+    var body: some View {
+        Menu {
+            menuContent()
+        } label: {
+            if isVerticalBar {
+                Label(String(localized: "新对话"), systemImage: "square.and.pencil")
+                    .labelStyle(.iconOnly)
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.indigo)
+                        .fixedSize()
+                    if let subtitle = targetSubtitle, !subtitle.isEmpty {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(String(localized: "新对话"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(subtitle)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.primary.opacity(0.78))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .frame(maxWidth: 160, alignment: .leading)
+                    } else {
+                        Text(String(localized: "新对话"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+        } primaryAction: {
+            onPrimaryTap()
+        }
+        .tint(Color.indigo)
+        .menuOrder(.fixed)
+        .accessibilityLabel(String(localized: "快捷新建会话（默认：\(accessibilityTargetName)）"))
+        .accessibilityIdentifier("mgy.homeBottomNewChatButton")
+    }
+}
+
 /// Show/hide button for the conversation list column, placed in the chat column's toolbar.
 struct SidebarToggleToolbarItem: ToolbarContent {
     let isShown: Bool
@@ -475,7 +618,13 @@ struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
                     }
                 }
         } else {
-            content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+            if #available(iOS 26.0, *) {
+                content
+                    .searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+                    .searchToolbarBehavior(.minimize)
+            } else {
+                content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+            }
         }
     }
 }

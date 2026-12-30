@@ -717,7 +717,17 @@ public struct ConversationListView: View {
                         ToolbarItem(placement: .bottomBar) {
                             homeQuickViewMenuToolbarButton
                         }
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
+                        HomeBottomNewChatToolbarContent(
+                            targetSubtitle: homeBottomNewChatTargetSubtitle,
+                            accessibilityTargetName: settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()),
+                            onPrimaryTap: {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                handleFloatingQuickNewChatTapped()
+                            },
+                            menuContent: {
+                                homeBottomNewChatMenuContent()
+                            }
+                        )
                         DefaultToolbarItem(kind: .search, placement: .bottomBar)
                     }
                 } else if !usesSplitLayout {

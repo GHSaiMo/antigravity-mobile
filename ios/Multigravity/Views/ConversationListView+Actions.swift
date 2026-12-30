@@ -570,6 +570,7 @@ extension ConversationListView {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         viewModel.expandFolderIfCollapsed(section.id)
         if section.isPureChat {
+            settings.recordLastUsedQuickNewWorkspace(.pureChat)
             let session = CacheManager.shared.createLocalDraftSession(project: .pureChat)
             openConversation(session.toConversationItem())
             return
@@ -726,15 +727,25 @@ extension ConversationListView {
             )
         }
 
+        let isPureChatDefault: Bool = {
+            if settings.quickNewChatTargetMode == .pureChat { return true }
+            if settings.quickNewChatTargetMode == .lastUsed,
+               let resolvedDefault,
+               resolvedDefault.isPureChat {
+                return true
+            }
+            return false
+        }()
+
         let hasWorkspaceGroup = !options.isEmpty
         options.append(
             QuickNewChatPickerOption(
                 id: "action:pure-chat",
                 title: String(localized: "纯对话"),
-                subtitle: settings.quickNewChatTargetMode == .pureChat ? String(localized: "默认") : nil,
+                subtitle: isPureChatDefault ? String(localized: "默认") : nil,
                 iconName: "bubble.left.and.bubble.right.fill",
                 accentColor: .indigo,
-                isDefault: settings.quickNewChatTargetMode == .pureChat,
+                isDefault: isPureChatDefault,
                 isGroupStart: hasWorkspaceGroup,
                 action: .pureChat
             )
@@ -824,6 +835,7 @@ extension ConversationListView {
 
     func handleDirectPureChatLongPress() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        settings.recordLastUsedQuickNewWorkspace(.pureChat)
         let session = CacheManager.shared.createLocalDraftSession(project: .pureChat)
         openConversation(session.toConversationItem())
     }
@@ -835,6 +847,7 @@ extension ConversationListView {
         }
         switch filter {
         case .chat:
+            settings.recordLastUsedQuickNewWorkspace(.pureChat)
             let session = CacheManager.shared.createLocalDraftSession(project: .pureChat)
             openConversation(session.toConversationItem())
         case .workspace(let wsName):

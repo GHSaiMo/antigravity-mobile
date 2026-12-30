@@ -1083,12 +1083,12 @@ struct HomeListSettingsView: View {
         Form {
             Section("标题与配额") {
                 settingsDisplayToggle(
-                    title: "首页大标题显示当前主机名",
+                    title: "主机名大标题",
                     subtitle: "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。",
                     isOn: $settings.showActiveHostAsHomeTitle
                 )
                 settingsDisplayToggle(
-                    title: "配额条匀速刻度针",
+                    title: "配额匀速刻度针",
                     subtitle: "在首页与配额条上显示时间均速基准刻度针",
                     isOn: $settings.weeklyPaceCursorEnabled
                 )
@@ -1096,7 +1096,7 @@ struct HomeListSettingsView: View {
 
             Section(
                 header: Text("列表展示"),
-                footer: Text("在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。")
+                footer: Text("在首页点击左下角滑块按钮，也可快速开关标题、配额刻度与列表展示选项，或查看「已归档」。")
             ) {
                 VStack(alignment: .leading, spacing: 4) {
                     Picker(String(localized: "列表分组"), selection: $settings.conversationGroupBy) {
@@ -1131,31 +1131,29 @@ struct HomeListSettingsView: View {
 
             Section(
                 header: Text("快捷新建会话"),
-                footer: Text("开启后将在首页右侧偏下拇指区显示悬浮「+」按钮：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。")
+                footer: Text("「默认新建目标」同时用于首页底栏中置「新对话」按钮（轻点直达，长按滑选其他工作区）以及可选的悬浮快捷新建按钮。")
             ) {
+                NavigationLink {
+                    QuickNewChatTargetSettingsView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("默认新建目标")
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(settings.quickNewChatTargetSummary(from: ProjectCacheManager.shared.loadProjects()))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+
                 settingsDisplayToggle(
                     title: "悬浮快捷新建按钮",
                     subtitle: "单手直达新建，支持自由拖动调整位置并吸边记住",
                     isOn: $settings.showFloatingQuickNewChatButton
                 )
-
-                if settings.showFloatingQuickNewChatButton {
-                    NavigationLink {
-                        QuickNewChatTargetSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("默认新建目标")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(settings.quickNewChatTargetSummary(from: ProjectCacheManager.shared.loadProjects()))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                    }
-                }
             }
         }
         .navigationTitle("首页界面")
@@ -1180,12 +1178,12 @@ struct QuickNewChatTargetSettingsView: View {
         Form {
             Section(
                 header: Text("快捷新建方式"),
-                footer: Text("未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区；首次使用自动回退至首个可用工作区。")
+                footer: Text("未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。")
             ) {
                 modeRow(
                     mode: .lastUsed,
                     title: "记住上次使用的工作区",
-                    subtitle: "自动跟随你最近一次新建会话所用的工作区",
+                    subtitle: "自动跟随你最近一次新建会话所用的工作区或纯对话",
                     icon: "clock.arrow.circlepath",
                     color: .blue
                 )
@@ -1214,7 +1212,7 @@ struct QuickNewChatTargetSettingsView: View {
                             .controlSize(.small)
                     }
                 },
-                footer: Text("轻点任意工作区即锁定为默认目标；之后在首页轻点悬浮「+」会直接进入该工作区新开会话。")
+                footer: Text("轻点任意工作区即锁定为默认目标；之后在首页轻点底栏「新对话」（或悬浮「+」）会直接进入该工作区新开会话。")
             ) {
                 if workspaceProjects.isEmpty {
                     Text(isLoading ? String(localized: "正在拉取工作区列表...") : String(localized: "暂未获取到工作区，可先返回首页刷新后再试"))

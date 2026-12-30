@@ -425,10 +425,6 @@ extension ConversationListView {
                         showAccountQuota = true
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contextMenu {
-                        quotaBarQuickSettingsContextMenu()
-                    }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -1068,10 +1064,10 @@ extension ConversationListView {
     }
 
     var hasActiveHomeQuickViewOption: Bool {
-        settings.conversationGroupBy != .none
+        settings.showActiveHostAsHomeTitle
+            || settings.conversationGroupBy != .none
             || settings.showHomeStatusFilterBar
             || settings.showConversationBranchBadge
-            || settings.showFloatingQuickNewChatButton
     }
 
     var homeQuickViewMenuToolbarButton: some View {
@@ -1082,7 +1078,7 @@ extension ConversationListView {
         Menu {
             homeQuickViewMenuContent()
         } label: {
-            Label(String(localized: "列表展示"), systemImage: "line.3.horizontal.decrease")
+            Label(String(localized: "列表展示"), systemImage: "slider.horizontal.3")
                 .labelStyle(.iconOnly)
         }
         .tint(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
@@ -1095,7 +1091,7 @@ extension ConversationListView {
         Menu {
             homeQuickViewMenuContent()
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
+            Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
                 .frame(width: 48, height: 48)
@@ -1110,11 +1106,113 @@ extension ConversationListView {
     }
 
     @ViewBuilder
+    func homeBottomNewChatMenuContent() -> some View {
+        let options = buildQuickNewChatPickerOptions()
+        let workspaceOptions = options.filter {
+            if case .project = $0.action { return true }
+            return false
+        }
+        let actionOptions = options.filter {
+            if case .project = $0.action { return false }
+            return true
+        }
+
+        ForEach(workspaceOptions) { option in
+            if option.isDefault {
+                Toggle(isOn: Binding(
+                    get: { true },
+                    set: { _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        handleQuickNewChatPickerSelect(option)
+                    }
+                )) {
+                    Label(option.title, systemImage: option.iconName)
+                }
+            } else {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    handleQuickNewChatPickerSelect(option)
+                } label: {
+                    Label(option.title, systemImage: option.iconName)
+                }
+            }
+        }
+
+        if !workspaceOptions.isEmpty && !actionOptions.isEmpty {
+            Divider()
+        }
+
+        ForEach(actionOptions) { option in
+            if option.isDefault {
+                Toggle(isOn: Binding(
+                    get: { true },
+                    set: { _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        handleQuickNewChatPickerSelect(option)
+                    }
+                )) {
+                    Label(option.title, systemImage: option.iconName)
+                }
+            } else {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    handleQuickNewChatPickerSelect(option)
+                } label: {
+                    Label(option.title, systemImage: option.iconName)
+                }
+            }
+        }
+    }
+
+    var homeBottomNewChatTargetSubtitle: String? {
+        settings.quickNewChatButtonSubtitle(from: availableQuickNewChatProjects())
+    }
+
+    @ViewBuilder
     func homeQuickViewMenuContent() -> some View {
         let currentGroupBy = settings.conversationGroupBy
         let isGrouped = currentGroupBy != .none
         let preferredGroupBy = isGrouped ? currentGroupBy : settings.lastActiveConversationGroupBy
 
+        // 第一组：主机名大标题
+        Toggle(isOn: Binding(
+            get: { settings.showActiveHostAsHomeTitle },
+            set: { newValue in
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.showActiveHostAsHomeTitle = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "主机名大标题"),
+                systemImage: "rectangle.topthird.inset.filled"
+            )
+        }
+
+        Divider()
+
+        // 第二组：配额匀速刻度针
+        Toggle(isOn: Binding(
+            get: { settings.weeklyPaceCursorEnabled },
+            set: { newValue in
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.weeklyPaceCursorEnabled = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "配额匀速刻度针"),
+                systemImage: "gauge.with.needle"
+            )
+        }
+
+        Divider()
+
+        // 第三组：列表展示（列表分组 / 状态筛选 / 分支标签 / 项目聚合）
         Toggle(isOn: Binding(
             get: { settings.conversationGroupBy != .none },
             set: { newValue in
@@ -1185,24 +1283,7 @@ extension ConversationListView {
 
         Divider()
 
-        Toggle(isOn: Binding(
-            get: { settings.showFloatingQuickNewChatButton },
-            set: { newValue in
-                dismissHomeDiscoveryTooltips()
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    settings.showFloatingQuickNewChatButton = newValue
-                }
-            }
-        )) {
-            Label(
-                String(localized: "快捷新建按钮"),
-                systemImage: "plus.circle"
-            )
-        }
-
-        Divider()
-
+        // 第四组：已归档
         Button {
             dismissHomeDiscoveryTooltips()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1213,41 +1294,6 @@ extension ConversationListView {
                 ? "\(String(localized: "已归档")) (\(archivedCount))"
                 : String(localized: "已归档")
             Label(archivedTitle, systemImage: "archivebox")
-        }
-    }
-
-    @ViewBuilder
-    func quotaBarQuickSettingsContextMenu() -> some View {
-        Toggle(isOn: Binding(
-            get: { settings.showActiveHostAsHomeTitle },
-            set: { newValue in
-                dismissHomeDiscoveryTooltips()
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    settings.showActiveHostAsHomeTitle = newValue
-                }
-            }
-        )) {
-            Label(
-                String(localized: "首页大标题显示当前主机名"),
-                systemImage: "rectangle.topthird.inset.filled"
-            )
-        }
-
-        Toggle(isOn: Binding(
-            get: { settings.weeklyPaceCursorEnabled },
-            set: { newValue in
-                dismissHomeDiscoveryTooltips()
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    settings.weeklyPaceCursorEnabled = newValue
-                }
-            }
-        )) {
-            Label(
-                String(localized: "配额条匀速刻度针"),
-                systemImage: "gauge.with.needle"
-            )
         }
     }
 

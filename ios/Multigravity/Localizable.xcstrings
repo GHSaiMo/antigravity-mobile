@@ -518976,6 +518976,874 @@
           }
         }
       }
+    },
+    "主机名大标题": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسم المضيف كعنوان"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hostnamen-Titel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host Name Title"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Título con nombre de host"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titre nom d'hôte"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שם המארח ככותרת"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Judul Nama Host"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titolo nome host"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホスト名タイトル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "호스트명 제목"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tajuk Nama Hos"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tytuł nazwy hosta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Título com nome do host"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заголовок имени хоста"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ชื่อโฮสต์เป็นหัวข้อ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucu Adı Başlığı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заголовок імені хоста"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiêu đề tên máy chủ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机名大标题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主機名大標題"
+          }
+        }
+      }
+    },
+    "配额匀速刻度针": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مؤشر وتيرة الحصة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontingent-Tempo-Marker"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quota Pace Marker"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indicador de ritmo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repère de rythme du quota"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סמן קצב בסרגל המכסה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penanda Ritme Kuota"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indicatore ritmo quota"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クォータ均等ペースマーカー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 페이스 눈금선"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penanda Kadar Kuota"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znacznik tempa limitu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcador de Ritmo da Cota"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маркер темпа квоты"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัวชี้จังหวะโควตา"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kota Tempo İşaretçisi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маркер темпу квоти"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vạch nhịp độ hạn mức"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配额匀速刻度针"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "額度均速刻度針"
+          }
+        }
+      }
+    },
+    "在首页点击左下角滑块按钮，也可快速开关标题、配额刻度与列表展示选项，或查看「已归档」。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط على زر المنزلقات أسفل يسار الشاشة الرئيسية لتبديل خيارات العنوان ومؤشر الحصة والعرض بسرعة، أو لعرض المؤرشفة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf der Startseite unten links auf das Regler-Symbol, um Titel-, Kontingent- und Anzeigeoptionen schnell umzuschalten oder „Archiviert“ zu öffnen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the bottom-left sliders button on Home to quickly toggle title, quota marker, and list display options, or view Archived."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca el botón de controles en la parte inferior izquierda del inicio para alternar rápidamente el título, el indicador de cuota y las opciones de lista, o ver Archivados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez le bouton de réglages en bas à gauche de l'accueil pour basculer rapidement le titre, le repère de quota et les options d'affichage, ou voir les archives."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש על כפתור המחוונים בתחתית מסך הבית כדי להחליף במהירות אפשרויות כותרת, סמן מכסה ותצוגת רשימה, או לצפות בארכיון."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk tombol penggeser di kiri bawah Beranda untuk beralih cepat opsi judul, penanda kuota, dan tampilan daftar, atau melihat Diarsipkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca il pulsante dei cursori in basso a sinistra nella Home per attivare rapidamente titolo, indicatore quota e opzioni elenco, o vedere gli archiviati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム左下のスライダーボタンからも、タイトル・クォータ目盛り・リスト表示オプションの切り替えや「アーカイブ済み」の表示が素早く行えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 왼쪽 하단의 슬라이더 버튼을 탭해도 제목, 할당량 눈금선, 목록 표시 옵션을 빠르게 켜고 끄거나 '보관됨'을 볼 수 있습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik butang gelangsar di kiri bawah Utama untuk menogol pilihan tajuk, penanda kuota dan paparan senarai dengan pantas, atau lihat Diarkibkan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknij przycisk suwaków w lewym dolnym rogu ekranu głównego, aby szybko przełączać tytuł, znacznik limitu i opcje widoku lub otworzyć Zarchiwizowane."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no botão de controles no canto inferior esquerdo da tela inicial para alternar rapidamente título, marcador de cota e opções de lista, ou ver Arquivadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите кнопку ползунков внизу слева на главном экране, чтобы быстро переключать заголовок, маркер квоты и параметры списка или открыть архив."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะปุ่มตัวเลื่อนที่มุมซ้ายล่างของหน้าแรกเพื่อสลับตัวเลือกหัวข้อ ตัวชี้โควตา และการแสดงรายการอย่างรวดเร็ว หรือดูที่เก็บถาวร"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana sayfanın sol altındaki kaydırıcı düğmesine dokunarak başlık, kota işaretçisi ve liste görünüm seçeneklerini hızla değiştirebilir veya Arşivlenenler'i açabilirsiniz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться кнопки повзунків унизу ліворуч на головному екрані, щоб швидко перемикати заголовок, маркер квоти й параметри списку або відкрити архів."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm nút thanh trượt ở góc dưới bên trái Trang chủ để bật/tắt nhanh tiêu đề, vạch hạn mức và tùy chọn hiển thị, hoặc xem Đã lưu trữ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页点击左下角滑块按钮，也可快速开关标题、配额刻度与列表展示选项，或查看「已归档」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁點擊左下角滑桿按鈕，也可快速開關標題、額度刻度與列表展示選項，或查看「已封存」。"
+          }
+        }
+      }
+    },
+    "「默认新建目标」同时用于首页底栏中置「新对话」按钮（轻点直达，长按滑选其他工作区）以及可选的悬浮快捷新建按钮。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ينطبق «الهدف الافتراضي» على زر «محادثة جديدة» في وسط الشريط السفلي للرئيسية (انقر للفتح، واضغط مطولاً لاختيار مساحة عمل أخرى) وكذلك الزر العائم الاختياري."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Standardziel“ gilt sowohl für die mittlere Schaltfläche „Neuer Chat“ in der unteren Startseitenleiste (Tippen für direkten Start, gedrückt halten für andere Workspaces) als auch für die optionale schwebende Schaltfläche."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Target applies to both the bottom-center New Chat button on Home (tap to start, press and hold to pick another workspace) and the optional floating button."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Destino predeterminado» se aplica tanto al botón central «Nuevo chat» en la barra inferior del inicio (toca para empezar, mantén pulsado para elegir otro espacio de trabajo) como al botón flotante opcional."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Cible par défaut » s'applique au bouton central « Nouveau chat » de la barre inférieure d'accueil (touchez pour démarrer, maintenez pour choisir un autre espace de travail) ainsi qu'au bouton flottant facultatif."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "״יעד ברירת מחדל״ חל גם על כפתור ״צ'אט חדש״ במרכז הסרגל התחתון במסך הבית (הקשה לפתיחה, לחיצה ארוכה לבחירת סביבת עבודה אחרת) וגם על הכפתור הצף האופציונלי."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target Default berlaku untuk tombol Obrolan Baru di tengah bilah bawah Beranda (ketuk untuk mulai, tekan lama untuk memilih ruang kerja lain) dan tombol mengambang opsional."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Destinazione predefinita» si applica sia al pulsante centrale «Nuova chat» nella barra inferiore della Home (tocca per iniziare, tieni premuto per scegliere un altro workspace) sia al pulsante mobile opzionale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「デフォルトの新規作成先」は、ホーム下部中央の「新しいチャット」ボタン（タップで開始、長押しで他のワークスペースを選択）とオプションのフローティングボタンの両方に適用されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'기본 새 대화 대상'은 홈 하단 중앙의 '새 대화' 버튼(탭하여 바로 시작, 길게 눌러 다른 워크스페이스 선택)과 선택형 플로팅 버튼 모두에 적용됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sasaran Lalai digunakan untuk butang Sembang Baharu di tengah bar bawah Utama (ketik untuk mula, tekan lama untuk pilih ruang kerja lain) serta butang terapung pilihan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Domyślny cel” działa zarówno dla środkowego przycisku „Nowy czat” na dolnym pasku ekranu głównego (stuknij, aby rozpocząć, przytrzymaj, aby wybrać inny obszar roboczy), jak i opcjonalnego przycisku pływającego."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Destino Padrão” vale tanto para o botão central “Nova conversa” na barra inferior da tela inicial (toque para iniciar, pressione e segure para escolher outro workspace) quanto para o botão flutuante opcional."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Цель по умолчанию» используется и для центральной кнопки «Новый чат» на нижней панели главного экрана (нажмите для старта, удерживайте для выбора другого рабочего пространства), и для опциональной плавающей кнопки."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“เป้าหมายเริ่มต้น” ใช้ได้ทั้งกับปุ่ม “แชทใหม่” ตรงกลางแถบด้านล่างหน้าแรก (แตะเพื่อเริ่ม กดค้างเพื่อเลือกพื้นที่ทำงานอื่น) และปุ่มลอยแบบเลือกเปิดได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Varsayılan Hedef”, hem ana sayfa alt çubuğundaki ortalanmış “Yeni Sohbet” düğmesi (dokunarak başlat, basılı tutarak başka çalışma alanı seç) hem de isteğe bağlı yüzen düğme için geçerlidir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Типова ціль» працює і для центральної кнопки «Новий чат» на нижній панелі головного екрана (торкніться для запуску, утримуйте для вибору іншого робочого простору), і для опційної плаваючої кнопки."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Mục tiêu mặc định” áp dụng cho cả nút “Trò chuyện mới” ở giữa thanh dưới Trang chủ (chạm để bắt đầu, nhấn giữ để chọn không gian làm việc khác) và nút nổi tùy chọn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「默认新建目标」同时用于首页底栏中置「新对话」按钮（轻点直达，长按滑选其他工作区）以及可选的悬浮快捷新建按钮。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「預設新建目標」同時用於首頁底欄置中「新對話」按鈕（輕點直達，長按滑選其他工作區）以及可選的懸浮快捷新建按鈕。"
+          }
+        }
+      }
+    },
+    "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند عدم تحديد مساحة عمل يدويًا، يتم اتباع آخر مساحة عمل أو دردشة صرفة استخدمتها لإنشاء محادثة؛ وفي أول استخدام يتم الرجوع تلقائيًا إلى أول مساحة عمل متاحة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn kein Workspace manuell festgelegt ist, folgt die Auswahl dem zuletzt verwendeten Workspace oder Reinen Chat; beim ersten Mal wird automatisch der erste verfügbare Workspace verwendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When no workspace is pinned, follows the workspace or Pure Chat you most recently used to start a chat; falls back to the first available workspace on first use."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no fijas un espacio de trabajo, sigue el espacio de trabajo o Chat puro usado más recientemente; en el primer uso vuelve al primer espacio de trabajo disponible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si aucun espace de travail n'est fixé, suit le dernier espace de travail ou Chat pur utilisé ; revient au premier espace de travail disponible lors de la première utilisation."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כאשר לא הוגדרה סביבת עבודה ידנית, מתבצע מעקב אחר סביבת העבודה או הצ'אט הטהור האחרונים שבהם פתחת שיחה; בשימוש ראשון חוזר אוטומטית לסביבת העבודה הזמינה הראשונה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat ruang kerja tidak ditentukan secara manual, otomatis mengikuti ruang kerja atau Chat Murni terakhir yang Anda pakai; pada penggunaan pertama kembali ke ruang kerja pertama yang tersedia."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando non è fissato alcun workspace, segue il workspace o la Chat pura usata più di recente; al primo utilizzo ricade sul primo workspace disponibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを手動指定していない場合、直前に新規チャットを作成したワークスペースまたは純粋チャットを自動で引き継ぎます。初回は利用可能な最初のワークスペースを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크스페이스를 직접 지정하지 않으면 가장 최근에 새 대화를 시작한 워크스페이스 또는 순수 대화를 따릅니다. 처음 사용 시 사용 가능한 첫 번째 워크스페이스로 자동 대체됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila ruang kerja tidak ditetapkan secara manual, ia mengikuti ruang kerja atau Sembang Tulen terakhir yang anda gunakan; pada penggunaan pertama ia kembali kepada ruang kerja pertama yang tersedia."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy żaden obszar roboczy nie jest przypięty, używany jest ostatnio wybrany obszar roboczy lub Czysty czat; przy pierwszym użyciu wybierany jest pierwszy dostępny obszar roboczy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando nenhum workspace é fixado, segue o workspace ou Chat Puro usado mais recentemente; no primeiro uso, usa o primeiro workspace disponível."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если рабочее пространство не закреплено, используется последнее выбранное пространство или Чистый чат; при первом запуске — первое доступное пространство."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อไม่ได้ระบุพื้นที่ทำงานไว้ จะใช้พื้นที่ทำงานหรือแชทล้วนที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ หากใช้ครั้งแรกจะเลือกพื้นที่ทำงานแรกที่พร้อมใช้งาน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir çalışma alanı sabitlenmediğinde en son sohbet başlattığınız çalışma alanını veya Saf Sohbet'i takip eder; ilk kullanımda mevcut ilk çalışma alanına döner."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо робочий простір не закріплено, використовується останній вибраний простір або Чистий чат; під час першого використання — перший доступний простір."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi không ghim không gian làm việc, mặc định dùng không gian làm việc hoặc Trò chuyện thuần bạn vừa dùng gần nhất; lần đầu sẽ tự động chọn không gian làm việc khả dụng đầu tiên."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手動指定工作區時，預設跟隨你最近一次新建會話所用的工作區或純對話；首次使用自動回退至首個可用工作區。"
+          }
+        }
+      }
+    },
+    "自动跟随你最近一次新建会话所用的工作区或纯对话": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع تلقائيًا آخر مساحة عمل أو دردشة صرفة استخدمتها لإنشاء محادثة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folgt automatisch dem zuletzt für einen neuen Chat genutzten Workspace oder Reinen Chat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically follows the workspace or Pure Chat you most recently used"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue automáticamente el espacio de trabajo o Chat puro usado más recientemente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit automatiquement le dernier espace de travail ou Chat pur utilisé"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוקב אוטומטית אחר סביבת העבודה או הצ'אט הטהור האחרונים שבהם השתמשת"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatis mengikuti ruang kerja atau Chat Murni yang terakhir Anda gunakan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente il workspace o la Chat pura usata più di recente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直前に新規チャットを作成したワークスペースまたは純粋チャットを自動記憶"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가장 최근에 새 대화를 시작한 워크스페이스 또는 순수 대화를 자동으로 따름"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengikuti secara automatik ruang kerja atau Sembang Tulen yang terakhir anda gunakan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie pamięta ostatnio użyty obszar roboczy lub Czysty czat"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente o workspace ou Chat Puro usado mais recentemente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически запоминает последнее рабочее пространство или Чистый чат"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ติดตามพื้นที่ทำงานหรือแชทล้วนที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En son sohbet başlattığınız çalışma alanını veya Saf Sohbet'i otomatik olarak hatırlar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично запам'ятовує останній робочий простір або Чистий чат"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động ghi nhớ không gian làm việc hoặc Trò chuyện thuần bạn dùng gần nhất"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动跟随你最近一次新建会话所用的工作区或纯对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動跟隨你最近一次新建會話所用的工作區或純對話"
+          }
+        }
+      }
+    },
+    "轻点任意工作区即锁定为默认目标；之后在首页轻点底栏「新对话」（或悬浮「+」）会直接进入该工作区新开会话。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر على أي مساحة عمل لتثبيتها كهدف افتراضي؛ بعد ذلك يؤدي النقر على «محادثة جديدة» في الشريط السفلي (أو الزر العائم +) إلى بدء محادثة فيها مباشرة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Workspace, um ihn als Standard festzulegen. Danach startet ein Tippen auf „Neuer Chat“ in der unteren Leiste (oder auf das schwebende +) direkt dort einen neuen Chat."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap any workspace to pin it as your default target; tapping New Chat in the Home bottom bar (or the floating +) will then start a chat directly in that workspace."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca cualquier espacio de trabajo para fijarlo como destino predeterminado; al tocar «Nuevo chat» en la barra inferior (o el botón flotante +) se abrirá una conversación directamente allí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez un espace de travail pour le définir par défaut ; toucher « Nouveau chat » dans la barre inférieure (ou le bouton flottant +) démarrera directement une discussion dedans."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש על סביבת עבודה כלשהי כדי לנעוץ אותה כיעד ברירת מחדל; הקשה על ״צ'אט חדש״ בסרגל התחתון (או על הכפתור הצף +) תפתח בה שיחה ישירות."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk ruang kerja mana saja untuk menguncinya sebagai target default; mengetuk Obrolan Baru di bilah bawah Beranda (atau tombol + mengambang) akan langsung membuka chat di sana."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca qualsiasi workspace per fissarlo come predefinito; toccando «Nuova chat» nella barra inferiore della Home (o il pulsante mobile +) aprirai subito una chat lì."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意のワークスペースをタップするとデフォルト先として固定され、ホーム下部バーの「新しいチャット」（またはフローティング +）をタップするとそのワークスペースで直接新規チャットを開始します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원하는 워크스페이스를 탭해 기본 대상으로 고정하면 홈 하단 바의 '새 대화'(또는 플로팅 +)를 탭할 때 해당 워크스페이스에서 바로 새 대화가 시작됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik mana-mana ruang kerja untuk menetapkannya sebagai sasaran lalai; mengetik Sembang Baharu di bar bawah Utama (atau + terapung) akan terus memulakan sembang di situ."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknij dowolny obszar roboczy, aby ustawić go jako domyślny; stuknięcie „Nowy czat” na dolnym pasku (lub pływającego +) otworzy nowy czat bezpośrednio w tym obszarze."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em qualquer workspace para fixá-lo como padrão; tocar em “Nova conversa” na barra inferior (ou no + flutuante) iniciará um chat diretamente nesse workspace."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите на любое рабочее пространство, чтобы закрепить его по умолчанию; нажатие «Новый чат» на нижней панели (или плавающей кнопки +) сразу откроет чат в нём."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะพื้นที่ทำงานใดก็ได้เพื่อตั้งเป็นเป้าหมายเริ่มต้น จากนั้นแตะ “แชทใหม่” บนแถบด้านล่างหน้าแรก (หรือปุ่ม + ลอย) เพื่อเริ่มแชทในพื้นที่ทำงานนั้นทันที"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan hedef olarak sabitlemek için herhangi bir çalışma alanına dokunun; ardından ana sayfa alt çubuğundaki “Yeni Sohbet”e (veya yüzen +'ya) dokununca sohbet doğrudan orada açılır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться будь-якого робочого простору, щоб закріпити його за замовчуванням; натискання «Новий чат» на нижній панелі (або плаваючої кнопки +) одразу відкриє чат у ньому."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm vào không gian làm việc bất kỳ để ghim làm mặc định; khi chạm “Trò chuyện mới” trên thanh dưới Trang chủ (hoặc nút + nổi) sẽ tạo cuộc trò chuyện ngay tại đó."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点任意工作区即锁定为默认目标；之后在首页轻点底栏「新对话」（或悬浮「+」）会直接进入该工作区新开会话。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點任意工作區即鎖定為預設目標；之後在首頁輕點底欄「新對話」（或懸浮「+」）會直接進入該工作區新開會話。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

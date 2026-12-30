@@ -408,6 +408,28 @@ public final class AppSettings {
         }
     }
 
+    private func quickNewChatPolicyMode() -> QuickNewChatTargetPolicy.Mode {
+        switch quickNewChatTargetMode {
+        case .workspace: return .workspace
+        case .lastUsed: return .lastUsed
+        case .pureChat: return .pureChat
+        case .picker: return .picker
+        }
+    }
+
+    private static func quickNewChatCandidate(from project: ProjectItem) -> QuickNewChatTargetPolicy.Candidate {
+        QuickNewChatTargetPolicy.Candidate(
+            id: project.id,
+            uri: project.uri,
+            rawId: project.rawId,
+            name: project.name,
+            displayName: project.displayName,
+            isPureChat: project.isPureChat,
+            isCloud: project.isCloud,
+            archived: project.archived
+        )
+    }
+
     public func selectQuickNewChatDefaultWorkspace(_ project: ProjectItem) {
         guard !project.isPureChat && !project.isCloud && !project.archived else { return }
         let key = !project.uri.isEmpty ? project.uri : (project.rawId ?? "")
@@ -417,13 +439,21 @@ public final class AppSettings {
     }
 
     public func recordLastUsedQuickNewWorkspace(_ project: ProjectItem) {
-        guard !project.isPureChat && !project.isCloud && !project.archived else { return }
-        let key = !project.uri.isEmpty ? project.uri : (project.rawId ?? "")
-        if !key.isEmpty {
-            lastUsedQuickNewWorkspaceURI = key
+        guard let recorded = QuickNewChatTargetPolicy.recordLastUsed(
+            for: Self.quickNewChatCandidate(from: project)
+        ) else {
+            return
         }
-        if !project.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            lastUsedQuickNewWorkspaceName = project.name
+        if recorded.uri == QuickNewChatTargetPolicy.pureChatSentinel {
+            lastUsedQuickNewWorkspaceURI = recorded.uri
+            lastUsedQuickNewWorkspaceName = ""
+            return
+        }
+        if !recorded.uri.isEmpty {
+            lastUsedQuickNewWorkspaceURI = recorded.uri
+        }
+        if !recorded.name.isEmpty {
+            lastUsedQuickNewWorkspaceName = recorded.name
         }
     }
 
@@ -432,24 +462,15 @@ public final class AppSettings {
         name: String,
         in projects: [ProjectItem]
     ) -> ProjectItem? {
-        let cleanKey = uriOrId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
-        if !cleanKey.isEmpty {
-            if let exact = workspaceOnly.first(where: { $0.uri == cleanKey || $0.rawId == cleanKey || $0.id == cleanKey }) {
-                return exact
-            }
+        let candidates = projects.map(Self.quickNewChatCandidate(from:))
+        guard let matched = QuickNewChatTargetPolicy.matchWorkspace(
+            uriOrId: uriOrId,
+            name: name,
+            in: candidates
+        ) else {
+            return nil
         }
-        if !cleanName.isEmpty {
-            let nameMatches = workspaceOnly.filter {
-                $0.name.caseInsensitiveCompare(cleanName) == .orderedSame
-                    || $0.displayName.caseInsensitiveCompare(cleanName) == .orderedSame
-            }
-            if nameMatches.count == 1, let uniqueMatch = nameMatches.first {
-                return uniqueMatch
-            }
-        }
-        return nil
+        return projects.first(where: { $0.id == matched.id })
     }
 
     public func selectedQuickNewChatWorkspace(from projects: [ProjectItem]) -> ProjectItem? {
@@ -462,38 +483,39 @@ public final class AppSettings {
     }
 
     public func resolveQuickNewChatProject(from projects: [ProjectItem]) -> ProjectItem? {
-        let workspaceOnly = projects.filter { !$0.isPureChat && !$0.isCloud && !$0.archived }
-        switch quickNewChatTargetMode {
-        case .picker:
+        let candidates = projects.map(Self.quickNewChatCandidate(from:))
+        let resolved = QuickNewChatTargetPolicy.resolveTarget(
+            mode: quickNewChatPolicyMode(),
+            selectedWorkspaceURI: quickNewChatWorkspaceURI,
+            selectedWorkspaceName: quickNewChatWorkspaceName,
+            lastUsedURI: lastUsedQuickNewWorkspaceURI,
+            lastUsedName: lastUsedQuickNewWorkspaceName,
+            candidates: candidates
+        )
+        switch resolved {
+        case .picker, .none:
             return nil
         case .pureChat:
             return .pureChat
-        case .lastUsed:
-            if let matched = matchWorkspaceProject(
-                uriOrId: lastUsedQuickNewWorkspaceURI,
-                name: lastUsedQuickNewWorkspaceName,
-                in: workspaceOnly
-            ) {
-                return matched
-            }
-            return workspaceOnly.first
-        case .workspace:
-            let savedKey = quickNewChatWorkspaceURI.trimmingCharacters(in: .whitespacesAndNewlines)
-            let savedName = quickNewChatWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !savedKey.isEmpty || !savedName.isEmpty {
-                if let matched = matchWorkspaceProject(uriOrId: savedKey, name: savedName, in: workspaceOnly) {
-                    return matched
-                }
-            }
-            if let last = matchWorkspaceProject(
-                uriOrId: lastUsedQuickNewWorkspaceURI,
-                name: lastUsedQuickNewWorkspaceName,
-                in: workspaceOnly
-            ) {
-                return last
-            }
-            return workspaceOnly.first
+        case .workspace(let id, _):
+            return projects.first(where: { $0.id == id })
         }
+    }
+
+    public func quickNewChatButtonSubtitle(from projects: [ProjectItem]) -> String? {
+        let candidates = projects.map(Self.quickNewChatCandidate(from:))
+        let resolved = QuickNewChatTargetPolicy.resolveTarget(
+            mode: quickNewChatPolicyMode(),
+            selectedWorkspaceURI: quickNewChatWorkspaceURI,
+            selectedWorkspaceName: quickNewChatWorkspaceName,
+            lastUsedURI: lastUsedQuickNewWorkspaceURI,
+            lastUsedName: lastUsedQuickNewWorkspaceName,
+            candidates: candidates
+        )
+        return QuickNewChatTargetPolicy.bottomButtonSubtitle(
+            resolved: resolved,
+            pureChatLabel: String(localized: "纯对话")
+        )
     }
 
     public func quickNewChatTargetSummary(from projects: [ProjectItem]) -> String {
@@ -507,8 +529,9 @@ public final class AppSettings {
             }
             return String(localized: "未指定工作区")
         case .lastUsed:
-            if let resolved = resolveQuickNewChatProject(from: workspaceOnly), !resolved.isPureChat {
-                return "\(String(localized: "上次")) · \(resolved.displayName)"
+            if let resolved = resolveQuickNewChatProject(from: workspaceOnly) {
+                let targetLabel = resolved.isPureChat ? String(localized: "纯对话") : resolved.displayName
+                return "\(String(localized: "上次")) · \(targetLabel)"
             }
             return String(localized: "记住上次工作区")
         case .pureChat:
