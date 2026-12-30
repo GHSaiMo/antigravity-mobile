@@ -21,6 +21,8 @@
   let globalListenersBound = false;
   let resizeSyncTimer = 0;
   let panState = null;
+  let pendingSyncRaf = 0;
+  const pendingSyncRoots = new Set();
 
   function nowMs() {
     return Date.now();
@@ -174,6 +176,33 @@
     }
   }
 
+  function computeEdgeMetricsFromScrollLeft(m, rawScrollLeft) {
+    if (!m || !m.scrollable) {
+      return {
+        canScrollStart: false,
+        canScrollEnd: false,
+        canMoveLeft: false,
+        canMoveRight: false,
+      };
+    }
+    const maxScroll = m.maxScroll;
+    let distFromStart = 0;
+    if (m.isRtl) {
+      distFromStart = Math.min(maxScroll, Math.max(0, rawScrollLeft <= 0 ? -rawScrollLeft : maxScroll - rawScrollLeft));
+    } else {
+      distFromStart = Math.min(maxScroll, Math.max(0, rawScrollLeft));
+    }
+    const distFromEnd = Math.max(0, maxScroll - distFromStart);
+    const canScrollStart = distFromStart > EDGE_EPSILON_PX;
+    const canScrollEnd = distFromEnd > EDGE_EPSILON_PX;
+    return {
+      canScrollStart,
+      canScrollEnd,
+      canMoveLeft: m.isRtl ? canScrollEnd : canScrollStart,
+      canMoveRight: m.isRtl ? canScrollStart : canScrollEnd,
+    };
+  }
+
   function syncScrollEdges(wrapper, metrics = null) {
     if (!wrapper) return;
     const m = metrics || getHorizontalScrollMetrics(wrapper);
@@ -217,28 +246,30 @@
     return Math.max(0, Math.min(m.maxScroll, targetLeft));
   }
 
-  function scrollWrapperBy(wrapper, dx, behavior = "auto") {
-    if (!wrapper || !Number.isFinite(dx) || dx === 0) return;
-    const m = getHorizontalScrollMetrics(wrapper);
-    if (!m.scrollable) return;
+  function scrollWrapperBy(wrapper, dx, behavior = "auto", metrics = null) {
+    if (!wrapper || !Number.isFinite(dx) || dx === 0) return null;
+    const m = metrics || getHorizontalScrollMetrics(wrapper);
+    if (!m.scrollable) return null;
+    const next = clampTargetScrollLeft(wrapper, (m.scrollLeft || 0) + dx, m);
     if (behavior === "smooth" && typeof wrapper.scrollBy === "function") {
       wrapper.scrollBy({ left: dx, behavior: "smooth" });
-      return;
+      return next;
     }
-    const next = clampTargetScrollLeft(wrapper, (Number(wrapper.scrollLeft) || 0) + dx, m);
     wrapper.scrollLeft = next;
+    return next;
   }
 
-  function scrollWrapperTo(wrapper, targetLeft, behavior = "auto") {
-    if (!wrapper || !Number.isFinite(targetLeft)) return;
-    const m = getHorizontalScrollMetrics(wrapper);
-    if (!m.scrollable) return;
+  function scrollWrapperTo(wrapper, targetLeft, behavior = "auto", metrics = null) {
+    if (!wrapper || !Number.isFinite(targetLeft)) return null;
+    const m = metrics || getHorizontalScrollMetrics(wrapper);
+    if (!m.scrollable) return null;
     const clamped = clampTargetScrollLeft(wrapper, targetLeft, m);
     if (behavior === "smooth" && typeof wrapper.scrollTo === "function") {
       wrapper.scrollTo({ left: clamped, behavior: "smooth" });
-      return;
+      return clamped;
     }
     wrapper.scrollLeft = clamped;
+    return clamped;
   }
 
   function handleWheel(wrapper, e) {
@@ -256,8 +287,10 @@
     e.stopPropagation();
     const canMove = dx < 0 ? m.canMoveLeft : m.canMoveRight;
     if (canMove) {
-      scrollWrapperBy(wrapper, dx, "auto");
-      syncScrollEdges(wrapper);
+      const nextLeft = scrollWrapperBy(wrapper, dx, "auto", m);
+      if (nextLeft !== null) {
+        syncScrollEdges(wrapper, computeEdgeMetricsFromScrollLeft(m, nextLeft));
+      }
     }
     return true;
   }
@@ -295,16 +328,28 @@
     resizeObserver = new ResizeObserver((entries) => {
       if (!entries) return;
       const seen = new Set();
+      const wrappers = [];
       for (let i = 0; i < entries.length; i++) {
         const target = entries[i]?.target;
-        if (!target || target.isConnected === false) continue;
+        if (!target) continue;
+        if (target.isConnected === false) {
+          try {
+            if (typeof resizeObserver.unobserve === "function") {
+              resizeObserver.unobserve(target);
+            }
+          } catch (_) {}
+          continue;
+        }
         const wrapper = target.classList?.contains("table-wrapper")
           ? target
           : target.closest?.(TABLE_WRAPPER_SELECTOR);
         if (wrapper && !seen.has(wrapper)) {
           seen.add(wrapper);
-          syncOne(wrapper);
+          wrappers.push(wrapper);
         }
+      }
+      if (wrappers.length > 0) {
+        syncBatch(wrappers);
       }
     });
     return resizeObserver;
@@ -323,17 +368,14 @@
     }
   }
 
-  function syncOne(wrapper) {
-    if (!wrapper || wrapper.isConnected === false) return false;
+  function applySyncedWrapper(wrapper, m, ariaLabel) {
     observeWrapper(wrapper);
-    const m = getHorizontalScrollMetrics(wrapper);
     if (m.scrollable) {
       setOrRemoveAttr(wrapper, "data-scrollable-x", "1");
       setOrRemoveAttr(wrapper, "tabindex", "0");
-      const label = deriveTableAriaLabel(wrapper);
-      if (label) {
+      if (ariaLabel) {
         setOrRemoveAttr(wrapper, "role", "region");
-        setOrRemoveAttr(wrapper, "aria-label", label);
+        setOrRemoveAttr(wrapper, "aria-label", ariaLabel);
         setOrRemoveAttr(wrapper, "data-mgy-table-region", "1");
       } else if (wrapper.getAttribute?.("data-mgy-table-region") === "1") {
         setOrRemoveAttr(wrapper, "role", null);
@@ -359,28 +401,80 @@
     return false;
   }
 
+  function syncBatch(wrappers) {
+    if (!wrappers || wrappers.length === 0) return 0;
+    // Phase 1: batch all layout/style reads before any DOM attribute mutations to avoid N forced reflows.
+    const measured = [];
+    for (let i = 0; i < wrappers.length; i++) {
+      const wrapper = wrappers[i];
+      if (!wrapper || wrapper.isConnected === false) continue;
+      const m = getHorizontalScrollMetrics(wrapper);
+      const ariaLabel = m.scrollable ? deriveTableAriaLabel(wrapper) : "";
+      measured.push({ wrapper, m, ariaLabel });
+    }
+    // Phase 2: apply DOM attribute writes & listeners.
+    let count = 0;
+    for (let i = 0; i < measured.length; i++) {
+      const entry = measured[i];
+      if (applySyncedWrapper(entry.wrapper, entry.m, entry.ariaLabel)) count++;
+    }
+    return count;
+  }
+
+  function syncOne(wrapper) {
+    if (!wrapper || wrapper.isConnected === false) return false;
+    const m = getHorizontalScrollMetrics(wrapper);
+    const ariaLabel = m.scrollable ? deriveTableAriaLabel(wrapper) : "";
+    return applySyncedWrapper(wrapper, m, ariaLabel);
+  }
+
   function sync(root = typeof document !== "undefined" ? document : null) {
     if (!root) return 0;
-    let count = 0;
+    const wrappers = [];
     if (isElementNode(root) && root.classList?.contains("table-wrapper")) {
-      if (syncOne(root)) count++;
+      wrappers.push(root);
     }
     if (typeof root.querySelectorAll === "function") {
       const nodes = root.querySelectorAll(TABLE_WRAPPER_SELECTOR);
       for (let i = 0; i < nodes.length; i++) {
-        if (syncOne(nodes[i])) count++;
+        wrappers.push(nodes[i]);
       }
     }
-    return count;
+    return syncBatch(wrappers);
+  }
+
+  function flushScheduledSyncs() {
+    pendingSyncRaf = 0;
+    if (pendingSyncRoots.size === 0) return;
+    const roots = Array.from(pendingSyncRoots);
+    pendingSyncRoots.clear();
+    const doc = typeof document !== "undefined" ? document : null;
+    if (doc && roots.includes(doc)) {
+      sync(doc);
+      return;
+    }
+    for (let i = 0; i < roots.length; i++) {
+      const r = roots[i];
+      if (r && r.isConnected !== false) sync(r);
+    }
   }
 
   function scheduleSync(root) {
     const target = root || (typeof document !== "undefined" ? document : null);
     if (!target) return;
+    const doc = typeof document !== "undefined" ? document : null;
+    if (doc && target === doc) {
+      pendingSyncRoots.clear();
+      pendingSyncRoots.add(doc);
+    } else if (!doc || !pendingSyncRoots.has(doc)) {
+      pendingSyncRoots.add(target);
+    }
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => sync(target));
+      if (!pendingSyncRaf) {
+        pendingSyncRaf = requestAnimationFrame(flushScheduledSyncs);
+      }
     } else {
-      sync(target);
+      flushScheduledSyncs();
     }
   }
 
@@ -404,16 +498,23 @@
     if (typeof root.querySelectorAll !== "function") return false;
     const wrappers = root.querySelectorAll(TABLE_WRAPPER_SELECTOR);
     if (!wrappers || wrappers.length === 0) return false;
-    let restored = false;
+    const targets = [];
     for (let i = 0; i < snapshot.length; i++) {
       const item = snapshot[i];
       const wrapper = wrappers[item.index];
-      if (!wrapper) continue;
-      syncOne(wrapper);
+      if (!wrapper || wrapper.isConnected === false) continue;
       const m = getHorizontalScrollMetrics(wrapper);
+      const ariaLabel = m.scrollable ? deriveTableAriaLabel(wrapper) : "";
+      targets.push({ wrapper, item, m, ariaLabel });
+    }
+    let restored = false;
+    for (let i = 0; i < targets.length; i++) {
+      const { wrapper, item, m, ariaLabel } = targets[i];
+      applySyncedWrapper(wrapper, m, ariaLabel);
       if (m.scrollable) {
-        wrapper.scrollLeft = clampTargetScrollLeft(wrapper, item.scrollLeft, m);
-        syncScrollEdges(wrapper);
+        const nextLeft = clampTargetScrollLeft(wrapper, item.scrollLeft, m);
+        wrapper.scrollLeft = nextLeft;
+        syncScrollEdges(wrapper, computeEdgeMetricsFromScrollLeft(m, nextLeft));
         restored = true;
       }
     }
@@ -501,8 +602,9 @@
       }
     }
     const m = getHorizontalScrollMetrics(panState.wrapper);
-    panState.wrapper.scrollLeft = clampTargetScrollLeft(panState.wrapper, panState.startScrollLeft - dx, m);
-    syncScrollEdges(panState.wrapper);
+    const nextLeft = clampTargetScrollLeft(panState.wrapper, panState.startScrollLeft - dx, m);
+    panState.wrapper.scrollLeft = nextLeft;
+    syncScrollEdges(panState.wrapper, computeEdgeMetricsFromScrollLeft(m, nextLeft));
     return true;
   }
 
@@ -559,8 +661,10 @@
       const step = computeKeyStep(wrapper, Boolean(e.shiftKey));
       const dx = key === "ArrowLeft" ? -step : step;
       e.preventDefault();
-      scrollWrapperBy(wrapper, dx, getScrollBehavior());
-      syncScrollEdges(wrapper);
+      const nextLeft = scrollWrapperBy(wrapper, dx, getScrollBehavior(), m);
+      if (nextLeft !== null) {
+        syncScrollEdges(wrapper, computeEdgeMetricsFromScrollLeft(m, nextLeft));
+      }
       return true;
     }
 
@@ -570,8 +674,10 @@
     }
     e.preventDefault();
     const targetLeft = key === "Home" ? 0 : (m.isRtl ? -m.maxScroll : m.maxScroll);
-    scrollWrapperTo(wrapper, targetLeft, getScrollBehavior());
-    syncScrollEdges(wrapper);
+    const nextLeft = scrollWrapperTo(wrapper, targetLeft, getScrollBehavior(), m);
+    if (nextLeft !== null) {
+      syncScrollEdges(wrapper, computeEdgeMetricsFromScrollLeft(m, nextLeft));
+    }
     return true;
   }
 

@@ -699,3 +699,170 @@ test("SEC-SWARM-06: URL auto-pairing, parsePairingInput, and parseScannedPairing
   assert.equal(inputEl.dataset.expectedPk, "PINNED_PUB_99", "auto-pairing must preserve &pk= pin");
   assert.equal(inputEl.dataset.expectedPkCode, "AUTO99");
 });
+
+test("PERF-SWARM-01: MgyTableScroll unobserves detached targets, batches reads before writes, coalesces scheduleSync, and avoids post-write reflow", () => {
+  const tableSrc = readWeb("js/media/07-table-scroll-controller.js");
+  const ops = [];
+  const unobserved = [];
+  let roInstance = null;
+  const rafQueue = [];
+
+  class SpyResizeObserver {
+    constructor(cb) { this.cb = cb; roInstance = this; }
+    observe() {}
+    unobserve(target) { unobserved.push(target); }
+    disconnect() {}
+  }
+
+  const makeTableWrap = (id, cw, sw) => {
+    const attrs = new Map();
+    let _sl = 0;
+    const el = {
+      tagName: "DIV",
+      nodeType: 1,
+      id,
+      isConnected: true,
+      dataset: {},
+      classList: {
+        contains: (c) => c === "table-wrapper",
+        add: () => {},
+        remove: () => {},
+      },
+      get clientWidth() { ops.push(`R:${id}:cw`); return cw; },
+      get scrollWidth() { ops.push(`R:${id}:sw`); return sw; },
+      get scrollLeft() { return _sl; },
+      set scrollLeft(v) { ops.push(`W:${id}:sl`); _sl = v; },
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => { ops.push(`W:${id}:attr:${k}`); attrs.set(k, String(v)); },
+      removeAttribute: (k) => { ops.push(`W:${id}:rmattr:${k}`); attrs.delete(k); },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    return el;
+  };
+
+  const w1 = makeTableWrap("t1", 400, 900);
+  const w2 = makeTableWrap("t2", 400, 900);
+  const w3 = makeTableWrap("t3", 400, 900);
+  const root = {
+    nodeType: 1,
+    isConnected: true,
+    classList: { contains: () => false },
+    querySelectorAll: () => [w1, w2, w3],
+  };
+
+  const ctx = {
+    window: {
+      addEventListener: () => {},
+      getComputedStyle: () => ({ direction: "ltr" }),
+      matchMedia: () => ({ matches: false }),
+      getSelection: () => ({ isCollapsed: true, toString: () => "" }),
+    },
+    document: {
+      readyState: "complete",
+      documentElement: { getAttribute: () => "ltr" },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    ResizeObserver: SpyResizeObserver,
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    WeakSet, WeakMap, Set, Map, Array, Math, Number, String, Boolean, Date, Object,
+  };
+  vm.runInNewContext(tableSrc, ctx, { filename: "07-table-scroll-controller.js" });
+  const ts = ctx.window.MgyTableScroll;
+
+  // 1. Two-phase Read -> Write batching across multiple tables (all R strictly before first W)
+  ops.length = 0;
+  assert.equal(ts.sync(root), 3);
+  const firstWriteIdx = ops.findIndex((o) => o.startsWith("W:"));
+  const lastReadIdx = ops.findLastIndex((o) => o.startsWith("R:"));
+  assert.ok(firstWriteIdx > 0 && lastReadIdx >= 0, "expected both reads and writes");
+  assert.ok(lastReadIdx < firstWriteIdx, `expected all reads before writes, got ops=${JSON.stringify(ops)}`);
+
+  // 2. Detached ResizeObserver targets are unobserved
+  const detached = { isConnected: false };
+  assert.ok(roInstance, "ResizeObserver must be initialized");
+  roInstance.cb([{ target: detached }]);
+  assert.deepEqual(unobserved, [detached], "detached observer target must be unobserved");
+
+  // 3. scheduleSync coalesces burst calls within the same animation frame
+  rafQueue.length = 0;
+  ts.scheduleSync(root);
+  ts.scheduleSync(root);
+  ts.scheduleSync(root);
+  assert.equal(rafQueue.length, 1, "multiple scheduleSync calls in one frame must coalesce to 1 rAF");
+  rafQueue.shift()();
+
+  // 4. handleWheel updates edges without re-reading layout AFTER writing scrollLeft
+  ops.length = 0;
+  const wheelEv = { shiftKey: true, deltaY: 100, deltaX: 0, deltaMode: 0, preventDefault() {}, stopPropagation() {} };
+  assert.equal(ts.handleWheel(w1, wheelEv), true);
+  const slWriteIdx = ops.indexOf("W:t1:sl");
+  assert.ok(slWriteIdx >= 0);
+  const readsAfterScrollWrite = ops.slice(slWriteIdx + 1).filter((o) => o.startsWith("R:"));
+  assert.deepEqual(readsAfterScrollWrite, [], `must not force reflow after scrollLeft write: ${JSON.stringify(ops)}`);
+  assert.equal(w1.getAttribute("data-can-scroll-start"), "1");
+  assert.equal(w1.getAttribute("data-can-scroll-end"), "1");
+});
+
+test("PERF-SWARM-02: syncSuggestedChipMaxWidth coalesces burst window.resize events via rAF", () => {
+  const src = readWeb("js/phase3/03-suggestions-dictation-fork.js");
+  const start = src.indexOf("bindSuggestedResponsesVisibility()");
+  const end = src.indexOf("\n    syncSuggestedChipMaxWidth() {", start);
+  assert.ok(start >= 0 && end > start);
+
+  let resizeHandler = null;
+  const rafQueue = [];
+  let syncCalls = 0;
+  const obj = {
+    syncSuggestedChipMaxWidth() { syncCalls++; },
+    renderSuggestedResponses() {},
+  };
+  const ctx = {
+    obj,
+    document: { getElementById: () => null },
+    window: { addEventListener: (ev, fn) => { if (ev === "resize") resizeHandler = fn; } },
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+  };
+  vm.runInNewContext(`Object.assign(obj, { ${src.slice(start, end)} }); obj.bindSuggestedResponsesVisibility();`, ctx, {
+    filename: "03-suggestions-dictation-fork.js#resize",
+  });
+  assert.equal(typeof resizeHandler, "function");
+  resizeHandler();
+  resizeHandler();
+  resizeHandler();
+  assert.equal(syncCalls, 0);
+  assert.equal(rafQueue.length, 1);
+  rafQueue.shift()();
+  assert.equal(syncCalls, 1);
+});
+
+test("PERF-SWARM-03: chatScrollBookmarks enforces bounded LRU eviction (MAX_CHAT_SCROLL_BOOKMARKS = 256)", () => {
+  const src = readWeb("js/chat/01-stream-and-interactions.js");
+  const start = src.indexOf("const chatScrollBookmarks = new Map();");
+  const end = src.indexOf("let chatEntryScrollContext = null;", start);
+  assert.ok(start >= 0 && end > start);
+
+  const ctx = { Map };
+  vm.runInNewContext(
+    src.slice(start, end) + "\nthis.chatScrollBookmarks = chatScrollBookmarks;\nthis.setChatScrollBookmark = setChatScrollBookmark;\nthis.MAX_CHAT_SCROLL_BOOKMARKS = MAX_CHAT_SCROLL_BOOKMARKS;",
+    ctx,
+    { filename: "01-stream-and-interactions.js#bookmarks" }
+  );
+  assert.equal(ctx.MAX_CHAT_SCROLL_BOOKMARKS, 256);
+  for (let i = 0; i < 300; i++) {
+    ctx.setChatScrollBookmark(`cid-${i}`, { anchorMessageId: `m-${i}`, offsetFromTop: i });
+    if (i === 100) {
+      // Touch cid-0 so it moves to MRU and survives eviction
+      ctx.setChatScrollBookmark("cid-0", { anchorMessageId: "m-0-refreshed", offsetFromTop: 0 });
+    }
+  }
+  assert.equal(ctx.chatScrollBookmarks.size, 256);
+  assert.equal(ctx.chatScrollBookmarks.has("cid-0"), true, "LRU-touched entry must survive eviction");
+  assert.equal(ctx.chatScrollBookmarks.has("cid-1"), false, "oldest untouched entry must be evicted");
+  assert.equal(ctx.chatScrollBookmarks.has("cid-299"), true, "newest entry must be retained");
+});

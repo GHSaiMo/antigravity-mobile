@@ -17,7 +17,17 @@
       if (inputEl) {
         inputEl.addEventListener("input", () => this.renderSuggestedResponses());
       }
-      window.addEventListener("resize", () => this.syncSuggestedChipMaxWidth());
+      window.addEventListener("resize", () => {
+        if (this._suggestResizeRaf) return;
+        if (typeof requestAnimationFrame === "function") {
+          this._suggestResizeRaf = requestAnimationFrame(() => {
+            this._suggestResizeRaf = 0;
+            this.syncSuggestedChipMaxWidth();
+          });
+        } else {
+          this.syncSuggestedChipMaxWidth();
+        }
+      }, { passive: true });
     },
 
     syncSuggestedChipMaxWidth() {

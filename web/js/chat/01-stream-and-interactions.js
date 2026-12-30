@@ -34,6 +34,17 @@ function markScheduledTaskCascade(cascadeId) {
  * @type {Map<string, {anchorMessageId: string, offsetFromTop: number}>}
  */
 const chatScrollBookmarks = new Map();
+const MAX_CHAT_SCROLL_BOOKMARKS = 256;
+function setChatScrollBookmark(cascadeId, entry) {
+  if (!cascadeId || !entry) return;
+  if (chatScrollBookmarks.has(cascadeId)) chatScrollBookmarks.delete(cascadeId);
+  while (chatScrollBookmarks.size >= MAX_CHAT_SCROLL_BOOKMARKS) {
+    const oldest = chatScrollBookmarks.keys().next().value;
+    if (oldest === undefined) break;
+    chatScrollBookmarks.delete(oldest);
+  }
+  chatScrollBookmarks.set(cascadeId, entry);
+}
 let chatEntryScrollContext = null;
 let chatBookmarkSaveDebounceTimer = null;
 
@@ -96,7 +107,7 @@ function saveCurrentChatScrollBookmark(cascadeId) {
   if (topRow && topRowRect) {
     const rawOffset = topRowRect.top - streamRect.top;
     const clampedOffset = Math.min(Math.max(rawOffset, -Math.max(topRowRect.height, 40)), streamEl.clientHeight || 600);
-    chatScrollBookmarks.set(cascadeId, {
+    setChatScrollBookmark(cascadeId, {
       anchorMessageId: topRow.id,
       offsetFromTop: clampedOffset,
     });
