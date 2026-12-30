@@ -19,10 +19,24 @@ enum WorkflowSwipePolicy {
         isRTL ? -rawDelta : rawDelta
     }
 
-    /// Vertical scrolling must NEVER be disabled by horizontal swipe tracking; only an active
-    /// edit-mode reorder drag (`draggingId != nil`) may temporarily disable scroll.
-    static func shouldScrollBeDisabled(draggingId: String?) -> Bool {
-        draggingId != nil
+    /// Vertical scrolling must NEVER be disabled by horizontal swipe tracking or stale drag state;
+    /// only an actively-held edit-mode reorder drag (`draggingId != nil && isReorderGestureActive`)
+    /// may temporarily disable scroll.
+    static func shouldScrollBeDisabled(draggingId: String?, isReorderGestureActive: Bool = true) -> Bool {
+        draggingId != nil && isReorderGestureActive
+    }
+
+    /// Fail-closed delegate guard for the scroll-attached `UIPanGestureRecognizer`.
+    /// When `isOwnedSwipePan` is true (`gestureRecognizer === swipePan`), missing `scrollView` or
+    /// `anchorView` references MUST return `false` so an unattached/partially detached recognizer
+    /// can never hijack `UIScrollView.panGestureRecognizer` and freeze vertical scrolling.
+    static func shouldAllowDelegateAction(
+        isOwnedSwipePan: Bool,
+        hasScrollView: Bool,
+        hasAnchorView: Bool
+    ) -> Bool {
+        guard isOwnedSwipePan else { return true }
+        return hasScrollView && hasAnchorView
     }
 
     /// Returns the row identifier whose content-space frame contains `point`, or `nil` when the

@@ -427,6 +427,7 @@ public struct WorkflowTemplateSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store = WorkflowTemplateStore.shared
     @State private var isEditing: Bool
     @State private var editorDraft: EditorDraft?
@@ -640,7 +641,12 @@ public struct WorkflowTemplateSheet: View {
                     WorkflowScrollSwipeBridge(
                         frameCache: frameCache,
                         swipeController: swipeController,
-                        isEnabled: { draggingId == nil },
+                        isEnabled: {
+                            !WorkflowSwipePolicy.shouldScrollBeDisabled(
+                                draggingId: draggingId,
+                                isReorderGestureActive: isReorderGestureActive
+                            )
+                        },
                         isEditing: { isEditing },
                         isRTL: layoutDirection == .rightToLeft
                     )
@@ -656,9 +662,19 @@ public struct WorkflowTemplateSheet: View {
                     }
                 }
             }
-            .scrollDisabled(WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: draggingId))
+            .scrollDisabled(
+                WorkflowSwipePolicy.shouldScrollBeDisabled(
+                    draggingId: draggingId,
+                    isReorderGestureActive: isReorderGestureActive
+                )
+            )
             .onChange(of: isReorderGestureActive) { _, active in
                 if !active && draggingId != nil {
+                    cancelActiveReorderDrag()
+                }
+            }
+            .onChange(of: draggingId) { _, newDraggingId in
+                if newDraggingId != nil && !isReorderGestureActive {
                     cancelActiveReorderDrag()
                 }
             }
@@ -667,8 +683,17 @@ public struct WorkflowTemplateSheet: View {
                     cancelActiveReorderDrag()
                 }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active && draggingId != nil {
+                    cancelActiveReorderDrag()
+                }
+            }
             .onChange(of: store.templates.map(\.id)) { _, ids in
-                swipeController.prune(keeping: Set(ids))
+                let validIds = Set(ids)
+                swipeController.prune(keeping: validIds)
+                if let activeDragId = draggingId, !validIds.contains(activeDragId) {
+                    cancelActiveReorderDrag()
+                }
             }
             .onDisappear {
                 swipeController.closeOpenRow(animated: false)
@@ -696,6 +721,9 @@ public struct WorkflowTemplateSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         swipeController.closeOpenRow()
+                        if draggingId != nil {
+                            cancelActiveReorderDrag()
+                        }
                         openNewEditor(inQuickMenu: false)
                     } label: {
                         Image(systemName: "plus")
@@ -1430,10 +1458,13 @@ private struct WorkflowScrollSwipeBridge: UIViewRepresentable {
         }
 
         func attach(to sv: UIScrollView, anchorView: UIView) {
-            self.anchorView = anchorView
-            guard scrollView !== sv else { return }
+            if scrollView === sv {
+                self.anchorView = anchorView
+                return
+            }
             detach()
             scrollView = sv
+            self.anchorView = anchorView
             sv.panGestureRecognizer.addTarget(self, action: #selector(handleScrollViewPan(_:)))
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSwipePan(_:)))
             pan.maximumNumberOfTouches = 1
@@ -1479,7 +1510,17 @@ private struct WorkflowScrollSwipeBridge: UIViewRepresentable {
         // MARK: - UIGestureRecognizerDelegate
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard gestureRecognizer === swipePan,
+            let isOwned = (gestureRecognizer === swipePan)
+            guard WorkflowSwipePolicy.shouldAllowDelegateAction(
+                isOwnedSwipePan: isOwned,
+                hasScrollView: scrollView != nil,
+                hasAnchorView: anchorView != nil
+            ) else {
+                pendingRowId = nil
+                pendingRowFrame = .zero
+                return false
+            }
+            guard isOwned,
                   let sv = scrollView,
                   let anchor = anchorView else {
                 return true
@@ -1504,7 +1545,18 @@ private struct WorkflowScrollSwipeBridge: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === swipePan,
+            let isOwned = (gestureRecognizer === swipePan)
+            guard WorkflowSwipePolicy.shouldAllowDelegateAction(
+                isOwnedSwipePan: isOwned,
+                hasScrollView: scrollView != nil,
+                hasAnchorView: anchorView != nil
+            ) else {
+                pendingRowId = nil
+                pendingRowFrame = .zero
+                activeRowId = nil
+                return false
+            }
+            guard isOwned,
                   let pan = swipePan,
                   let sv = scrollView,
                   let anchor = anchorView else {

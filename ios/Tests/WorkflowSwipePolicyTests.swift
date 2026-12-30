@@ -52,6 +52,7 @@ enum WorkflowSwipePolicyTests {
         testVelocityAwareSnapTargetResolution()
         testDeleteRevealProgressStartsAtZeroWithoutPopIn()
         testScrollDisabledOnlyDuringReorderDrag()
+        testDelegateGuardFailsClosedWhenScrollViewOrAnchorMissing()
         testUpsertPrependsNewItemsToTopOfTargetSectionAndKeepsEditsInPlace()
         print("WorkflowSwipePolicyTests passed")
     }
@@ -438,8 +439,45 @@ enum WorkflowSwipePolicyTests {
     }
 
     static func testScrollDisabledOnlyDuringReorderDrag() {
-        assertFalse(WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: nil), "Scroll must remain enabled when not reordering")
-        assertTrue(WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: "wf_1"), "Scroll disables only during active reorder drag")
+        assertFalse(
+            WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: nil, isReorderGestureActive: false),
+            "Scroll must remain enabled when not reordering"
+        )
+        assertFalse(
+            WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: nil, isReorderGestureActive: true),
+            "Scroll must remain enabled without an active dragged row"
+        )
+        assertFalse(
+            WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: "wf_1", isReorderGestureActive: false),
+            "Stale draggingId after gesture cancellation must NEVER disable vertical scrolling"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: "wf_1", isReorderGestureActive: true),
+            "Scroll disables only while both draggingId and active reorder gesture are live"
+        )
+    }
+
+    static func testDelegateGuardFailsClosedWhenScrollViewOrAnchorMissing() {
+        assertFalse(
+            WorkflowSwipePolicy.shouldAllowDelegateAction(isOwnedSwipePan: true, hasScrollView: true, hasAnchorView: false),
+            "Owned swipePan must fail closed when anchorView is nil so it never hijacks vertical scroll"
+        )
+        assertFalse(
+            WorkflowSwipePolicy.shouldAllowDelegateAction(isOwnedSwipePan: true, hasScrollView: false, hasAnchorView: true),
+            "Owned swipePan must fail closed when scrollView is nil"
+        )
+        assertFalse(
+            WorkflowSwipePolicy.shouldAllowDelegateAction(isOwnedSwipePan: true, hasScrollView: false, hasAnchorView: false),
+            "Owned swipePan must fail closed when both references are nil"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldAllowDelegateAction(isOwnedSwipePan: true, hasScrollView: true, hasAnchorView: true),
+            "Owned swipePan proceeds only when both scrollView and anchorView are attached"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldAllowDelegateAction(isOwnedSwipePan: false, hasScrollView: false, hasAnchorView: false),
+            "Unrelated recognizers must not be rejected by swipePan delegate guard"
+        )
     }
 
     static func testUpsertPrependsNewItemsToTopOfTargetSectionAndKeepsEditsInPlace() {

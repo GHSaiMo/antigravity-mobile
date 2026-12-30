@@ -1305,10 +1305,13 @@ private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
         }
 
         func attach(to sv: UIScrollView, anchorView: UIView) {
-            self.anchorView = anchorView
-            guard scrollView !== sv else { return }
+            if scrollView === sv {
+                self.anchorView = anchorView
+                return
+            }
             detach()
             scrollView = sv
+            self.anchorView = anchorView
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSlidePan(_:)))
             pan.maximumNumberOfTouches = 1
             pan.cancelsTouchesInView = true
@@ -1401,11 +1404,13 @@ private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === slidePanGesture,
-                  let pan = slidePanGesture,
+            guard gestureRecognizer === slidePanGesture else { return true }
+            guard let pan = slidePanGesture,
                   let sv = scrollView,
                   let anchor = anchorView else {
-                return true
+                pendingAnchorIndex = nil
+                activeAnchorIndex = nil
+                return false
             }
             guard isEnabled, assetCount > 0 else { return false }
 

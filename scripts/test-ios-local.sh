@@ -179,21 +179,28 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/quick-new-chat-target-policy-tests"
 "$TMP_DIR/quick-new-chat-target-policy-tests"
 
-echo "▶ [19/20] VoiceDictationGesturePolicy regression tests"
+echo "▶ [19/21] VoiceDictationGesturePolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/VoiceDictationGesturePolicy.swift \
   ios/Tests/VoiceDictationGesturePolicyTests.swift \
   -o "$TMP_DIR/voice-dictation-gesture-policy-tests"
 "$TMP_DIR/voice-dictation-gesture-policy-tests"
 
+echo "▶ [20/21] WorkflowSwipePolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/WorkflowSwipePolicy.swift \
+  ios/Tests/WorkflowSwipePolicyTests.swift \
+  -o "$TMP_DIR/workflow-swipe-policy-tests"
+"$TMP_DIR/workflow-swipe-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 19 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 20 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [20/20] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [21/21] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -202,7 +209,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [20/20] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [21/21] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -212,4 +219,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (19 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (20 regression suites + unsigned xcodebuild, zero DerivedData retained)."
