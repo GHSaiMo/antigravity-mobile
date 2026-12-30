@@ -978,15 +978,17 @@
 
     // --- 7. Fork & Narration ---
     async forkAtStep(stepIndex) {
-      if (!activeCascadeId) return;
+      const targetCascadeId = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (!targetCascadeId) return;
       const tr = (s) => (typeof t === "function" ? t(s) : s);
       const useWt = await window.MgyDialog.confirm(tr("从该步骤分叉新会话？\n点击「独立 Worktree」将在新 Worktree 创建分叉，点「普通分叉」则在同一工作区分叉。"), { confirmText: tr("独立 Worktree"), cancelText: tr("普通分叉") });
+      if (typeof activeCascadeId === "string" && activeCascadeId !== targetCascadeId) return;
       try {
         const res = await fetch("/gateway/cascade/fork", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            cascadeId: activeCascadeId,
+            cascadeId: targetCascadeId,
             stepIndex: Number(stepIndex) || 0,
             createWorktree: !!useWt,
           }),
@@ -994,7 +996,9 @@
         const d = await res.json();
         if (!res.ok || !d.ok || !d.cascadeId) throw new Error(d.error || "分叉失败");
         showToast?.("已分叉新会话");
-        navigateTo?.("#c=" + d.cascadeId);
+        if (typeof activeCascadeId !== "string" || activeCascadeId === targetCascadeId) {
+          navigateTo?.("#c=" + d.cascadeId);
+        }
       } catch (err) {
         showToast?.("分叉失败: " + err.message, 3000);
       }

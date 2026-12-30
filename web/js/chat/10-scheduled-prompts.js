@@ -114,8 +114,14 @@ const ScheduledQueueManager = {
   },
 
   init(cascadeId) {
+    const nextCid = String(cascadeId || "").trim();
+    if (nextCid && this.cascadeId === nextCid) {
+      this.render();
+      return;
+    }
+    this._fetchSeq = (this._fetchSeq || 0) + 1;
     this.closeAttachMenu();
-    this.cascadeId = cascadeId || "";
+    this.cascadeId = nextCid;
     this.items = [];
     this._syncedCascadeId = "";
     this._lastErrorSig = "";
@@ -124,7 +130,7 @@ const ScheduledQueueManager = {
     this._lastRenderSig = "";
     this._lastListSig = "";
 
-    if (!cascadeId) {
+    if (!nextCid) {
       this.isExpanded = true;
       this._storedExpanded = true;
       this.render();
@@ -133,7 +139,7 @@ const ScheduledQueueManager = {
 
     let storedExpanded = null;
     try {
-      storedExpanded = localStorage.getItem(`scheduled-messages-card-expanded-${cascadeId}`);
+      storedExpanded = localStorage.getItem(`scheduled-messages-card-expanded-${nextCid}`);
     } catch (_) {}
     this._storedExpanded = storedExpanded !== null ? storedExpanded === "true" : true;
     this.isExpanded = this._storedExpanded;
@@ -159,12 +165,15 @@ const ScheduledQueueManager = {
   async fetchFromServer(cascadeId) {
     const cid = String(cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : "") || "").trim();
     if (!cid) return;
+    const reqSeq = (this._fetchSeq = (this._fetchSeq || 0) + 1);
     try {
       const resp = await fetch(`/gateway/scheduled-prompts?cascadeId=${encodeURIComponent(cid)}`, {
         credentials: "same-origin",
       });
+      if (reqSeq !== this._fetchSeq) return;
       if (!resp.ok) return;
       const data = await resp.json().catch(() => null);
+      if (reqSeq !== this._fetchSeq) return;
       if (!data || typeof data !== "object") return;
       if (typeof data.graceWindowSec === "number" && data.graceWindowSec > 0) {
         this.graceWindowSec = data.graceWindowSec;
@@ -239,15 +248,23 @@ const ScheduledQueueManager = {
     );
     this.render();
     if (shouldPin && streamEl) {
+      const pinToken = (this._pinToken = (this._pinToken || 0) + 1);
       const startedAt = performance.now();
       const pinFrame = () => {
-        if (typeof isProgrammaticScroll !== "undefined") isProgrammaticScroll = true;
+        if (this._pinToken !== pinToken || !streamEl.isConnected) return;
+        if (typeof markProgrammaticStreamScroll === "function") {
+          markProgrammaticStreamScroll(220);
+        } else if (typeof isProgrammaticScroll !== "undefined") {
+          isProgrammaticScroll = true;
+        }
         streamEl.scrollTop = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
         if (performance.now() - startedAt < 340) {
           requestAnimationFrame(pinFrame);
-        } else {
+        } else if (typeof markProgrammaticStreamScroll !== "function") {
           requestAnimationFrame(() => {
-            if (typeof isProgrammaticScroll !== "undefined") isProgrammaticScroll = false;
+            if (this._pinToken === pinToken && typeof isProgrammaticScroll !== "undefined") {
+              isProgrammaticScroll = false;
+            }
           });
         }
       };
@@ -652,22 +669,26 @@ const ScheduledQueueManager = {
         throw new Error((data && data.error) || `HTTP ${resp.status}`);
       }
       const resolvedCascadeId = String(data?.cascadeId || targetCascadeId).trim() || targetCascadeId;
-      this.items = this.items.filter((it) => it.id !== item.id);
-      this._reconcileExpandState();
-      this.render();
-      this._syncAttachMenuBadge();
+      const stillOnTarget =
+        this.cascadeId === targetCascadeId &&
+        (typeof activeCascadeId !== "string" || !activeCascadeId || activeCascadeId === targetCascadeId);
+      if (this.cascadeId === targetCascadeId) {
+        this.items = this.items.filter((it) => it.id !== item.id);
+        this._reconcileExpandState();
+        this.render();
+        this._syncAttachMenuBadge();
+      }
       if (typeof showToast === "function") showToast(this._tr("已立即发送"));
       if (resolvedCascadeId !== targetCascadeId) {
-        if (typeof navigateTo === "function") navigateTo("#c=" + resolvedCascadeId);
+        if (stillOnTarget && typeof navigateTo === "function") navigateTo("#c=" + resolvedCascadeId);
         if (typeof loadConversations === "function") loadConversations();
       } else {
         if (typeof currentTrajectories !== "undefined" && currentTrajectories[targetCascadeId]) {
           currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
         }
-        if (typeof updateChatControls === "function") updateChatControls(true, null, false);
+        if (stillOnTarget && typeof updateChatControls === "function") updateChatControls(true, null, false);
         if (
-          typeof activeCascadeId === "string" &&
-          activeCascadeId === targetCascadeId &&
+          stillOnTarget &&
           (typeof activeWs === "undefined" || !activeWs || activeWs.readyState !== WebSocket.OPEN) &&
           typeof connectStreamWs === "function"
         ) {
@@ -675,12 +696,16 @@ const ScheduledQueueManager = {
         }
       }
     } catch (err) {
-      this.fetchFromServer(targetCascadeId);
+      if (this.cascadeId === targetCascadeId) {
+        this.fetchFromServer(targetCascadeId);
+      }
       const msg = err?.message ? `${this._tr("定时发送操作失败")}: ${err.message}` : this._tr("定时发送操作失败");
       if (typeof showToast === "function") showToast(msg, 3200);
     } finally {
       this._inFlightIds.delete(item.id);
-      this.render();
+      if (this.cascadeId === targetCascadeId) {
+        this.render();
+      }
     }
   },
 
@@ -1358,7 +1383,12 @@ const ScheduledQueueManager = {
         if (!resp.ok || !data || data.ok === false) {
           throw new Error((data && data.error) || `HTTP ${resp.status}`);
         }
-        if (data.item) {
+        const stillOnEditCascade =
+          (typeof activeCascadeId === "string" && activeCascadeId)
+            ? activeCascadeId === st.cascadeId
+            : (!this.cascadeId || this.cascadeId === st.cascadeId);
+        if (data.item && stillOnEditCascade) {
+          if (!this.cascadeId) this.cascadeId = st.cascadeId;
           const rest = this.items.filter((it) => it.id !== data.item.id);
           this.items = this._sortItems([...rest, data.item]);
           this._reconcileExpandState();
@@ -1523,7 +1553,12 @@ const ScheduledQueueManager = {
             loadConversations();
           }
         } else {
-          if (data.item) {
+          const stillOnCreateCascade =
+            (typeof activeCascadeId === "string" && activeCascadeId)
+              ? activeCascadeId === targetCascadeId
+              : (!this.cascadeId || this.cascadeId === targetCascadeId);
+          if (data.item && stillOnCreateCascade) {
+            if (!this.cascadeId) this.cascadeId = targetCascadeId;
             const rest = this.items.filter((it) => it.id !== data.item.id);
             this.items = this._sortItems([...rest, data.item]);
             this._reconcileExpandState();

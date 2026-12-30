@@ -360,7 +360,7 @@
         }
       });
 
-      window.addEventListener("mouseup", () => {
+      const endMouseDrag = () => {
         if (!state.dragging) return;
         const didMove = state.moved;
         state.dragging = false;
@@ -370,7 +370,9 @@
         if (didMove) {
           state.suppressClickUntil = Date.now() + 260;
         }
-      });
+      };
+      window.addEventListener("mouseup", endMouseDrag);
+      window.addEventListener("blur", endMouseDrag);
 
       stageEl.addEventListener("touchstart", (e) => {
         if (overlayEl.classList.contains("hidden")) return;

@@ -446,6 +446,7 @@ function initMessageActions() {
       } else if (action === "export" && row) {
         exportMessageMarkdown(row);
       } else if (action === "share-card" && row) {
+        const targetCascadeId = typeof activeCascadeId === "string" ? activeCascadeId : "";
         let prevUserText = "";
         let prev = row.previousElementSibling;
         while (prev) {
@@ -455,14 +456,18 @@ function initMessageActions() {
           }
           prev = prev.previousElementSibling;
         }
+        const agentText = messageRowText(row);
         const modelPill = document.getElementById("btn-model-switch")?.textContent?.trim() || "";
         const convTitle = document.getElementById("chat-title-text")?.textContent?.trim() || "";
         if (!window.MgyShareCard && typeof window.ensureLazyFeature === "function") {
           await window.ensureLazyFeature("share_card");
+          if (!row.isConnected || (typeof activeCascadeId === "string" && activeCascadeId !== targetCascadeId)) {
+            return;
+          }
         }
         window.MgyShareCard?.openMessageShareCard?.({
           userText: prevUserText,
-          agentText: messageRowText(row),
+          agentText,
           modelName: modelPill || "Antigravity Agent",
           title: convTitle && convTitle !== "会话详情" && convTitle !== "Conversation Details" ? convTitle : "",
         });
@@ -481,15 +486,19 @@ function initMessageActions() {
         const stepIdx = row.getAttribute("data-step-index");
         window.Phase3?.forkAtStep?.(stepIdx);
       } else if (action === "revert" && row) {
+        const targetCascadeId = typeof activeCascadeId === "string" ? activeCascadeId : "";
         const stepIdx = row.getAttribute("data-step-index");
-        if (!window.MgyRevertSheet && typeof window.ensureLazyFeature === "function") {
-          await window.ensureLazyFeature("revert_sheet");
-        }
         const msgKind = row.querySelector(".msg-actions")?.getAttribute("data-msg-kind")
           || (row.classList.contains("user") ? "user" : "agent");
         const hasMediaOrFiles = Boolean(row.querySelector(".bubble-image, .user-attachment-cards, .user-attachment-card, .attachment-chip"));
         const previewText = msgKind === "user" ? userRowEditableText(row) : messageRowText(row);
-        window.MgyRevertSheet?.open?.(activeCascadeId, stepIdx, previewText, {
+        if (!window.MgyRevertSheet && typeof window.ensureLazyFeature === "function") {
+          await window.ensureLazyFeature("revert_sheet");
+          if (!row.isConnected || (typeof activeCascadeId === "string" && activeCascadeId !== targetCascadeId)) {
+            return;
+          }
+        }
+        window.MgyRevertSheet?.open?.(targetCascadeId, stepIdx, previewText, {
           kind: msgKind,
           hasMediaOrFiles,
         });

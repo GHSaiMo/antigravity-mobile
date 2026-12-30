@@ -337,11 +337,13 @@ function initScrollListener() {
       if (!liveStream) return;
       const dist = liveStream.scrollHeight - liveStream.scrollTop - liveStream.clientHeight;
       if (autoFollowStream || userIsNearBottom || dist <= heightDelta + 96) {
-        isProgrammaticScroll = true;
+        if (typeof markProgrammaticStreamScroll === "function") {
+          markProgrammaticStreamScroll(220);
+        } else {
+          isProgrammaticScroll = true;
+          requestAnimationFrame(() => { isProgrammaticScroll = false; });
+        }
         liveStream.scrollTop = Math.max(0, liveStream.scrollHeight - liveStream.clientHeight);
-        requestAnimationFrame(() => {
-          isProgrammaticScroll = false;
-        });
       }
     });
   }

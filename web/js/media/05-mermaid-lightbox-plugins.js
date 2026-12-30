@@ -760,7 +760,7 @@ const ImageViewerManager = {
         this._scheduleTransform();
       });
 
-      window.addEventListener("mouseup", () => {
+      const endMouseDrag = () => {
         if (this.isDragging) {
           this.isDragging = false;
           this._cancelTransformRaf();
@@ -768,7 +768,9 @@ const ImageViewerManager = {
           this.applyTransform();
           if (viewport) viewport.style.cursor = "";
         }
-      });
+      };
+      window.addEventListener("mouseup", endMouseDrag);
+      window.addEventListener("blur", endMouseDrag);
 
       // Touch gestures: Midpoint-anchored Pinch-to-zoom & Double-tap
       let lastTapTime = 0;

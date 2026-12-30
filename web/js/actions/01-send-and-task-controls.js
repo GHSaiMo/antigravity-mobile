@@ -1310,7 +1310,7 @@ function executeSendSlideAction(action) {
   if (!hasSendableComposerDraft()) return;
   if (action === "schedule") {
     if (!canScheduleComposerDraft()) return;
-    window.ScheduledPromptsManager?.openCreateModal?.();
+    (window.ScheduledQueueManager || window.ScheduledPromptsManager)?.openCreateModal?.();
     return;
   }
   if (action === "queue" && !canAlternateSendMessage()) return;
@@ -1426,7 +1426,7 @@ const SendSlidePicker = {
   open(anchorBtn, { tapMode = false } = {}) {
     if (!anchorBtn || !hasSendableComposerDraft()) return false;
     if (this._isOpen) this.dismiss();
-    window.ScheduledPromptsManager?.closeAttachMenu?.();
+    (window.ScheduledQueueManager || window.ScheduledPromptsManager)?.closeAttachMenu?.();
     this._ensureElements();
 
     const opts = this.getOptions();
@@ -1604,6 +1604,7 @@ function bindSendButtonLongPress(btn) {
     window.removeEventListener("pointermove", onWindowMove, true);
     window.removeEventListener("pointerup", onWindowUp, true);
     window.removeEventListener("pointercancel", onWindowCancel, true);
+    window.removeEventListener("blur", onWindowBlur);
   };
 
   const onWindowMove = (e) => {
@@ -1635,6 +1636,15 @@ function bindSendButtonLongPress(btn) {
     }
   };
 
+  const onWindowBlur = () => {
+    if (activePointerId === null && !holdTimer && !openedDuringGesture) return;
+    const wasOpened = openedDuringGesture;
+    clearHold();
+    if (wasOpened) {
+      SendSlidePicker.dismiss();
+    }
+  };
+
   btn.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (!isSendModeEligible()) return;
@@ -1645,6 +1655,7 @@ function bindSendButtonLongPress(btn) {
     window.addEventListener("pointermove", onWindowMove, true);
     window.addEventListener("pointerup", onWindowUp, true);
     window.addEventListener("pointercancel", onWindowCancel, true);
+    window.addEventListener("blur", onWindowBlur);
     holdTimer = setTimeout(() => {
       holdTimer = 0;
       if (activePointerId === null || !isSendModeEligible()) {

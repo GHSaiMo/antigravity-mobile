@@ -220,3 +220,374 @@ test("SEC-SWARM-04: core.js purgeAuthSessionData resets scheduled/queue/tasks/CI
   assert.equal(store.has("agy_queue_cid1"), false);
   assert.equal(store.get("unrelated_pref"), "keep");
 });
+
+test("BUG-SWARM-01: SendSlidePicker wires window.ScheduledQueueManager and window.blur cancels stuck hold gesture", () => {
+  const actionsSrc = readWeb("js/actions/01-send-and-task-controls.js");
+  const start = actionsSrc.indexOf("function executeSendSlideAction(");
+  const end = actionsSrc.indexOf("window.sendMessageAlternate", start);
+  assert.ok(start >= 0 && end > start);
+
+  const elements = new Map();
+  const winListeners = new Map();
+  const makeEl = (id) => {
+    const classes = new Set();
+    const listeners = new Map();
+    const el = {
+      id,
+      value: "",
+      dataset: {},
+      style: {},
+      innerHTML: "",
+      offsetHeight: 146,
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? (classes.delete(c), false) : (classes.add(c), true)) : (f ? classes.add(c) : classes.delete(c), !!f)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: () => {},
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const list = listeners.get(ev);
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i >= 0) list.splice(i, 1);
+      },
+      dispatch(ev, evtObj) {
+        (listeners.get(ev) || []).slice().forEach((fn) => fn(evtObj));
+      },
+      getBoundingClientRect: () =>
+        el.id === "composer-send-slide-menu"
+          ? { left: 164, top: 604, right: 378, bottom: 750, width: 214, height: 146 }
+          : { left: 334, top: 760, right: 378, bottom: 804, width: 44, height: 44 },
+      querySelectorAll: () => [],
+    };
+    if (id) elements.set(id, el);
+    return el;
+  };
+
+  const chatInput = makeEl("chat-input");
+  chatInput.value = "schedule me";
+  const sendBtn = makeEl("btn-send");
+  sendBtn.classList.add("send-mode");
+
+  let closedAttachCount = 0;
+  let openedScheduleCount = 0;
+  let timers = [];
+
+  const ctx = {
+    hasSendableComposerDraft: () => true,
+    canAlternateSendMessage: () => false,
+    canScheduleComposerDraft: () => true,
+    sendMessage: () => {},
+    LocalQueueManager: { isImmediateDeliveryStrategy: () => false },
+    t: (s) => s,
+    escapeHtml: (s) => String(s),
+    triggerHaptic: () => {},
+    document: {
+      documentElement: { dir: "ltr" },
+      body: { appendChild: (el) => { if (el.id) elements.set(el.id, el); } },
+      getElementById: (id) => elements.get(id) || null,
+      createElement: () => makeEl(""),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    window: {
+      innerWidth: 390,
+      innerHeight: 844,
+      ScheduledQueueManager: {
+        closeAttachMenu: () => { closedAttachCount++; },
+        openCreateModal: () => { openedScheduleCount++; },
+      },
+      addEventListener: (ev, fn) => {
+        if (!winListeners.has(ev)) winListeners.set(ev, []);
+        winListeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const list = winListeners.get(ev);
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i >= 0) list.splice(i, 1);
+      },
+      dispatch(ev, evtObj) {
+        (winListeners.get(ev) || []).slice().forEach((fn) => fn(evtObj));
+      },
+    },
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    clearTimeout: (id) => { if (id > 0 && id <= timers.length) timers[id - 1] = null; },
+    Date, Math, Array, Boolean, Number, String,
+  };
+
+  vm.runInNewContext(
+    actionsSrc.slice(start, end) + "\nthis.SendSlidePicker = SendSlidePicker;\nthis.bindSendButtonLongPress = bindSendButtonLongPress;",
+    ctx,
+    { filename: "01-send-and-task-controls.js#SendSlidePicker" }
+  );
+
+  // 1. Opening picker closes ScheduledQueueManager attach menu, selecting schedule calls ScheduledQueueManager.openCreateModal
+  assert.equal(ctx.SendSlidePicker.open(sendBtn), true);
+  assert.equal(closedAttachCount, 1);
+  ctx.SendSlidePicker.updateDrag(240, 604 + 6 + 46 * 2 + 20);
+  ctx.SendSlidePicker.endDrag();
+  assert.equal(openedScheduleCount, 1);
+
+  // 2. Window blur during long-press dismisses opened picker and cleans up window listeners
+  ctx.bindSendButtonLongPress(sendBtn);
+  sendBtn.dispatch("pointerdown", { pointerType: "mouse", button: 0, pointerId: 1, clientX: 350, clientY: 780 });
+  assert.equal((winListeners.get("blur") || []).length, 1);
+  const fireHold = timers.find(Boolean);
+  assert.ok(fireHold);
+  fireHold();
+  assert.equal(ctx.SendSlidePicker._isOpen, true);
+  ctx.window.dispatch("blur", {});
+  assert.equal(ctx.SendSlidePicker._isOpen, false);
+  assert.equal((winListeners.get("blur") || []).length, 0);
+});
+
+test("BUG-SWARM-02: ScheduledQueueManager preserves same-cascade state across init polls and guards stale fetch/sendNow races", async () => {
+  const schedSrc = readWeb("js/chat/10-scheduled-prompts.js");
+  let closeAttachCalls = 0;
+  let fetchResolvers = [];
+  let updateControlsCalls = 0;
+  let navCalls = [];
+
+  const ctx = {
+    activeCascadeId: "cid-1",
+    currentTrajectories: { "cid-1": { status: "CASCADE_RUN_STATUS_IDLE" } },
+    updateChatControls: () => { updateControlsCalls++; },
+    navigateTo: (h) => { navCalls.push(h); },
+    showToast: () => {},
+    window: {},
+    document: { getElementById: () => null, addEventListener: () => {} },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: (url) => new Promise((resolve) => { fetchResolvers.push({ url, resolve }); }),
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    Date, Math, Array, Set, Map, Number, String, Boolean, JSON, Object, Promise, Error,
+  };
+  vm.runInNewContext(schedSrc, ctx, { filename: "10-scheduled-prompts.js#races" });
+  const sqm = ctx.window.ScheduledQueueManager;
+  const origClose = sqm.closeAttachMenu.bind(sqm);
+  sqm.closeAttachMenu = () => { closeAttachCalls++; return origClose(); };
+
+  // 1. Sync items for cid-1, then re-init same cid-1 (as loadChat background poll does every 1.5s)
+  sqm.syncFromServer("cid-1", [{ id: "sp-1", cascadeId: "cid-1", text: "hello", status: "scheduled", deliverAtMs: Date.now() + 60000 }]);
+  assert.equal(sqm.items.length, 1);
+  const closeCountBefore = closeAttachCalls;
+  sqm.init("cid-1");
+  assert.equal(sqm.items.length, 1, "same-cascade init must preserve items");
+  assert.equal(sqm.hasSyncedCascade("cid-1"), true, "same-cascade init must preserve synced flag");
+  assert.equal(closeAttachCalls, closeCountBefore, "same-cascade init must not close open attach menu");
+
+  // 2. Concurrent fetchFromServer: older response must NOT overwrite newer response
+  const pOld = sqm.fetchFromServer("cid-1");
+  const pNew = sqm.fetchFromServer("cid-1");
+  assert.equal(fetchResolvers.length, 2);
+  // Newer resolves first with sp-new
+  fetchResolvers[1].resolve({ ok: true, json: async () => ({ items: [{ id: "sp-new", cascadeId: "cid-1", text: "new", status: "scheduled", deliverAtMs: Date.now() + 60000 }] }) });
+  await pNew;
+  assert.deepEqual(sqm.items.map((i) => i.id), ["sp-new"]);
+  // Older resolves second with stale sp-old -> must be dropped
+  fetchResolvers[0].resolve({ ok: true, json: async () => ({ items: [{ id: "sp-old", cascadeId: "cid-1", text: "old", status: "scheduled", deliverAtMs: Date.now() + 60000 }] }) });
+  await pOld;
+  assert.deepEqual(sqm.items.map((i) => i.id), ["sp-new"]);
+
+  // 3. sendNow across cascade switch: must not mutate cid-2 items or call updateChatControls/navigateTo
+  fetchResolvers = [];
+  const pSend = sqm.sendNow("sp-new");
+  // User switches to cid-2 while sendNow is in flight
+  ctx.activeCascadeId = "cid-2";
+  sqm.syncFromServer("cid-2", [{ id: "sp-2", cascadeId: "cid-2", text: "other", status: "scheduled", deliverAtMs: Date.now() + 60000 }]);
+  fetchResolvers[0].resolve({ ok: true, json: async () => ({ ok: true, cascadeId: "cid-materialized" }) });
+  await pSend;
+  assert.deepEqual(sqm.items.map((i) => i.id), ["sp-2"], "sendNow from cid-1 must not touch cid-2 items");
+  assert.equal(updateControlsCalls, 0, "sendNow from cid-1 must not flip cid-2 chat controls");
+  assert.deepEqual(navCalls, [], "sendNow from cid-1 must not hijack navigation after user switched to cid-2");
+});
+
+test("BUG-SWARM-03: LocalQueueManager.init preserves tombstones and queue on same-cascade poll and resets on switch", () => {
+  const queueSrc = readWeb("js/chat/06-queue-manager.js");
+  const queueEnd = queueSrc.indexOf("// 语音连接失败后");
+  const store = new Map([["agy_queue_cid-1", JSON.stringify([{ id: "srv-1", text: "from-ls" }])]]);
+  const ctx = {
+    activeCascadeId: "cid-1",
+    window: {},
+    document: { getElementById: () => null },
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+    setTimeout, clearTimeout,
+    Date, Math, Array, Set, Map, Number, String, Boolean, JSON, Object,
+  };
+  vm.runInNewContext(queueSrc.slice(0, queueEnd) + "\nthis.LocalQueueManager = LocalQueueManager;", ctx, { filename: "06-queue-manager.js#init" });
+  const lqm = ctx.LocalQueueManager;
+
+  lqm.init("cid-1");
+  assert.equal(lqm.queue.length, 1);
+  lqm.deletedTombstones.push({ id: "srv-1", text: "", deletedAt: Date.now() });
+  lqm.queue = [];
+  // Same-cascade background poll must NOT wipe deletedTombstones or resurrect from stale localStorage
+  lqm.init("cid-1");
+  assert.equal(lqm.deletedTombstones.length, 1);
+  assert.equal(lqm.queue.length, 0);
+
+  // Switching to cid-2 resets tombstones & loads cid-2 queue
+  lqm.init("cid-2");
+  assert.equal(lqm.deletedTombstones.length, 0);
+  assert.equal(lqm.cascadeId, "cid-2");
+});
+
+test("BUG-SWARM-04: MgyPreviewZoom.attachIframeZoom tears down previous named controller when frameEl is replaced", () => {
+  const zoomSrc = readWeb("js/media/06-preview-zoom-controller.js");
+  const makeNode = () => {
+    const listeners = new Map();
+    const children = [];
+    const classes = new Set();
+    return {
+      style: {},
+      dataset: {},
+      listeners,
+      children,
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => (f ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: () => {},
+      removeAttribute: () => {},
+      appendChild: (ch) => { children.push(ch); return ch; },
+      remove: () => {},
+      querySelector: () => null,
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const list = listeners.get(ev);
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i >= 0) list.splice(i, 1);
+      },
+    };
+  };
+
+  const overlay = makeNode();
+  const wrap = makeNode();
+  const frame1 = makeNode();
+  const frame2 = makeNode();
+
+  const ctx = {
+    escapeHtml: (s) => String(s),
+    window: { addEventListener: () => {}, removeEventListener: () => {} },
+    document: {
+      createElement: () => makeNode(),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+    },
+    WeakMap, Map, Set, Math, Number, String, Boolean, Array, Object,
+    setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(zoomSrc, ctx, { filename: "06-preview-zoom-controller.js" });
+
+  const c1 = ctx.window.MgyPreviewZoom.attachIframeZoom({ name: "html-artifact", overlayEl: overlay, wrapEl: wrap, frameEl: frame1 });
+  assert.equal((overlay.listeners.get("wheel") || []).length, 1);
+  // Attaching a NEW frameEl under the same name must destroy c1 so wheel listeners never stack
+  const c2 = ctx.window.MgyPreviewZoom.attachIframeZoom({ name: "html-artifact", overlayEl: overlay, wrapEl: wrap, frameEl: frame2 });
+  assert.equal((overlay.listeners.get("wheel") || []).length, 1, "replacing named iframe must not leak old wheel listener");
+  assert.equal(ctx.window.MgyPreviewZoom.getIframeController(frame1), null);
+  assert.equal(ctx.window.MgyPreviewZoom.getIframeController(frame2), c2);
+  c2.destroy();
+  assert.equal((overlay.listeners.get("wheel") || []).length, 0);
+});
+
+test("BUG-SWARM-05: SubagentManager.stop rollback respects newer sync, ui_prefs_sync drops stale pulls, and msgmenu/fork/blur/scroll guards exist", async () => {
+  // 1. SubagentManager.stop failure must NOT overwrite newer sync() list
+  const subSrc = readWeb("js/subagents.js");
+  let rejectStop;
+  let resolvePostStarted;
+  const postStarted = new Promise((r) => { resolvePostStarted = r; });
+  const subCtx = {
+    window: {
+      MgyDialog: { confirm: async () => true },
+      I18n: { getLanguage: () => "zh" },
+    },
+    document: { getElementById: () => null },
+    triggerHaptic: () => {},
+    showToast: () => {},
+    escapeHtml: (s) => String(s),
+    postGatewayJson: () => new Promise((_, rej) => { rejectStop = rej; resolvePostStarted(); }),
+    Map, Set, Array, String, Number, Boolean, Object, Promise, Error,
+  };
+  vm.runInNewContext(subSrc + "\nthis.SubagentManager = SubagentManager;", subCtx, { filename: "subagents.js" });
+  const sm = subCtx.SubagentManager;
+  sm.sync({ subagents: [{ conversationId: "sa-1", status: "running" }] });
+  const stopP = sm.stop("sa-1");
+  await postStarted;
+  // Newer WS sync arrives with sa-2 running and sa-1 gone
+  sm.sync({ subagents: [{ conversationId: "sa-2", status: "running" }] });
+  rejectStop(new Error("timeout"));
+  await stopP;
+  assert.deepEqual(sm.list.map((s) => s.conversationId), ["sa-2"], "failed stop rollback must not clobber newer sync");
+
+  // 2. ui_prefs_sync pull() drops stale older response when a newer pull completes first
+  const prefsSrc = readWeb("js/shared/ui_prefs_sync.js");
+  const fetchCalls = [];
+  const storage = new Map();
+  const prefsCtx = {
+    window: {
+      addEventListener: () => {},
+      document: { visibilityState: "visible" },
+      syncCompactDisplayUIFromStorage: () => {},
+    },
+    document: {
+      visibilityState: "visible",
+      getElementById: () => null,
+      addEventListener: () => {},
+    },
+    localStorage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    fetch: () => new Promise((resolve) => fetchCalls.push(resolve)),
+    setTimeout: () => 0, clearTimeout: () => {}, Date, Number, String, Boolean, Object, JSON, Promise, Math,
+  };
+  vm.runInNewContext(prefsSrc, prefsCtx, { filename: "ui_prefs_sync.js" });
+  const p1 = prefsCtx.window.MgyUIPrefsSync.pull(true);
+  const p2 = prefsCtx.window.MgyUIPrefsSync.pull(true);
+  assert.equal(fetchCalls.length, 2);
+  // Second pull resolves first with shareCardSkinId="obsidian" at ts=200
+  fetchCalls[1]({ ok: true, json: async () => ({ updatedAtMs: 200, shareCardSkinId: "obsidian" }) });
+  await p2;
+  // First pull resolves late with shareCardSkinId="ivory" at ts=300 (even with higher ts, stale seq must drop)
+  fetchCalls[0]({ ok: true, json: async () => ({ updatedAtMs: 300, shareCardSkinId: "ivory" }) });
+  const staleRes = await p1;
+  assert.equal(staleRes, null);
+  assert.equal(storage.get("mgy_share_card_skin"), "obsidian");
+
+  // 3. Structural assertions on pinned cascade guards, blur drag cleanup, and programmatic scroll
+  const msgMenuSrc = readWeb("js/msgmenu.js");
+  assert.match(msgMenuSrc, /const targetCascadeId = typeof activeCascadeId === "string"[\s\S]*?ensureLazyFeature\("revert_sheet"\)/);
+  assert.match(msgMenuSrc, /MgyRevertSheet\?\.open\?\.\(targetCascadeId/);
+
+  const forkSrc = readWeb("js/phase3/03-suggestions-dictation-fork.js");
+  assert.match(forkSrc, /async forkAtStep\(stepIndex\) \{\s*const targetCascadeId = typeof activeCascadeId === "string"/);
+
+  const lightboxSrc = readWeb("js/media/05-mermaid-lightbox-plugins.js");
+  assert.match(lightboxSrc, /window\.addEventListener\("blur", endMouseDrag\)/);
+
+  const phase4Src = readWeb("js/phase4.js");
+  assert.match(phase4Src, /window\.addEventListener\("blur", endMouseDrag\)/);
+
+  const navVpSrc = readWeb("js/nav/05-viewport-and-launchpad.js");
+  assert.match(navVpSrc, /markProgrammaticStreamScroll\(220\)[\s\S]*?streamEl\.scrollTop = streamEl\.scrollHeight/);
+
+  const shareGuestSrc = readWeb("js/share_guest.js");
+  assert.match(shareGuestSrc, /if \(shareState\.status === "active"\) \{\s*stopRenewPoller\(\);/);
+});

@@ -49,6 +49,9 @@ function initVisualViewportHandling() {
 
       const streamEl = document.getElementById("messages-stream");
       if (streamEl && userIsNearBottom) {
+        if (typeof markProgrammaticStreamScroll === "function") {
+          markProgrammaticStreamScroll(220);
+        }
         streamEl.scrollTop = streamEl.scrollHeight;
       }
     } else if (wasOpen) {

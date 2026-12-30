@@ -16,9 +16,11 @@ const SubagentManager = {
   model: "",
   _lastFloatingSig: "",
   _lastReadOnlySig: "",
+  _syncGen: 0,
 
   // 用 stream / messages 响应里的 subagents、parentConversationId、subagentRole、subagentModel 同步状态
   sync(data) {
+    this._syncGen = (this._syncGen || 0) + 1;
     const list = data && Array.isArray(data.subagents) ? data.subagents : [];
     this.list = list;
     this.byId = new Map(list.map((s) => [s.conversationId, s]));
@@ -133,6 +135,7 @@ const SubagentManager = {
     if (!(await window.MgyDialog.confirm(typeof t === "function" ? t("关停这个子代理？\n它正在进行的工作会被中断，已完成的内容会保留。") : "关停这个子代理？\n它正在进行的工作会被中断，已完成的内容会保留。", { destructive: true }))) return;
     triggerHaptic("medium");
     // 乐观收起：立刻从运行列表里去掉
+    const genAtStop = this._syncGen || 0;
     const prev = this.list;
     this.list = this.list.map((s) => (s.conversationId === conversationId ? { ...s, status: "done" } : s));
     this.byId = new Map(this.list.map((s) => [s.conversationId, s]));
@@ -140,9 +143,11 @@ const SubagentManager = {
     try {
       await postGatewayJson("/gateway/subagent/stop", { conversationId });
     } catch (err) {
-      this.list = prev;
-      this.byId = new Map(prev.map((s) => [s.conversationId, s]));
-      this.renderFloating();
+      if ((this._syncGen || 0) === genAtStop) {
+        this.list = prev;
+        this.byId = new Map(prev.map((s) => [s.conversationId, s]));
+        this.renderFloating();
+      }
       const tr = (s) => (typeof t === "function" ? t(s) : s);
       showToast(tr("关停子代理失败：") + (err.message || tr("请稍后重试")), 3200);
     }

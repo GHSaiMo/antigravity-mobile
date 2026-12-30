@@ -681,19 +681,22 @@
             }],
           }),
         });
-        if (res.status >= 200 && res.status < 300) {
-          showToast(tr("已提交回答"));
-          lastPending = null;
-          renderBottomControls();
-        } else if (res.status === 410) {
+        if (res.status === 410) {
           enterExpiredState();
         } else if (res.status === 401) {
           enterRevokedState();
+        } else if (!creds || !shareState || shareState.status !== "active") {
+          return;
+        } else if (res.status >= 200 && res.status < 300) {
+          showToast(tr("已提交回答"));
+          lastPending = null;
+          renderBottomControls();
         } else {
           showToast((res.json && res.json.error) || tr("提交失败"));
           submitBtn.disabled = false;
         }
       } catch (_) {
+        if (!creds || !shareState || shareState.status !== "active") return;
         showToast(tr("网络异常，请重试"));
         submitBtn.disabled = false;
       }
@@ -923,6 +926,8 @@
         max_guest_turns: frame.guestShare.maxGuestTurns,
       });
       if (shareState.status === "expired") { enterExpiredState(); return; }
+      if (shareState.status === "revoked") { enterRevokedState(); return; }
+      if (shareState.status === "active") { stopRenewPoller(); }
     }
     if (Array.isArray(frame.messages)) lastMessages = frame.messages;
     if (Array.isArray(frame.queuedMessages)) lastQueued = frame.queuedMessages;
@@ -953,6 +958,7 @@
         if (shareState.status === "expired") {
           enterExpiredState();
         } else if (shareState.status === "active") {
+          stopRenewPoller();
           connectStream();
         } else {
           enterRevokedState();

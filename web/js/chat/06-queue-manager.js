@@ -1,5 +1,6 @@
 // --- Local Message Queue Manager (Desktop Parity) ---
 const LocalQueueManager = {
+  cascadeId: "",
   queue: [],
   isExpanded: true,
   deletedTombstones: [],
@@ -7,19 +8,25 @@ const LocalQueueManager = {
   _lastListSig: "",
 
   init(cascadeId) {
+    const nextCid = String(cascadeId || "").trim();
+    if (nextCid && this.cascadeId === nextCid) {
+      this.render();
+      return;
+    }
+    this.cascadeId = nextCid;
     this.deletedTombstones = [];
-    if (!cascadeId) {
+    if (!nextCid) {
       this.queue = [];
       this.render();
       return;
     }
-    const expandedKey = `queued-messages-card-expanded-${cascadeId}`;
+    const expandedKey = `queued-messages-card-expanded-${nextCid}`;
     let storedExpanded = null;
     try { storedExpanded = localStorage.getItem(expandedKey); } catch (_) {}
     this.isExpanded = (storedExpanded !== null) ? (storedExpanded === "true") : true;
 
     let storedQueue = null;
-    try { storedQueue = localStorage.getItem(`agy_queue_${cascadeId}`); } catch (_) {}
+    try { storedQueue = localStorage.getItem(`agy_queue_${nextCid}`); } catch (_) {}
     if (storedQueue) {
       try {
         const parsed = JSON.parse(storedQueue);
@@ -1238,14 +1245,22 @@ const LocalQueueManager = {
     const shouldPin = Boolean(streamEl && (autoFollowStream || userIsNearBottom));
     this.render();
     if (shouldPin && streamEl) {
+      const pinToken = (this._pinToken = (this._pinToken || 0) + 1);
       const startedAt = performance.now();
       const pinFrame = () => {
-        isProgrammaticScroll = true;
+        if (this._pinToken !== pinToken || !streamEl.isConnected) return;
+        if (typeof markProgrammaticStreamScroll === "function") {
+          markProgrammaticStreamScroll(220);
+        } else {
+          isProgrammaticScroll = true;
+        }
         streamEl.scrollTop = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
         if (performance.now() - startedAt < 340) {
           requestAnimationFrame(pinFrame);
-        } else {
-          requestAnimationFrame(() => { isProgrammaticScroll = false; });
+        } else if (typeof markProgrammaticStreamScroll !== "function") {
+          requestAnimationFrame(() => {
+            if (this._pinToken === pinToken) isProgrammaticScroll = false;
+          });
         }
       };
       requestAnimationFrame(pinFrame);

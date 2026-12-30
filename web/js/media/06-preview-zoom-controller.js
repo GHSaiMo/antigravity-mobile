@@ -281,10 +281,14 @@
   } = {}) {
     if (!frameEl || !wrapEl) return null;
 
-    // Tear down any previous controller bound to the exact same iframe
+    // Tear down any previous controller bound to the exact same iframe or named host
     const existing = _iframeControllers.get(frameEl);
     if (existing && typeof existing.destroy === "function") {
       existing.destroy();
+    }
+    const existingNamed = name ? _namedControllers.get(name) : null;
+    if (existingNamed && existingNamed !== existing && typeof existingNamed.destroy === "function") {
+      existingNamed.destroy();
     }
 
     let scale = 1.0;

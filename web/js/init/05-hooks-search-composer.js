@@ -882,13 +882,21 @@
         if (!isUserTouching) {
           const maxScroll = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
           if (grew && (autoFollowStream || userIsNearBottom)) {
-            isProgrammaticScroll = true;
+            if (typeof markProgrammaticStreamScroll === "function") {
+              markProgrammaticStreamScroll(220);
+            } else {
+              isProgrammaticScroll = true;
+              requestAnimationFrame(() => { isProgrammaticScroll = false; });
+            }
             streamEl.scrollTop = maxScroll;
-            requestAnimationFrame(() => { isProgrammaticScroll = false; });
           } else if (!grew && (streamEl.scrollTop > maxScroll + 1 || autoFollowStream || userIsNearBottom)) {
-            isProgrammaticScroll = true;
+            if (typeof markProgrammaticStreamScroll === "function") {
+              markProgrammaticStreamScroll(220);
+            } else {
+              isProgrammaticScroll = true;
+              requestAnimationFrame(() => { isProgrammaticScroll = false; });
+            }
             streamEl.scrollTop = maxScroll;
-            requestAnimationFrame(() => { isProgrammaticScroll = false; });
           }
         }
       });

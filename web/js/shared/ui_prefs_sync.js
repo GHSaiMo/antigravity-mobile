@@ -221,14 +221,19 @@
     }
   }
 
+  let pullSeq = 0;
+
   async function pull(force = false) {
     const now = Date.now();
     if (!force && now - lastPullAt < 1500) return null;
     lastPullAt = now;
+    const reqSeq = ++pullSeq;
     try {
       const res = await fetch(ENDPOINT, { credentials: "same-origin" });
+      if (reqSeq !== pullSeq) return null;
       if (!res.ok) return null;
       const remote = await res.json();
+      if (reqSeq !== pullSeq) return null;
       if (!remote || typeof remote !== "object") return null;
       const remoteTs = Number(remote.updatedAtMs) || 0;
       if (remoteTs === 0) {
@@ -241,8 +246,10 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(seed),
         });
+        if (reqSeq !== pullSeq) return null;
         if (seedRes.ok) {
           const seeded = await seedRes.json().catch(() => null);
+          if (reqSeq !== pullSeq) return null;
           if (seeded && typeof seeded === "object") {
             const seededTs = Number(seeded.updatedAtMs) || 0;
             if (seededTs > 0) {
