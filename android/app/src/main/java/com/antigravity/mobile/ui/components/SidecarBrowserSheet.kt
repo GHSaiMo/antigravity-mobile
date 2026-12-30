@@ -1046,10 +1046,12 @@ fun SidecarBrowserDialog(
             }
             val bootUrl = withContext(Dispatchers.IO) {
                 runCatching {
+                    if (isDialogDisposed.get() || proxy.isDisposed) return@runCatching null
                     proxy.ensureStarted()
                     proxy.bootstrapUrl(targetPath = targetPath)
                 }.getOrNull()
             }
+            if (isDialogDisposed.get()) return@launch
             if (bootUrl == null) {
                 errorMessage = "无法启动本地通道".loc
                 isLoading = false
@@ -1072,7 +1074,7 @@ fun SidecarBrowserDialog(
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
             releaseCurrentWebView()
-            proxy.stop()
+            proxy.dispose()
         }
     }
 

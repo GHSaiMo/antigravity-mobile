@@ -58,9 +58,12 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
+
+internal fun shouldReportUnexpectedVoiceWsClose(code: Int): Boolean = code != 1000
 
 internal data class PlaybackQueueItem(
     val pcmBytes: ByteArray,
@@ -2781,6 +2784,7 @@ class VoiceCallManager(private val context: Context) {
         }
 
         val openedWs = try {
+            val closeHandled = AtomicBoolean(false)
             E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     if (callGen != callGeneration) {
@@ -2809,7 +2813,7 @@ class VoiceCallManager(private val context: Context) {
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     webSocket.close(1000, null)
                     if (callGen != callGeneration) return
-                    if (!isIntentionallyClosed) {
+                    if (!isIntentionallyClosed && closeHandled.compareAndSet(false, true)) {
                         scope.launch {
                             if (callGen != callGeneration) return@launch
                             _failureEvents.tryEmit(VoiceFailureEvent())
@@ -2818,10 +2822,27 @@ class VoiceCallManager(private val context: Context) {
                     }
                 }
 
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (callGen != callGeneration) return
+                    // Covers client-initiated closes (e.g., E2EE frame decrypt failure closing with 1008)
+                    // where OkHttp invokes onClosed directly without onClosing.
+                    if (!isIntentionallyClosed && closeHandled.compareAndSet(false, true)) {
+                        Log.w("VoiceCallManager", "Voice WS closed unexpectedly (code=$code, reason=$reason)")
+                        scope.launch {
+                            if (callGen != callGeneration) return@launch
+                            if (shouldReportUnexpectedVoiceWsClose(code)) {
+                                _callState.value = VoiceCallState.FAILED
+                                _failureEvents.tryEmit(VoiceFailureEvent())
+                            }
+                            endCall()
+                        }
+                    }
+                }
+
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     Log.w("VoiceCallManager", "Voice WS failure: ${t.message}")
                     if (callGen != callGeneration) return
-                    if (!isIntentionallyClosed) {
+                    if (!isIntentionallyClosed && closeHandled.compareAndSet(false, true)) {
                         scope.launch {
                             if (callGen != callGeneration) return@launch
                             _callState.value = VoiceCallState.FAILED

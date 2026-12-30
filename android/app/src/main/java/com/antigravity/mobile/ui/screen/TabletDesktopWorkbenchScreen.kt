@@ -396,7 +396,7 @@ fun TabletDesktopWorkbenchScreen(
                 WebViewSafety.releaseSafeWebView(wv, listOf(WORKBENCH_JS_BRIDGE_NAME))
             }
             webViewRef = null
-            proxy.stop()
+            proxy.dispose()
         }
     }
 
@@ -415,11 +415,13 @@ fun TabletDesktopWorkbenchScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    if (proxy.isDisposed) return@LifecycleEventObserver
                     webViewRef?.onResume()
                     scope.launch {
                         val restarted = withContext(Dispatchers.IO) {
                             runCatching { proxy.ensureStarted() }.getOrDefault(false)
                         }
+                        if (proxy.isDisposed) return@launch
                         if (restarted) {
                             reloadNonce += 1
                         } else {

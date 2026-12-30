@@ -365,6 +365,8 @@ internal fun ChatViewModel.sendScheduledPromptNow(
                     ensureWebSocketObserving()
                 }
                 awaitingStartedAtMs = System.currentTimeMillis()
+                hasObservedServerRunningForAwaiting = false
+                ensureRunningFallbackPolling()
                 apiClient.invalidateMessagesEtagCache(resolvedCid)
                 saveSessionToCache()
                 notifyConversationUpdated()
@@ -381,6 +383,14 @@ internal fun ChatViewModel.sendScheduledPromptNow(
     }
 }
 
+internal fun restoreDeletedScheduledPrompt(
+    current: List<ScheduledPromptItem>,
+    failedItem: ScheduledPromptItem
+): List<ScheduledPromptItem> {
+    val merged = if (current.any { it.id == failedItem.id }) current else current + failedItem
+    return ScheduledPromptItem.sortItems(merged)
+}
+
 internal fun ChatViewModel.deleteScheduledPrompt(
     item: ScheduledPromptItem,
     onFeedback: ((String) -> Unit)? = null
@@ -389,7 +399,6 @@ internal fun ChatViewModel.deleteScheduledPrompt(
     if (cid.isBlank()) return
     if (!inFlightScheduledActionIds.add(item.id)) return
     val startGen = sessionGeneration
-    val prevList = _uiState.value.scheduledMessages
 
     _uiState.update { cur ->
         cur.copy(scheduledMessages = cur.scheduledMessages.filterNot { it.id == item.id })
@@ -404,7 +413,7 @@ internal fun ChatViewModel.deleteScheduledPrompt(
                 notifyConversationUpdated()
             }.onFailure { err ->
                 _uiState.update { cur ->
-                    cur.copy(scheduledMessages = prevList)
+                    cur.copy(scheduledMessages = restoreDeletedScheduledPrompt(cur.scheduledMessages, item))
                 }
                 val msg = err.message?.takeIf { it.isNotBlank() } ?: "删除失败".loc
                 onFeedback?.invoke("删除定时发送失败: %s".loc(msg))

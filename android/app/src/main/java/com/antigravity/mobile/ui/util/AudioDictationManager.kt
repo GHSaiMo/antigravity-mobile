@@ -235,7 +235,7 @@ class AudioDictationManager(
             onError("未配置网关地址".loc)
             return
         }
-        val wsBase = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://").trimEnd('/')
+        val wsBase = toDictationWsBaseUrl(base)
         val wsUrl = "$wsBase/gateway/audio/dictate?cascadeId=${URLEncoder.encode(cascadeId, "UTF-8")}&mimeType=${URLEncoder.encode("audio/pcm;rate=16000", "UTF-8")}&supportsReplace=1"
 
         val sampleRate = 16000
@@ -398,6 +398,12 @@ class AudioDictationManager(
             return
         }
 
+        val releaseRecordOnce = {
+            if (releasedFlag.compareAndSet(false, true)) {
+                runCatching { record.stop() }
+                runCatching { record.release() }
+            }
+        }
         val job = scope.launch {
             val buf = ByteArray(3200)
             try {
@@ -417,11 +423,13 @@ class AudioDictationManager(
                 }
             } finally {
                 // Release native AudioRecord only after read() has exited to avoid native read/release races.
-                if (releasedFlag.compareAndSet(false, true)) {
-                    runCatching { record.stop() }
-                    runCatching { record.release() }
-                }
+                releaseRecordOnce()
             }
+        }
+        // Guarantees native AudioRecord release even if stop()/cancel()/dispose() cancels the job
+        // before Dispatchers.IO enters the coroutine's try/finally block.
+        job.invokeOnCompletion {
+            releaseRecordOnce()
         }
         synchronized(stateLock) {
             if (gen == sessionGeneration) {
@@ -990,3 +998,9 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         scope.cancel()
     }
 }
+
+internal fun toDictationWsBaseUrl(baseUrl: String): String =
+    baseUrl
+        .replaceFirst("https://", "wss://", ignoreCase = true)
+        .replaceFirst("http://", "ws://", ignoreCase = true)
+        .trimEnd('/')

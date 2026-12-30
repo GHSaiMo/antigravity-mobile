@@ -1,22 +1,42 @@
 package com.antigravity.mobile
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.hardware.biometrics.BiometricPrompt
+import com.antigravity.mobile.data.model.ScheduledPromptItem
+import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.DesktopWorkbenchLoopbackProxy
 import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.data.service.ErrorDiagnostics
+import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.ShareZipArchiveValidator
 import com.antigravity.mobile.data.service.encodeSinglePathSegment
+import com.antigravity.mobile.ui.components.QuickImageEditorRenderer
 import com.antigravity.mobile.ui.components.shouldAllowBiometricAuthErrorPassthrough
+import com.antigravity.mobile.ui.util.shouldReportUnexpectedVoiceWsClose
+import com.antigravity.mobile.ui.util.toDictationWsBaseUrl
+import com.antigravity.mobile.ui.viewmodel.restoreDeletedScheduledPrompt
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class AndroidSwarmHardeningTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun shareZipArchiveValidator_rejectsMultiEntrySub1MiBZipBomb() {
@@ -111,5 +131,152 @@ class AndroidSwarmHardeningTest {
         assertNull(encodeSinglePathSegment("foo\\bar"))
         assertNull(encodeSinglePathSegment("bad\u0000id"))
         assertNull(encodeSinglePathSegment("bad\r\nid"))
+    }
+
+    @Test
+    fun dictationWsBaseUrl_convertsSchemeCaseInsensitively() {
+        assertEquals("wss://gw.example.com", toDictationWsBaseUrl("HTTPS://gw.example.com/"))
+        assertEquals("ws://192.168.1.10:58900", toDictationWsBaseUrl("HTTP://192.168.1.10:58900///"))
+        assertEquals("wss://relay.example.com/path", toDictationWsBaseUrl("https://relay.example.com/path/"))
+    }
+
+    @Test
+    fun voiceCallWsClose_reportsFailureOnlyOnAbnormalCloseCode() {
+        assertFalse(shouldReportUnexpectedVoiceWsClose(1000))
+        assertTrue(shouldReportUnexpectedVoiceWsClose(1001))
+        assertTrue(shouldReportUnexpectedVoiceWsClose(1006))
+        assertTrue(shouldReportUnexpectedVoiceWsClose(1008))
+    }
+
+    @Test
+    fun loopbackProxy_disposePermanentlyPreventsEnsureStartedRestartWhileStopAllowsRestart() {
+        val ctx = TestContext(tempFolder.newFolder("loopback-dispose"))
+        val prefs = PreferencesManager(ctx)
+        val apiClient = ApiClient(ctx, prefs, connectionManager = null)
+        val proxy = DesktopWorkbenchLoopbackProxy(apiClient = apiClient, prefs = prefs, connectionManager = null)
+
+        try {
+            assertTrue(proxy.ensureStarted())
+            assertTrue(proxy.isRunning)
+            assertTrue(proxy.port > 0)
+
+            // stop() remains restartable for tests/explicit restarts
+            proxy.stop()
+            assertFalse(proxy.isRunning)
+            assertFalse(proxy.isDisposed)
+            assertTrue(proxy.ensureStarted())
+            assertTrue(proxy.isRunning)
+
+            // dispose() permanently prevents late background ensureStarted() from re-binding a socket
+            proxy.dispose()
+            assertTrue(proxy.isDisposed)
+            assertFalse(proxy.isRunning)
+            assertEquals(0, proxy.port)
+            assertFalse(proxy.ensureStarted())
+            assertFalse(proxy.isRunning)
+            assertEquals(0, proxy.port)
+            assertNull(proxy.originUrl())
+        } finally {
+            proxy.dispose()
+        }
+    }
+
+    @Test
+    fun restoreDeletedScheduledPrompt_preservesConcurrentMutationsAndSortsDeterministically() {
+        val failedDelete = ScheduledPromptItem(
+            id = "sched-2",
+            cascadeId = "cid-1",
+            text = "Second",
+            deliverAtMs = 2_000L
+        )
+        val concurrentAdded = ScheduledPromptItem(
+            id = "sched-3",
+            cascadeId = "cid-1",
+            text = "Third",
+            deliverAtMs = 3_000L
+        )
+        val earlier = ScheduledPromptItem(
+            id = "sched-1",
+            cascadeId = "cid-1",
+            text = "First",
+            deliverAtMs = 1_000L
+        )
+
+        val restored = restoreDeletedScheduledPrompt(
+            current = listOf(concurrentAdded, earlier),
+            failedItem = failedDelete
+        )
+        assertEquals(listOf("sched-1", "sched-2", "sched-3"), restored.map { it.id })
+
+        // Deduplicates if item was already restored by a concurrent WS refresh
+        val deduped = restoreDeletedScheduledPrompt(
+            current = restored,
+            failedItem = failedDelete
+        )
+        assertEquals(listOf("sched-1", "sched-2", "sched-3"), deduped.map { it.id })
+    }
+
+    @Test
+    fun quickImageEditor_readBoundedEditorInputBytesEnforcesCeiling() {
+        val exact = ByteArray(128) { it.toByte() }
+        val ok = QuickImageEditorRenderer.readBoundedEditorInputBytes(ByteArrayInputStream(exact), maxBytes = 128)
+        assertNotNull(ok)
+        assertArrayEquals(exact, ok)
+
+        val overflow = ByteArray(129) { 1 }
+        assertNull(QuickImageEditorRenderer.readBoundedEditorInputBytes(ByteArrayInputStream(overflow), maxBytes = 128))
+    }
+
+    private class TestContext(private val rootDir: File) : ContextWrapper(null) {
+        private val prefsMap = ConcurrentHashMap<String, TestSharedPreferences>()
+
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = File(rootDir, "files").apply { mkdirs() }
+        override fun getCacheDir(): File = File(rootDir, "cache").apply { mkdirs() }
+        override fun getSystemService(name: String): Any? = null
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+            prefsMap.computeIfAbsent(name) { TestSharedPreferences() }
+    }
+
+    private class TestSharedPreferences : SharedPreferences {
+        private val store = ConcurrentHashMap<String, Any>()
+        override fun getAll(): MutableMap<String, *> = HashMap(store)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key == null) defValue else (store[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key == null) defValues else (store[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key == null) defValue else (store[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key == null) defValue else (store[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key == null) defValue else (store[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key == null) defValue else (store[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && store.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = TestEditor(store)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    }
+
+    private class TestEditor(private val store: ConcurrentHashMap<String, Any>) : SharedPreferences.Editor {
+        private val pending = LinkedHashMap<String, Any?>()
+        private var clearAll = false
+        override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply { if (key != null) pending[key] = value }
+        override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = apply { if (key != null) pending[key] = values?.toSet() }
+        override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply { if (key != null) pending[key] = value }
+        override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply { if (key != null) pending[key] = value }
+        override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply { if (key != null) pending[key] = value }
+        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply { if (key != null) pending[key] = value }
+        override fun remove(key: String?): SharedPreferences.Editor = apply { if (key != null) pending[key] = null }
+        override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+        override fun commit(): Boolean { apply(); return true }
+        override fun apply() {
+            if (clearAll) store.clear()
+            for ((k, v) in pending) {
+                if (v == null) store.remove(k) else store[k] = v
+            }
+        }
     }
 }

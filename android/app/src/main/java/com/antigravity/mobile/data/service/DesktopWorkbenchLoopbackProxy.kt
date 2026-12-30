@@ -816,6 +816,7 @@ class DesktopWorkbenchLoopbackProxy(
     }
 
     private val running = AtomicBoolean(false)
+    private val disposed = AtomicBoolean(false)
     private val boundPort = AtomicInteger(0)
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -850,12 +851,16 @@ class DesktopWorkbenchLoopbackProxy(
     val isRunning: Boolean
         get() = running.get() && boundPort.get() > 0 && serverSocket?.isClosed == false
 
+    val isDisposed: Boolean
+        get() = disposed.get()
+
     /**
      * Ensures the loopback proxy is listening on `127.0.0.1`.
      * Returns `true` if the server was newly started (or restarted on a new port).
      */
     @Synchronized
     fun ensureStarted(): Boolean {
+        if (disposed.get()) return false
         if (isRunning) return false
         stopInternal()
         sessionSecret = generateSecretHex()
@@ -918,6 +923,16 @@ class DesktopWorkbenchLoopbackProxy(
 
     @Synchronized
     fun stop() {
+        stopInternal()
+    }
+
+    /**
+     * Permanently shuts down this proxy instance so an in-flight background [ensureStarted]
+     * racing with composable disposal cannot bind an orphaned loopback socket or thread pool.
+     */
+    @Synchronized
+    fun dispose() {
+        disposed.set(true)
         stopInternal()
     }
 

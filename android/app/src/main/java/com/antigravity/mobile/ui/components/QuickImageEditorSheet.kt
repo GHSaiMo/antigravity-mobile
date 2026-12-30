@@ -561,7 +561,7 @@ internal object QuickImageEditorRenderer {
         }
 
         val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            context.contentResolver.openInputStream(uri)?.use { readBoundedEditorInputBytes(it) }
         } catch (_: Throwable) {
             null
         } ?: return@withContext null
@@ -569,6 +569,26 @@ internal object QuickImageEditorRenderer {
         val decoded = ImageDecodeSafety.safeDecodeBitmapBytes(bytes, maxDimension) ?: return@withContext null
         val upright = applyExifOrientation(decoded, bytes)
         normalizeBitmap(upright, maxDimension)
+    }
+
+    internal const val MAX_EDITOR_INPUT_BYTES = 50 * 1024 * 1024 // 50 MiB ceiling
+
+    internal fun readBoundedEditorInputBytes(
+        input: java.io.InputStream,
+        maxBytes: Int = MAX_EDITOR_INPUT_BYTES
+    ): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (n == 0) continue
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun applyExifOrientation(bitmap: Bitmap, rawBytes: ByteArray): Bitmap {
