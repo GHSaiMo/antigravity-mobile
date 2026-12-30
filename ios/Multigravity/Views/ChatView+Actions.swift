@@ -27,7 +27,12 @@ extension ChatView {
     }
 
     func handleOpenSchedulePrompt(editing item: ScheduledPromptItem?) {
-        guard !viewModel.cascadeId.isEmpty, !viewModel.isDraftConversation else {
+        guard ScheduledPromptAccessPolicy.canOpenScheduleEditor(
+            cascadeId: viewModel.cascadeId,
+            isDraftConversation: viewModel.isDraftConversation,
+            isSubagentSession: viewModel.isSubagentSession,
+            isEditing: item != nil
+        ) else {
             copyToastTask?.cancel()
             withAnimation {
                 copyToastMessage = String(localized: "请先进入一个已有对话后再设置定时发送")

@@ -354,7 +354,9 @@ extension ChatView {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
                     },
                     onFilesPicked: { urls in viewModel.addFiles(from: urls) },
-                    canScheduleSend: !viewModel.isSubagentSession,
+                    canScheduleSend: ScheduledPromptAccessPolicy.canCreateScheduledPrompt(
+                        isSubagentSession: viewModel.isSubagentSession
+                    ),
                     onOpenScheduleSend: {
                         handleOpenSchedulePrompt(editing: nil)
                     }

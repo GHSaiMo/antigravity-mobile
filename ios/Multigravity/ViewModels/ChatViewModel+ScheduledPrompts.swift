@@ -61,7 +61,7 @@ extension ChatViewModel {
         modelDisplayName: String,
         fromComposerDraft: Bool
     ) async -> String? {
-        guard !isSubagentSession else {
+        guard ScheduledPromptAccessPolicy.canCreateScheduledPrompt(isSubagentSession: isSubagentSession) else {
             return String(localized: "请先进入一个已有对话后再设置定时发送")
         }
         guard let baseURL = settings.serverURL else {
