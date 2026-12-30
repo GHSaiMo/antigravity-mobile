@@ -31,7 +31,6 @@
 اقرأ https://multigravity.app/install.md وثبّت Multigravity (mgy) كخدمة خلفية على هذا الجهاز، ثم اعرض لي رمز QR أو رابط الإقران.
 ```
 
-- macOS / Linux · Homebrew　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- اختياري · macOS / Linux (Homebrew)　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
+- اختياري · Windows x64 (WinGet)　<code dir="ltr">winget install GHSaiMo.Multigravity</code>
 
 **٣.** امسح رمز QR بالتطبيق أو افتح عنوان البوابة في المتصفح. يظهر الرمز عند التشغيل الأول في الواجهة الأمامية إذا لم يقترن أي جهاز. إن انتهت صلاحيته أو لم يظهر أو كانت الخدمة تعمل، تحقّق من <code dir="ltr">mgy service status</code> ثم شغّل <code dir="ltr">mgy pair</code> على المضيف.
 
@@ -183,9 +185,9 @@ https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[الإصدار المستقر · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [التثبيت واستكشاف الأخطاء](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[الإصدار المستقر · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [التثبيت واستكشاف الأخطاء](docs/installation_and_testing_guide_ar.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-للتثبيت المستقل استخدم <code dir="ltr">mgy update</code> لإصدار مستقر أحدث و<code dir="ltr">mgy update --beta</code> لإصدار تجريبي. لا يعود إصدار Beta الأحدث تلقائيًا إلى إصدار أقدم. انتظر إصدارًا مستقرًا أحدث أو انسخ الإعدادات احتياطيًا وتحقق من التوافق قبل الرجوع يدويًا. استخدم <code dir="ltr">brew upgrade mgy</code> مع Homebrew.
+للتثبيت المستقل استخدم <code dir="ltr">mgy update</code> لإصدار مستقر أحدث و<code dir="ltr">mgy update --beta</code> لإصدار تجريبي. لا يعود إصدار Beta الأحدث تلقائيًا إلى إصدار أقدم. انتظر إصدارًا مستقرًا أحدث أو انسخ الإعدادات احتياطيًا وتحقق من التوافق قبل الرجوع يدويًا. استخدم <code dir="ltr">brew upgrade mgy</code> مع Homebrew أو <code dir="ltr">winget upgrade GHSaiMo.Multigravity</code> مع WinGet.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -227,14 +229,14 @@ mgy help             # عرض القائمة الكاملة للأوامر وخ�
 
 **مسار الإعدادات الافتراضي**: <code dir="ltr">~/.multigravity/.env</code> (ينقل تلقائياً المسار القديم `~/.antigravity-mobile/`).
 
-**التوثيق المتقدم**: تصفّح [مركز التوثيق](docs/README.md) — بما في ذلك [دليل تكامل واستكشاف أخطاء Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md)، و[دليل خادم Relay المستضاف ذاتياً (BYO-Relay)](docs/self_hosted_relay_guide_en.md)، و[دليل IPv6 Direct](docs/ipv6_direct_guide_en.md)، و[دليل Hub متعدد المضيفين](docs/hub_guide_en.md)، و[دليل التثبيت والتشغيل](docs/installation_and_testing_guide_en.md)، و[دليل بناء iOS المحلي](docs/ios_build_guide_en.md)، و[ملاحظات تكامل RPC لـ `language_server`](docs/ls_rpc_integration_notes.md).
+**التوثيق المتقدم**: تصفّح [مركز التوثيق](docs/README.md) — بما في ذلك [دليل تكامل واستكشاف أخطاء Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md)، و[دليل خادم Relay المستضاف ذاتياً (BYO-Relay)](docs/self_hosted_relay_guide_en.md)، و[دليل IPv6 Direct](docs/ipv6_direct_guide_en.md)، و[دليل Hub متعدد المضيفين](docs/hub_guide_en.md)، و[دليل التثبيت والتشغيل](docs/installation_and_testing_guide_ar.md)، و[دليل بناء iOS المحلي](docs/ios_build_guide_en.md)، و[ملاحظات تكامل RPC لـ `language_server`](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>إزالة التثبيت</summary>
 
-> **إزالة التثبيت** · لإزالة خدمة بدء التشغيل فقط استخدم <code dir="ltr">mgy service uninstall</code> وأوقف عمليات المقدمة بشكل منفصل. تحذف البرامج النصية الإعدادات والاقترانات افتراضيًا وقد توقف أنفاق cloudflared أخرى. نزّل النص وراجعه أولاً. تُبقي الأمثلة على الإعدادات وcloudflared معًا.
+> **إزالة التثبيت** · لإزالة خدمة بدء التشغيل فقط استخدم <code dir="ltr">mgy service uninstall</code> وأوقف عمليات المقدمة بشكل منفصل. تحذف البرامج النصية الإعدادات والاقترانات افتراضيًا وقد توقف أنفاق cloudflared أخرى. نزّل النص وراجعه أولاً. تُبقي الأمثلة على الإعدادات وcloudflared معًا. استخدم <code dir="ltr">brew uninstall mgy</code> مع Homebrew أو <code dir="ltr">winget uninstall GHSaiMo.Multigravity</code> مع WinGet.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

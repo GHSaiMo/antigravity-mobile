@@ -31,7 +31,6 @@ Multigravity is an independent, MIT-licensed native companion for Google Antigra
 Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- Optional · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- Optional · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Scan the QR code in the app or open the address printed by the gateway in a browser. The first foreground launch shows a code when no device is paired. If it expires or the gateway runs as a service, check `mgy service status` and run `mgy pair` on the host.
 
@@ -174,7 +176,7 @@ Google lists restrictions for its native apps in the EEA, UK and Switzerland. Ge
 
 [Stable · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Installation](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
+For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. Use `brew upgrade mgy` with Homebrew or `winget upgrade GHSaiMo.Multigravity` with WinGet.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -222,7 +224,7 @@ mgy help             # Show full command list and startup options
 <details>
 <summary>Uninstall</summary>
 
-> **Uninstall** · Use `mgy service uninstall` to remove only the startup service. Stop foreground sessions separately. By default the scripts delete settings and pairings and can stop unrelated cloudflared tunnels. Download and review the script first. These examples keep both settings and cloudflared.
+> **Uninstall** · Use `mgy service uninstall` to remove only the startup service. Stop foreground sessions separately. By default the scripts delete settings and pairings and can stop unrelated cloudflared tunnels. Download and review the script first. These examples keep both settings and cloudflared. Use `brew uninstall mgy` with Homebrew or `winget uninstall GHSaiMo.Multigravity` with WinGet.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

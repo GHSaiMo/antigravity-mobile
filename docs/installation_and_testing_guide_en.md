@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) Installation, Testing & Operations Guide
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **English** | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
+> 🌐 **English** | [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md) | [Tiếng Việt](installation_and_testing_guide_vi.md) | [한국어](installation_and_testing_guide_ko.md) | [Português (BR)](installation_and_testing_guide_pt_br.md) | [Русский](installation_and_testing_guide_ru.md) | [Español](installation_and_testing_guide_es.md) | [Deutsch](installation_and_testing_guide_de.md) | [Français](installation_and_testing_guide_fr.md) | [Bahasa Indonesia](installation_and_testing_guide_id.md) | [ไทย](installation_and_testing_guide_th.md) | [Italiano](installation_and_testing_guide_it.md) | [Polski](installation_and_testing_guide_pl.md) | [العربية](installation_and_testing_guide_ar.md) | [Українська](installation_and_testing_guide_uk.md) | [עברית](installation_and_testing_guide_he.md) | [Bahasa Melayu](installation_and_testing_guide_ms.md)
 
 This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.4.0`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
 
@@ -25,7 +25,13 @@ English / 简体中文 / 日本語 · Bash `--lang en` · PowerShell `-Lang en` 
 
 Keep your computer or server online with the Antigravity desktop app open and signed in. For a headless host, start the CLI server. Opening the `agy` terminal interface alone is insufficient. [Antigravity CLI](agy_cli_guide_en.md)
 
-**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+#### 🤖 Ask Desktop AI to Install (Recommended)
+
+Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](../skills/multigravity-setup/SKILL.md)
+
+```text
+Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
+```
 
 #### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
 
@@ -33,12 +39,17 @@ Keep your computer or server online with the Antigravity desktop app open and si
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
-#### 🪟 Windows (PowerShell / Windows Terminal)
+#### 🪟 Windows x64 (PowerShell / Windows Terminal)
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+#### 📦 Package Managers (Optional)
+
+- Optional · macOS / Linux ([Homebrew](https://github.com/GHSaiMo/homebrew-tap))　`brew install GHSaiMo/tap/mgy`
+- Optional · Windows x64 ([WinGet](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GHSaiMo/Multigravity))　`winget install GHSaiMo.Multigravity`
 
 **[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · Use Stable for everyday work. Check the rolling Beta release for available builds. For iOS tests, use TestFlight. Availability varies by group.
 
@@ -52,9 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 
 #### 🔄 Self-Update Existing Installations
 
-For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
+For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. Use `brew upgrade mgy` with Homebrew or `winget upgrade GHSaiMo.Multigravity` with WinGet.
 
-Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Homebrew installations use `brew uninstall mgy` to remove the binary.
+Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Use `brew uninstall mgy` for Homebrew installations or `winget uninstall GHSaiMo.Multigravity` for WinGet installations.
 
 #### 💻 Build & Install from Source (Requires Go 1.26.9)
 
@@ -186,7 +197,7 @@ Run the following commands individually as needed. Stop the foreground instance 
 
 ## 4. Complete Uninstallation
 
-> **Uninstall** · Use `mgy service uninstall` to remove only the startup service. Stop foreground sessions separately. By default the scripts delete settings and pairings and can stop unrelated cloudflared tunnels. Download and review the script first. These examples keep both settings and cloudflared.
+> **Uninstall** · Use `mgy service uninstall` to remove only the startup service. Stop foreground sessions separately. By default the scripts delete settings and pairings and can stop unrelated cloudflared tunnels. Download and review the script first. These examples keep both settings and cloudflared. Use `brew uninstall mgy` with Homebrew or `winget uninstall GHSaiMo.Multigravity` with WinGet.
 
 macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
 
@@ -206,7 +217,7 @@ Get-Content .\uninstall.ps1
 
 To remove settings and pairings as well, omit both retention flags only after backing up and checking other tunnels. Keeping the engine alone may not preserve a copy inside the configuration directory.
 
-Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Homebrew installations use `brew uninstall mgy` to remove the binary.
+Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Use `brew uninstall mgy` for Homebrew installations or `winget uninstall GHSaiMo.Multigravity` for WinGet installations.
 
 ### Clean Up Shell PATH (Optional)
 Edit `~/.zshrc` or `~/.bashrc` and remove the `# Multigravity CLI PATH` and `export PATH="$HOME/.local/bin:$PATH"` lines if no other tools use `~/.local/bin`.

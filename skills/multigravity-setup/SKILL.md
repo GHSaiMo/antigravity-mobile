@@ -1,6 +1,6 @@
 ---
 name: multigravity-setup
-description: Install, upgrade, verify, launch, pair, configure, and troubleshoot the Multigravity (mgy) local Go gateway for Google Antigravity on macOS, Linux/NAS/WSL, or Windows. Use when a user asks an AI agent to install or set up Multigravity, connect iPhone/iPad/Android to local Google Antigravity, switch between Homebrew and standalone installs, run mgy as a background service, fix Windows multi-drive workspace visibility, or uninstall mgy.
+description: Install, upgrade, verify, launch, pair, configure, and troubleshoot the Multigravity (mgy) local Go gateway for Google Antigravity on macOS, Linux/NAS/WSL, or Windows. Use when a user asks an AI agent to install or set up Multigravity, connect iPhone/iPad/Android to local Google Antigravity, switch between Homebrew, WinGet, and standalone installs, run mgy as a background service, fix Windows multi-drive workspace visibility, or uninstall mgy.
 ---
 
 # Multigravity setup and operations
@@ -30,11 +30,12 @@ If installed, check `mgy version` and `mgy service status`. Identify the resolve
 
 | Source | First install | Update |
 | --- | --- | --- |
-| Homebrew | `brew install GHSaiMo/tap/mgy` | `brew upgrade mgy` |
-| Standalone | Project script or a verified Release archive | `mgy update` for a newer stable version |
+| Standalone (default) | Project script (`install.sh` / `install.ps1`) or a verified Release archive | `mgy update` for a newer stable version |
+| Homebrew (optional · macOS / Linux) | `brew install GHSaiMo/tap/mgy` | `brew upgrade mgy` |
+| WinGet (optional · Windows x64) | `winget install GHSaiMo.Multigravity` | `winget upgrade GHSaiMo.Multigravity` |
 | Other managed packages | Check the actual package source and availability | Use the owning package manager |
 
-For Windows, use PowerShell or the ZIP. The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/515730) alone does not establish availability. Check the live index before recommending it.
+For Windows x64, PowerShell (`install.ps1`) or the stable ZIP is the default standalone install; WinGet (`winget install GHSaiMo.Multigravity`) is also published in `microsoft/winget-pkgs` as an optional package-manager channel. When migrating an existing Windows standalone install to WinGet, stop and remove older copies in `~\.local\bin\mgy.exe` or `%LOCALAPPDATA%\Microsoft\WindowsApps\mgy.exe` and re-run `mgy service install` so `PATH` and Task Scheduler resolve cleanly to the WinGet binary.
 
 **Standalone scripts**. Download to a private working directory and review the script before running it. Use the official source. Checksums for the binary do not authenticate a script fetched from a third-party mirror.
 
@@ -87,7 +88,7 @@ Get-Content .\install.ps1
 
 ## 5. Remove only what was requested
 
-For startup removal alone, use `mgy service uninstall`. Stop any foreground instance separately. Use `brew uninstall mgy` for a Homebrew installation.
+For startup removal alone, use `mgy service uninstall`. Stop any foreground instance separately. Use `brew uninstall mgy` for a Homebrew installation or `winget uninstall GHSaiMo.Multigravity` for a WinGet installation.
 
 **Standalone uninstallers delete settings and pairings by default and can stop unrelated cloudflared tunnels.** Check dependencies and back up first. Keeping cloudflared alone may lose a copy stored inside the configuration directory. Download and review the corresponding script. The following examples preserve both the configuration and cloudflared. Omit both flags only for an explicitly requested full cleanup.
 

@@ -31,7 +31,6 @@ Multigravity는 Google Antigravity를 위해 독립적으로 개발한 MIT 라�
 https://multigravity.app/install.md 를 읽고 이 컴퓨터에 Multigravity (mgy)를 백그라운드 서비스로 설치한 뒤, 페어링 QR 코드나 링크를 보여주세요.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- 선택 · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- 선택 · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** 앱에서 QR 코드를 스캔하거나 브라우저에서 게이트웨이에 표시된 주소를 여세요. 처음 포그라운드에서 실행할 때 연결된 기기가 없으면 코드가 표시됩니다. 코드가 만료되거나 표시되지 않는 경우 또는 서비스로 실행 중인 경우 호스트에서 `mgy service status` 로 확인하고 `mgy pair` 를 실행하세요.
 
@@ -172,9 +174,9 @@ Google 네이티브 앱은 유럽 경제 지역, 영국, 스위스에서 제한�
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[안정판 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [설치 및 문제 해결](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[안정판 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [설치 및 문제 해결](docs/installation_and_testing_guide_ko.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-독립 설치 시 `mgy update` 는 더 새로운 안정판을, `mgy update --beta` 는 테스트 버전을 선택합니다. 최신 Beta에서 자동으로 다운그레이드되지 않습니다. 다음 안정판을 기다리거나 수동 복귀 전에 백업하고 호환성을 확인하세요. Homebrew는 `brew upgrade mgy` 를 사용합니다.
+독립 설치 시 `mgy update` 는 더 새로운 안정판을, `mgy update --beta` 는 테스트 버전을 선택합니다. 최신 Beta에서 자동으로 다운그레이드되지 않습니다. 다음 안정판을 기다리거나 수동 복귀 전에 백업하고 호환성을 확인하세요. Homebrew는 `brew upgrade mgy` 를, WinGet은 `winget upgrade GHSaiMo.Multigravity` 를 사용합니다.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # 전체 명령어 및 시작 옵션 보기
 ```
 
 - **기본 설정 경로**: `~/.multigravity/.env` (구 `~/.antigravity-mobile/` 자동 마이그레이션).
-- **고급 문서**: [문서 허브](docs/README.md) — [Antigravity CLI (`agy`) 연동 가이드](docs/agy_cli_guide_en.md), [자체 호스팅 릴레이(BYO-Relay) 가이드](docs/self_hosted_relay_guide_en.md), [IPv6 직결 가이드](docs/ipv6_direct_guide_en.md), [멀티 호스트 Hub 가이드](docs/hub_guide_en.md), [설치 및 운영 가이드](docs/installation_and_testing_guide_en.md), [iOS 빌드 가이드](docs/ios_build_guide_en.md), [`language_server` RPC 노트](docs/ls_rpc_integration_notes.md).
+- **고급 문서**: [문서 허브](docs/README.md) — [Antigravity CLI (`agy`) 연동 가이드](docs/agy_cli_guide_en.md), [자체 호스팅 릴레이(BYO-Relay) 가이드](docs/self_hosted_relay_guide_en.md), [IPv6 직결 가이드](docs/ipv6_direct_guide_en.md), [멀티 호스트 Hub 가이드](docs/hub_guide_en.md), [설치 및 운영 가이드](docs/installation_and_testing_guide_ko.md), [iOS 빌드 가이드](docs/ios_build_guide_en.md), [`language_server` RPC 노트](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>제거</summary>
 
-> **제거** · 자동 시작 서비스만 제거하려면 `mgy service uninstall` 을 실행하세요. 포그라운드 프로세스는 별도로 종료하세요. 제거 스크립트는 기본적으로 설정과 페어링을 삭제하며 다른 cloudflared 터널을 중단할 수도 있습니다. 먼저 내려받아 내용을 확인하세요. 아래 예시는 설정과 cloudflared를 모두 유지합니다.
+> **제거** · 자동 시작 서비스만 제거하려면 `mgy service uninstall` 을 실행하세요. 포그라운드 프로세스는 별도로 종료하세요. 제거 스크립트는 기본적으로 설정과 페어링을 삭제하며 다른 cloudflared 터널을 중단할 수도 있습니다. 먼저 내려받아 내용을 확인하세요. 아래 예시는 설정과 cloudflared를 모두 유지합니다. Homebrew는 `brew uninstall mgy` 를, WinGet은 `winget uninstall GHSaiMo.Multigravity` 를 사용합니다.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

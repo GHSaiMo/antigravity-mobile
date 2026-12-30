@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) 全平台安裝、本機測試與維運指南
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | **繁體中文** | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
+> 🌐 [English](installation_and_testing_guide_en.md) | [简体中文](installation_and_testing_guide.md) | **繁體中文** | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md) | [Tiếng Việt](installation_and_testing_guide_vi.md) | [한국어](installation_and_testing_guide_ko.md) | [Português (BR)](installation_and_testing_guide_pt_br.md) | [Русский](installation_and_testing_guide_ru.md) | [Español](installation_and_testing_guide_es.md) | [Deutsch](installation_and_testing_guide_de.md) | [Français](installation_and_testing_guide_fr.md) | [Bahasa Indonesia](installation_and_testing_guide_id.md) | [ไทย](installation_and_testing_guide_th.md) | [Italiano](installation_and_testing_guide_it.md) | [Polski](installation_and_testing_guide_pl.md) | [العربية](installation_and_testing_guide_ar.md) | [Українська](installation_and_testing_guide_uk.md) | [עברית](installation_and_testing_guide_he.md) | [Bahasa Melayu](installation_and_testing_guide_ms.md)
 
 本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.4.0`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
 
@@ -25,7 +25,13 @@
 
 讓電腦或伺服器保持連線，開啟 Antigravity 桌面應用程式並登入。若無桌面環境，請先啟動 CLI 服務。只開啟 `agy` 互動介面還不夠。 [Antigravity CLI](agy_cli_guide_zh_hant.md)
 
-**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+#### 🤖 交給電腦 AI 一鍵安裝閘道（推薦）
+
+Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](../skills/multigravity-setup/SKILL.md)
+
+```text
+請讀取 https://multigravity.app/install.md 並在這台電腦上安裝與設定 Multigravity (mgy) 為背景常駐服務，接著產生配對 QR 碼或連結讓我連線手機。
+```
 
 #### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
 
@@ -33,12 +39,17 @@
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
-#### 🪟 Windows (PowerShell / Windows Terminal)
+#### 🪟 Windows x64 (PowerShell / Windows Terminal)
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+#### 📦 套件管理員（選用）
+
+- 選用 · macOS / Linux ([Homebrew](https://github.com/GHSaiMo/homebrew-tap))　`brew install GHSaiMo/tap/mgy`
+- 選用 · Windows x64 ([WinGet](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GHSaiMo/Multigravity))　`winget install GHSaiMo.Multigravity`
 
 **[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · 日常使用建議選正式版。滾動測試版以 Beta 頁面當次附件為準。iOS 測試優先使用 TestFlight，可用版本視測試群組而定。
 
@@ -52,9 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 
 #### 🔄 已安裝用戶一鍵自更新
 
-獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`。
+獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`，WinGet 使用者請執行 `winget upgrade GHSaiMo.Multigravity`。
 
-降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除。
+降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除，透過 WinGet 安裝的程式請以 `winget uninstall GHSaiMo.Multigravity` 移除。
 
 #### 💻 本機原始碼編譯安裝（需要 Go 1.26.9）
 
@@ -186,7 +197,7 @@ mgy service status
 
 ## 4. 完整解除安裝方案
 
-> **解除安裝** · 若只要移除開機服務，請執行 `mgy service uninstall`，前景程序需另行停止。解除安裝指令碼預設會刪除設定及配對紀錄，也可能停止其他 cloudflared 通道。請先下載並檢閱指令碼。以下範例會同時保留設定與 cloudflared。
+> **解除安裝** · 若只要移除開機服務，請執行 `mgy service uninstall`，前景程序需另行停止。解除安裝指令碼預設會刪除設定及配對紀錄，也可能停止其他 cloudflared 通道。請先下載並檢閱指令碼。以下範例會同時保留設定與 cloudflared。Homebrew 請執行 `brew uninstall mgy`，WinGet 請執行 `winget uninstall GHSaiMo.Multigravity`。
 
 macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
 
@@ -206,7 +217,7 @@ Get-Content .\uninstall.ps1
 
 如需同時刪除設定與配對，請先備份並確認其他通道不受影響，再省略兩項保留參數。只保留引擎時，設定位於同一目錄內的副本仍可能一併刪除。
 
-降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除。
+降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除，透過 WinGet 安裝的程式請以 `winget uninstall GHSaiMo.Multigravity` 移除。
 
 ### 清理 Shell PATH（選填）
 若不再需要 `~/.local/bin`，可從 `~/.zshrc` 或 `~/.bashrc` 移除 `# Multigravity CLI PATH` 與 `export PATH="$HOME/.local/bin:$PATH"` 兩行。

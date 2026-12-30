@@ -31,7 +31,6 @@ Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity（反重�
 请读取 https://multigravity.app/install.md 并在这台电脑上安装和配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- 可选 · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- 可选 · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** 用 App 扫码，或在浏览器打开网关显示的地址。首次前台启动且没有已配对设备时会显示二维码。二维码过期、未显示或网关已作为服务运行时，在主机执行 `mgy service status` 检查状态，再执行 `mgy pair`。
 
@@ -174,7 +176,7 @@ Google 原生移动端在欧洲经济区、英国和瑞士受限，暂不支持 
 
 [正式版 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [安装与排障](docs/installation_and_testing_guide.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-独立安装用 `mgy update` 获取更新的正式版，用 `mgy update --beta` 获取测试版。高版本 Beta 不会自动降级，建议等更新的正式版。手动回退前先备份并核对配置兼容性。Homebrew 用户用 `brew upgrade mgy`。
+独立安装用 `mgy update` 获取更新的正式版，用 `mgy update --beta` 获取测试版。高版本 Beta 不会自动降级，建议等更新的正式版。手动回退前先备份并核对配置兼容性。Homebrew 用户用 `brew upgrade mgy`，WinGet 用户用 `winget upgrade GHSaiMo.Multigravity`。
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -222,7 +224,7 @@ mgy help             # 查看完整命令与启动参数
 <details>
 <summary>卸载</summary>
 
-> **卸载** · 只取消开机服务用 `mgy service uninstall`，前台进程需另行停止。卸载脚本默认删除配置和配对记录，还可能停止其他 cloudflared 隧道。请先下载并审阅脚本。以下示例同时保留配置和 cloudflared。
+> **卸载** · 只取消开机服务用 `mgy service uninstall`，前台进程需另行停止。卸载脚本默认删除配置和配对记录，还可能停止其他 cloudflared 隧道。请先下载并审阅脚本。以下示例同时保留配置和 cloudflared。Homebrew 用 `brew uninstall mgy`，WinGet 用 `winget uninstall GHSaiMo.Multigravity`。
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

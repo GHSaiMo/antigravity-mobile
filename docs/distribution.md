@@ -8,12 +8,12 @@
 | --- | --- |
 | [Stable / 正式版](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) | Direct APK, macOS Intel / Apple Silicon / Universal, Linux x86_64 / ARM64, Windows x64 and `checksums.txt`. NAS hosts need the matching Linux CPU and runtime. |
 | [Rolling Beta / 滚动测试版](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) | Read the versioned APK name, `version.txt` and current Assets. The `beta` tag moves. Its original creation date and a checkout of `main` are insufficient to identify a published build. |
-| [Homebrew](https://github.com/GHSaiMo/homebrew-tap/blob/main/Formula/mgy.rb) | `brew install GHSaiMo/tap/mgy` → `brew upgrade mgy`. Check the formula version and all four archive hashes. |
-| Windows x64 | [PowerShell](../scripts/install.ps1) or the stable ZIP. The [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/515730) and a successful manifest validation are separate from a merge and a searchable package. |
+| [Homebrew](https://github.com/GHSaiMo/homebrew-tap/blob/main/Formula/mgy.rb) | Optional (macOS / Linux): `brew install GHSaiMo/tap/mgy` → `brew upgrade mgy`. Check the formula version and all four archive hashes. |
+| [WinGet](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GHSaiMo/Multigravity) | Windows x64 default: [PowerShell](../scripts/install.ps1) or the stable ZIP. Optional WinGet package (`GHSaiMo.Multigravity`, merged in [#521897](https://github.com/microsoft/winget-pkgs/pull/521897)): `winget install GHSaiMo.Multigravity` → `winget upgrade GHSaiMo.Multigravity`. |
 | [App Store](https://apps.apple.com/app/id6835508934) / [TestFlight](https://testflight.apple.com/join/YM7f4aSK) | Store availability varies by storefront. TestFlight builds vary by group. Self-signing is possible only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates. |
 | [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) / Direct | `com.ghsaimo.multigravity` updates through Play. `com.antigravity.mobile` includes the in-app updater. Beta APKs use Direct. Back up before migrating legacy Direct v1.2.6 and earlier builds with an incompatible signature. |
 
-以正式版链接和本次附件为准。不要从主分支、旧的本地 `beta` 标签或搜索缓存推断当前发布版本。独立安装用 `mgy update` 升级到更新的正式版，`mgy update --beta` 获取测试版。高版本 Beta 不会自动降级。回退前先备份并核对配置兼容性。商店按地区核对，TestFlight 以测试组实际可用构建为准。WinGet 需核实合并和 Windows 索引后再提供安装命令。
+以正式版链接和本次附件为准。不要从主分支、旧的本地 `beta` 标签或搜索缓存推断当前发布版本。独立安装用 `mgy update` 升级到更新的正式版，`mgy update --beta` 获取测试版；Homebrew 用户用 `brew upgrade mgy`，WinGet 用户用 `winget upgrade GHSaiMo.Multigravity`。高版本 Beta 不会自动降级。回退前先备份并核对配置兼容性。商店按地区核对，TestFlight 以测试组实际可用构建为准。WinGet 新版本合并后需等待微软 Publish Pipeline 刷新索引（通常数十分钟至约 1.5 小时）。
 
 ## Reproduce the checks / 复现校验
 
@@ -35,7 +35,7 @@ python3 scripts/check-docs.py --website ../Multigravity
 
 [发布流程](../.github/workflows/release.yml)在清理上一批滚动附件前，先核对本次文件名、版本标记和每项 SHA-256。上传后再对比 GitHub 的渠道、上传状态、大小和摘要。校验器只读，遇到已确认的不一致时会报错。暂时无法读取外部渠道时显示未知，人工复核后再宣布可用。已发布正式资产的哈希会被包管理器引用，修正文案不需要重建标签。
 
-For a read-only public channel audit, run the following command. An optional `GH_TOKEN` is sent only to GitHub's API. Check the [Apple listing](https://apps.apple.com/app/id6835508934) and [Google Play listing](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) in the relevant storefronts. Confirm the version and rollout in the store console when public pages omit details. On Windows confirm index availability using `winget show --id GHSaiMo.Multigravity --exact --source winget` before adding install instructions.
+For a read-only public channel audit, run the following command. An optional `GH_TOKEN` is sent only to GitHub's API. Check the [Apple listing](https://apps.apple.com/app/id6835508934) and [Google Play listing](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) in the relevant storefronts. Confirm the version and rollout in the store console when public pages omit details. On Windows, you can verify live WinGet index availability with `winget show --id GHSaiMo.Multigravity --exact --source winget`.
 
 ```bash
 python3 scripts/release_assets.py --channels

@@ -31,7 +31,6 @@ Multigravity ist eine unabhängige, quelloffene Begleit-App für Google Antigrav
 Lies https://multigravity.app/install.md und installiere Multigravity (mgy) als Hintergrunddienst auf diesem Computer, dann zeige mir den QR-Code oder Kopplungslink.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- Optional · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- Optional · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Scannen Sie den QR-Code mit der App oder öffnen Sie die angezeigte Adresse im Browser. Beim ersten Start im Vordergrund erscheint ein Code, falls kein Gerät gekoppelt ist. Fehlt er, ist er abgelaufen oder läuft das Gateway als Dienst, prüfen Sie `mgy service status` und führen Sie auf dem Host `mgy pair` aus.
 
@@ -172,9 +174,9 @@ Google schränkt seine nativen Apps im EWR, im Vereinigten Königreich und in de
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[Stabile Version · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Installation und Fehlersuche](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[Stabile Version · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Installation und Fehlersuche](docs/installation_and_testing_guide_de.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-Bei eigenständiger Installation sucht `mgy update` eine neuere stabile Version und `mgy update --beta` eine Beta. Ein automatisches Downgrade findet nicht statt. Warten Sie auf eine neuere stabile Version oder prüfen Sie vor dem manuellen Wechsel Sicherung und Kompatibilität. Bei Homebrew nutzen Sie `brew upgrade mgy`.
+Bei eigenständiger Installation sucht `mgy update` eine neuere stabile Version und `mgy update --beta` eine Beta. Ein automatisches Downgrade findet nicht statt. Warten Sie auf eine neuere stabile Version oder prüfen Sie vor dem manuellen Wechsel Sicherung und Kompatibilität. Bei Homebrew nutzen Sie `brew upgrade mgy`, bei WinGet `winget upgrade GHSaiMo.Multigravity`.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # Vollständige Befehlsliste und Startoptionen anzeigen
 ```
 
 - **Standard-Konfigurationspfad**: `~/.multigravity/.env` (migriert automatisch älteres `~/.antigravity-mobile/`).
-- **Weiterführende Dokumentation**: Entdecke den [Dokumentations-Hub](docs/README.md) — darunter den [Antigravity CLI (`agy`) Integration & Troubleshooting Guide](docs/agy_cli_guide_en.md), [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_en.md), [iOS Build Guide](docs/ios_build_guide_en.md) sowie die [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
+- **Weiterführende Dokumentation**: Entdecke den [Dokumentations-Hub](docs/README.md) — darunter den [Antigravity CLI (`agy`) Integration & Troubleshooting Guide](docs/agy_cli_guide_en.md), [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_de.md), [iOS Build Guide](docs/ios_build_guide_en.md) sowie die [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>Deinstallation</summary>
 
-> **Deinstallation** · Entfernen Sie nur den Autostartdienst mit `mgy service uninstall`. Beenden Sie Vordergrundprozesse separat. Die Skripte löschen standardmäßig Einstellungen und Kopplungen und können andere cloudflared-Tunnel stoppen. Laden und prüfen Sie zuerst das Skript. Diese Beispiele erhalten Einstellungen und cloudflared.
+> **Deinstallation** · Entfernen Sie nur den Autostartdienst mit `mgy service uninstall`. Beenden Sie Vordergrundprozesse separat. Die Skripte löschen standardmäßig Einstellungen und Kopplungen und können andere cloudflared-Tunnel stoppen. Laden und prüfen Sie zuerst das Skript. Diese Beispiele erhalten Einstellungen und cloudflared. Bei Homebrew nutzen Sie `brew uninstall mgy`, bei WinGet `winget uninstall GHSaiMo.Multigravity`.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

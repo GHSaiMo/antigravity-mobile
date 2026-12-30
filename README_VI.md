@@ -31,7 +31,6 @@ Multigravity là ứng dụng đồng hành mã nguồn mở, độc lập với
 Hãy đọc https://multigravity.app/install.md rồi cài đặt Multigravity (mgy) làm dịch vụ chạy nền trên máy này và hiển thị mã QR hoặc liên kết ghép nối cho tôi.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- Tùy chọn · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- Tùy chọn · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Quét mã QR bằng ứng dụng hoặc mở địa chỉ do cổng kết nối hiển thị trong trình duyệt. Lần chạy đầu ở cửa sổ hiện tại sẽ hiện mã nếu chưa có thiết bị ghép nối. Nếu mã hết hạn, không hiện hoặc dịch vụ đã chạy, kiểm tra `mgy service status` rồi chạy `mgy pair` trên máy chủ.
 
@@ -172,9 +174,9 @@ So sánh ứng dụng di động gốc. Khả năng truy cập còn tùy vào m�
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[Bản ổn định · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Cài đặt và xử lý sự cố](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[Bản ổn định · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Cài đặt và xử lý sự cố](docs/installation_and_testing_guide_vi.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-Với bản cài độc lập, `mgy update` chọn bản ổn định mới hơn, `mgy update --beta` chọn bản thử nghiệm. Beta mới hơn không tự hạ cấp. Đợi bản ổn định mới hoặc sao lưu và kiểm tra tính tương thích trước khi hạ cấp thủ công. Homebrew dùng `brew upgrade mgy`.
+Với bản cài độc lập, `mgy update` chọn bản ổn định mới hơn, `mgy update --beta` chọn bản thử nghiệm. Beta mới hơn không tự hạ cấp. Đợi bản ổn định mới hoặc sao lưu và kiểm tra tính tương thích trước khi hạ cấp thủ công. Homebrew dùng `brew upgrade mgy`, WinGet dùng `winget upgrade GHSaiMo.Multigravity`.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # Hiển thị toàn bộ lệnh và tùy chọn khởi ch�
 ```
 
 - **Đường dẫn cấu hình mặc định**: `~/.multigravity/.env` (tự động di chuyển từ `~/.antigravity-mobile/` cũ).
-- **Tài liệu nâng cao**: Xem [Trung tâm Tài liệu](docs/README.md) — gồm [Hướng dẫn tích hợp Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Hướng dẫn tự vận hành Relay (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Hướng dẫn IPv6 Trực tiếp](docs/ipv6_direct_guide_en.md), [Hướng dẫn Hub đa máy chủ](docs/hub_guide_en.md), [Hướng dẫn Cài đặt & Vận hành](docs/installation_and_testing_guide_en.md), [Hướng dẫn Build iOS](docs/ios_build_guide_en.md) và [Ghi chú tích hợp RPC `language_server`](docs/ls_rpc_integration_notes.md).
+- **Tài liệu nâng cao**: Xem [Trung tâm Tài liệu](docs/README.md) — gồm [Hướng dẫn tích hợp Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Hướng dẫn tự vận hành Relay (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Hướng dẫn IPv6 Trực tiếp](docs/ipv6_direct_guide_en.md), [Hướng dẫn Hub đa máy chủ](docs/hub_guide_en.md), [Hướng dẫn Cài đặt & Vận hành](docs/installation_and_testing_guide_vi.md), [Hướng dẫn Build iOS](docs/ios_build_guide_en.md) và [Ghi chú tích hợp RPC `language_server`](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>Gỡ cài đặt</summary>
 
-> **Gỡ cài đặt** · Dùng `mgy service uninstall` để chỉ gỡ dịch vụ tự khởi động. Dừng riêng tiến trình đang chạy ở cửa sổ hiện tại. Theo mặc định, tập lệnh xóa cấu hình và ghép nối, có thể dừng các đường hầm cloudflared khác. Tải và đọc trước khi chạy. Các ví dụ giữ cả cấu hình và cloudflared.
+> **Gỡ cài đặt** · Dùng `mgy service uninstall` để chỉ gỡ dịch vụ tự khởi động. Dừng riêng tiến trình đang chạy ở cửa sổ hiện tại. Theo mặc định, tập lệnh xóa cấu hình và ghép nối, có thể dừng các đường hầm cloudflared khác. Tải và đọc trước khi chạy. Các ví dụ giữ cả cấu hình và cloudflared. Homebrew dùng `brew uninstall mgy`, WinGet dùng `winget uninstall GHSaiMo.Multigravity`.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

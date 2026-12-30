@@ -31,7 +31,6 @@ Multigravity adalah aplikasi pendamping independen dan sumber terbuka berlisensi
 Baca https://multigravity.app/install.md lalu pasang dan konfigurasikan Multigravity (mgy) sebagai layanan latar belakang di komputer ini, kemudian tampilkan kode QR atau tautan penyandingan untuk ponsel saya.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- Opsional · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- Opsional · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Pindai kode QR dengan aplikasi atau buka alamat yang ditampilkan gateway di peramban. Saat pertama kali berjalan di latar depan, kode muncul jika belum ada perangkat terpasang. Bila kedaluwarsa, tidak muncul, atau layanan sudah aktif, periksa `mgy service status` lalu jalankan `mgy pair` di host.
 
@@ -172,9 +174,9 @@ Aplikasi seluler Google dibatasi di EEA, Britania Raya dan Swiss. Gemini Enterpr
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[Versi stabil · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Instalasi dan pemecahan masalah](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[Versi stabil · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Instalasi dan pemecahan masalah](docs/installation_and_testing_guide_id.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-Untuk instalasi mandiri, `mgy update` mencari versi stabil lebih baru dan `mgy update --beta` mencari beta. Beta yang lebih baru tidak turun versi otomatis. Tunggu rilis stabil berikutnya atau cadangkan dan periksa kompatibilitas sebelum kembali secara manual. Untuk Homebrew gunakan `brew upgrade mgy`.
+Untuk instalasi mandiri, `mgy update` mencari versi stabil lebih baru dan `mgy update --beta` mencari beta. Beta yang lebih baru tidak turun versi otomatis. Tunggu rilis stabil berikutnya atau cadangkan dan periksa kompatibilitas sebelum kembali secara manual. Untuk Homebrew gunakan `brew upgrade mgy`, dan untuk WinGet gunakan `winget upgrade GHSaiMo.Multigravity`.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # Tampilkan daftar perintah lengkap dan opsi peluncuran
 ```
 
 - **Jalur Konfigurasi Default**: `~/.multigravity/.env` (otomatis memigrasikan `~/.antigravity-mobile/` lama).
-- **Dokumentasi Lanjutan**: Jelajahi [Pusat Dokumentasi](docs/README.md) — termasuk [Panduan Integrasi & Pemecahan Masalah Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Panduan Relay Mandiri (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Panduan IPv6 Direct](docs/ipv6_direct_guide_en.md), [Panduan Hub Multi-Host](docs/hub_guide_en.md), [Panduan Pemasangan & Operasi](docs/installation_and_testing_guide_en.md), [Panduan Build iOS](docs/ios_build_guide_en.md), dan [Catatan Integrasi RPC `language_server`](docs/ls_rpc_integration_notes.md).
+- **Dokumentasi Lanjutan**: Jelajahi [Pusat Dokumentasi](docs/README.md) — termasuk [Panduan Integrasi & Pemecahan Masalah Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Panduan Relay Mandiri (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Panduan IPv6 Direct](docs/ipv6_direct_guide_en.md), [Panduan Hub Multi-Host](docs/hub_guide_en.md), [Panduan Pemasangan & Operasi](docs/installation_and_testing_guide_id.md), [Panduan Build iOS](docs/ios_build_guide_en.md), dan [Catatan Integrasi RPC `language_server`](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>Pencopotan</summary>
 
-> **Pencopotan** · Gunakan `mgy service uninstall` untuk menghapus layanan mulai otomatis saja. Hentikan proses latar depan secara terpisah. Secara bawaan skrip menghapus pengaturan dan pemasangan perangkat serta dapat menghentikan terowongan cloudflared lain. Unduh dan tinjau skrip dahulu. Contoh ini mempertahankan konfigurasi dan cloudflared.
+> **Pencopotan** · Gunakan `mgy service uninstall` untuk menghapus layanan mulai otomatis saja. Hentikan proses latar depan secara terpisah. Secara bawaan skrip menghapus pengaturan dan pemasangan perangkat serta dapat menghentikan terowongan cloudflared lain. Unduh dan tinjau skrip dahulu. Contoh ini mempertahankan konfigurasi dan cloudflared. Untuk Homebrew gunakan `brew uninstall mgy`, dan untuk WinGet gunakan `winget uninstall GHSaiMo.Multigravity`.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

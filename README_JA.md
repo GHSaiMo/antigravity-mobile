@@ -31,7 +31,6 @@ Multigravity は Google Antigravity 向けに独自に開発した MIT ライセ
 https://multigravity.app/install.md を読み込み、このPCに Multigravity (mgy) をバックグラウンド常駐サービスとしてインストール・設定し、スマホ接続用のペアリングQRコードまたはリンクを表示してください。
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- 任意 · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- 任意 · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** アプリで QR コードを読み取るか、ゲートウェイが表示する URL をブラウザーで開きます。未登録の状態で初めて起動すると QR コードが表示されます。期限切れ、表示されない場合、サービス稼働中はホストで `mgy service status` を確認して `mgy pair` を実行します。
 
@@ -173,7 +175,7 @@ Google のネイティブアプリは EEA、英国、スイスで制限があり
 
 [正式版 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [インストールとトラブル対応](docs/installation_and_testing_guide_ja.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-単体で導入した場合は `mgy update` で新しい正式版、`mgy update --beta` でテスト版を取得します。新しい Beta から自動でダウングレードされません。次の正式版を待つか、手動で戻す前にバックアップと設定の互換性を確認してください。Homebrew は `brew upgrade mgy` を使います。
+単体で導入した場合は `mgy update` で新しい正式版、`mgy update --beta` でテスト版を取得します。新しい Beta から自動でダウングレードされません。次の正式版を待つか、手動で戻す前にバックアップと設定の互換性を確認してください。Homebrew は `brew upgrade mgy`、WinGet は `winget upgrade GHSaiMo.Multigravity` を使います。
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -221,7 +223,7 @@ mgy help             # 全コマンド一覧と起動オプションを表示
 <details>
 <summary>アンインストール</summary>
 
-> **アンインストール** · 自動起動だけを解除するには `mgy service uninstall` を使い、前景のプロセスは別途停止します。削除スクリプトは既定で設定とペアリングを削除し、ほかの cloudflared トンネルも停止する可能性があります。先に保存して内容を確認してください。以下は設定と cloudflared の両方を残す例です。
+> **アンインストール** · 自動起動だけを解除するには `mgy service uninstall` を使い、前景のプロセスは別途停止します。削除スクリプトは既定で設定とペアリングを削除し、ほかの cloudflared トンネルも停止する可能性があります。先に保存して内容を確認してください。以下は設定と cloudflared の両方を残す例です。Homebrew は `brew uninstall mgy`、WinGet は `winget uninstall GHSaiMo.Multigravity` を使います。
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

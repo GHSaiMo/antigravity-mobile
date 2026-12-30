@@ -92,7 +92,7 @@ def common(path, text):
     for pattern in (
         r"MGY_(?:CHANNEL|LANG)=[^\s]+[ \t]+(?:curl|wget)\b",
         r"install\.ps1\s*\|\s*(?:iex|Invoke-Expression)\b",
-        r"\bwinget\s+(?:install|upgrade)\b", r"ghfast\.top/.+?[\|]\s*(?:bash|iex)",
+        r"ghfast\.top/.+?[\|]\s*(?:bash|iex)",
         r"(?:uninstall\.sh\s*\|\s*bash|uninstall\.ps1\s*\|\s*iex)",
         r"E2EE\s+v2\b", r"English[- ]only UI|仅支持英文|仅英文界面|純英文|纯英文",
         r"zero (?:OAuth exposure|credential access)|never (?:exposes or )?extracts Google",
@@ -115,12 +115,18 @@ def check_ipa(path, text, lang):
 
 def check_install(path, text):
     contains(path, text, INSTALL + "\n", INSTALL + " -s -- --beta\n", r".\install.ps1 -Beta",
-             "brew install GHSaiMo/tap/mgy", "brew upgrade mgy", "mgy update --beta",
+             "brew install GHSaiMo/tap/mgy", "brew upgrade mgy", "brew uninstall mgy",
+             "winget install GHSaiMo.Multigravity", "winget upgrade GHSaiMo.Multigravity",
+             "winget uninstall GHSaiMo.Multigravity", "mgy update --beta",
              "mgy service status", "mgy pair", "mgy service uninstall",
              "--keep-config --keep-cf", "-KeepConfig -KeepCloudflared")
     before, _, _ = text.partition("uninstall.sh")
     require("mgy service uninstall" in before and "cloudflared" in before, path, "warn before removal commands")
     require(not re.search(r"(?m)^(?:rm -rf ~/.multigravity|pkill -f mgy)", text), path, "unsafe test cleanup")
+
+
+def install_guide_name(lang):
+    return "installation_and_testing_guide" + ("" if lang == "zh" else "_" + lang.replace("-", "_")) + ".md"
 
 
 def check_readme(lang, all_pages):
@@ -142,7 +148,9 @@ def check_readme(lang, all_pages):
             path, "unexpected version in the opening")
     require(0 < text.find("/hero.jpg") < text.find("https://multigravity.app/install.md") < text.find(INSTALL),
             path, "put hero artwork and AI agent install prompt above shell installation")
-    require(0 < text.find(INSTALL) < text.find("<details>"), path, "put installation before the gallery")
+    require(0 < text.find(INSTALL) < text.find("brew install GHSaiMo/tap/mgy") < text.find("winget install GHSaiMo.Multigravity") < text.find("<details>"),
+            path, "put shell installation before optional Homebrew/WinGet and before the gallery")
+    contains(path, text, "](docs/" + install_guide_name(lang) + ")")
     require(len(re.findall(r"^https://github\.com/user-attachments/assets/[\w-]+$", text, re.M)) == 1,
             path, "missing or duplicate demo video")
     images = re.findall(r'src="images/([^"]+)"', text)
@@ -216,24 +224,31 @@ def check_guides():
         common(path, text)
     contains("README_EN.md", read("README_EN.md"), "](README.md)")
     check_ipa("docs/distribution.md", read("docs/distribution.md"), "en")
-    contains("docs/README.md", read("docs/README.md"), STABLE, BETA, FACTS["winGet_submission"])
+    contains("docs/README.md", read("docs/README.md"), STABLE, BETA, FACTS["winget_package"], FACTS["winget_pr"])
+    expected_assets = set(asset_names(STABLE))
+    for lang in FACTS["languages"]:
+        path = "docs/" + install_guide_name(lang)
+        text = read(path)
+        common(path, text)
+        links(path, text, headings=True)
+        contains(path, text.split("\n---\n")[0], STABLE)
+        check_ipa(path, text, lang)
+        check_install(path, text)
+        contains(path, text, "https://multigravity.app/install.md", "main.Version=", "git describe", "Go " + go_version())
+        actual = set(re.findall(r"^\| `([^`]+(?:\.ipa|\.apk|\.tar\.gz|\.zip)|checksums\.txt)` \|", text, re.M))
+        require(expected_assets == actual, path, f"wrong Stable table: {expected_assets ^ actual}")
+        contains("docs/README.md", read("docs/README.md"), "(" + install_guide_name(lang) + ")")
+        COUNTS["guides"] += 1
     for suffix, lang in zip(GUIDES, ("zh", "en", "ja", "tr", "zh-hant")):
-        for name in ("installation_and_testing", "ios_build", "hub", "self_hosted_relay", "ipv6_direct"):
+        for name in ("ios_build", "hub", "self_hosted_relay", "ipv6_direct"):
             path = "docs/" + name + "_guide" + suffix + ".md"
             text = read(path)
             common(path, text)
             links(path, text, headings=True)
-            if name in ("installation_and_testing", "hub", "self_hosted_relay"):
+            if name in ("hub", "self_hosted_relay"):
                 contains(path, text.split("\n---\n")[0], STABLE)
-            if name in ("installation_and_testing", "ios_build"):
-                check_ipa(path, text, lang)
-            if name == "installation_and_testing":
-                check_install(path, text)
-                contains(path, text, "main.Version=", "git describe", "Go " + go_version())
-                expected = set(asset_names(STABLE))
-                actual = set(re.findall(r"^\| `([^`]+(?:\.ipa|\.apk|\.tar\.gz|\.zip)|checksums\.txt)` \|", text, re.M))
-                require(expected == actual, path, f"wrong Stable table: {expected ^ actual}")
             if name == "ios_build":
+                check_ipa(path, text, lang)
                 contains(path, text, "iOS 17.0+", "watchOS 11.0+")
             COUNTS["guides"] += 1
 

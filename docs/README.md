@@ -30,7 +30,7 @@
 >
 > **iOS 17+ · watchOS 11+ · Android 8.0+** · macOS (Intel / Apple Silicon / Universal) · Linux (x86_64 / ARM64) · Windows x64.
 >
-> **2026-12-26** · WinGet [#520526](https://github.com/microsoft/winget-pkgs/pull/520526) is a pending package submission. Use [PowerShell](../scripts/install.ps1) or the Windows ZIP until the package is merged and indexed. WinGet 收录尚待合并并进入索引，Windows 请用 PowerShell 或正式版 ZIP。
+> **2026-12-30** · Optional package managers available: Homebrew (`brew install GHSaiMo/tap/mgy`) and WinGet (`winget install GHSaiMo.Multigravity`, `GHSaiMo.Multigravity` v1.4.0 merged & indexed via [#521897](https://github.com/microsoft/winget-pkgs/pull/521897)). 可选包管理器已就绪：Homebrew 与 WinGet 均已正式收录并入索引。
 >
 > [RPC snapshot](../internal/proxy/testdata/ls_rpc_methods.txt) · 2026-12-23 · Antigravity `2.43.0` · **435 methods**. A local check of App `2.43.1` on 2026-12-26 found the same method names. 本机比对新增 0、移除 0。字段、权限和运行行为仍需单独验证。
 >
@@ -38,11 +38,17 @@
 
 ---
 
-## 📚 User & Deployment Guides / 使用与部署指南（5 语种全覆盖）
+## 📚 User & Deployment Guides / 使用与部署指南
+
+### 🌐 Installation, Testing & Operations Guide / 全平台安装、自测与运维指南（20 语种全覆盖）
+
+[English](installation_and_testing_guide_en.md) · [简体中文](installation_and_testing_guide.md) · [繁體中文](installation_and_testing_guide_zh_hant.md) · [日本語](installation_and_testing_guide_ja.md) · [Türkçe](installation_and_testing_guide_tr.md) · [Tiếng Việt](installation_and_testing_guide_vi.md) · [한국어](installation_and_testing_guide_ko.md) · [Português (BR)](installation_and_testing_guide_pt_br.md) · [Русский](installation_and_testing_guide_ru.md) · [Español](installation_and_testing_guide_es.md) · [Deutsch](installation_and_testing_guide_de.md) · [Français](installation_and_testing_guide_fr.md) · [Bahasa Indonesia](installation_and_testing_guide_id.md) · [ไทย](installation_and_testing_guide_th.md) · [Italiano](installation_and_testing_guide_it.md) · [Polski](installation_and_testing_guide_pl.md) · [العربية](installation_and_testing_guide_ar.md) · [Українська](installation_and_testing_guide_uk.md) · [עברית](installation_and_testing_guide_he.md) · [Bahasa Melayu](installation_and_testing_guide_ms.md)
+
+### 📘 Topic & Architecture Guides / 专题与进阶部署指南（5 语种）
 
 | Guide / 指南 | 简体中文 | 繁體中文 | English | 日本語 | Türkçe |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Installation, Testing & Operations**<br/>全平台安装、自测与运维 | [installation_and_testing_guide.md](installation_and_testing_guide.md) | [installation_and_testing_guide_zh_hant.md](installation_and_testing_guide_zh_hant.md) | [installation_and_testing_guide_en.md](installation_and_testing_guide_en.md) | [installation_and_testing_guide_ja.md](installation_and_testing_guide_ja.md) | [installation_and_testing_guide_tr.md](installation_and_testing_guide_tr.md) |
+| **Installation, Testing & Operations**<br/>全平台安装、自测与运维（[全部 20 语](#-installation-testing--operations-guide--全平台安装自测与运维指南20-语种全覆盖)） | [installation_and_testing_guide.md](installation_and_testing_guide.md) | [installation_and_testing_guide_zh_hant.md](installation_and_testing_guide_zh_hant.md) | [installation_and_testing_guide_en.md](installation_and_testing_guide_en.md) | [installation_and_testing_guide_ja.md](installation_and_testing_guide_ja.md) | [installation_and_testing_guide_tr.md](installation_and_testing_guide_tr.md) |
 | **Self-Hosted Relay (BYO-Relay)**<br/>自建零知识中继节点 | [self_hosted_relay_guide.md](self_hosted_relay_guide.md) | [self_hosted_relay_guide_zh_hant.md](self_hosted_relay_guide_zh_hant.md) | [self_hosted_relay_guide_en.md](self_hosted_relay_guide_en.md) | [self_hosted_relay_guide_ja.md](self_hosted_relay_guide_ja.md) | [self_hosted_relay_guide_tr.md](self_hosted_relay_guide_tr.md) |
 | **Self-Hosted Relay Without Port 80**<br/>无 80 端口自建中继（DNS-01 / 443 ALPN / 非标准端口 / 免费域名） | [self_hosted_relay_no_port80_guide.md](self_hosted_relay_no_port80_guide.md) | — | [self_hosted_relay_no_port80_guide_en.md](self_hosted_relay_no_port80_guide_en.md) | — | — |
 | **IPv6 Direct Connection**<br/>IPv6 双栈与原生 HTTPS 直连 | [ipv6_direct_guide.md](ipv6_direct_guide.md) | [ipv6_direct_guide_zh_hant.md](ipv6_direct_guide_zh_hant.md) | [ipv6_direct_guide_en.md](ipv6_direct_guide_en.md) | [ipv6_direct_guide_ja.md](ipv6_direct_guide_ja.md) | [ipv6_direct_guide_tr.md](ipv6_direct_guide_tr.md) |

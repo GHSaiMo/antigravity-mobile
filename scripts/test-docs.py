@@ -80,7 +80,7 @@ class DocumentationTests(unittest.TestCase):
         for line in ("MGY_CHANNEL=beta curl https://example.invalid | bash",
                      "MGY_LANG=en curl https://example.invalid | bash",
                      "curl https://example.invalid/uninstall.sh | bash",
-                     "winget install GHSaiMo.Multigravity", "E2EE v2"):
+                     "E2EE v2"):
             with self.subTest(line=line):
                 docs.ERRORS.clear()
                 docs.common("example", line)

@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) Kurulum, Test ve İşletim Rehberi
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | **Türkçe**
+> 🌐 [English](installation_and_testing_guide_en.md) | [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [日本語](installation_and_testing_guide_ja.md) | **Türkçe** | [Tiếng Việt](installation_and_testing_guide_vi.md) | [한국어](installation_and_testing_guide_ko.md) | [Português (BR)](installation_and_testing_guide_pt_br.md) | [Русский](installation_and_testing_guide_ru.md) | [Español](installation_and_testing_guide_es.md) | [Deutsch](installation_and_testing_guide_de.md) | [Français](installation_and_testing_guide_fr.md) | [Bahasa Indonesia](installation_and_testing_guide_id.md) | [ไทย](installation_and_testing_guide_th.md) | [Italiano](installation_and_testing_guide_it.md) | [Polski](installation_and_testing_guide_pl.md) | [العربية](installation_and_testing_guide_ar.md) | [Українська](installation_and_testing_guide_uk.md) | [עברית](installation_and_testing_guide_he.md) | [Bahasa Melayu](installation_and_testing_guide_ms.md)
 
 Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaüstü/sunucu gateway'inin (güncel kararlı sürüm: **`v1.4.0`**) tam yaşam döngüsünü kapsar: tek satırlık kurulum ve kendi kendini güncelleme, yapılandırma düzeni, yerel doğrulama akışları, arka plan servisleri, temiz kaldırma ve sorun giderme.
 
@@ -25,7 +25,13 @@ Kurulum betikleri işletim sistemi/CPU mimarisini ve yerel proxy'leri otomatik a
 
 Bilgisayarı veya sunucuyu çevrimiçi tutun. Antigravity masaüstü uygulamasında oturum açın ve uygulamayı açık bırakın. Grafik arayüzü olmayan sistemlerde CLI sunucusunu başlatın. Yalnızca `agy` arayüzünü açmak yetmez. [Antigravity CLI](agy_cli_guide_tr.md)
 
-**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+#### 🤖 Masaüstü Yapay Zekasına Kurdur (Önerilen)
+
+Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](../skills/multigravity-setup/SKILL.md)
+
+```text
+https://multigravity.app/install.md adresini oku, bu makineye Multigravity (mgy) ağ geçidini arka plan servisi olarak kur ve yapılandır, ardından eşleştirme QR kodunu veya bağlantısını göster.
+```
 
 #### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
 
@@ -33,12 +39,17 @@ Bilgisayarı veya sunucuyu çevrimiçi tutun. Antigravity masaüstü uygulaması
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
-#### 🪟 Windows (PowerShell / Windows Terminal)
+#### 🪟 Windows x64 (PowerShell / Windows Terminal)
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+#### 📦 Paket Yöneticileri (İsteğe bağlı)
+
+- İsteğe bağlı · macOS / Linux ([Homebrew](https://github.com/GHSaiMo/homebrew-tap))　`brew install GHSaiMo/tap/mgy`
+- İsteğe bağlı · Windows x64 ([WinGet](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GHSaiMo/Multigravity))　`winget install GHSaiMo.Multigravity`
 
 **[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · Günlük kullanım için kararlı sürümü seçin. Test dosyalarını Beta sayfasında kontrol edin. iOS için TestFlight kullanın. Sürümler gruba göre değişebilir.
 
@@ -52,9 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 
 #### 🔄 Mevcut Kurulumları Kendi Kendine Güncelleme
 
-Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
+Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy`, WinGet için `winget upgrade GHSaiMo.Multigravity` kullanın.
 
-Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy` kullanın.
+Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy`, WinGet kurulumu için `winget uninstall GHSaiMo.Multigravity` kullanın.
 
 #### 💻 Kaynak Koddan Derleme ve Kurulum (Go 1.26.9 Gerektirir)
 
@@ -186,7 +197,7 @@ Aşağıdaki komutları ihtiyaca göre ayrı çalıştırın. Hizmeti kurmadan �
 
 ## 4. Tam Kaldırma
 
-> **Kaldırma** · Yalnızca başlangıç hizmetini kaldırmak için `mgy service uninstall` çalıştırın. Ön plandaki işlemleri ayrıca durdurun. Betikler varsayılan olarak ayarları ve eşleştirmeleri siler, diğer cloudflared tünellerini durdurabilir. Önce indirip inceleyin. Örnekler hem ayarları hem cloudflared aracını korur.
+> **Kaldırma** · Yalnızca başlangıç hizmetini kaldırmak için `mgy service uninstall` çalıştırın. Ön plandaki işlemleri ayrıca durdurun. Betikler varsayılan olarak ayarları ve eşleştirmeleri siler, diğer cloudflared tünellerini durdurabilir. Önce indirip inceleyin. Örnekler hem ayarları hem cloudflared aracını korur. Homebrew için `brew uninstall mgy`, WinGet için `winget uninstall GHSaiMo.Multigravity` kullanın.
 
 macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
 
@@ -206,7 +217,7 @@ Get-Content .\uninstall.ps1
 
 Ayar ve eşleştirmeleri de silmek için yedek aldıktan ve diğer tünelleri kontrol ettikten sonra iki koruma bayrağını da kaldırın. Yalnızca motoru korumak yapılandırma klasöründeki kopyayı saklamayabilir.
 
-Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy` kullanın.
+Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy`, WinGet kurulumu için `winget uninstall GHSaiMo.Multigravity` kullanın.
 
 ### Kabuk PATH Temizliği (İsteğe Bağlı)
 `~/.local/bin` dizinini kullanan başka aracınız yoksa `~/.zshrc` veya `~/.bashrc` dosyasını düzenleyip `# Multigravity CLI PATH` ve `export PATH="$HOME/.local/bin:$PATH"` satırlarını kaldırın.

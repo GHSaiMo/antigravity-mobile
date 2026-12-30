@@ -31,7 +31,6 @@ Multigravity, Google Antigravity için bağımsız geliştirilen MIT lisanslı a
 https://multigravity.app/install.md adresini oku, bu bilgisayara Multigravity (mgy) aracını arka plan servisi olarak kurup yapılandır, ardından telefonumu bağlayabilmem için eşleştirme QR kodunu veya bağlantısını göster.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- İsteğe bağlı · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- İsteğe bağlı · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Uygulamada QR kodunu tarayın veya ağ geçidinin gösterdiği adresi tarayıcıda açın. İlk ön plan çalıştırmasında eşleşmiş cihaz yoksa kod görünür. Süresi dolduysa, görünmüyorsa veya hizmet çalışıyorsa ana makinede `mgy service status` ve ardından `mgy pair` çalıştırın.
 
@@ -174,7 +176,7 @@ Google’ın mobil uygulamaları AEA, Birleşik Krallık ve İsviçre’de kıs�
 
 [Kararlı sürüm · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Kurulum ve sorun giderme](docs/installation_and_testing_guide_tr.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
+Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy`, WinGet için `winget upgrade GHSaiMo.Multigravity` kullanın.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -222,7 +224,7 @@ mgy help             # Tüm komut listesini ve başlangıç seçeneklerini göst
 <details>
 <summary>Kaldırma</summary>
 
-> **Kaldırma** · Yalnızca başlangıç hizmetini kaldırmak için `mgy service uninstall` çalıştırın. Ön plandaki işlemleri ayrıca durdurun. Betikler varsayılan olarak ayarları ve eşleştirmeleri siler, diğer cloudflared tünellerini durdurabilir. Önce indirip inceleyin. Örnekler hem ayarları hem cloudflared aracını korur.
+> **Kaldırma** · Yalnızca başlangıç hizmetini kaldırmak için `mgy service uninstall` çalıştırın. Ön plandaki işlemleri ayrıca durdurun. Betikler varsayılan olarak ayarları ve eşleştirmeleri siler, diğer cloudflared tünellerini durdurabilir. Önce indirip inceleyin. Örnekler hem ayarları hem cloudflared aracını korur. Homebrew için `brew uninstall mgy`, WinGet için `winget uninstall GHSaiMo.Multigravity` kullanın.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

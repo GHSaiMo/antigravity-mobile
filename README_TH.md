@@ -31,7 +31,6 @@ Multigravity เป็นแอปเสริมอิสระแบบโอ�
 โปรดอ่าน https://multigravity.app/install.md ติดตั้งและตั้งค่า Multigravity (mgy) เป็นบริการเบื้องหลังบนเครื่องนี้ จากนั้นแสดงรหัส QR หรือลิงก์จับคู่ให้ฉันเชื่อมต่อมือถือ
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- ตัวเลือกเสริม · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- ตัวเลือกเสริม · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** สแกน QR ในแอปหรือเปิดที่อยู่ที่เกตเวย์แสดงในเบราว์เซอร์ การเปิดครั้งแรกในเบื้องหน้าจะแสดงรหัสหากยังไม่มีอุปกรณ์ที่จับคู่ หากรหัสหมดอายุ ไม่ปรากฏ หรือใช้บริการเบื้องหลัง ให้ตรวจ `mgy service status` แล้วเรียก `mgy pair` บนโฮสต์
 
@@ -172,9 +174,9 @@ Multigravity มาพร้อม**วิดเจ็ตหน้าจอโ�
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[รุ่นเสถียร · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [ติดตั้งและแก้ปัญหา](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[รุ่นเสถียร · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [ติดตั้งและแก้ปัญหา](docs/installation_and_testing_guide_th.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-หากติดตั้งแยก ใช้ `mgy update` เพื่อรับรุ่นเสถียรที่ใหม่กว่า หรือ `mgy update --beta` เพื่อรับรุ่นทดสอบ Beta ที่ใหม่กว่าจะไม่ลดรุ่นเอง รอรุ่นเสถียรถัดไปหรือสำรองและตรวจสอบความเข้ากันได้ก่อนย้อนรุ่นด้วยตนเอง หากใช้ Homebrew ให้ใช้ `brew upgrade mgy`
+หากติดตั้งแยก ใช้ `mgy update` เพื่อรับรุ่นเสถียรที่ใหม่กว่า หรือ `mgy update --beta` เพื่อรับรุ่นทดสอบ Beta ที่ใหม่กว่าจะไม่ลดรุ่นเอง รอรุ่นเสถียรถัดไปหรือสำรองและตรวจสอบความเข้ากันได้ก่อนย้อนรุ่นด้วยตนเอง หากใช้ Homebrew ให้ใช้ `brew upgrade mgy` หรือหากใช้ WinGet ให้ใช้ `winget upgrade GHSaiMo.Multigravity`
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # แสดงรายการคำสั่งและ
 ```
 
 - **พาธไฟล์ตั้งค่าเริ่มต้น**: `~/.multigravity/.env` (ย้ายข้อมูลจาก `~/.antigravity-mobile/` รุ่นเก่าให้อัตโนมัติ)
-- **เอกสารเชิงลึก**: ดูเพิ่มเติมที่ [ศูนย์รวมเอกสาร](docs/README.md) — รวมถึง [คู่มือเชื่อมต่อและแก้ปัญหา Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [คู่มือโฮสต์ Relay เอง (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [คู่มือ IPv6 Direct](docs/ipv6_direct_guide_en.md), [คู่มือ Multi-Host Hub](docs/hub_guide_en.md), [คู่มือการติดตั้งและปฏิบัติการ](docs/installation_and_testing_guide_en.md), [คู่มือบิลด์ iOS](docs/ios_build_guide_en.md) และ [บันทึกการเชื่อมต่อ language_server RPC](docs/ls_rpc_integration_notes.md)
+- **เอกสารเชิงลึก**: ดูเพิ่มเติมที่ [ศูนย์รวมเอกสาร](docs/README.md) — รวมถึง [คู่มือเชื่อมต่อและแก้ปัญหา Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [คู่มือโฮสต์ Relay เอง (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [คู่มือ IPv6 Direct](docs/ipv6_direct_guide_en.md), [คู่มือ Multi-Host Hub](docs/hub_guide_en.md), [คู่มือการติดตั้งและปฏิบัติการ](docs/installation_and_testing_guide_th.md), [คู่มือบิลด์ iOS](docs/ios_build_guide_en.md) และ [บันทึกการเชื่อมต่อ language_server RPC](docs/ls_rpc_integration_notes.md)
 
 </details>
 
 <details>
 <summary>ถอนการติดตั้ง</summary>
 
-> **ถอนการติดตั้ง** · ใช้ `mgy service uninstall` หากต้องการลบเฉพาะบริการเริ่มอัตโนมัติ ให้หยุดโปรเซสเบื้องหน้าแยกต่างหาก ตามค่าเริ่มต้นสคริปต์จะลบการตั้งค่าและข้อมูลจับคู่ และอาจหยุดอุโมงค์ cloudflared อื่น ดาวน์โหลดและตรวจสคริปต์ก่อน ตัวอย่างนี้เก็บทั้งการตั้งค่าและ cloudflared
+> **ถอนการติดตั้ง** · ใช้ `mgy service uninstall` หากต้องการลบเฉพาะบริการเริ่มอัตโนมัติ ให้หยุดโปรเซสเบื้องหน้าแยกต่างหาก ตามค่าเริ่มต้นสคริปต์จะลบการตั้งค่าและข้อมูลจับคู่ และอาจหยุดอุโมงค์ cloudflared อื่น ดาวน์โหลดและตรวจสคริปต์ก่อน ตัวอย่างนี้เก็บทั้งการตั้งค่าและ cloudflared หากใช้ Homebrew ให้ใช้ `brew uninstall mgy` หรือหากใช้ WinGet ให้ใช้ `winget uninstall GHSaiMo.Multigravity`
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

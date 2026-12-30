@@ -146,19 +146,30 @@ def check_channels():
             print(f"GitHub {label}: {tag}, {len(assets)} uploaded, IPA={ipa}")
             if not beta:
                 check_brew(assets, stable)
+                check_winget(assets, stable, facts["winget_package"])
         except (URLError, TimeoutError, json.JSONDecodeError, KeyError) as exc:
             print(f"::warning::{label} status unknown ({type(exc).__name__})")
         except ValueError as exc:
             failures.append(f"{label} {exc}")
-    pr = facts["winGet_submission"].rsplit("/", 1)[-1]
-    try:
-        result = json.loads(get(f"https://api.github.com/repos/microsoft/winget-pkgs/pulls/{pr}", api=True))
-        print(f"WinGet submission #{pr}: {result['state']}, merged={result['merged']}. "
-              "Verify the Windows index separately before offering installation.")
-    except (URLError, TimeoutError, json.JSONDecodeError, KeyError) as exc:
-        print(f"::warning::WinGet submission unknown ({type(exc).__name__})")
     if failures:
         raise ValueError(" / ".join(failures))
+
+
+def check_winget(assets, stable, package_id):
+    ver = stable[1:]
+    owner, pkg = package_id.split(".", 1)
+    url = (f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/"
+           f"{owner[0].lower()}/{owner}/{pkg}/{ver}/{package_id}.installer.yaml")
+    try:
+        manifest = get(url)
+    except (URLError, TimeoutError) as exc:
+        print(f"::warning::WinGet {package_id} {ver} status unknown ({type(exc).__name__})")
+        return
+    name = "multigravity-windows-amd64.zip"
+    match = re.search(r"InstallerSha256:\s*([A-Fa-f0-9]{64})", manifest)
+    if not match or assets[name].get("digest") != "sha256:" + match[1].lower():
+        raise ValueError(f"WinGet checksum differs for {name}")
+    print(f"WinGet {package_id} {stable}: Windows x64 checksum matches GitHub.")
 
 
 def check_brew(assets, stable):

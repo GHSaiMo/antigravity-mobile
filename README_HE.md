@@ -31,7 +31,6 @@
 קרא את https://multigravity.app/install.md והתקן והגדר את Multigravity (mgy) כשירות רקע במחשב זה, והצג לי את קוד ה-QR או קישור הצימוד כדי לחבר את הטלפון.
 ```
 
-- macOS / Linux · Homebrew　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- אופציונלי · macOS / Linux (Homebrew)　<code dir="ltr">brew install GHSaiMo/tap/mgy</code>
+- אופציונלי · Windows x64 (WinGet)　<code dir="ltr">winget install GHSaiMo.Multigravity</code>
 
 **3.** סורקים את קוד ה־QR באפליקציה או פותחים בדפדפן את הכתובת שמציג השער. בהפעלה הראשונה בחזית יוצג קוד אם אין מכשירים מצומדים. אם הקוד פג, חסר או שהשירות פועל, בודקים במחשב המארח עם <code dir="ltr">mgy service status</code> ומריצים <code dir="ltr">mgy pair</code>.
 
@@ -183,9 +185,9 @@ Multigravity כולל **יישומונים מקוריים למסך הבית ול
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[גרסה יציבה · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [התקנה ופתרון בעיות](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[גרסה יציבה · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [התקנה ופתרון בעיות](docs/installation_and_testing_guide_he.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-בהתקנה עצמאית <code dir="ltr">mgy update</code> מחפש גרסה יציבה חדשה יותר ו־<code dir="ltr">mgy update --beta</code> גרסת בדיקה. אין חזרה אוטומטית לגרסה ישנה. יש להמתין לגרסה היציבה הבאה או לגבות ולבדוק תאימות לפני חזרה ידנית. בהתקנת Homebrew משתמשים ב־<code dir="ltr">brew upgrade mgy</code>.
+בהתקנה עצמאית <code dir="ltr">mgy update</code> מחפש גרסה יציבה חדשה יותר ו־<code dir="ltr">mgy update --beta</code> גרסת בדיקה. אין חזרה אוטומטית לגרסה ישנה. יש להמתין לגרסה היציבה הבאה או לגבות ולבדוק תאימות לפני חזרה ידנית. בהתקנת Homebrew משתמשים ב־<code dir="ltr">brew upgrade mgy</code>, ובהתקנת WinGet ב־<code dir="ltr">winget upgrade GHSaiMo.Multigravity</code>.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -227,14 +229,14 @@ mgy help             # הצגת רשימת הפקודות המלאה ואפשר�
 
 **נתיב הגדרות ברירת מחדל**: <code dir="ltr">~/.multigravity/.env</code> (מעביר אוטומטית את הנתיב הישן `~/.antigravity-mobile/`).
 
-**תיעוד מתקדם**: עיינו ב-[מרכז התיעוד](docs/README.md) — כולל [מדריך שילוב ופתרון תקלות ל-Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [מדריך שרת Relay באירוח עצמי (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [מדריך IPv6 Direct](docs/ipv6_direct_guide_en.md), [מדריך Hub מרובה מארחים](docs/hub_guide_en.md), [מדריך התקנה ותפעול](docs/installation_and_testing_guide_en.md), [מדריך בניית iOS מקומית](docs/ios_build_guide_en.md) ו-[הערות אינטגרציית RPC של `language_server`](docs/ls_rpc_integration_notes.md).
+**תיעוד מתקדם**: עיינו ב-[מרכז התיעוד](docs/README.md) — כולל [מדריך שילוב ופתרון תקלות ל-Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [מדריך שרת Relay באירוח עצמי (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [מדריך IPv6 Direct](docs/ipv6_direct_guide_en.md), [מדריך Hub מרובה מארחים](docs/hub_guide_en.md), [מדריך התקנה ותפעול](docs/installation_and_testing_guide_he.md), [מדריך בניית iOS מקומית](docs/ios_build_guide_en.md) ו-[הערות אינטגרציית RPC של `language_server`](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>הסרה</summary>
 
-> **הסרה** · להסרת שירות ההפעלה האוטומטית בלבד מריצים <code dir="ltr">mgy service uninstall</code>. עוצרים בנפרד תהליכים בחזית. כברירת מחדל התסריטים מוחקים הגדרות וצימודים ועלולים לעצור מנהרות cloudflared אחרות. מורידים ובודקים את התסריט לפני ההפעלה. הדוגמאות שומרות גם את ההגדרות וגם את cloudflared.
+> **הסרה** · להסרת שירות ההפעלה האוטומטית בלבד מריצים <code dir="ltr">mgy service uninstall</code>. עוצרים בנפרד תהליכים בחזית. כברירת מחדל התסריטים מוחקים הגדרות וצימודים ועלולים לעצור מנהרות cloudflared אחרות. מורידים ובודקים את התסריט לפני ההפעלה. הדוגמאות שומרות גם את ההגדרות וגם את cloudflared. בהתקנת Homebrew משתמשים ב־<code dir="ltr">brew uninstall mgy</code>, ובהתקנת WinGet ב־<code dir="ltr">winget uninstall GHSaiMo.Multigravity</code>.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

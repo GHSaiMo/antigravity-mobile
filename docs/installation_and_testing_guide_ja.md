@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) インストール・動作確認・運用ガイド
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | **日本語** | [Türkçe](installation_and_testing_guide_tr.md)
+> 🌐 [English](installation_and_testing_guide_en.md) | [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **日本語** | [Türkçe](installation_and_testing_guide_tr.md) | [Tiếng Việt](installation_and_testing_guide_vi.md) | [한국어](installation_and_testing_guide_ko.md) | [Português (BR)](installation_and_testing_guide_pt_br.md) | [Русский](installation_and_testing_guide_ru.md) | [Español](installation_and_testing_guide_es.md) | [Deutsch](installation_and_testing_guide_de.md) | [Français](installation_and_testing_guide_fr.md) | [Bahasa Indonesia](installation_and_testing_guide_id.md) | [ไทย](installation_and_testing_guide_th.md) | [Italiano](installation_and_testing_guide_it.md) | [Polski](installation_and_testing_guide_pl.md) | [العربية](installation_and_testing_guide_ar.md) | [Українська](installation_and_testing_guide_uk.md) | [עברית](installation_and_testing_guide_he.md) | [Bahasa Melayu](installation_and_testing_guide_ms.md)
 
 本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.4.0`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
 
@@ -25,7 +25,13 @@
 
 PC またはサーバーをオンラインに保ち、Antigravity デスクトップアプリにログインして起動したままにします。ヘッドレス環境では CLI サーバーを起動してください。`agy` の対話画面を開くだけでは接続できません。 [Antigravity CLI](agy_cli_guide_ja.md)
 
-**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+#### 🤖 デスクトップ AI にインストールを任せる（推奨）
+
+Antigravity / Claude Code / Cursor / Codex · [install.md](https://multigravity.app/install.md) / [SKILL.md](../skills/multigravity-setup/SKILL.md)
+
+```text
+https://multigravity.app/install.md を読み、このマシンに Multigravity (mgy) をバックグラウンドサービスとしてインストール・設定し、ペアリング用の QR コードまたはリンクを表示してください。
+```
 
 #### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
 
@@ -33,12 +39,17 @@ PC またはサーバーをオンラインに保ち、Antigravity デスクト�
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
-#### 🪟 Windows (PowerShell / Windows Terminal)
+#### 🪟 Windows x64 (PowerShell / Windows Terminal)
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+#### 📦 パッケージマネージャー（任意）
+
+- 任意 · macOS / Linux ([Homebrew](https://github.com/GHSaiMo/homebrew-tap))　`brew install GHSaiMo/tap/mgy`
+- 任意 · Windows x64 ([WinGet](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/GHSaiMo/Multigravity))　`winget install GHSaiMo.Multigravity`
 
 **[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · 普段は正式版をおすすめします。テスト版の配布物は Beta ページを確認してください。iOS のテストは TestFlight を推奨します。利用できるビルドはグループごとに異なります。
 
@@ -52,9 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 
 #### 🔄 既存環境のワンコマンド自己更新
 
-単体で導入した場合は `mgy update` で新しい正式版、`mgy update --beta` でテスト版を取得します。新しい Beta から自動でダウングレードされません。次の正式版を待つか、手動で戻す前にバックアップと設定の互換性を確認してください。Homebrew は `brew upgrade mgy` を使います。
+単体で導入した場合は `mgy update` で新しい正式版、`mgy update --beta` でテスト版を取得します。新しい Beta から自動でダウングレードされません。次の正式版を待つか、手動で戻す前にバックアップと設定の互換性を確認してください。Homebrew は `brew upgrade mgy`、WinGet は `winget upgrade GHSaiMo.Multigravity` を使います。
 
-戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy` を使います。
+戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy`、WinGet の削除は `winget uninstall GHSaiMo.Multigravity` を使います。
 
 #### 💻 ソースからのビルド＆インストール（Go 1.26.9 が必要）
 
@@ -186,7 +197,7 @@ mgy service status
 
 ## 4. 完全アンインストール手順
 
-> **アンインストール** · 自動起動だけを解除するには `mgy service uninstall` を使い、前景のプロセスは別途停止します。削除スクリプトは既定で設定とペアリングを削除し、ほかの cloudflared トンネルも停止する可能性があります。先に保存して内容を確認してください。以下は設定と cloudflared の両方を残す例です。
+> **アンインストール** · 自動起動だけを解除するには `mgy service uninstall` を使い、前景のプロセスは別途停止します。削除スクリプトは既定で設定とペアリングを削除し、ほかの cloudflared トンネルも停止する可能性があります。先に保存して内容を確認してください。以下は設定と cloudflared の両方を残す例です。Homebrew は `brew uninstall mgy`、WinGet は `winget uninstall GHSaiMo.Multigravity` を使います。
 
 macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
 
@@ -206,7 +217,7 @@ Get-Content .\uninstall.ps1
 
 設定とペアリングも消すには、バックアップと他のトンネルの確認後に両方の保持オプションを省略します。エンジンのみ保持しても設定ディレクトリ内のファイルが消えることがあります。
 
-戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy` を使います。
+戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy`、WinGet の削除は `winget uninstall GHSaiMo.Multigravity` を使います。
 
 ### シェル PATH の削除（任意）
 `~/.local/bin` を他ツールで使用していない場合は、`~/.zshrc` または `~/.bashrc` から `# Multigravity CLI PATH` と `export PATH="$HOME/.local/bin:$PATH"` を削除してください。

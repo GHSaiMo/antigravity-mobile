@@ -31,7 +31,6 @@ Multigravity ialah aplikasi pendamping bebas dan sumber terbuka bagi Google Anti
 Baca https://multigravity.app/install.md dan pasang Multigravity (mgy) sebagai perkhidmatan latar belakang pada komputer ini, kemudian tunjukkan kod QR atau pautan gandingan kepada saya.
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- Pilihan · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- Pilihan · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** Imbas kod QR dalam aplikasi atau buka alamat gerbang dalam pelayar. Kod muncul semasa pelancaran pertama di latar depan jika tiada peranti dipadankan. Jika kod tamat tempoh, tidak muncul atau perkhidmatan sedang berjalan, semak `mgy service status` kemudian jalankan `mgy pair` pada hos.
 
@@ -172,9 +174,9 @@ Aplikasi asli Google tertakluk pada sekatan di EEA, UK dan Switzerland. Gemini E
 
 **macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
 
-[Versi stabil · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Pemasangan dan penyelesaian masalah](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+[Versi stabil · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Pemasangan dan penyelesaian masalah](docs/installation_and_testing_guide_ms.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-Bagi pemasangan kendiri, `mgy update` mencari versi stabil lebih baharu dan `mgy update --beta` versi ujian. Beta yang lebih baharu tidak diturunkan secara automatik. Tunggu versi stabil seterusnya atau sandarkan dan semak keserasian sebelum kembali secara manual. Untuk Homebrew gunakan `brew upgrade mgy`.
+Bagi pemasangan kendiri, `mgy update` mencari versi stabil lebih baharu dan `mgy update --beta` versi ujian. Beta yang lebih baharu tidak diturunkan secara automatik. Tunggu versi stabil seterusnya atau sandarkan dan semak keserasian sebelum kembali secara manual. Untuk Homebrew gunakan `brew upgrade mgy`, dan untuk WinGet gunakan `winget upgrade GHSaiMo.Multigravity`.
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -215,14 +217,14 @@ mgy help             # Paparkan senarai penuh arahan dan pilihan permulaan
 ```
 
 - **Laluan Konfigurasi Lalai**: `~/.multigravity/.env` (memindahkan direktori lama `~/.antigravity-mobile/` secara automatik).
-- **Dokumentasi Lanjutan**: Layari [Pusat Dokumentasi](docs/README.md) — termasuk [Panduan Integrasi & Penyelesaian Masalah Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Panduan Relay Hos Sendiri (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Panduan IPv6 Direct](docs/ipv6_direct_guide_en.md), [Panduan Hub Berbilang Hos](docs/hub_guide_en.md), [Panduan Pemasangan & Operasi](docs/installation_and_testing_guide_en.md), [Panduan Binaan iOS](docs/ios_build_guide_en.md) dan [Nota Integrasi RPC `language_server`](docs/ls_rpc_integration_notes.md).
+- **Dokumentasi Lanjutan**: Layari [Pusat Dokumentasi](docs/README.md) — termasuk [Panduan Integrasi & Penyelesaian Masalah Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Panduan Relay Hos Sendiri (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Panduan IPv6 Direct](docs/ipv6_direct_guide_en.md), [Panduan Hub Berbilang Hos](docs/hub_guide_en.md), [Panduan Pemasangan & Operasi](docs/installation_and_testing_guide_ms.md), [Panduan Binaan iOS](docs/ios_build_guide_en.md) dan [Nota Integrasi RPC `language_server`](docs/ls_rpc_integration_notes.md).
 
 </details>
 
 <details>
 <summary>Nyahpasang</summary>
 
-> **Nyahpasang** · Gunakan `mgy service uninstall` untuk membuang perkhidmatan permulaan sahaja. Hentikan proses latar depan secara berasingan. Secara lalai skrip memadam tetapan serta rekod pemadanan dan boleh menghentikan terowong cloudflared lain. Muat turun dan semak skrip dahulu. Contoh ini mengekalkan tetapan dan cloudflared.
+> **Nyahpasang** · Gunakan `mgy service uninstall` untuk membuang perkhidmatan permulaan sahaja. Hentikan proses latar depan secara berasingan. Secara lalai skrip memadam tetapan serta rekod pemadanan dan boleh menghentikan terowong cloudflared lain. Muat turun dan semak skrip dahulu. Contoh ini mengekalkan tetapan dan cloudflared. Untuk Homebrew gunakan `brew uninstall mgy`, dan untuk WinGet gunakan `winget uninstall GHSaiMo.Multigravity`.
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 

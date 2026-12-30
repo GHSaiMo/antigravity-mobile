@@ -31,7 +31,6 @@ Multigravity 是獨立開發、採用 MIT 授權的 Google Antigravity 開源夥
 請讀取 https://multigravity.app/install.md 並在這台電腦上安裝與設定 Multigravity (mgy) 為背景常駐服務，然後產生配對 QR Code 或連結讓我連接手機。
 ```
 
-- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
 - macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
 
 ```bash
@@ -44,6 +43,9 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
 .\install.ps1
 ```
+
+- 選用 · macOS / Linux (Homebrew)　`brew install GHSaiMo/tap/mgy`
+- 選用 · Windows x64 (WinGet)　`winget install GHSaiMo.Multigravity`
 
 **3.** 用 App 掃描 QR 碼，或在瀏覽器開啟閘道顯示的網址。首次在前景啟動且尚無配對裝置時會顯示 QR 碼。若已逾時、未顯示或閘道以服務方式執行，請在主機執行 `mgy service status` 檢查狀態，再執行 `mgy pair`。
 
@@ -174,7 +176,7 @@ Google 原生行動版在歐洲經濟區、英國和瑞士受限，尚未支援 
 
 [正式版 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [安裝與疑難排解](docs/installation_and_testing_guide_zh_hant.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
 
-獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`。
+獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`，WinGet 使用者請執行 `winget upgrade GHSaiMo.Multigravity`。
 
 <details>
 <summary>Beta · Bash / PowerShell</summary>
@@ -222,7 +224,7 @@ mgy help             # 查看完整指令與啟動參數
 <details>
 <summary>解除安裝</summary>
 
-> **解除安裝** · 若只要移除開機服務，請執行 `mgy service uninstall`，前景程序需另行停止。解除安裝指令碼預設會刪除設定及配對紀錄，也可能停止其他 cloudflared 通道。請先下載並檢閱指令碼。以下範例會同時保留設定與 cloudflared。
+> **解除安裝** · 若只要移除開機服務，請執行 `mgy service uninstall`，前景程序需另行停止。解除安裝指令碼預設會刪除設定及配對紀錄，也可能停止其他 cloudflared 通道。請先下載並檢閱指令碼。以下範例會同時保留設定與 cloudflared。Homebrew 請執行 `brew uninstall mgy`，WinGet 請執行 `winget uninstall GHSaiMo.Multigravity`。
 
 macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 
