@@ -2165,6 +2165,9 @@ internal fun VoiceDictationEngineSubpageContent(
 
     val isCustomDraft = draftMode == "openai_stt"
     val isCustomRefineDraft = draftRefineMode == "custom"
+    val languageDirty = draftLanguage.trim() != savedLanguage.trim()
+    val showNativeLangSaveFooter = !isCustomDraft && !draftRefineEnabled && !status.prefs.isCustomDictationMode && languageDirty
+    val showPinnedFooter = isCustomDraft || draftRefineEnabled || showNativeLangSaveFooter || !feedbackMsg.isNullOrBlank()
     val slotSavedMasked = remember(draftBaseUrl, status.savedKeySlots, status.dictationHasCustomApiKey, status.dictationMaskedApiKey, status.prefs.dictationBaseUrl) {
         com.antigravity.mobile.data.service.AIAssistCache.savedDictationMaskedKey(status, draftBaseUrl)
     }
@@ -2186,10 +2189,10 @@ internal fun VoiceDictationEngineSubpageContent(
         overrideRefineEnabled: Boolean? = null
     ) = buildJsonObject {
         put("dictationEngineMode", if (isCustomDraft) "openai_stt" else "builtin")
+        put("dictationLanguage", draftLanguage.trim())
         if (isCustomDraft) {
             put("dictationBaseUrl", draftBaseUrl.trim())
             put("dictationModel", draftModel.trim())
-            put("dictationLanguage", draftLanguage.trim())
             val keyToSend = overrideApiKey ?: draftApiKey.trim().takeIf { it.isNotEmpty() }
             if (keyToSend != null) {
                 put("dictationApiKey", keyToSend)
@@ -2271,7 +2274,7 @@ internal fun VoiceDictationEngineSubpageContent(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
-                .then(if (!isCustomDraft) Modifier.navigationBarsPadding() else Modifier),
+                .then(if (!showPinnedFooter) Modifier.navigationBarsPadding() else Modifier),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Section 1: Channel selection
@@ -2327,7 +2330,9 @@ internal fun VoiceDictationEngineSubpageContent(
                                     if (modeId == "openai_stt" && draftBaseUrl.isBlank()) {
                                         draftBaseUrl = status.prefs.dictationBaseUrl
                                         draftModel = status.prefs.dictationModel
-                                        draftLanguage = status.prefs.dictationLanguage
+                                        if (draftLanguage.isBlank()) {
+                                            draftLanguage = status.prefs.dictationLanguage
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -2382,6 +2387,60 @@ internal fun VoiceDictationEngineSubpageContent(
                 }
             }
 
+            // Shared Language Hint (applies to both Antigravity Native and Custom OpenAI-compatible STT)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "语言提示（可选）".loc,
+                    color = colors.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.background)
+                            .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        if (draftLanguage.isEmpty()) {
+                            Text(
+                                text = "留空自动检测，如 zh / en / ja".loc,
+                                color = colors.textMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = draftLanguage,
+                            onValueChange = {
+                                dirty = true
+                                draftLanguage = it
+                                feedbackMsg = null
+                                feedbackOk = null
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            cursorBrush = SolidColor(colors.accentIndigo),
+                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             if (!isCustomDraft) {
                 Box(
                     modifier = Modifier
@@ -2404,7 +2463,10 @@ internal fun VoiceDictationEngineSubpageContent(
                         onClick = {
                             haptic.light()
                             submitDictationPatch(
-                                buildJsonObject { put("dictationEngineMode", "builtin") },
+                                buildJsonObject {
+                                    put("dictationEngineMode", "builtin")
+                                    put("dictationLanguage", draftLanguage.trim())
+                                },
                                 isTest = false
                             )
                         },
@@ -2422,34 +2484,6 @@ internal fun VoiceDictationEngineSubpageContent(
                             text = "切换为 Antigravity 原生".loc,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                if (!feedbackMsg.isNullOrBlank()) {
-                    val isSuccess = feedbackOk == true
-                    val accent = if (isSuccess) colors.accentGreen else colors.accentRed
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.12f))
-                            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = feedbackMsg.orEmpty(),
-                            color = colors.textPrimary,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp
                         )
                     }
                 }
@@ -2592,52 +2626,6 @@ internal fun VoiceDictationEngineSubpageContent(
                                         onValueChange = {
                                             dirty = true
                                             draftModel = it
-                                            feedbackMsg = null
-                                            feedbackOk = null
-                                        },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = colors.textPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        cursorBrush = SolidColor(colors.accentIndigo),
-                                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-
-                        // Language hint (optional)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "语言提示（可选）".loc,
-                                color = colors.textPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(colors.background)
-                                        .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    if (draftLanguage.isEmpty()) {
-                                        Text(
-                                            text = "留空自动检测，如 zh / en / ja".loc,
-                                            color = colors.textMuted,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = draftLanguage,
-                                        onValueChange = {
-                                            dirty = true
-                                            draftLanguage = it
                                             feedbackMsg = null
                                             feedbackOk = null
                                         },
@@ -3347,8 +3335,8 @@ internal fun VoiceDictationEngineSubpageContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Pinned bottom CTA footer when Custom STT OR LLM speech refinement is active (or feedback present)
-        if (isCustomDraft || draftRefineEnabled || !feedbackMsg.isNullOrBlank()) {
+        // Pinned bottom CTA footer when Custom STT, LLM speech refinement, native language edit, or feedback is present
+        if (showPinnedFooter) {
             HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.7f))
             Column(
                 modifier = Modifier
@@ -3460,6 +3448,36 @@ internal fun VoiceDictationEngineSubpageContent(
                                 textAlign = TextAlign.Center
                             )
                         }
+                    }
+                } else if (showNativeLangSaveFooter) {
+                    Button(
+                        onClick = {
+                            haptic.light()
+                            submitDictationPatch(buildPatch(isTest = false), isTest = false)
+                        },
+                        enabled = isPaired && !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentIndigo,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = t20("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

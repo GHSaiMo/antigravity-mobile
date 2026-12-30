@@ -1162,15 +1162,17 @@ extension AIAssistManager {
 
         let prev = prefs
         var next = prefs
-        var body: [String: Any] = ["dictationEngineMode": normalizedMode]
+        var body: [String: Any] = [
+            "dictationEngineMode": normalizedMode,
+            "dictationLanguage": trimmedLang
+        ]
         next.dictationEngineMode = normalizedMode
+        next.dictationLanguage = trimmedLang
         if normalizedMode == "openai_stt" {
             next.dictationBaseUrl = trimmedURL
             next.dictationModel = trimmedModel
-            next.dictationLanguage = trimmedLang
             body["dictationBaseUrl"] = trimmedURL
             body["dictationModel"] = trimmedModel
-            body["dictationLanguage"] = trimmedLang
             if let key = newApiKey {
                 body["dictationApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
             }

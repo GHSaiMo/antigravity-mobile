@@ -68,6 +68,324 @@ var senseVoiceTagRe = regexp.MustCompile(`<\|[^|<>\r\n]{1,32}\|>`)
 // dictationThinkBlockRe strips inline reasoning tags emitted by thinking models (e.g. DeepSeek-R1, Qwen3).
 var dictationThinkBlockRe = regexp.MustCompile(`(?is)<think>.*?</think>`)
 
+// dictationLangTokenRe matches valid ISO-639 / BCP-47 language tags such as "it", "it-IT", "zh-Hans-CN", "es-419".
+var dictationLangTokenRe = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$`)
+
+var (
+	desktopDictationLangMu        sync.RWMutex
+	desktopDictationLangPath      string
+	desktopDictationLangModTime   time.Time
+	desktopDictationLangSize      int64
+	desktopDictationLangCheckedAt time.Time
+	desktopDictationLangExists    bool
+	desktopDictationLangCodes     []string
+)
+
+// nativeDictationBCP47Defaults maps bare ISO-639-1 codes and common script aliases to canonical
+// BCP-47 tags expected by Antigravity / Google Speech StreamAudioTranscription.
+var nativeDictationBCP47Defaults = map[string]string{
+	"zh":      "zh-CN",
+	"zh-hans": "zh-CN",
+	"zh-hant": "zh-TW",
+	"yue":     "yue-Hant-HK",
+	"en":      "en-US",
+	"it":      "it-IT",
+	"ja":      "ja-JP",
+	"ko":      "ko-KR",
+	"fr":      "fr-FR",
+	"de":      "de-DE",
+	"es":      "es-ES",
+	"pt":      "pt-BR",
+	"ru":      "ru-RU",
+	"tr":      "tr-TR",
+	"vi":      "vi-VN",
+	"id":      "id-ID",
+	"in":      "id-ID",
+	"th":      "th-TH",
+	"pl":      "pl-PL",
+	"ar":      "ar-SA",
+	"uk":      "uk-UA",
+	"he":      "he-IL",
+	"iw":      "he-IL",
+	"ms":      "ms-MY",
+	"nl":      "nl-NL",
+	"sv":      "sv-SE",
+	"da":      "da-DK",
+	"fi":      "fi-FI",
+	"nb":      "nb-NO",
+	"no":      "nb-NO",
+	"cs":      "cs-CZ",
+	"el":      "el-GR",
+	"hu":      "hu-HU",
+	"ro":      "ro-RO",
+	"sk":      "sk-SK",
+	"bg":      "bg-BG",
+	"hr":      "hr-HR",
+	"ca":      "ca-ES",
+	"hi":      "hi-IN",
+	"fil":     "fil-PH",
+	"tl":      "fil-PH",
+	"fa":      "fa-IR",
+	"ur":      "ur-PK",
+	"bn":      "bn-IN",
+	"ta":      "ta-IN",
+	"te":      "te-IN",
+	"sr":      "sr-RS",
+	"sl":      "sl-SI",
+	"lt":      "lt-LT",
+	"lv":      "lv-LV",
+	"et":      "et-EE",
+}
+
+func isAllASCIILetters(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isAllASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func splitDictationLanguageTokens(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	return strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == '，' || r == '、' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+}
+
+// canonicalizeNativeDictationLanguageTag normalizes a single user-supplied language token
+// (e.g. "it", "it_it", "zh-tw", "en-GB") into a BCP-47 tag suitable for Antigravity native dictation.
+func canonicalizeNativeDictationLanguageTag(raw string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "_", "-"))
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	switch lower {
+	case "auto", "default", "none":
+		return ""
+	}
+	if !dictationLangTokenRe.MatchString(s) {
+		return ""
+	}
+	if mapped, ok := nativeDictationBCP47Defaults[lower]; ok {
+		return mapped
+	}
+	parts := strings.Split(lower, "-")
+	switch parts[0] {
+	case "iw":
+		parts[0] = "he"
+	case "in":
+		parts[0] = "id"
+	}
+	for i := 1; i < len(parts); i++ {
+		p := parts[i]
+		switch {
+		case len(p) == 2 && isAllASCIILetters(p):
+			parts[i] = strings.ToUpper(p)
+		case len(p) == 4 && isAllASCIILetters(p):
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		case len(p) == 3 && isAllASCIIDigits(p):
+			parts[i] = p
+		}
+	}
+	return strings.Join(parts, "-")
+}
+
+// parseNativeDictationLanguageCodes parses up to 4 deduplicated BCP-47 language codes from a user hint string.
+func parseNativeDictationLanguageCodes(raw string) []string {
+	tokens := splitDictationLanguageTokens(raw)
+	if len(tokens) == 0 {
+		return nil
+	}
+	const maxCodes = 4
+	out := make([]string, 0, len(tokens))
+	seen := make(map[string]struct{}, len(tokens))
+	for _, tok := range tokens {
+		canon := canonicalizeNativeDictationLanguageTag(tok)
+		if canon == "" {
+			continue
+		}
+		key := strings.ToLower(canon)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, canon)
+		if len(out) >= maxCodes {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// normalizeCustomSTTLanguageParam prepares the `language` form field for OpenAI-compatible
+// /v1/audio/transcriptions endpoints. Single bare codes (e.g. "zh", "it", "yue", "auto") pass
+// through verbatim; region-qualified BCP-47 or comma-separated hints (e.g. "it-IT", "it-IT, en-US")
+// collapse to the primary ISO-639 language subtag ("it") so Whisper/Groq APIs never reject them.
+func normalizeCustomSTTLanguageParam(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	tokens := splitDictationLanguageTokens(trimmed)
+	if len(tokens) == 0 {
+		return ""
+	}
+	first := strings.TrimSpace(tokens[0])
+	if len(tokens) == 1 && !strings.ContainsAny(first, "-_") {
+		return first
+	}
+	normalized := strings.ReplaceAll(first, "_", "-")
+	if !dictationLangTokenRe.MatchString(normalized) {
+		return first
+	}
+	primary := strings.ToLower(strings.SplitN(normalized, "-", 2)[0])
+	switch primary {
+	case "iw":
+		return "he"
+	case "in":
+		return "id"
+	default:
+		return primary
+	}
+}
+
+// readDesktopDictationLanguagesCached reads Antigravity Desktop's persisted
+// userSettings.dictationLanguages.languageCodes from ~/.gemini/config/config.json.
+func readDesktopDictationLanguagesCached() []string {
+	cfgPath := resolveLocalGeminiConfigPath()
+	if cfgPath == "" {
+		return nil
+	}
+	now := time.Now()
+	fi, statErr := os.Stat(cfgPath)
+	exists := statErr == nil && fi != nil
+	var modTime time.Time
+	var size int64
+	if exists {
+		modTime = fi.ModTime()
+		size = fi.Size()
+	}
+
+	desktopDictationLangMu.RLock()
+	if desktopDictationLangPath == cfgPath && !desktopDictationLangCheckedAt.IsZero() {
+		if !exists && !desktopDictationLangExists {
+			desktopDictationLangMu.RUnlock()
+			return nil
+		}
+		if exists && desktopDictationLangExists &&
+			desktopDictationLangModTime.Equal(modTime) &&
+			desktopDictationLangSize == size {
+			cached := append([]string(nil), desktopDictationLangCodes...)
+			desktopDictationLangMu.RUnlock()
+			return cached
+		}
+	}
+	desktopDictationLangMu.RUnlock()
+
+	if !exists {
+		desktopDictationLangMu.Lock()
+		desktopDictationLangPath = cfgPath
+		desktopDictationLangModTime = time.Time{}
+		desktopDictationLangSize = 0
+		desktopDictationLangCheckedAt = now
+		desktopDictationLangExists = false
+		desktopDictationLangCodes = nil
+		desktopDictationLangMu.Unlock()
+		return nil
+	}
+
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		UserSettings map[string]interface{} `json:"userSettings"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+
+	var rawCodes []string
+	if doc.UserSettings != nil {
+		dl := doc.UserSettings["dictationLanguages"]
+		if dl == nil {
+			dl = doc.UserSettings["dictation_languages"]
+		}
+		switch v := dl.(type) {
+		case map[string]interface{}:
+			list, _ := v["languageCodes"].([]interface{})
+			if len(list) == 0 {
+				list, _ = v["language_codes"].([]interface{})
+			}
+			for _, item := range list {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					rawCodes = append(rawCodes, s)
+				}
+			}
+		case []interface{}:
+			for _, item := range v {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					rawCodes = append(rawCodes, s)
+				}
+			}
+		}
+	}
+	parsed := parseNativeDictationLanguageCodes(strings.Join(rawCodes, ","))
+
+	desktopDictationLangMu.Lock()
+	desktopDictationLangPath = cfgPath
+	desktopDictationLangModTime = modTime
+	desktopDictationLangSize = size
+	desktopDictationLangCheckedAt = now
+	desktopDictationLangExists = true
+	desktopDictationLangCodes = append([]string(nil), parsed...)
+	desktopDictationLangMu.Unlock()
+	return parsed
+}
+
+// resolveNativeDictationLanguageCodes returns the effective BCP-47 language list and source
+// ("prefs", "desktop", "auto", or "") for Antigravity native StreamAudioTranscription.
+func resolveNativeDictationLanguageCodes(configuredRaw string) ([]string, string) {
+	trimmed := strings.TrimSpace(configuredRaw)
+	if trimmed != "" {
+		switch strings.ToLower(trimmed) {
+		case "auto", "default", "none":
+			return nil, "auto"
+		}
+		if codes := parseNativeDictationLanguageCodes(trimmed); len(codes) > 0 {
+			return codes, "prefs"
+		}
+	}
+	if desktopCodes := readDesktopDictationLanguagesCached(); len(desktopCodes) > 0 {
+		return desktopCodes, "desktop"
+	}
+	return nil, ""
+}
+
 type customDictationRefineConfig struct {
 	Enabled     bool
 	Mode        string // "" (inherit primary AI Assist) or "custom" (dedicated OpenAI-compatible chat endpoint)
@@ -257,7 +575,12 @@ func (p *Proxy) activeCustomDictationConfig() customDictationConfig {
 	refine := p.activeDictationRefineConfig(prefs)
 	mode := normalizeDictationEngineMode(prefs.DictationEngineMode)
 	if mode != DictationEngineOpenAISTT {
-		return customDictationConfig{Mode: DictationEngineBuiltin, Prompt: strings.TrimSpace(prefs.DictationPrompt), Refine: refine}
+		return customDictationConfig{
+			Mode:     DictationEngineBuiltin,
+			Language: strings.TrimSpace(prefs.DictationLanguage),
+			Prompt:   strings.TrimSpace(prefs.DictationPrompt),
+			Refine:   refine,
+		}
 	}
 	baseURL := strings.TrimSpace(prefs.DictationBaseURL)
 	model := strings.TrimSpace(prefs.DictationModel)
@@ -468,8 +791,8 @@ func (p *Proxy) callCustomSTTTranscription(ctx context.Context, cfg customDictat
 	if cfg.Model != "" {
 		_ = mw.WriteField("model", cfg.Model)
 	}
-	if cfg.Language != "" {
-		_ = mw.WriteField("language", cfg.Language)
+	if langParam := normalizeCustomSTTLanguageParam(cfg.Language); langParam != "" {
+		_ = mw.WriteField("language", langParam)
 	}
 	if cfg.Prompt != "" {
 		_ = mw.WriteField("prompt", cfg.Prompt)

@@ -987,3 +987,333 @@ func TestCustomDictationRefine_TemperatureLockedFallbackAndCache(t *testing.T) {
 		t.Fatalf("expected dictation refine temperature sequence [true false false], got %v", gotTemps)
 	}
 }
+
+func TestDictationLanguageNormalization(t *testing.T) {
+	nativeCases := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"auto", nil},
+		{"default", nil},
+		{"it", []string{"it-IT"}},
+		{"IT", []string{"it-IT"}},
+		{"it-IT", []string{"it-IT"}},
+		{"it_ch", []string{"it-CH"}},
+		{"zh", []string{"zh-CN"}},
+		{"zh-Hans", []string{"zh-CN"}},
+		{"zh-Hant", []string{"zh-TW"}},
+		{"zh-hk", []string{"zh-HK"}},
+		{"en", []string{"en-US"}},
+		{"en-gb", []string{"en-GB"}},
+		{"es-419", []string{"es-419"}},
+		{"iw", []string{"he-IL"}},
+		{"in-id", []string{"id-ID"}},
+		{"it, en-GB, it-IT，fr; de; ja", []string{"it-IT", "en-GB", "fr-FR", "de-DE"}},
+		{"bad!token, it", []string{"it-IT"}},
+	}
+	for _, tc := range nativeCases {
+		got := parseNativeDictationLanguageCodes(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("parseNativeDictationLanguageCodes(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("parseNativeDictationLanguageCodes(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+			}
+		}
+	}
+
+	customCases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"zh", "zh"},
+		{"it", "it"},
+		{"auto", "auto"},
+		{"yue", "yue"},
+		{"it-IT", "it"},
+		{"zh_CN", "zh"},
+		{"it-IT, en-US", "it"},
+		{"iw-IL", "he"},
+		{"in-ID", "id"},
+	}
+	for _, tc := range customCases {
+		if got := normalizeCustomSTTLanguageParam(tc.in); got != tc.want {
+			t.Fatalf("normalizeCustomSTTLanguageParam(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func decodeConnectJSONRequest(t *testing.T, body []byte) map[string]interface{} {
+	t.Helper()
+	if len(body) < 5 {
+		t.Fatalf("connect frame too short: %d bytes", len(body))
+	}
+	length := int(binary.BigEndian.Uint32(body[1:5]))
+	if len(body) < 5+length {
+		t.Fatalf("connect frame truncated: len=%d header=%d", len(body), length)
+	}
+	var out map[string]interface{}
+	if err := json.Unmarshal(body[5:5+length], &out); err != nil {
+		t.Fatalf("unmarshal connect frame JSON: %v (raw=%q)", err, string(body[5:5+length]))
+	}
+	return out
+}
+
+func TestHandleAudioDictate_NativeLanguageCodesAndDesktopFallback(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	t.Setenv("MGY_STT_BASE_URL", "")
+	t.Setenv("MGY_STT_API_KEY", "")
+	t.Setenv("MGY_STT_LANGUAGE", "")
+
+	var mu sync.Mutex
+	var capturedReqs []map[string]interface{}
+
+	p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription":
+			raw, _ := io.ReadAll(r.Body)
+			parsed := decodeConnectJSONRequest(t, raw)
+			mu.Lock()
+			capturedReqs = append(capturedReqs, parsed)
+			mu.Unlock()
+
+			w.Header().Set("Content-Type", "application/connect+json")
+			f1, _ := buildConnectFrame(map[string]interface{}{
+				"ready": map[string]interface{}{"sessionId": "sid-it-1"},
+			})
+			f2, _ := buildConnectFrame(map[string]interface{}{
+				"transcription": map[string]interface{}{"text": "a voce", "isFinal": true},
+			})
+			_, _ = w.Write(f1)
+			_, _ = w.Write(f2)
+			_, _ = w.Write([]byte{2, 0, 0, 0, 2, '{', '}'})
+		case "/exa.language_server_pb.LanguageServerService/EndAudioSession":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{}"))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	gwSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/gateway/ai-assist/prefs":
+			p.HandleAIAssistPrefs(w, r)
+		case "/gateway/audio/dictate":
+			p.HandleAudioDictate(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gwSrv.Close()
+
+	runDictateOnce := func() string {
+		t.Helper()
+		wsURL := "ws" + strings.TrimPrefix(gwSrv.URL, "http") + "/gateway/audio/dictate?cascadeId=cid-it&mimeType=audio/pcm;rate=16000"
+		conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("dial dictate ws: %v", err)
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var gotText string
+		for {
+			_, msg, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("read ws: %v", err)
+			}
+			var m map[string]interface{}
+			if json.Unmarshal(msg, &m) != nil {
+				continue
+			}
+			if txt, _ := m["text"].(string); txt != "" {
+				gotText = txt
+			}
+			if typ, _ := m["type"].(string); typ == "complete" {
+				return gotText
+			}
+			if typ, _ := m["type"].(string); typ == "error" {
+				t.Fatalf("unexpected error: %s", string(msg))
+			}
+		}
+	}
+
+	patchPrefs := func(body map[string]interface{}) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		resp, err := http.Post(gwSrv.URL+"/gateway/ai-assist/prefs", "application/json", bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("POST prefs: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(resp.Body)
+			t.Fatalf("POST prefs HTTP %d: %s", resp.StatusCode, string(b))
+		}
+	}
+
+	// 1. Native mode with explicit dictationLanguage="it" sends ["it-IT"] + languageCodesExplicit=true.
+	patchPrefs(map[string]interface{}{
+		"dictationEngineMode": "builtin",
+		"dictationLanguage":   "it",
+	})
+	if txt := runDictateOnce(); txt != "a voce" {
+		t.Fatalf("got transcript %q, want %q", txt, "a voce")
+	}
+	mu.Lock()
+	req1 := capturedReqs[len(capturedReqs)-1]
+	mu.Unlock()
+	if exp, _ := req1["languageCodesExplicit"].(bool); !exp {
+		t.Fatalf("case 1: expected languageCodesExplicit=true, got %+v", req1)
+	}
+	langs1, _ := req1["languageCodes"].([]interface{})
+	if len(langs1) != 1 || langs1[0] != "it-IT" {
+		t.Fatalf("case 1: expected languageCodes=[it-IT], got %+v", req1["languageCodes"])
+	}
+
+	// 2. Empty Multigravity dictationLanguage inherits Antigravity Desktop userSettings.dictationLanguages.
+	cfgDir := filepath.Join(homeDir, ".gemini", "config")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatalf("mkdir config: %v", err)
+	}
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"dictationLanguages":{"languageCodes":["it-IT","en-US"]}}}`), 0o600); err != nil {
+		t.Fatalf("write config.json: %v", err)
+	}
+	patchPrefs(map[string]interface{}{
+		"dictationEngineMode": "builtin",
+		"dictationLanguage":   "",
+	})
+	if txt := runDictateOnce(); txt != "a voce" {
+		t.Fatalf("case 2: got transcript %q, want %q", txt, "a voce")
+	}
+	mu.Lock()
+	req2 := capturedReqs[len(capturedReqs)-1]
+	mu.Unlock()
+	langs2, _ := req2["languageCodes"].([]interface{})
+	if len(langs2) != 2 || langs2[0] != "it-IT" || langs2[1] != "en-US" {
+		t.Fatalf("case 2: expected desktop fallback [it-IT en-US], got %+v", req2["languageCodes"])
+	}
+
+	// 3. Explicit "auto" opts out of desktop inheritance and omits languageCodes.
+	patchPrefs(map[string]interface{}{
+		"dictationEngineMode": "builtin",
+		"dictationLanguage":   "auto",
+	})
+	if txt := runDictateOnce(); txt != "a voce" {
+		t.Fatalf("case 3: got transcript %q, want %q", txt, "a voce")
+	}
+	mu.Lock()
+	req3 := capturedReqs[len(capturedReqs)-1]
+	mu.Unlock()
+	if _, has := req3["languageCodes"]; has {
+		t.Fatalf("case 3: expected languageCodes omitted on auto, got %+v", req3)
+	}
+	if _, has := req3["languageCodesExplicit"]; has {
+		t.Fatalf("case 3: expected languageCodesExplicit omitted on auto, got %+v", req3)
+	}
+}
+
+func TestHandleAudioDictate_NativeLegacyUnknownFieldFallback(t *testing.T) {
+	for _, mode := range []string{"http400", "connect_trailer"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+			t.Setenv("MGY_STT_BASE_URL", "")
+			t.Setenv("MGY_STT_API_KEY", "")
+
+			var attempts atomic.Int32
+			p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte("{}"))
+					return
+				}
+				raw, _ := io.ReadAll(r.Body)
+				parsed := decodeConnectJSONRequest(t, raw)
+				n := attempts.Add(1)
+				_, hasLang := parsed["languageCodes"]
+				if n == 1 {
+					if !hasLang {
+						t.Errorf("attempt 1 should include languageCodes, got %+v", parsed)
+					}
+					if mode == "http400" {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusBadRequest)
+						_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"unknown field \"languageCodesExplicit\""}`))
+						return
+					}
+					w.Header().Set("Content-Type", "application/connect+json")
+					trailerBody := []byte(`{"error":{"code":"invalid_argument","message":"proto: unknown field \"languageCodes\""}}`)
+					hdr := make([]byte, 5)
+					hdr[0] = 2
+					binary.BigEndian.PutUint32(hdr[1:5], uint32(len(trailerBody)))
+					_, _ = w.Write(hdr)
+					_, _ = w.Write(trailerBody)
+					return
+				}
+				if hasLang {
+					t.Errorf("fallback attempt 2 must omit languageCodes, got %+v", parsed)
+				}
+				w.Header().Set("Content-Type", "application/connect+json")
+				f1, _ := buildConnectFrame(map[string]interface{}{"ready": map[string]interface{}{"sessionId": "sid-fallback"}})
+				f2, _ := buildConnectFrame(map[string]interface{}{"transcription": map[string]interface{}{"text": "fallback ok", "isFinal": true}})
+				_, _ = w.Write(f1)
+				_, _ = w.Write(f2)
+				_, _ = w.Write([]byte{2, 0, 0, 0, 2, '{', '}'})
+			})
+
+			rawPatch, _ := json.Marshal(map[string]interface{}{
+				"dictationEngineMode": "builtin",
+				"dictationLanguage":   "it",
+			})
+			req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", bytes.NewReader(rawPatch))
+			rec := httptest.NewRecorder()
+			p.HandleAIAssistPrefs(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("patch prefs failed: %d %s", rec.Code, rec.Body.String())
+			}
+
+			gwSrv := httptest.NewServer(http.HandlerFunc(p.HandleAudioDictate))
+			defer gwSrv.Close()
+			wsURL := "ws" + strings.TrimPrefix(gwSrv.URL, "http") + "/gateway/audio/dictate?cascadeId=cid-fb&mimeType=audio/pcm;rate=16000"
+			conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if err != nil {
+				t.Fatalf("dial ws: %v", err)
+			}
+			defer conn.Close()
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			var gotText string
+			for {
+				_, msg, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatalf("read ws: %v", err)
+				}
+				var m map[string]interface{}
+				if json.Unmarshal(msg, &m) != nil {
+					continue
+				}
+				if txt, _ := m["text"].(string); txt != "" {
+					gotText = txt
+				}
+				if typ, _ := m["type"].(string); typ == "complete" {
+					break
+				}
+				if typ, _ := m["type"].(string); typ == "error" {
+					t.Fatalf("unexpected error after fallback: %s", string(msg))
+				}
+			}
+			if attempts.Load() != 2 {
+				t.Fatalf("expected 2 upstream attempts (initial + fallback), got %d", attempts.Load())
+			}
+			if gotText != "fallback ok" {
+				t.Fatalf("gotText = %q, want %q", gotText, "fallback ok")
+			}
+		})
+	}
+}

@@ -547,6 +547,52 @@ func appendLocalBrowserWhitelist(targetURL string) error {
 	})
 }
 
+func (p *Proxy) openNativeDictationStream(
+	ctx context.Context,
+	port int,
+	token, cascadeID, mimeType string,
+	langCodes []string,
+) (*http.Response, error) {
+	payload := map[string]interface{}{
+		"cascadeId":  cascadeID,
+		"mimeType":   mimeType,
+		"continuous": true,
+	}
+	if len(langCodes) > 0 {
+		payload["languageCodes"] = langCodes
+		payload["languageCodesExplicit"] = true
+	}
+	frame, err := buildConnectFrame(payload)
+	if err != nil {
+		return nil, err
+	}
+	streamURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription")
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, streamURL, bytes.NewReader(frame))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/connect+json")
+	httpReq.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		httpReq.Header.Set("x-codeium-csrf-token", token)
+	}
+	return p.streamingHTTPClient().Do(httpReq)
+}
+
+func isUpstreamDictationLanguageFieldRejection(status int, errMsg string) bool {
+	if status != http.StatusBadRequest && !strings.Contains(strings.ToLower(errMsg), "invalid_argument") {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(errMsg))
+	if lower == "" {
+		return false
+	}
+	if strings.Contains(lower, "unknown field") || strings.Contains(lower, "unknown name") {
+		return strings.Contains(lower, "languagecodes") || strings.Contains(lower, "language_codes")
+	}
+	return false
+}
+
 // HandleAudioDictate bridges browser/mobile PCM16 audio chunks either to a user-configured
 // OpenAI-compatible /v1/audio/transcriptions backend (e.g. local SenseVoice / Whisper) or
 // to Antigravity native StreamAudioTranscription -> SendAudioChunk -> EndAudioSession.
@@ -610,7 +656,9 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nativeRefineActive := supportsReplace && dictCfg.Refine.Enabled && dictCfg.Refine.Ready
-	log.Printf("[Dictate] 🎙️ 原生流式听写开始 (cascadeId=%s, mime=%s, refine=%v)", cascadeID, mimeType, nativeRefineActive)
+	nativeLangCodes, nativeLangSource := resolveNativeDictationLanguageCodes(dictCfg.Language)
+	log.Printf("[Dictate] 🎙️ 原生流式听写开始 (cascadeId=%s, mime=%s, langs=%v, langSource=%s, refine=%v)",
+		cascadeID, mimeType, nativeLangCodes, nativeLangSource, nativeRefineActive)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -636,24 +684,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 
-	frame, _ := buildConnectFrame(map[string]interface{}{
-		"cascadeId":  cascadeID,
-		"mimeType":   mimeType,
-		"continuous": true,
-	})
-	streamURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription")
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, streamURL, bytes.NewReader(frame))
-	if err != nil {
-		log.Printf("[Dictate] ❌ 创建上游流式请求失败: %v", err)
-		return
-	}
-	httpReq.Header.Set("Content-Type", "application/connect+json")
-	httpReq.Header.Set("Connect-Protocol-Version", "1")
-	if token != "" {
-		httpReq.Header.Set("x-codeium-csrf-token", token)
-	}
-
-	resp, err := p.streamingHTTPClient().Do(httpReq)
+	resp, err := p.openNativeDictationStream(ctx, port, token, cascadeID, mimeType, nativeLangCodes)
 	if err != nil {
 		log.Printf("[Dictate] ❌ 请求上游 StreamAudioTranscription 失败: %v", err)
 		p.triggerBackgroundRescanOnUpstreamError(port)
@@ -665,10 +696,42 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		_ = writeJSONMsg(payload)
 		return
 	}
-	defer resp.Body.Close()
+	usedLangHints := len(nativeLangCodes) > 0
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		drainResponseBody(resp.Body)
+		_ = resp.Body.Close()
+		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
+		if usedLangHints && isUpstreamDictationLanguageFieldRejection(resp.StatusCode, msg) {
+			log.Printf("[Dictate] ⚠️ 上游版本不识别 languageCodes/languageCodesExplicit (%s)，自动回退默认语言模式重试", msg)
+			usedLangHints = false
+			resp, err = p.openNativeDictationStream(ctx, port, token, cascadeID, mimeType, nil)
+			if err != nil {
+				log.Printf("[Dictate] ❌ 回退重试 StreamAudioTranscription 失败: %v", err)
+				p.triggerBackgroundRescanOnUpstreamError(port)
+				friendlyMsg, errCode := classifyDictationError(uiLang, err.Error())
+				payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+				if errCode != "" {
+					payload["code"] = errCode
+				}
+				_ = writeJSONMsg(payload)
+				return
+			}
+		} else {
+			log.Printf("[Dictate] ❌ 上游 StreamAudioTranscription 返回 HTTP %d: %s", resp.StatusCode, msg)
+			friendlyMsg, errCode := classifyDictationError(uiLang, msg)
+			payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+			if errCode != "" {
+				payload["code"] = errCode
+			}
+			_ = writeJSONMsg(payload)
+			return
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		drainResponseBody(resp.Body)
+		_ = resp.Body.Close()
 		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
 		log.Printf("[Dictate] ❌ 上游 StreamAudioTranscription 返回 HTTP %d: %s", resp.StatusCode, msg)
 		friendlyMsg, errCode := classifyDictationError(uiLang, msg)
@@ -682,8 +745,14 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 
 	sessionCh := make(chan string, 1)
 	doneCh := make(chan struct{})
+	activeResp := resp
 	safeGo("dictateWS.upstreamReader", func() {
 		defer close(doneCh)
+		defer func() {
+			if activeResp != nil && activeResp.Body != nil {
+				_ = activeResp.Body.Close()
+			}
+		}()
 		gotComplete := false
 		var streamErr error
 		defer func() {
@@ -706,13 +775,12 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		sentSession := false
 		var committedNative, lastInterimNative string
 		for {
-			flag, body, readErr := readConnectEnvelope(resp.Body)
+			flag, body, readErr := readConnectEnvelope(activeResp.Body)
 			if readErr != nil {
 				streamErr = readErr
 				break
 			}
 			if flag == 2 {
-				gotComplete = true
 				var endStream struct {
 					Error *struct {
 						Code    string `json:"code"`
@@ -729,6 +797,34 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 					default:
 						rawErr = strings.TrimSpace(endStream.Error.Code)
 					}
+					if !sentSession && usedLangHints && isUpstreamDictationLanguageFieldRejection(http.StatusBadRequest, rawErr) {
+						log.Printf("[Dictate] ⚠️ 上游听写流不识别 languageCodes/languageCodesExplicit (%s)，自动回退默认语言模式重试", rawErr)
+						usedLangHints = false
+						_ = activeResp.Body.Close()
+						activeResp = nil
+						retryResp, retryErr := p.openNativeDictationStream(ctx, port, token, cascadeID, mimeType, nil)
+						if retryErr != nil {
+							streamErr = retryErr
+							break
+						}
+						if retryResp.StatusCode != http.StatusOK {
+							errBody, _ := io.ReadAll(io.LimitReader(retryResp.Body, 4096))
+							drainResponseBody(retryResp.Body)
+							_ = retryResp.Body.Close()
+							retryMsg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", retryResp.StatusCode))
+							gotComplete = true
+							friendlyMsg, errCode := classifyDictationError(uiLang, retryMsg)
+							payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
+							if errCode != "" {
+								payload["code"] = errCode
+							}
+							_ = writeJSONMsg(payload)
+							break
+						}
+						activeResp = retryResp
+						continue
+					}
+					gotComplete = true
 					log.Printf("[Dictate] ❌ 上游听写流返回错误 (sessionReady=%v): %s", sentSession, rawErr)
 					friendlyMsg, errCode := classifyDictationError(uiLang, rawErr)
 					payload := map[string]interface{}{"type": "error", "error": friendlyMsg}
@@ -737,6 +833,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 					}
 					_ = writeJSONMsg(payload)
 				} else {
+					gotComplete = true
 					if nativeRefineActive {
 						fullRaw := joinDictationSegments(committedNative, lastInterimNative)
 						if fullRaw != "" {

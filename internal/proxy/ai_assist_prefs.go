@@ -88,7 +88,7 @@ type AIAssistPrefs struct {
 	DictationEngineMode          string `json:"dictationEngineMode,omitempty"`          // ""/"builtin" or "openai_stt"
 	DictationBaseURL             string `json:"dictationBaseUrl,omitempty"`             // Optional OpenAI-compatible /v1 or /v1/audio/transcriptions URL
 	DictationModel               string `json:"dictationModel,omitempty"`               // Optional STT model ID (e.g. FunAudioLLM/SenseVoiceSmall, whisper-1)
-	DictationLanguage            string `json:"dictationLanguage,omitempty"`            // Optional ISO-639-1 language code (e.g. zh, en, ja); empty = auto
+	DictationLanguage            string `json:"dictationLanguage,omitempty"`            // Optional language hint (ISO-639-1 or BCP-47, e.g. it, it-IT, zh, en, ja; comma-separated allowed); empty = auto
 	DictationPrompt              string `json:"dictationPrompt,omitempty"`              // Optional hotwords / context prompt injected into STT & refine
 	DictationRefineEnabled       bool   `json:"dictationRefineEnabled,omitempty"`       // Optional fast LLM spoken-text polish (filler removal, punctuation, hotword fix)
 	DictationRefineEngineMode    string `json:"dictationRefineEngineMode,omitempty"`    // ""/"inherit" (follow primary AI Assist) or "custom" (dedicated OpenAI-compatible endpoint)
@@ -1410,7 +1410,7 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 		}
 		if patch.DictationLanguage != nil {
 			l := strings.TrimSpace(*patch.DictationLanguage)
-			if len(l) <= 24 {
+			if len(l) <= 64 {
 				dst.DictationLanguage = l
 			}
 		}

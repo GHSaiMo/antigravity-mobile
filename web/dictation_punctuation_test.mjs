@@ -434,3 +434,23 @@ test("Hold-to-talk cancel threshold (-96) and voice-mode gating stay aligned acr
   // Android: cancelDragThresholdPx aligned to 96.dp
   assert.match(androidControls, /val cancelDragThresholdPx = with\(holdDensity\) \{ 96\.dp\.toPx\(\) \}/);
 });
+
+test("Native dictation language hint is shared outside custom-only blocks across Web, Desktop, iOS, and Android", () => {
+  const html = fs.readFileSync(path.join(repoRoot, "web/index.html"), "utf8");
+  const init4 = fs.readFileSync(path.join(repoRoot, "web/js/init/04-ai-engine-and-rehydrate.js"), "utf8");
+  const init5 = fs.readFileSync(path.join(repoRoot, "web/js/init/05-hooks-search-composer.js"), "utf8");
+  const desktopUI = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_ai_assist/40-settings-modal-ui.js"), "utf8");
+
+  const sharedLangIdx = html.indexOf('id="settings-ai-stt-lang-input"');
+  const customFieldsIdx = html.indexOf('id="ai-stt-custom-fields"');
+  assert.ok(sharedLangIdx > 0 && customFieldsIdx > 0, "expected settings-ai-stt-lang-input and ai-stt-custom-fields");
+  assert.ok(sharedLangIdx < customFieldsIdx, "settings-ai-stt-lang-input must appear outside ai-stt-custom-fields so Native mode can edit it");
+  assert.match(html, /id="btn-ai-stt-native-lang-save"/);
+  assert.match(init4, /btn-ai-stt-native-lang-save/);
+  assert.match(init5, /dictationEngineMode:\s*isCustom\s*\?\s*"openai_stt"\s*:\s*"builtin",\s*\n\s*dictationLanguage:/);
+  assert.match(init5, /btn-ai-stt-native-lang-save/);
+
+  assert.match(desktopUI, /card\.appendChild\(langGroup\)/);
+  assert.doesNotMatch(desktopUI, /customWrap\.appendChild\(langGroup\)/);
+  assert.match(desktopUI, /dictationEngineMode:\s*modeSel\.value,\s*\n\s*dictationLanguage:\s*langInput\.value\.trim\(\)/);
+});

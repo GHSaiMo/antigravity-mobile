@@ -980,6 +980,14 @@
       }
       langInput.placeholder = t("留空自动检测，如 zh / en / ja");
     }
+    const nativeLangSaveBtn = document.getElementById("btn-ai-stt-native-lang-save");
+    if (nativeLangSaveBtn) {
+      const langDirty = String(draft.language || "").trim() !== String(aiAssistState.prefs.dictationLanguage || "").trim();
+      const showNativeLangSave = !isCustom && !savedIsCustom && langDirty;
+      nativeLangSaveBtn.classList.toggle("hidden", !showNativeLangSave);
+      nativeLangSaveBtn.disabled = draft.busy;
+      nativeLangSaveBtn.textContent = p4AI("保存", "儲存", "Save", "保存", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan");
+    }
 
     const promptPlaceholder = t("例如：Multigravity, Antigravity, SwiftUI, SenseVoice, DeepSeek");
     const promptInput = document.getElementById("settings-ai-stt-prompt-input");

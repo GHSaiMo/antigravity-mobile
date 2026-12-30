@@ -1848,6 +1848,15 @@ const codeSize = 13.0 * codeScale;</code></pre>
               </div>
             </div>
             <div id="ai-stt-builtin-notice" class="ai-engine-builtin-notice hidden" data-i18n-skip="1"></div>
+            <div id="ai-stt-shared-lang-card" class="ios-grouped-section ai-engine-form-card" style="margin-top: 8px;">
+              <div class="ai-engine-field">
+                <label for="settings-ai-stt-lang-input" class="ai-engine-label">语言提示（可选）</label>
+                <div class="ai-engine-input-row">
+                  <input type="text" id="settings-ai-stt-lang-input" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
+                  <button type="button" id="btn-ai-stt-native-lang-save" class="ai-engine-inline-btn hidden" data-i18n-skip="1">仅保存</button>
+                </div>
+              </div>
+            </div>
             <div id="ai-stt-switch-builtin-wrap" class="ai-engine-action-wrap hidden">
               <button type="button" id="btn-ai-stt-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换为 Antigravity 原生</button>
             </div>
@@ -1869,11 +1878,6 @@ const codeSize = 13.0 * codeScale;</code></pre>
                 <div class="ai-engine-field">
                   <label for="settings-ai-stt-model-input" class="ai-engine-label">模型 ID（可选）</label>
                   <input type="text" id="settings-ai-stt-model-input" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
-                </div>
-
-                <div class="ai-engine-field">
-                  <label for="settings-ai-stt-lang-input" class="ai-engine-label">语言提示（可选）</label>
-                  <input type="text" id="settings-ai-stt-lang-input" class="ai-engine-input" autocomplete="off" spellcheck="false" data-i18n-skip="1" />
                 </div>
 
                 <div class="ai-engine-field">
@@ -2919,6 +2923,6 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=119"></script>
+  <script defer src="/js/init.js?v=120"></script>
 </body>
 </html>

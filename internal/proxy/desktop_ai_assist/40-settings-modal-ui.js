@@ -719,8 +719,8 @@
     customWrap.appendChild(presetsWrap);
     customWrap.appendChild(baseGroup);
     customWrap.appendChild(modelGroup);
-    customWrap.appendChild(langGroup);
     customWrap.appendChild(keyGroup);
+    card.appendChild(langGroup);
     card.appendChild(customWrap);
 
     modeSel.addEventListener("change", () => {
@@ -749,11 +749,13 @@
       feedback.textContent = "";
       const started = performance.now();
       try {
-        const patch = { dictationEngineMode: modeSel.value };
+        const patch = {
+          dictationEngineMode: modeSel.value,
+          dictationLanguage: langInput.value.trim()
+        };
         if (modeSel.value === "openai_stt") {
           patch.dictationBaseUrl = baseInput.value.trim();
           patch.dictationModel = modelInput.value.trim();
-          patch.dictationLanguage = langInput.value.trim();
           const k = keyInput.value.trim();
           if (k || pendingClearKey) patch.dictationApiKey = k;
         }

@@ -1196,6 +1196,11 @@ struct VoiceDictationEngineSettingsView: View {
         draftRefineMode == "custom"
     }
 
+    private var isLanguageDirty: Bool {
+        draftLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            != (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var savedRefineMaskedKey: String? {
         manager.savedDictationRefineMaskedKey(baseURL: draftRefineBaseURL)
     }
@@ -1307,6 +1312,56 @@ struct VoiceDictationEngineSettingsView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                 }
 
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "语言提示（可选）"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Spacer(minLength: 6)
+                        if !isCustomMode && !manager.prefs.isCustomDictationMode && isLanguageDirty {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                saveConfig(testAfterSave: false)
+                            } label: {
+                                Text(String(localized: "仅保存"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 3.5)
+                                    .background(Color.indigo, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(settings.isDemoMode || manager.isTestingConnection)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        TextField(String(localized: "留空自动检测，如 zh / en / ja"), text: $draftLanguage)
+                            .font(.system(size: 13.5, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
+                            .submitLabel(.done)
+                            .onSubmit {
+                                guard !isCustomMode && !manager.prefs.isCustomDictationMode && !settings.isDemoMode && isLanguageDirty else { return }
+                                saveConfig(testAfterSave: false)
+                            }
+                            .onChange(of: draftLanguage) { _, _ in
+                                manager.clearTestFeedback()
+                            }
+                        if !draftLanguage.isEmpty {
+                            Button {
+                                draftLanguage = ""
+                                manager.clearTestFeedback()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
                 if !isCustomMode && manager.prefs.isCustomDictationMode {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1315,7 +1370,7 @@ struct VoiceDictationEngineSettingsView: View {
                                 mode: "builtin",
                                 baseURL: "",
                                 model: "",
-                                language: "",
+                                language: draftLanguage,
                                 newApiKey: nil,
                                 testConnection: false
                             )
@@ -1395,20 +1450,6 @@ struct VoiceDictationEngineSettingsView: View {
                             .autocorrectionDisabled()
                             .environment(\.layoutDirection, .leftToRight)
                             .onChange(of: draftModel) { _, _ in
-                                manager.clearTestFeedback()
-                            }
-                    }
-                    .padding(.vertical, 2)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(localized: "语言提示（可选）"))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextField(String(localized: "留空自动检测，如 zh / en / ja"), text: $draftLanguage)
-                            .font(.system(size: 13.5, design: .monospaced))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onChange(of: draftLanguage) { _, _ in
                                 manager.clearTestFeedback()
                             }
                     }
@@ -1886,7 +1927,9 @@ struct VoiceDictationEngineSettingsView: View {
         if mode == "openai_stt" && draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             draftBaseURL = (manager.prefs.dictationBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             draftModel = (manager.prefs.dictationModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            draftLanguage = (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if draftLanguage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                draftLanguage = (manager.prefs.dictationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
     }
 
@@ -1927,6 +1970,9 @@ struct VoiceDictationEngineSettingsView: View {
                 testConnection: testAfterSave,
                 testTarget: testTarget
             )
+            if saved && !testAfterSave && !isCustomMode {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
             if saved && !trimmedKey.isEmpty {
                 draftApiKey = ""
             }
