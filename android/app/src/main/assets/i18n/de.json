@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Tippe auf einen Host zum Wechseln; über „⋯“ rechts kannst du einen Kopplungs-QR-Code erzeugen, umbenennen, die Geräte-ID kopieren oder entfernen.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Mit diesem Computer verbunden. Tippe rechts auf „⋯“, um einen Kopplungs-QR-Code zu erzeugen, umzubenennen oder die Geräte-ID zu kopieren.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Wenn der Host online ist, kannst du direkt einen einmaligen QR-Code oder Link für weitere Geräte erzeugen. Zum Wechseln den Starttitel gedrückt halten oder wischen.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Wenn der Host online ist, kannst du hier direkt einen einmaligen QR-Code oder Link für weitere Smartphones, iPads oder Browser erzeugen — ganz ohne mgy pair am PC."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Wenn der Host online ist, kannst du hier direkt einen einmaligen QR-Code oder Link für weitere Smartphones, iPads oder Browser erzeugen — ganz ohne mgy pair am PC.",
+  "队列发送": "In Warteschlange",
+  "运行中可用": "Im Betrieb",
+  "长按上滑选择发送方式": "Gedrückt halten und nach oben wischen, um den Sendemodus zu wählen",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Kurzbefehl: Senden gedrückt halten und nach oben wischen, um Sofort senden, In Warteschlange oder Geplantes Senden ohne Einstellungsänderung zu wählen"
 }

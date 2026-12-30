@@ -378,22 +378,26 @@ test("edit modal PUTs updated schedule, sendNow POSTs /send-now, remove DELETEs,
   assert.equal(mgr.items.length, 0);
 });
 
-test("bundled web assets wire ScheduledQueueManager, + menu entry only (no Send long-press), list error reason, and enforce zero-magenta CSS", () => {
+test("bundled web assets wire ScheduledQueueManager, unified SendSlidePicker, list error reason, and enforce zero-magenta CSS", () => {
   const actionsSrc = readBundledAsset("js/actions.js");
   const chatSrc = readBundledAsset("js/chat.js");
   const navSrc = readBundledAsset("js/nav.js");
+  const composerCss = readBundledAsset("css/02-embed-and-composer.css");
 
-  assert.doesNotMatch(actionsSrc, /function canScheduleSendMessage\(/);
-  assert.doesNotMatch(actionsSrc, /charging-schedule/);
+  assert.match(actionsSrc, /const SendSlidePicker = \{/);
+  assert.match(actionsSrc, /window\.SendSlidePicker = SendSlidePicker;/);
+  assert.doesNotMatch(actionsSrc, /charging-immediate/);
+  assert.doesNotMatch(actionsSrc, /charging-queue/);
   assert.match(chatSrc, /ScheduledQueueManager\.syncFromServer\(cascadeId,\s*data\.scheduledMessages \|\| \[\]\)/);
   assert.match(chatSrc, /ScheduledQueueManager\.syncFromServer\(cascadeId,\s*info\.scheduledMessages \|\| \[\]\)/);
   assert.match(navSrc, /item\.scheduledErrorMessage/);
   assert.match(navSrc, /conv-sched-error-reason/);
   assert.match(htmlSrc, /<dialog id="schedule-prompt-modal"/);
   assert.match(htmlSrc, /id="scheduled-messages-card"/);
+  assert.match(htmlSrc, /icon-send-schedule/);
 
-  // AGENTS.md §9: zero magenta / purple / pink hex colors in scheduled prompts CSS declarations
-  const strippedCss = schedCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  // AGENTS.md §9: zero magenta / purple / pink hex colors in scheduled prompts & send slide picker CSS declarations
+  const strippedCss = (schedCss + "\n" + composerCss).replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(strippedCss, /#(?:bf5af2|9333ea|a855f7|c026d3|d946ef|ec4899|ff00ff)/i);
   assert.doesNotMatch(strippedCss, /\b(?:magenta|fuchsia)\b/i);
 
@@ -405,4 +409,160 @@ test("bundled web assets wire ScheduledQueueManager, + menu entry only (no Send 
   // Modern Web Guidance: overscroll-behavior: contain on :modal and ::backdrop with overflow: hidden
   assert.match(strippedCss, /dialog\.sched-modal:modal[\s\S]*overscroll-behavior:\s*contain/);
   assert.match(strippedCss, /dialog\.sched-modal::backdrop[\s\S]*overflow:\s*hidden[\s\S]*overscroll-behavior:\s*contain/);
+});
+
+test("SendSlidePicker enforces fixed immediate->queue->schedule order, disables queue while idle, and handles slide + tap mode", () => {
+  const actionsSrc = readBundledAsset("js/actions/01-send-and-task-controls.js");
+  const startIdx = actionsSrc.indexOf("function isComposerDraftBtw()");
+  assert.ok(startIdx > 0, "expected SendSlidePicker block in 01-send-and-task-controls.js");
+  const snippet = actionsSrc.slice(startIdx);
+
+  const elements = new Map();
+  const makeEl = (id) => {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      id,
+      value: "",
+      dataset: {},
+      style: {},
+      innerHTML: "",
+      offsetHeight: 146,
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => {
+          const next = force === undefined ? !classes.has(c) : Boolean(force);
+          if (next) classes.add(c); else classes.delete(c);
+          return next;
+        },
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener: (ev, fn) => {
+        const list = listeners.get(ev);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      getBoundingClientRect: () =>
+        el.id === "composer-send-slide-menu"
+          ? { left: 164, top: 604, right: 378, bottom: 750, width: 214, height: 146 }
+          : { left: 334, top: 760, right: 378, bottom: 804, width: 44, height: 44 },
+      querySelectorAll: () => [],
+    };
+    if (id) elements.set(id, el);
+    return el;
+  };
+
+  const chatInput = makeEl("chat-input");
+  chatInput.value = "ship it";
+  const sendBtn = makeEl("btn-send");
+  sendBtn.classList.add("send-mode", "active");
+
+  let isRunning = false;
+  let isImmediateStrategy = false;
+  const sentCalls = [];
+  let openedScheduleCount = 0;
+
+  const ctx = {
+    activeCascadeId: "cid-1",
+    isSendingMessage: false,
+    pendingImages: [],
+    pendingAttachments: [],
+    currentTrajectories: { "cid-1": {} },
+    LocalQueueManager: {
+      queue: [],
+      isImmediateDeliveryStrategy: () => isImmediateStrategy,
+    },
+    RunningTasksManager: { tasks: [] },
+    SubagentManager: { list: [], parentId: "" },
+    getSelectedSlashCommand: () => null,
+    getSelectedSlashCommands: () => [],
+    isCascadeRunning: () => isRunning,
+    sendMessage: (opts) => { sentCalls.push({ ...opts }); },
+    t: (s) => s,
+    escapeHtml: (s) => String(s),
+    triggerHaptic: () => {},
+    document: {
+      documentElement: { dir: "ltr" },
+      body: { appendChild: (el) => { if (el.id) elements.set(el.id, el); } },
+      getElementById: (id) => elements.get(id) || null,
+      createElement: () => makeEl(""),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    window: {
+      innerWidth: 390,
+      innerHeight: 844,
+      Phase3: { contextItems: [], isComposerExpanded: false, closeExpandedComposer: () => {} },
+      ScheduledPromptsManager: {
+        closeAttachMenu: () => {},
+        openCreateModal: () => { openedScheduleCount++; },
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    Array,
+    Boolean,
+    Number,
+    String,
+  };
+  vm.runInNewContext(snippet, ctx, { filename: "web/js/actions/01-send-and-task-controls.js#SendSlidePicker" });
+
+  const picker = ctx.window.SendSlidePicker;
+  // 1. Idle state: fixed 3-row order, queue disabled with hint, immediate marked default
+  assert.equal(picker.open(sendBtn), true);
+  const menuEl = elements.get("composer-send-slide-menu");
+  const order = [...menuEl.innerHTML.matchAll(/data-send-action="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["immediate", "queue", "schedule"]);
+  assert.match(menuEl.innerHTML, /data-send-action="queue"[^>]*disabled/);
+  assert.match(menuEl.innerHTML, /运行中可用/);
+
+  // Releasing without entering menu stays open in tap mode
+  picker.endDrag();
+  assert.equal(picker._isOpen, true);
+  assert.equal(picker._isTapMode, true);
+
+  // Dragging onto disabled middle row (queue) keeps hoveredAction null and dismisses on release without sending
+  picker.updateDrag(240, 604 + 6 + 46 + 20);
+  assert.equal(picker._hoveredAction, null);
+  picker.endDrag();
+  assert.equal(picker._isOpen, false);
+  assert.equal(sentCalls.length, 0);
+
+  // Dragging onto bottom row (schedule) opens schedule modal
+  assert.equal(picker.open(sendBtn), true);
+  picker.updateDrag(240, 604 + 6 + 46 * 2 + 20);
+  assert.equal(picker._hoveredAction, "schedule");
+  assert.equal(sendBtn.classList.contains("slide-hover-schedule"), true);
+  picker.endDrag();
+  assert.equal(openedScheduleCount, 1);
+  assert.equal(sendBtn.classList.contains("slide-hover-schedule"), false);
+
+  // 2. Running state: queue enabled regardless of immediate setting, and explicit immediate/queue overrides fire
+  isRunning = true;
+  isImmediateStrategy = true;
+  assert.equal(picker.open(sendBtn), true);
+  assert.equal(picker.isActionEnabled("queue"), true);
+  picker.updateDrag(240, 604 + 6 + 46 + 20);
+  assert.equal(picker._hoveredAction, "queue");
+  picker.endDrag();
+  assert.deepEqual(sentCalls, [{ deliveryOverride: "queue" }]);
+
+  assert.equal(picker.open(sendBtn), true);
+  picker.updateDrag(240, 604 + 6 + 20);
+  assert.equal(picker._hoveredAction, "immediate");
+  picker.endDrag();
+  assert.deepEqual(sentCalls, [{ deliveryOverride: "queue" }, { deliveryOverride: "immediate" }]);
 });

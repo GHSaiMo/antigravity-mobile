@@ -1260,24 +1260,40 @@ function isComposerDraftBtw() {
   return false;
 }
 
-function canAlternateSendMessage() {
-  if (!activeCascadeId || isSendingMessage) return false;
+function hasSendableComposerDraft() {
+  if (isSendingMessage) return false;
   const inputEl = document.getElementById("chat-input");
   const hasContextItems = !!(window.Phase3?.contextItems?.length);
   const hasUploading = (typeof pendingImages !== "undefined" && pendingImages.some(i => i.uploading))
     || (typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading));
   if (hasUploading) return false;
-  const hasContent = (inputEl && inputEl.value.trim().length > 0)
+  return (inputEl && inputEl.value.trim().length > 0)
     || (typeof pendingImages !== "undefined" && pendingImages.length > 0)
     || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0)
     || (typeof getSelectedSlashCommand === "function" && !!getSelectedSlashCommand())
     || hasContextItems;
-  if (!hasContent || isComposerDraftBtw()) return false;
+}
+
+function canAlternateSendMessage() {
+  if (!activeCascadeId || !hasSendableComposerDraft()) return false;
+  if (isComposerDraftBtw()) return false;
   const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(activeCascadeId);
   const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((task) => !task.isDaemon))
     || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
   const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
   return isRunning || hasActiveBgWork || hasExistingQueue;
+}
+
+function canScheduleComposerDraft() {
+  if (isComposerDraftBtw()) return false;
+  const hasCascade = Boolean(typeof activeCascadeId === "string" && activeCascadeId);
+  const hasDraftSession = Boolean(!hasCascade && typeof activeDraftSession !== "undefined" && activeDraftSession);
+  if (!hasCascade && !hasDraftSession) return false;
+  const isSubagent = Boolean(
+    (typeof SubagentManager !== "undefined" && SubagentManager.parentId)
+    || (hasCascade && typeof currentTrajectories !== "undefined" && currentTrajectories?.[activeCascadeId]?.parentConversationId)
+  );
+  return !isSubagent;
 }
 
 function sendMessageAlternate() {
@@ -1290,79 +1306,377 @@ function sendMessageAlternate() {
   return sendMessage({ deliveryOverride: isImmediateStrategy ? "queue" : "immediate" });
 }
 
+function executeSendSlideAction(action) {
+  if (!hasSendableComposerDraft()) return;
+  if (action === "schedule") {
+    if (!canScheduleComposerDraft()) return;
+    window.ScheduledPromptsManager?.openCreateModal?.();
+    return;
+  }
+  if (action === "queue" && !canAlternateSendMessage()) return;
+  if (window.Phase3?.isComposerExpanded) {
+    window.Phase3.closeExpandedComposer();
+  }
+  if (action === "immediate") {
+    return sendMessage({ deliveryOverride: "immediate" });
+  }
+  if (action === "queue") {
+    return sendMessage({ deliveryOverride: "queue" });
+  }
+}
+
+const SendSlidePicker = {
+  _isOpen: false,
+  _isTapMode: false,
+  _hasEnteredMenu: false,
+  _hoveredAction: null,
+  _anchorBtn: null,
+  _options: null,
+  _backdropEl: null,
+  _menuEl: null,
+  _cleanupFns: [],
+
+  _tr(key) {
+    return typeof t === "function" ? t(key) : key;
+  },
+
+  _esc(s) {
+    return typeof escapeHtml === "function" ? escapeHtml(String(s ?? "")) : String(s ?? "");
+  },
+
+  getOptions() {
+    const canQueue = canAlternateSendMessage();
+    const canSchedule = canScheduleComposerDraft();
+    const isImmediate = typeof LocalQueueManager !== "undefined"
+      && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
+      && LocalQueueManager.isImmediateDeliveryStrategy();
+    const defaultAction = (canQueue && !isImmediate) ? "queue" : "immediate";
+    return { canQueue, canSchedule, isImmediate, defaultAction };
+  },
+
+  isActionEnabled(action, opts = this._options) {
+    if (!opts) return action === "immediate";
+    if (action === "immediate") return true;
+    if (action === "queue") return Boolean(opts.canQueue);
+    if (action === "schedule") return Boolean(opts.canSchedule);
+    return false;
+  },
+
+  _syncAnchorClasses(btn, hoveredAction) {
+    if (!btn) return;
+    btn.classList.toggle("slide-open", this._isOpen && btn === this._anchorBtn);
+    btn.classList.toggle("slide-hover-immediate", this._isOpen && btn === this._anchorBtn && hoveredAction === "immediate");
+    btn.classList.toggle("slide-hover-queue", this._isOpen && btn === this._anchorBtn && hoveredAction === "queue");
+    btn.classList.toggle("slide-hover-schedule", this._isOpen && btn === this._anchorBtn && hoveredAction === "schedule");
+  },
+
+  _ensureElements() {
+    if (!this._backdropEl) {
+      let bd = document.getElementById("composer-send-slide-backdrop");
+      if (!bd) {
+        bd = document.createElement("div");
+        bd.id = "composer-send-slide-backdrop";
+        bd.className = "mgy-send-slide-backdrop hidden";
+        document.body.appendChild(bd);
+      }
+      this._backdropEl = bd;
+    }
+    if (!this._menuEl) {
+      let menu = document.getElementById("composer-send-slide-menu");
+      if (!menu) {
+        menu = document.createElement("div");
+        menu.id = "composer-send-slide-menu";
+        menu.className = "mgy-send-slide-menu hidden";
+        menu.setAttribute("role", "menu");
+        document.body.appendChild(menu);
+      }
+      this._menuEl = menu;
+    }
+  },
+
+  _positionMenu(anchorBtn) {
+    const menu = this._menuEl;
+    if (!menu || !anchorBtn) return;
+    const rect = anchorBtn.getBoundingClientRect();
+    const menuW = 214;
+    const menuH = menu.offsetHeight || 146;
+    const margin = 12;
+    const isRtl = document.documentElement.dir === "rtl";
+    const rawLeft = isRtl ? rect.left : (rect.right - menuW);
+    const left = Math.max(margin, Math.min(rawLeft, window.innerWidth - menuW - margin));
+    const top = Math.max(margin, rect.top - 10 - menuH);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  },
+
+  _setHoveredAction(nextAction) {
+    if (this._hoveredAction === nextAction) return;
+    this._hoveredAction = nextAction;
+    if (this._menuEl) {
+      this._menuEl.querySelectorAll(".mgy-send-slide-item").forEach((el) => {
+        el.classList.toggle("is-hovered", el.dataset.sendAction === nextAction);
+      });
+    }
+    this._syncAnchorClasses(this._anchorBtn, nextAction);
+    if (nextAction && typeof triggerHaptic === "function") {
+      triggerHaptic("light");
+    }
+  },
+
+  open(anchorBtn, { tapMode = false } = {}) {
+    if (!anchorBtn || !hasSendableComposerDraft()) return false;
+    if (this._isOpen) this.dismiss();
+    window.ScheduledPromptsManager?.closeAttachMenu?.();
+    this._ensureElements();
+
+    const opts = this.getOptions();
+    this._isOpen = true;
+    this._isTapMode = Boolean(tapMode);
+    this._hasEnteredMenu = false;
+    this._hoveredAction = null;
+    this._anchorBtn = anchorBtn;
+    this._options = opts;
+
+    const items = [
+      {
+        action: "immediate",
+        title: this._tr("立即发送"),
+        enabled: true,
+        isDefault: opts.defaultAction === "immediate",
+        disabledHint: "",
+        icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5h6L9.5 22 19.5 10.5h-6L13 2z"></path></svg>',
+      },
+      {
+        action: "queue",
+        title: this._tr("队列发送"),
+        enabled: opts.canQueue,
+        isDefault: opts.canQueue && opts.defaultAction === "queue",
+        disabledHint: opts.canQueue ? "" : this._tr("运行中可用"),
+        icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="15" y2="12"></line><line x1="4" y1="18" x2="12" y2="18"></line><polyline points="17 14 20 17 17 20"></polyline></svg>',
+      },
+      {
+        action: "schedule",
+        title: this._tr("定时发送"),
+        enabled: opts.canSchedule,
+        isDefault: false,
+        disabledHint: opts.canSchedule ? "" : this._tr("暂不可用"),
+        icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>',
+      },
+    ];
+
+    this._menuEl.innerHTML = items.map((it) => {
+      const badgeHtml = it.disabledHint
+        ? `<span class="mgy-send-slide-badge is-disabled-hint">${this._esc(it.disabledHint)}</span>`
+        : (it.isDefault ? `<span class="mgy-send-slide-badge is-default">${this._esc(this._tr("默认"))}</span>` : "");
+      return `
+        <button type="button" class="mgy-send-slide-item${it.enabled ? "" : " is-disabled"}" role="menuitem" data-send-action="${it.action}"${it.enabled ? "" : ' disabled aria-disabled="true"'}>
+          <span class="mgy-send-slide-icon" aria-hidden="true">${it.icon}</span>
+          <span class="mgy-send-slide-label">${this._esc(it.title)}</span>
+          ${badgeHtml}
+        </button>
+      `;
+    }).join("");
+
+    this._backdropEl.classList.remove("hidden");
+    this._backdropEl.classList.toggle("is-tap-mode", this._isTapMode);
+    this._menuEl.classList.remove("hidden");
+    this._positionMenu(anchorBtn);
+    this._syncAnchorClasses(anchorBtn, null);
+
+    const onMenuClick = (e) => {
+      const itemBtn = e.target.closest("[data-send-action]");
+      if (!itemBtn || itemBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const act = itemBtn.dataset.sendAction;
+      if (!this.isActionEnabled(act)) return;
+      this.dismiss();
+      if (typeof triggerHaptic === "function") triggerHaptic("light");
+      executeSendSlideAction(act);
+    };
+    const onBackdropDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.dismiss();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.dismiss();
+      }
+    };
+    const onResize = () => this.dismiss();
+
+    this._menuEl.addEventListener("click", onMenuClick);
+    this._backdropEl.addEventListener("pointerdown", onBackdropDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onResize);
+    this._cleanupFns = [
+      () => this._menuEl?.removeEventListener("click", onMenuClick),
+      () => this._backdropEl?.removeEventListener("pointerdown", onBackdropDown),
+      () => document.removeEventListener("keydown", onKeyDown, true),
+      () => window.removeEventListener("resize", onResize),
+    ];
+
+    if (typeof triggerHaptic === "function") triggerHaptic("medium");
+    return true;
+  },
+
+  updateDrag(clientX, clientY) {
+    if (!this._isOpen || !this._menuEl) return;
+    const rect = this._menuEl.getBoundingClientRect();
+    const hitLeft = rect.left - 28;
+    const hitRight = rect.right + 28;
+    const hitTop = rect.top - 24;
+    const hitBottom = rect.bottom + 14;
+
+    if (clientX >= hitLeft && clientX <= hitRight && clientY >= hitTop && clientY <= hitBottom) {
+      this._hasEnteredMenu = true;
+      const items = ["immediate", "queue", "schedule"];
+      const pad = 6;
+      const step = 46; // 42px row + 4px gap
+      const idx = Math.max(0, Math.min(items.length - 1, Math.floor((clientY - (rect.top + pad)) / step)));
+      const candidate = items[idx];
+      if (this.isActionEnabled(candidate)) {
+        this._setHoveredAction(candidate);
+      } else {
+        this._setHoveredAction(null);
+      }
+      return;
+    }
+
+    this._setHoveredAction(null);
+  },
+
+  endDrag() {
+    if (!this._isOpen) return;
+    const chosen = this._hoveredAction;
+    if (chosen && this.isActionEnabled(chosen)) {
+      this.dismiss();
+      if (typeof triggerHaptic === "function") triggerHaptic("light");
+      executeSendSlideAction(chosen);
+      return;
+    }
+
+    if (!this._hasEnteredMenu) {
+      this._isTapMode = true;
+      this._backdropEl?.classList.add("is-tap-mode");
+    } else {
+      this.dismiss();
+    }
+  },
+
+  dismiss() {
+    const prevBtn = this._anchorBtn;
+    this._isOpen = false;
+    this._isTapMode = false;
+    this._hasEnteredMenu = false;
+    this._hoveredAction = null;
+    this._anchorBtn = null;
+    this._options = null;
+    this._cleanupFns.forEach((fn) => { try { fn(); } catch (_) {} });
+    this._cleanupFns = [];
+    this._menuEl?.classList.add("hidden");
+    this._backdropEl?.classList.add("hidden");
+    this._backdropEl?.classList.remove("is-tap-mode");
+    if (prevBtn) {
+      prevBtn.classList.remove("slide-open", "slide-hover-immediate", "slide-hover-queue", "slide-hover-schedule");
+    }
+  },
+};
+
 function bindSendButtonLongPress(btn) {
   if (!btn || btn.dataset.altSendBound === "1") return;
   btn.dataset.altSendBound = "1";
-  let chargeVisualTimer = 0;
-  let fireTimer = 0;
+  let holdTimer = 0;
   let activePointerId = null;
   let startX = 0;
   let startY = 0;
+  let openedDuringGesture = false;
+
+  const isSendModeEligible = () => btn.classList.contains("send-mode") && hasSendableComposerDraft();
 
   const clearHold = () => {
-    if (chargeVisualTimer) { clearTimeout(chargeVisualTimer); chargeVisualTimer = 0; }
-    if (fireTimer) { clearTimeout(fireTimer); fireTimer = 0; }
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
     activePointerId = null;
-    btn.classList.remove("charging-immediate", "charging-queue");
+    openedDuringGesture = false;
+    window.removeEventListener("pointermove", onWindowMove, true);
+    window.removeEventListener("pointerup", onWindowUp, true);
+    window.removeEventListener("pointercancel", onWindowCancel, true);
+  };
+
+  const onWindowMove = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    if (openedDuringGesture) {
+      e.preventDefault();
+      SendSlidePicker.updateDrag(e.clientX, e.clientY);
+    } else if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
+      clearHold();
+    }
+  };
+
+  const onWindowUp = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    const wasOpened = openedDuringGesture;
+    clearHold();
+    if (wasOpened) {
+      btn.dataset.suppressClickUntil = String(Date.now() + 500);
+      SendSlidePicker.endDrag();
+    }
+  };
+
+  const onWindowCancel = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    const wasOpened = openedDuringGesture;
+    clearHold();
+    if (wasOpened) {
+      SendSlidePicker.dismiss();
+    }
   };
 
   btn.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (!canAlternateSendMessage()) return;
+    if (!isSendModeEligible()) return;
     clearHold();
     activePointerId = e.pointerId;
     startX = e.clientX;
     startY = e.clientY;
-    const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
-      && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
-      && LocalQueueManager.isImmediateDeliveryStrategy();
-    const chargeClass = isImmediateStrategy ? "charging-queue" : "charging-immediate";
-    chargeVisualTimer = setTimeout(() => {
-      chargeVisualTimer = 0;
-      if (activePointerId === null || !canAlternateSendMessage()) {
+    window.addEventListener("pointermove", onWindowMove, true);
+    window.addEventListener("pointerup", onWindowUp, true);
+    window.addEventListener("pointercancel", onWindowCancel, true);
+    holdTimer = setTimeout(() => {
+      holdTimer = 0;
+      if (activePointerId === null || !isSendModeEligible()) {
         clearHold();
         return;
       }
-      btn.classList.add(chargeClass);
-    }, 110);
-    fireTimer = setTimeout(() => {
-      fireTimer = 0;
-      if (activePointerId === null || !canAlternateSendMessage()) {
+      openedDuringGesture = SendSlidePicker.open(btn, { tapMode: false });
+      if (openedDuringGesture) {
+        btn.dataset.suppressClickUntil = String(Date.now() + 700);
+      } else {
         clearHold();
-        return;
       }
-      btn.dataset.suppressClickUntil = String(Date.now() + 500);
-      clearHold();
-      if (typeof triggerHaptic === "function") triggerHaptic("medium");
-      sendMessageAlternate();
-    }, 380);
-  });
-
-  btn.addEventListener("pointermove", (e) => {
-    if (activePointerId === null || e.pointerId !== activePointerId) return;
-    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 18) {
-      clearHold();
-    }
-  });
-
-  btn.addEventListener("pointerup", (e) => {
-    if (activePointerId !== null && e.pointerId === activePointerId) {
-      clearHold();
-    }
-  });
-
-  btn.addEventListener("pointercancel", () => {
-    clearHold();
+    }, 220);
   });
 
   btn.addEventListener("contextmenu", (e) => {
     if (activePointerId !== null || Number(btn.dataset.suppressClickUntil || 0) > Date.now()) {
       e.preventDefault();
+      return;
     }
+    if (!isSendModeEligible()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    SendSlidePicker.open(btn, { tapMode: true });
   });
 }
 
+window.hasSendableComposerDraft = hasSendableComposerDraft;
 window.canAlternateSendMessage = canAlternateSendMessage;
+window.canScheduleComposerDraft = canScheduleComposerDraft;
 window.sendMessageAlternate = sendMessageAlternate;
+window.executeSendSlideAction = executeSendSlideAction;
+window.SendSlidePicker = SendSlidePicker;
 window.bindSendButtonLongPress = bindSendButtonLongPress;
 

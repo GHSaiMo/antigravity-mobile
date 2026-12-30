@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Chạm vào máy chủ để chuyển kết nối; chạm \"⋯\" bên phải để tạo mã QR ghép nối, đổi tên, sao chép ID thiết bị hoặc gỡ bỏ.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Đang kết nối với máy tính này. Chạm \"⋯\" bên phải để tạo mã QR ghép nối, đổi tên máy chủ hoặc sao chép ID thiết bị.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Khi máy chủ trực tuyến, bạn có thể tạo mã QR hoặc liên kết dùng một lần cho thiết bị khác. Nhấn giữ hoặc vuốt tiêu đề trang chủ để chuyển máy chủ.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Khi máy chủ trực tuyến, hãy tạo mã QR hoặc liên kết dùng một lần tại đây cho điện thoại, iPad hoặc trình duyệt khác mà không cần chạy lại mgy pair trên máy tính."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Khi máy chủ trực tuyến, hãy tạo mã QR hoặc liên kết dùng một lần tại đây cho điện thoại, iPad hoặc trình duyệt khác mà không cần chạy lại mgy pair trên máy tính.",
+  "队列发送": "Gửi vào hàng đợi",
+  "运行中可用": "Khi đang chạy",
+  "长按上滑选择发送方式": "Nhấn giữ và vuốt lên để chọn cách gửi",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Phím tắt: Nhấn giữ và vuốt lên nút Gửi để chọn Gửi ngay, Gửi vào hàng đợi hoặc Gửi theo lịch mà không cần đổi cài đặt này"
 }

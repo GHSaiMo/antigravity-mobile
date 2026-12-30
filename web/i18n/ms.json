@@ -3717,7 +3717,13 @@
     "未找到目标文件": "Fail tidak ditemui",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Fail sasaran tidak wujud pada komputer hos. Ia mungkin telah dipindahkan, dibersihkan, atau milik perbualan lain atau peranti yang luar talian.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Sahkan fail masih wujud pada laluan asalnya di komputer dan tidak dipadam, dinamakan semula atau dibersihkan",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Jika mengakses fail daripada perbualan lain atau komputer lain melalui Hub berbilang peranti, pastikan peranti sasaran dalam talian dan jalankan mgy update"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Jika mengakses fail daripada perbualan lain atau komputer lain melalui Hub berbilang peranti, pastikan peranti sasaran dalam talian dan jalankan mgy update",
+    "队列发送": "Hantar ke Baris Gilir",
+    "运行中可用": "Semasa berjalan",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Pintasan: Tekan lama atau klik kanan Hantar untuk memilih Hantar Sekarang, Hantar ke Baris Gilir atau Hantar Berjadual; tekan Ctrl/⌘+Shift+Enter untuk tukar pantas",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Hantar Sekarang (tekan lama/leret atau klik kanan untuk mod, Ctrl/⌘+Shift+Enter ke baris gilir)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Tambah ke Baris Gilir (tekan lama/leret atau klik kanan untuk mod, Ctrl/⌘+Shift+Enter untuk hantar sekarang)",
+    "发送（长按上滑或右键选择发送方式）": "Hantar (tekan lama/leret atau klik kanan untuk mod penghantaran)"
   },
   "rules": [
     [

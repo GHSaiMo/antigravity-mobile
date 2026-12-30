@@ -3717,7 +3717,13 @@
     "未找到目标文件": "Datei nicht gefunden",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Die Zieldatei existiert nicht auf dem Host-Computer. Sie wurde möglicherweise verschoben, bereinigt oder gehört zu einem anderen Chat oder einem Offline-Gerät.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Prüfen Sie, ob die Datei noch am ursprünglichen Pfad auf dem Computer vorhanden ist und nicht gelöscht, umbenannt oder bereinigt wurde",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Wenn Sie auf eine Datei aus einem anderen Chat oder über einen Multi-Device-Hub zugreifen, stellen Sie sicher, dass das Zielgerät online ist, und führen Sie mgy update aus"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Wenn Sie auf eine Datei aus einem anderen Chat oder über einen Multi-Device-Hub zugreifen, stellen Sie sicher, dass das Zielgerät online ist, und führen Sie mgy update aus",
+    "队列发送": "In Warteschlange",
+    "运行中可用": "Im Betrieb",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Kurzbefehl: Senden gedrückt halten oder rechtsklicken für Sofort senden, In Warteschlange oder Geplantes Senden; Ctrl/⌘+Shift+Enter zum schnellen Wechseln",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Sofort senden (gedrückt halten/wischen oder Rechtsklick für Modi, Ctrl/⌘+Shift+Enter für Warteschlange)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "In Warteschlange (gedrückt halten/wischen oder Rechtsklick für Modi, Ctrl/⌘+Shift+Enter für sofortiges Senden)",
+    "发送（长按上滑或右键选择发送方式）": "Senden (gedrückt halten/wischen oder Rechtsklick für Sendemodi)"
   },
   "rules": [
     [

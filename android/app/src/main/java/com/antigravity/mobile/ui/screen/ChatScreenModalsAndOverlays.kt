@@ -1617,14 +1617,23 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
 
                         when {
                             overlayHasSendable || !overlayActivelyRunning -> {
-                                val overlayCanAlternate = canAlternateSendDraft(inputText, overlayActivelyRunning)
+                                val overlayCanQueue = canAlternateSendDraft(inputText, overlayActivelyRunning)
+                                val overlayCanSchedule = canScheduleCurrentDraft(inputText)
                                 val overlayAltTargetsImmediate = !isImmediateDeliveryStrategy
+                                val overlaySlideOptions = com.antigravity.mobile.ui.components.SendSlidePickerOptions(
+                                    canQueue = overlayCanQueue,
+                                    canSchedule = overlayCanSchedule,
+                                    isImmediateDeliveryStrategy = isImmediateDeliveryStrategy
+                                )
                                 SendHoldCircleButton(
                                     diameter = 36.dp,
                                     iconSize = 17.dp,
                                     isEnabled = overlaySendEnabled,
-                                    canAlternateSend = overlayCanAlternate,
+                                    canAlternateSend = overlayCanQueue,
                                     alternateTargetsImmediate = overlayAltTargetsImmediate,
+                                    slidePickerOptions = overlaySlideOptions,
+                                    sendSlidePickerState = sendSlidePickerState,
+                                    rootBoxTopLeftInRoot = rootBoxTopLeftInRoot,
                                     colors = colors,
                                     onTapSend = {
                                         haptic.light()
@@ -1633,13 +1642,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                                             collapseExpandedOnSend = true
                                         )
                                     },
-                                    onLongPressAlternateSend = {
+                                    onSelectSlideAction = { action ->
                                         haptic.medium()
-                                        dispatchComposerSend(
-                                            deliveryOverride = if (overlayAltTargetsImmediate) SendDeliveryOverride.IMMEDIATE
-                                            else SendDeliveryOverride.QUEUE,
-                                            collapseExpandedOnSend = true
-                                        )
+                                        handleSendSlideAction(action)
                                     },
                                     showShadow = false
                                 )
@@ -1725,6 +1730,15 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             isInputExpanded = false
             editingScheduledPrompt = null
             showSchedulePromptDialog = true
+        }
+    )
+
+    // 发送键统一长按上滑菜单（置于全屏展开输入框之上，覆盖常规/悬浮/展开全场景）
+    com.antigravity.mobile.ui.components.SendSlidePickerOverlay(
+        state = sendSlidePickerState,
+        onSelect = { action ->
+            haptic.medium()
+            handleSendSlideAction(action)
         }
     )
 

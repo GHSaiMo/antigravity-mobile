@@ -1999,9 +1999,7 @@ struct InputInteractionSettingsView: View {
                     .disabled(isSyncingDeliveryStrategy)
 
                     Text(
-                        settings.messageDeliveryStrategy == "immediate"
-                            ? String(localized: "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置")
-                            : String(localized: "快捷操作：运行中长按发送键可直接立即发送，无需修改此设置")
+                        String(localized: "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置")
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)

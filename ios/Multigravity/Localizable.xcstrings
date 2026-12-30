@@ -518480,6 +518480,502 @@
           }
         }
       }
+    },
+    "队列发送": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "队列发送"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال إلى القائمة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Warteschlange"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queue Send"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar a la cola"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre en file"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלח לתור"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirim ke Antrean"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia in coda"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューに追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기열 전송"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar ke Baris Gilir"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyślij do kolejki"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar para a fila"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В очередь"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งเข้าคิว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıraya Ekle"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У чергу"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi vào hàng đợi"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "佇列傳送"
+          }
+        }
+      }
+    },
+    "运行中可用": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中可用"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أثناء التشغيل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Betrieb"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While running"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En ejecución"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בזמן ריצה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat berjalan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In esecuzione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中のみ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중 가능"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semasa berjalan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W trakcie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em execução"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Во время работы"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อทำงานอยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışırken"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Під час роботи"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi đang chạy"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行中可用"
+          }
+        }
+      }
+    },
+    "发送，长按上滑选择发送方式": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送，长按上滑选择发送方式"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال، اضغط مطولاً واسحب للأعلى لاختيار وضع الإرسال"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden, gedrückt halten und nach oben wischen für den Modus"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send, long-press and slide to choose mode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar, mantén pulsado y desliza hacia arriba para elegir el modo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer, appuyer longuement et glisser vers le haut pour choisir le mode"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלח, לחץ לחיצה ארוכה והחלק למעלה לבחירת אופן השליחה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirim, tekan lama dan geser ke atas untuk memilih mode"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia, tieni premuto e scorri verso l'alto per scegliere la modalità"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信、長押しして上にスライドで送信方法を選択"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전송, 길게 눌러 위로 슬라이드하여 전송 방식 선택"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar, tekan lama dan leret ke atas untuk memilih mod"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyślij, przytrzymaj i przesuń w górę, aby wybrać tryb"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar, mantenha pressionado e deslize para escolher o modo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить, удерживайте и проведите вверх для выбора режима"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่ง กดค้างแล้วเลื่อนขึ้นเพื่อเลือกรูปแบบการส่ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gönder, modu seçmek için basılı tutup yukarı kaydırın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надіслати, утримуйте та проведіть угору для вибору режиму"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi, nhấn giữ và vuốt lên để chọn cách gửi"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送，長按上滑選擇傳送方式"
+          }
+        }
+      }
+    },
+    "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختصار: اضغط مطولاً واسحب للأعلى على زر الإرسال لاختيار الإرسال فوراً أو الإرسال إلى القائمة أو الإرسال المجدول دون تغيير هذا الإعداد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehl: Senden gedrückt halten und nach oben wischen, um Sofort senden, In Warteschlange oder Geplantes Senden ohne Einstellungsänderung zu wählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut: Long-press and slide up on Send to choose Send Now, Queue Send, or Scheduled Send without changing this setting"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo: Mantén pulsado y desliza hacia arriba en Enviar para elegir Enviar ahora, Enviar a la cola o Envío programado sin cambiar este ajuste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raccourci : Maintenez Envoyer et glissez vers le haut pour choisir Envoyer maintenant, Mettre en file ou Envoi programmé sans modifier ce réglage"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיצור דרך: לחץ לחיצה ארוכה והחלק למעלה על כפתור השליחה כדי לבחור שלח עכשיו, שלח לתור או שליחה מתוזמנת מבלי לשנות הגדרה זו"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama dan geser ke atas pada tombol Kirim untuk memilih Kirim Sekarang, Kirim ke Antrean, atau Kirim Terjadwal tanpa mengubah pengaturan ini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorciatoia: Tieni premuto e scorri verso l'alto su Invia per scegliere Invia subito, Invia in coda o Invio programmato senza cambiare questa impostazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカット：送信ボタンを長押しして上にスライドすると、この設定を変えずに今すぐ送信・キュー送信・予約送信を選べます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축 동작: 전송 버튼을 길게 눌러 위로 슬라이드하면 이 설정을 바꾸지 않고 즉시 전송, 대기열 전송 또는 예약 전송을 선택할 수 있습니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan: Tekan lama dan leret ke atas pada butang Hantar untuk memilih Hantar Sekarang, Hantar ke Baris Gilir atau Hantar Berjadual tanpa menukar tetapan ini"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrót: Przytrzymaj i przesuń w górę przycisk Wyślij, aby wybrać Wyślij teraz, Wyślij do kolejki lub Zaplanowane wysyłanie bez zmiany tego ustawienia"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atalho: Mantenha pressionado e deslize para cima no botão Enviar para escolher Enviar agora, Enviar para a fila ou Envio agendado sem alterar esta configuração"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрое действие: удерживайте кнопку «Отправить» и проведите вверх, чтобы выбрать «Отправить сейчас», «В очередь» или «Отложенная отправка», не меняя эту настройку"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ทางลัด: กดค้างปุ่มส่งแล้วเลื่อนขึ้นเพื่อเลือกส่งทันที ส่งเข้าคิว หรือตั้งเวลาส่งโดยไม่ต้องเปลี่ยนการตั้งค่านี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kısayol: Bu ayarı değiştirmeden Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutup yukarı kaydırın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидка дія: утримуйте кнопку «Надіслати» та проведіть угору, щоб обрати «Надіслати зараз», «У чергу» або «Заплановане надсилання», не змінюючи це налаштування"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phím tắt: Nhấn giữ và vuốt lên nút Gửi để chọn Gửi ngay, Gửi vào hàng đợi hoặc Gửi theo lịch mà không cần đổi cài đặt này"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷操作：長按傳送鍵上滑可任選立即傳送、佇列傳送或定時傳送，無需修改此設定"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

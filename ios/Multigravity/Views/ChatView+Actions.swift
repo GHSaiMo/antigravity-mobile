@@ -26,6 +26,17 @@ extension ChatView {
         handleSend(deliveryOverride: override)
     }
 
+    func handleSendSlideAction(_ action: SendSlideAction) {
+        switch action {
+        case .immediate:
+            handleSend(deliveryOverride: .immediate)
+        case .queue:
+            handleSend(deliveryOverride: .queue)
+        case .schedule:
+            handleOpenSchedulePrompt(editing: nil)
+        }
+    }
+
     func handleOpenSchedulePrompt(editing item: ScheduledPromptItem?) {
         guard ScheduledPromptAccessPolicy.canOpenScheduleEditor(
             cascadeId: viewModel.cascadeId,

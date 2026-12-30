@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Bağlantıyı değiştirmek için ana bilgisayara dokunun; sağdaki \"⋯\" ile QR kodu üretebilir, yeniden adlandırabilir, kimliği kopyalayabilir veya kaldırabilirsiniz.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Bu bilgisayara bağlı. Eşleştirme QR kodu üretmek, yeniden adlandırmak veya cihaz kimliğini kopyalamak için sağdaki \"⋯\" simgesine dokunun.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Ana bilgisayar çevrimiçiyken diğer cihazlar için tek kullanımlık QR veya bağlantı üretebilirsiniz. Ana başlığa uzun basarak veya kaydırarak host değiştirin.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Ana bilgisayar çevrimiçiyken bilgisayarda mgy pair çalıştırmadan başka bir telefon, iPad veya masaüstü tarayıcı için buradan tek kullanımlık QR veya bağlantı oluşturun."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Ana bilgisayar çevrimiçiyken bilgisayarda mgy pair çalıştırmadan başka bir telefon, iPad veya masaüstü tarayıcı için buradan tek kullanımlık QR veya bağlantı oluşturun.",
+  "队列发送": "Sıraya Ekle",
+  "运行中可用": "Çalışırken",
+  "长按上滑选择发送方式": "Gönderim modunu seçmek için basılı tutup yukarı kaydırın",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Kısayol: Bu ayarı değiştirmeden Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutup yukarı kaydırın"
 }

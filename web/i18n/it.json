@@ -3717,7 +3717,13 @@
     "未找到目标文件": "File non trovato",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Il file di destinazione non esiste sul computer host. Potrebbe essere stato spostato, ripulito o appartenere a un'altra conversazione o a un dispositivo offline.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Verifica che il file esista ancora nel percorso originale sul computer e non sia stato eliminato, rinominato o ripulito",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Se accedi a un file da un'altra conversazione o tramite Hub multi-dispositivo, verifica che il dispositivo di destinazione sia online ed esegui mgy update"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Se accedi a un file da un'altra conversazione o tramite Hub multi-dispositivo, verifica che il dispositivo di destinazione sia online ed esegui mgy update",
+    "队列发送": "Invia in coda",
+    "运行中可用": "In esecuzione",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Scorciatoia: Tieni premuto o fai clic destro su Invia per scegliere Invia subito, Invia in coda o Invio programmato; Ctrl/⌘+Shift+Enter per cambiare rapidamente",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Invia subito (tieni premuto/scorri o clic destro per le modalità, Ctrl/⌘+Shift+Enter per la coda)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Aggiungi in coda (tieni premuto/scorri o clic destro per le modalità, Ctrl/⌘+Shift+Enter per inviare subito)",
+    "发送（长按上滑或右键选择发送方式）": "Invia (tieni premuto/scorri o clic destro per le modalità di invio)"
   },
   "rules": [
     [

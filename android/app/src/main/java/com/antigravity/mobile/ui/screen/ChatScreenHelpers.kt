@@ -769,6 +769,35 @@ internal fun ChatScreenUiHost.isBtwComposerDraft(inputText: String): Boolean {
         (slashCmds.isEmpty() && com.antigravity.mobile.data.model.SlashCommandFilter.parseTypedBtw(inputText.trim()) != null)
 }
 
+internal fun ChatScreenUiHost.canScheduleCurrentDraft(inputText: String): Boolean {
+    return uiState.parentConversationId.isNullOrBlank() && !isBtwComposerDraft(inputText)
+}
+
+internal fun ChatScreenUiHost.handleSendSlideAction(
+    action: com.antigravity.mobile.ui.components.SendSlideAction
+) {
+    when (action) {
+        com.antigravity.mobile.ui.components.SendSlideAction.IMMEDIATE -> {
+            dispatchComposerSend(
+                deliveryOverride = com.antigravity.mobile.ui.viewmodel.SendDeliveryOverride.IMMEDIATE,
+                collapseExpandedOnSend = isInputExpanded
+            )
+        }
+        com.antigravity.mobile.ui.components.SendSlideAction.QUEUE -> {
+            dispatchComposerSend(
+                deliveryOverride = com.antigravity.mobile.ui.viewmodel.SendDeliveryOverride.QUEUE,
+                collapseExpandedOnSend = isInputExpanded
+            )
+        }
+        com.antigravity.mobile.ui.components.SendSlideAction.SCHEDULE -> {
+            dismissKeyboard()
+            isInputExpanded = false
+            editingScheduledPrompt = null
+            showSchedulePromptDialog = true
+        }
+    }
+}
+
 internal fun ChatScreenUiHost.canAlternateSendDraft(
     inputText: String,
     isActivelyRunning: Boolean
@@ -928,7 +957,8 @@ internal fun ChatScreenUiHost.hasAnyActiveChatSlidePicker(): Boolean {
     return modelSlidePickerState.isPresented ||
         permissionSlidePickerState.isPresented ||
         workflowSlidePickerState.isPresented ||
-        commitSlidePickerState.isPresented
+        commitSlidePickerState.isPresented ||
+        sendSlidePickerState.isPresented
 }
 
 internal fun ChatScreenUiHost.isChatInWindowOverlayBlockingGlobalShortcuts(): Boolean {
@@ -1095,6 +1125,7 @@ internal fun ChatScreenUiHost.handleChatInWindowEscape(): Boolean {
             permissionSlidePickerState.dismiss()
             workflowSlidePickerState.dismiss()
             commitSlidePickerState.dismiss()
+            sendSlidePickerState.dismiss()
         }
         ChatEscapeAction.DISMISS_ATTACHMENT_POPOVER -> {
             showAttachmentSheet = false

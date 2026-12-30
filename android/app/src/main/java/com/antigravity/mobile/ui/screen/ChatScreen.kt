@@ -442,6 +442,7 @@ fun ChatScreen(
     val permissionSlidePickerState = remember { com.antigravity.mobile.ui.components.PermissionSlidePickerState() }
     val workflowSlidePickerState = remember { com.antigravity.mobile.ui.components.WorkflowSlidePickerState() }
     val commitSlidePickerState = remember { com.antigravity.mobile.ui.components.CommitSlidePickerState() }
+    val sendSlidePickerState = remember { com.antigravity.mobile.ui.components.SendSlidePickerState() }
     val workflowTemplatesState = remember { mutableStateOf(com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.cachedOrDefaults()) }
     var workflowTemplates by workflowTemplatesState
     LaunchedEffect(Unit) {
@@ -467,6 +468,7 @@ fun ChatScreen(
             if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
             if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
             if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
+            if (sendSlidePickerState.isPresented) sendSlidePickerState.dismiss()
         }
     }
     LaunchedEffect(permissionSlidePickerState.isPresented) {
@@ -474,6 +476,7 @@ fun ChatScreen(
             if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
             if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
             if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
+            if (sendSlidePickerState.isPresented) sendSlidePickerState.dismiss()
         }
     }
     LaunchedEffect(workflowSlidePickerState.isPresented) {
@@ -482,6 +485,7 @@ fun ChatScreen(
             if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
             if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
             if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
+            if (sendSlidePickerState.isPresented) sendSlidePickerState.dismiss()
         }
     }
     LaunchedEffect(commitSlidePickerState.isPresented) {
@@ -489,6 +493,15 @@ fun ChatScreen(
             if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
             if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
             if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
+            if (sendSlidePickerState.isPresented) sendSlidePickerState.dismiss()
+        }
+    }
+    LaunchedEffect(sendSlidePickerState.isPresented) {
+        if (sendSlidePickerState.isPresented) {
+            if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
+            if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
+            if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
+            if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
         }
     }
     val isInputExpandedState = rememberSaveable(cascadeId) { mutableStateOf(false) }
@@ -1093,6 +1106,11 @@ fun ChatScreen(
     // "+" panel state, system file picker (SAF), Play-safe Photo Picker, and camera capture
     val showAttachmentSheetState = remember { mutableStateOf(false) }
     var showAttachmentSheet by showAttachmentSheetState
+    LaunchedEffect(sendSlidePickerState.isPresented) {
+        if (sendSlidePickerState.isPresented && showAttachmentSheet) {
+            showAttachmentSheet = false
+        }
+    }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -2109,6 +2127,7 @@ fun ChatScreen(
         permissionSlidePickerState = permissionSlidePickerState,
         workflowSlidePickerState = workflowSlidePickerState,
         commitSlidePickerState = commitSlidePickerState,
+        sendSlidePickerState = sendSlidePickerState,
         expandedFocusRequester = expandedFocusRequester,
         applyWorkflowTemplate = applyWorkflowTemplate,
         listJumpAlphaState = listJumpAlphaState,
@@ -2284,6 +2303,7 @@ fun ChatScreen(
                 permissionSlidePickerState.containerSize = it.size
                 workflowSlidePickerState.containerSize = it.size
                 commitSlidePickerState.containerSize = it.size
+                sendSlidePickerState.containerSize = it.size
             }
     ) {
     CompositionLocalProvider(

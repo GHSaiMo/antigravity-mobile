@@ -298,12 +298,14 @@ struct ChatComposerActionButton: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var sendPickerState: SendSlidePickerState? = nil
     let compact: Bool
     let hasSendableDraft: Bool
     let isSendDisabled: Bool
     var isKeyboardShortcutActive: Bool = true
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -322,17 +324,30 @@ struct ChatComposerActionButton: View {
         return false
     }
 
-    private var canAlternateSend: Bool {
+    private var canQueueDraft: Bool {
         !isSendDisabled
-            && onAlternateSend != nil
             && !viewModel.cascadeId.isEmpty
             && !viewModel.isDraftConversation
             && (viewModel.isActivelyRunning || !viewModel.queuedMessages.isEmpty)
             && !isBtwDraft
     }
 
-    private var alternateTargetsImmediate: Bool {
-        !viewModel.isImmediateDeliveryStrategy
+    private var canScheduleDraft: Bool {
+        ScheduledPromptAccessPolicy.canCreateScheduledPrompt(
+            isSubagentSession: viewModel.isSubagentSession
+        ) && !isBtwDraft
+    }
+
+    private var canAlternateSend: Bool {
+        canQueueDraft && onAlternateSend != nil
+    }
+
+    private var slidePickerOptions: SendSlidePickerOptions {
+        SendSlidePickerOptions(
+            canQueue: canQueueDraft,
+            canSchedule: canScheduleDraft,
+            isImmediateDeliveryStrategy: viewModel.isImmediateDeliveryStrategy
+        )
     }
 
     var body: some View {
@@ -387,11 +402,13 @@ struct ChatComposerActionButton: View {
                 arrowSize: arrowSize,
                 isDisabled: isSendDisabled,
                 canAlternateSend: canAlternateSend,
-                alternateTargetsImmediate: alternateTargetsImmediate,
+                slidePickerOptions: slidePickerOptions,
+                pickerState: sendPickerState,
                 isKeyboardShortcutActive: isKeyboardShortcutActive,
                 isMarkedTextActive: viewModel.isInputMarkedTextActive,
                 onSend: onSend,
                 onAlternateSend: onAlternateSend,
+                onSelectSlideAction: onSelectSlideAction,
                 onKeyboardSend: {
                     ChatComposerHardwareKeyHandler.triggerSendIfNotDebounced(viewModel: viewModel) {
                         onSend()
@@ -481,94 +498,69 @@ struct SendHoldActionButton: View {
     let arrowSize: CGFloat
     let isDisabled: Bool
     let canAlternateSend: Bool
-    let alternateTargetsImmediate: Bool
+    let slidePickerOptions: SendSlidePickerOptions
+    var pickerState: SendSlidePickerState? = nil
     var isKeyboardShortcutActive: Bool = true
     var isMarkedTextActive: Bool = false
     let onSend: () -> Void
     let onAlternateSend: (() -> Void)?
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     var onKeyboardSend: (() -> Void)? = nil
     var onKeyboardAlternateSend: (() -> Void)? = nil
 
     @State private var isPressing = false
-    @State private var isCharging = false
-    @State private var chargeProgress: CGFloat = 0
-    @State private var didFireAlternate = false
-    @State private var didDragOut = false
-    @State private var chargeTask: Task<Void, Never>? = nil
 
-    private var amberFill: Color {
-        colorScheme == .dark
-            ? Color(red: 0.96, green: 0.62, blue: 0.08)
-            : Color(red: 0.88, green: 0.50, blue: 0.02)
+    private var activeHoveredAction: SendSlideAction? {
+        guard let pickerState, pickerState.isPresented else { return nil }
+        return pickerState.hoveredAction
     }
 
     private var activeFillColor: Color {
         if isDisabled {
             return Color(uiColor: .tertiarySystemFill)
         }
-        if isCharging {
-            return alternateTargetsImmediate ? amberFill : Color.indigo
+        if let hovered = activeHoveredAction {
+            return hovered.accentColor(for: colorScheme)
         }
         return Color.indigo
     }
 
     private var activeIconName: String {
-        if isCharging {
-            return alternateTargetsImmediate ? "bolt.fill" : "text.append"
+        if let hovered = activeHoveredAction {
+            return hovered.iconName
         }
         return "arrow.up"
     }
 
     private var activeAccessibilityLabel: String {
-        if canAlternateSend {
-            return alternateTargetsImmediate
-                ? String(localized: "加入队列，长按立即发送")
-                : String(localized: "立即发送，长按加入队列")
+        if pickerState != nil && onSelectSlideAction != nil {
+            return String(localized: "发送，长按上滑选择发送方式")
         }
         return String(localized: "发送")
     }
 
-    private func cancelHoldState() {
-        chargeTask?.cancel()
-        chargeTask = nil
-        isPressing = false
-        withAnimation(.easeOut(duration: 0.12)) {
-            isCharging = false
-            chargeProgress = 0
-        }
+    private var isPickerLongPressEnabled: Bool {
+        !isDisabled && pickerState != nil && onSelectSlideAction != nil
     }
 
     var body: some View {
+        let isHeldOrOpen = isPressing || (pickerState?.isPresented == true)
         ZStack {
-            if isCharging {
-                Circle()
-                    .trim(from: 0, to: chargeProgress)
-                    .stroke(
-                        alternateTargetsImmediate ? amberFill : Color.indigo,
-                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: diameter + 6, height: diameter + 6)
-                    .allowsHitTesting(false)
-            }
+            Circle()
+                .fill(activeFillColor)
+                .frame(width: diameter, height: diameter)
+                .overlay(
+                    Circle()
+                        .stroke(Color.secondary.opacity(isDisabled ? 0.22 : 0), lineWidth: 0.8)
+                )
 
-            ZStack {
-                Circle()
-                    .fill(activeFillColor)
-                    .frame(width: diameter, height: diameter)
-                    .overlay(
-                        Circle()
-                            .stroke(Color.secondary.opacity(isDisabled ? 0.22 : 0), lineWidth: 0.8)
-                    )
-
-                Image(systemName: activeIconName)
-                    .font(.system(size: isCharging ? max(13, arrowSize - 1) : arrowSize, weight: .semibold))
-                    .foregroundColor(isDisabled ? Color(uiColor: .tertiaryLabel) : .white)
-            }
-            .scaleEffect(isCharging ? 0.92 : (isPressing ? 0.96 : 1.0))
-            .animation(.easeOut(duration: 0.12), value: isPressing)
-            .animation(.easeOut(duration: 0.14), value: isCharging)
+            Image(systemName: activeIconName)
+                .font(.system(size: activeHoveredAction != nil ? max(13, arrowSize - 1) : arrowSize, weight: .semibold))
+                .foregroundColor(isDisabled ? Color(uiColor: .tertiaryLabel) : .white)
         }
+        .scaleEffect(isHeldOrOpen ? 0.94 : 1.0)
+        .animation(.easeOut(duration: 0.12), value: isHeldOrOpen)
+        .animation(.easeOut(duration: 0.12), value: activeHoveredAction)
         .frame(width: diameter, height: diameter)
         .contentShape(Circle())
         .background {
@@ -617,58 +609,64 @@ struct SendHoldActionButton: View {
                 .accessibilityHidden(true)
             }
         }
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    guard !isDisabled else { return }
-                    let hitBox = CGRect(x: -18, y: -18, width: diameter + 36, height: diameter + 36)
-                    if !isPressing && !didFireAlternate && !didDragOut {
-                        isPressing = true
-                        didFireAlternate = false
-                        didDragOut = false
-                        guard canAlternateSend, onAlternateSend != nil else { return }
-                        chargeTask?.cancel()
-                        chargeTask = Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 110_000_000)
-                            guard !Task.isCancelled, isPressing, !didDragOut, !isDisabled, canAlternateSend else { return }
-                            withAnimation(.easeOut(duration: 0.12)) {
-                                isCharging = true
-                            }
-                            withAnimation(.linear(duration: 0.27)) {
-                                chargeProgress = 1.0
-                            }
-                            try? await Task.sleep(nanoseconds: 270_000_000)
-                            guard !Task.isCancelled, isPressing, !didDragOut, !isDisabled, canAlternateSend else { return }
-                            didFireAlternate = true
-                            isPressing = false
-                            isCharging = false
-                            chargeProgress = 0
-                            chargeTask = nil
-                            onAlternateSend?()
+        .overlay {
+            if let pickerState, let onSelectSlideAction {
+                ChipLongPressSlideGestureOverlay(
+                    isLongPressEnabled: isPickerLongPressEnabled,
+                    deferPressFeedbackInScrollView: false,
+                    minimumPressDuration: 0.22,
+                    anchorRectProvider: { pickerState.anchorRect },
+                    coordinateSpaceViewProvider: { pickerState.rootCoordinateView },
+                    onLongPressAnchorResolved: { rect in
+                        pickerState.anchorRect = rect
+                    },
+                    onPressingChanged: { pressing in
+                        isPressing = !isDisabled && pressing
+                    },
+                    onTap: {
+                        guard !isDisabled else { return }
+                        if pickerState.isPresented {
+                            pickerState.dismiss()
+                        } else {
+                            onSend()
                         }
-                    } else if isPressing && !didFireAlternate && !hitBox.contains(value.location) {
-                        didDragOut = true
-                        cancelHoldState()
+                    },
+                    onLongPressBegan: { point in
+                        guard !isDisabled else { return }
+                        if !pickerState.isPresented {
+                            pickerState.open(options: slidePickerOptions)
+                        }
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressChanged: { point in
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressEnded: {
+                        pickerState.endDrag(onSelect: onSelectSlideAction)
+                    },
+                    onLongPressCancelled: {
+                        pickerState.dismiss()
                     }
+                )
+                .allowsHitTesting(!isDisabled)
+            } else {
+                Button {
+                    guard !isDisabled else { return }
+                    onSend()
+                } label: {
+                    Color.clear
                 }
-                .onEnded { value in
-                    let hitBox = CGRect(x: -18, y: -18, width: diameter + 36, height: diameter + 36)
-                    let shouldRegularTap = !isDisabled && !didFireAlternate && !didDragOut && hitBox.contains(value.location)
-                    cancelHoldState()
-                    didFireAlternate = false
-                    didDragOut = false
-                    if shouldRegularTap {
-                        onSend()
-                    }
-                }
-        )
-        .onChange(of: canAlternateSend) { _, allowed in
-            if !allowed {
-                cancelHoldState()
+                .disabled(isDisabled)
+                .buttonStyle(.plain)
             }
         }
-        .onDisappear {
-            cancelHoldState()
+        .onChange(of: isDisabled) { _, disabled in
+            if disabled {
+                isPressing = false
+                if pickerState?.isPresented == true {
+                    pickerState?.dismiss()
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
@@ -677,9 +675,21 @@ struct SendHoldActionButton: View {
             guard !isDisabled else { return }
             onSend()
         }
-        .accessibilityAction(named: alternateTargetsImmediate ? String(localized: "立即发送") : String(localized: "加入队列")) {
-            guard canAlternateSend, let onAlternateSend else { return }
-            onAlternateSend()
+        .accessibilityAction(named: String(localized: "立即发送")) {
+            guard !isDisabled else { return }
+            if let onSelectSlideAction {
+                onSelectSlideAction(.immediate)
+            } else {
+                onSend()
+            }
+        }
+        .accessibilityAction(named: String(localized: "队列发送")) {
+            guard !isDisabled, slidePickerOptions.isEnabled(.queue), let onSelectSlideAction else { return }
+            onSelectSlideAction(.queue)
+        }
+        .accessibilityAction(named: String(localized: "定时发送")) {
+            guard !isDisabled, slidePickerOptions.isEnabled(.schedule), let onSelectSlideAction else { return }
+            onSelectSlideAction(.schedule)
         }
     }
 }
@@ -854,10 +864,12 @@ struct ChatComposerBottomTrailingCluster: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var sendPickerState: SendSlidePickerState? = nil
     var expandedComposerState: ChatExpandedComposerState? = nil
     let isInputFocused: Bool
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -900,12 +912,14 @@ struct ChatComposerBottomTrailingCluster: View {
                 viewModel: viewModel,
                 voiceCall: voiceCall,
                 dictationManager: dictationManager,
+                sendPickerState: sendPickerState,
                 compact: true,
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
                 isKeyboardShortcutActive: !(expandedComposerState?.isExpanded ?? false),
                 onSend: onSend,
                 onAlternateSend: onAlternateSend,
+                onSelectSlideAction: onSelectSlideAction,
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
                 onStartDictation: onStartDictation
@@ -996,6 +1010,7 @@ struct ChatClassicInputTextAndSendRow: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var sendPickerState: SendSlidePickerState? = nil
     let expandedComposerState: ChatExpandedComposerState
     @Binding var isInputFocused: Bool
     @Binding var isSlashPickerDismissed: Bool
@@ -1005,6 +1020,7 @@ struct ChatClassicInputTextAndSendRow: View {
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -1309,6 +1325,7 @@ struct ChatClassicInputTextAndSendRow: View {
                 viewModel: viewModel,
                 voiceCall: voiceCall,
                 dictationManager: dictationManager,
+                sendPickerState: sendPickerState,
                 compact: false,
                 hasSendableDraft: hasSendableDraft,
                 isSendDisabled: isSendDisabled,
@@ -1323,6 +1340,15 @@ struct ChatClassicInputTextAndSendRow: View {
                         stayInTextEditor = false
                         suppressDraftTextBox = false
                         alt()
+                    }
+                },
+                onSelectSlideAction: onSelectSlideAction.map { handler in
+                    { action in
+                        if action != .schedule {
+                            stayInTextEditor = false
+                            suppressDraftTextBox = false
+                        }
+                        handler(action)
                     }
                 },
                 onCancel: onCancel,
@@ -1771,6 +1797,7 @@ struct ChatExpandedComposerOverlayHost: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var sendPickerState: SendSlidePickerState? = nil
     @Binding var isInputFocused: Bool
     @Binding var isSlashPickerDismissed: Bool
     let isRegularWidth: Bool
@@ -1784,6 +1811,7 @@ struct ChatExpandedComposerOverlayHost: View {
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -1795,6 +1823,7 @@ struct ChatExpandedComposerOverlayHost: View {
                 viewModel: viewModel,
                 voiceCall: voiceCall,
                 dictationManager: dictationManager,
+                sendPickerState: sendPickerState,
                 isInputFocused: $isInputFocused,
                 isSlashPickerDismissed: $isSlashPickerDismissed,
                 isRegularWidth: isRegularWidth,
@@ -1808,6 +1837,7 @@ struct ChatExpandedComposerOverlayHost: View {
                 onPasteImages: onPasteImages,
                 onSend: onSend,
                 onAlternateSend: onAlternateSend,
+                onSelectSlideAction: onSelectSlideAction,
                 onCancel: onCancel,
                 onStartVoiceCall: onStartVoiceCall,
                 onStartDictation: onStartDictation
@@ -1823,6 +1853,7 @@ struct ChatExpandedComposerOverlay: View {
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    var sendPickerState: SendSlidePickerState? = nil
     @Binding var isInputFocused: Bool
     @Binding var isSlashPickerDismissed: Bool
     let isRegularWidth: Bool
@@ -1836,6 +1867,7 @@ struct ChatExpandedComposerOverlay: View {
     var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     var onAlternateSend: (() -> Void)? = nil
+    var onSelectSlideAction: ((SendSlideAction) -> Void)? = nil
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
@@ -2102,12 +2134,14 @@ struct ChatExpandedComposerOverlay: View {
                         viewModel: viewModel,
                         voiceCall: voiceCall,
                         dictationManager: dictationManager,
+                        sendPickerState: sendPickerState,
                         compact: true,
                         hasSendableDraft: hasSendableDraft,
                         isSendDisabled: isSendDisabled,
                         isKeyboardShortcutActive: expandedState.isVisualPresented,
                         onSend: onSend,
                         onAlternateSend: onAlternateSend,
+                        onSelectSlideAction: onSelectSlideAction,
                         onCancel: onCancel,
                         onStartVoiceCall: onStartVoiceCall,
                         onStartDictation: onStartDictation

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -1785,16 +1786,25 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                     }
                                     hasSendableDraft || (!isActivelyRunning && !enableVoiceMode) -> {
                                         // Send button: 44.dp circle, short tap follows default strategy,
-                                        // long-press (~380ms) sends with opposite strategy when busy/queued.
+                                        // long-press (~220ms) + slide opens unified send mode picker (Immediate / Queue / Scheduled).
                                         val isEnabled = hasSendableDraft && !hasUnuploadedFiles
-                                        val canAlternateSend = canAlternateSendDraft(inputText, isActivelyRunning)
+                                        val canQueue = canAlternateSendDraft(inputText, isActivelyRunning)
+                                        val canSchedule = canScheduleCurrentDraft(inputText)
                                         val alternateTargetsImmediate = !isImmediateDeliveryStrategy
+                                        val slideOptions = com.antigravity.mobile.ui.components.SendSlidePickerOptions(
+                                            canQueue = canQueue,
+                                            canSchedule = canSchedule,
+                                            isImmediateDeliveryStrategy = isImmediateDeliveryStrategy
+                                        )
                                         SendHoldCircleButton(
                                             diameter = 44.dp,
                                             iconSize = 19.dp,
                                             isEnabled = isEnabled,
-                                            canAlternateSend = canAlternateSend,
+                                            canAlternateSend = canQueue,
                                             alternateTargetsImmediate = alternateTargetsImmediate,
+                                            slidePickerOptions = slideOptions,
+                                            sendSlidePickerState = sendSlidePickerState,
+                                            rootBoxTopLeftInRoot = rootBoxTopLeftInRoot,
                                             colors = colors,
                                             onTapSend = {
                                                 dispatchComposerSend(
@@ -1802,13 +1812,9 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                     collapseExpandedOnSend = false
                                                 )
                                             },
-                                            onLongPressAlternateSend = {
+                                            onSelectSlideAction = { action ->
                                                 haptic.medium()
-                                                dispatchComposerSend(
-                                                    deliveryOverride = if (alternateTargetsImmediate) SendDeliveryOverride.IMMEDIATE
-                                                    else SendDeliveryOverride.QUEUE,
-                                                    collapseExpandedOnSend = false
-                                                )
+                                                handleSendSlideAction(action)
                                             }
                                         )
                                     }
@@ -1953,46 +1959,46 @@ internal fun SendHoldCircleButton(
     isEnabled: Boolean,
     canAlternateSend: Boolean,
     alternateTargetsImmediate: Boolean,
+    slidePickerOptions: com.antigravity.mobile.ui.components.SendSlidePickerOptions,
+    sendSlidePickerState: com.antigravity.mobile.ui.components.SendSlidePickerState,
+    rootBoxTopLeftInRoot: androidx.compose.ui.geometry.Offset,
     colors: com.antigravity.mobile.ui.theme.AppColors,
     onTapSend: () -> Unit,
-    onLongPressAlternateSend: () -> Unit,
+    onSelectSlideAction: (com.antigravity.mobile.ui.components.SendSlideAction) -> Unit,
     showShadow: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     var isPressing by remember { mutableStateOf(false) }
-    var isCharging by remember { mutableStateOf(false) }
-    val chargeProgress = remember { Animatable(0f) }
+    var buttonCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val latestEnabled by rememberUpdatedState(isEnabled)
-    val latestCanAlternate by rememberUpdatedState(canAlternateSend)
+    val latestOptions by rememberUpdatedState(slidePickerOptions)
+    val latestRootTopLeft by rememberUpdatedState(rootBoxTopLeftInRoot)
+    val latestIsRtl by rememberUpdatedState(isRtl)
     val latestOnTap by rememberUpdatedState(onTapSend)
-    val latestOnAlternate by rememberUpdatedState(onLongPressAlternateSend)
+    val latestOnSelectAction by rememberUpdatedState(onSelectSlideAction)
 
-    LaunchedEffect(canAlternateSend, isEnabled) {
-        if (!canAlternateSend || !isEnabled) {
+    LaunchedEffect(isEnabled) {
+        if (!isEnabled) {
             isPressing = false
-            isCharging = false
-            chargeProgress.snapTo(0f)
+            if (sendSlidePickerState.isPresented) {
+                sendSlidePickerState.dismiss()
+            }
         }
     }
 
-    val chargeAccent = if (alternateTargetsImmediate) colors.accentOrange else colors.accentIndigo
+    val hoveredAction = if (sendSlidePickerState.isPresented) sendSlidePickerState.hoveredAction else null
     val fillColor = when {
         !isEnabled -> colors.surfaceVariant
-        isCharging -> chargeAccent
+        hoveredAction != null -> hoveredAction.accentColor(colors)
         else -> colors.accentIndigo
     }
-    val activeIcon = when {
-        isCharging && alternateTargetsImmediate -> Icons.Default.Bolt
-        isCharging -> Icons.AutoMirrored.Filled.List
-        else -> Icons.Default.ArrowUpward
-    }
+    val activeIcon = hoveredAction?.iconVector() ?: Icons.Default.ArrowUpward
+    val isHeldOrOpen = isPressing || sendSlidePickerState.isPresented
     val scaleFactor by animateFloatAsState(
-        targetValue = when {
-            isCharging -> 0.92f
-            isPressing -> 0.96f
-            else -> 1f
-        },
+        targetValue = if (isHeldOrOpen) 0.94f else 1f,
         animationSpec = tween(durationMillis = 120),
         label = "send_btn_scale"
     )
@@ -2000,13 +2006,14 @@ internal fun SendHoldCircleButton(
         canAlternateSend = canAlternateSend,
         alternateTargetsImmediate = alternateTargetsImmediate
     )
-    val alternateActionLabel = resolveSendAlternateAccessibilityLabel(alternateTargetsImmediate)
     val ringMarginPx = with(density) { 18.dp.toPx() }
-    val ringStrokePx = with(density) { 2.5.dp.toPx() }
 
     Box(
         modifier = Modifier
             .size(diameter)
+            .onGloballyPositioned { coords ->
+                buttonCoords = coords
+            }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = accessibilityDesc
@@ -2017,40 +2024,66 @@ internal fun SendHoldCircleButton(
                         latestOnTap()
                         true
                     }
-                    if (canAlternateSend) {
-                        onLongClick(label = alternateActionLabel) {
-                            latestOnAlternate()
-                            true
+                    onLongClick(label = "长按上滑选择发送方式".loc) {
+                        val coords = buttonCoords
+                        val rawBounds = if (coords != null && coords.isAttached) {
+                            coords.boundsInRoot()
+                        } else {
+                            androidx.compose.ui.geometry.Rect.Zero
+                        }
+                        val localRect = rawBounds.translate(-latestRootTopLeft.x, -latestRootTopLeft.y)
+                        sendSlidePickerState.open(options = latestOptions, anchorRect = localRect)
+                        sendSlidePickerState.isInteractiveTapMode = true
+                        true
+                    }
+                    customActions = buildList {
+                        add(
+                            androidx.compose.ui.semantics.CustomAccessibilityAction("立即发送".loc) {
+                                latestOnSelectAction(com.antigravity.mobile.ui.components.SendSlideAction.IMMEDIATE)
+                                true
+                            }
+                        )
+                        if (slidePickerOptions.isEnabled(com.antigravity.mobile.ui.components.SendSlideAction.QUEUE)) {
+                            add(
+                                androidx.compose.ui.semantics.CustomAccessibilityAction("队列发送".loc) {
+                                    latestOnSelectAction(com.antigravity.mobile.ui.components.SendSlideAction.QUEUE)
+                                    true
+                                }
+                            )
+                        }
+                        if (slidePickerOptions.isEnabled(com.antigravity.mobile.ui.components.SendSlideAction.SCHEDULE)) {
+                            add(
+                                androidx.compose.ui.semantics.CustomAccessibilityAction("定时发送".loc) {
+                                    latestOnSelectAction(com.antigravity.mobile.ui.components.SendSlideAction.SCHEDULE)
+                                    true
+                                }
+                            )
                         }
                     }
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(sendSlidePickerState) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!latestEnabled) return@awaitEachGesture
                     isPressing = true
-                    var alternateFired = false
+                    var pickerOpened = false
                     var draggedOut = false
-                    var chargeJob: Job? = null
+                    var resolvedAnchor = androidx.compose.ui.geometry.Rect.Zero
 
-                    if (latestCanAlternate) {
-                        chargeJob = scope.launch {
-                            delay(110L)
-                            if (!latestEnabled || !latestCanAlternate) return@launch
-                            isCharging = true
-                            chargeProgress.snapTo(0f)
-                            chargeProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 270, easing = LinearEasing)
-                            )
-                            if (!latestEnabled || !latestCanAlternate) return@launch
-                            alternateFired = true
-                            isPressing = false
-                            isCharging = false
-                            chargeProgress.snapTo(0f)
-                            latestOnAlternate()
+                    val longPressJob: Job = scope.launch {
+                        delay(220L)
+                        if (!latestEnabled || draggedOut) return@launch
+                        val coords = buttonCoords
+                        val rawBounds = if (coords != null && coords.isAttached) {
+                            coords.boundsInRoot()
+                        } else {
+                            androidx.compose.ui.geometry.Rect.Zero
                         }
+                        resolvedAnchor = rawBounds.translate(-latestRootTopLeft.x, -latestRootTopLeft.y)
+                        pickerOpened = true
+                        hapticFeedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        sendSlidePickerState.open(options = latestOptions, anchorRect = resolvedAnchor)
                     }
 
                     val maxW = size.width.toFloat()
@@ -2059,45 +2092,59 @@ internal fun SendHoldCircleButton(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                         if (change == null || !change.pressed) {
-                            val insideOnUp = change != null &&
-                                change.position.x >= -ringMarginPx && change.position.x <= maxW + ringMarginPx &&
-                                change.position.y >= -ringMarginPx && change.position.y <= maxH + ringMarginPx
-                            chargeJob?.cancel()
+                            longPressJob.cancel()
                             isPressing = false
-                            isCharging = false
-                            scope.launch { chargeProgress.snapTo(0f) }
-                            if (!alternateFired && !draggedOut && insideOnUp && latestEnabled) {
+                            if (pickerOpened) {
                                 change?.consume()
-                                latestOnTap()
+                                sendSlidePickerState.endDrag(onSelect = latestOnSelectAction)
+                            } else {
+                                val insideOnUp = change != null &&
+                                    change.position.x >= -ringMarginPx && change.position.x <= maxW + ringMarginPx &&
+                                    change.position.y >= -ringMarginPx && change.position.y <= maxH + ringMarginPx
+                                if (!draggedOut && insideOnUp && latestEnabled) {
+                                    change?.consume()
+                                    if (sendSlidePickerState.isPresented) {
+                                        sendSlidePickerState.dismiss()
+                                    } else {
+                                        latestOnTap()
+                                    }
+                                }
                             }
                             break
                         }
                         val pos = change.position
-                        val inside = pos.x >= -ringMarginPx && pos.x <= maxW + ringMarginPx &&
-                            pos.y >= -ringMarginPx && pos.y <= maxH + ringMarginPx
-                        if (!inside && !alternateFired) {
-                            draggedOut = true
-                            chargeJob?.cancel()
-                            isPressing = false
-                            isCharging = false
-                            scope.launch { chargeProgress.snapTo(0f) }
+                        if (pickerOpened) {
+                            change.consume()
+                            val coords = buttonCoords
+                            val currentAnchor = if (coords != null && coords.isAttached) {
+                                coords.boundsInRoot().translate(-latestRootTopLeft.x, -latestRootTopLeft.y)
+                            } else {
+                                resolvedAnchor
+                            }
+                            val containerPoint = androidx.compose.ui.geometry.Offset(
+                                x = currentAnchor.left + pos.x,
+                                y = currentAnchor.top + pos.y
+                            )
+                            sendSlidePickerState.updateDrag(
+                                point = containerPoint,
+                                density = density,
+                                isRtl = latestIsRtl,
+                                haptic = hapticFeedback
+                            )
+                        } else {
+                            val inside = pos.x >= -ringMarginPx && pos.x <= maxW + ringMarginPx &&
+                                pos.y >= -ringMarginPx && pos.y <= maxH + ringMarginPx
+                            if (!inside) {
+                                draggedOut = true
+                                longPressJob.cancel()
+                                isPressing = false
+                            }
                         }
                     }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        if (isCharging) {
-            Canvas(modifier = Modifier.size(diameter + 6.dp)) {
-                drawArc(
-                    color = chargeAccent,
-                    startAngle = -90f,
-                    sweepAngle = 360f * chargeProgress.value,
-                    useCenter = false,
-                    style = Stroke(width = ringStrokePx, cap = StrokeCap.Round)
-                )
-            }
-        }
         Box(
             modifier = Modifier
                 .size(diameter)
@@ -2126,7 +2173,7 @@ internal fun SendHoldCircleButton(
                 imageVector = activeIcon,
                 contentDescription = null,
                 tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
-                modifier = Modifier.size(if (isCharging) (iconSize - 1.dp) else iconSize)
+                modifier = Modifier.size(if (hoveredAction != null) (iconSize - 1.dp) else iconSize)
             )
         }
     }

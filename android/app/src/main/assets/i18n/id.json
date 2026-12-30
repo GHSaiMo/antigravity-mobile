@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Ketuk host untuk berpindah koneksi; ketuk \"⋯\" di kanan untuk membuat kode QR, mengganti nama, menyalin ID perangkat, atau menghapus.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Terhubung ke komputer ini. Ketuk \"⋯\" di kanan untuk membuat kode QR, mengganti nama host, atau menyalin ID perangkat.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Saat host online, buat kode QR atau tautan sekali pakai untuk perangkat lain. Tekan lama atau geser judul beranda untuk berpindah host.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Saat host online, buat kode QR atau tautan sekali pakai di sini untuk ponsel, iPad, atau browser lain tanpa perlu menjalankan mgy pair di komputer."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Saat host online, buat kode QR atau tautan sekali pakai di sini untuk ponsel, iPad, atau browser lain tanpa perlu menjalankan mgy pair di komputer.",
+  "队列发送": "Kirim ke Antrean",
+  "运行中可用": "Saat berjalan",
+  "长按上滑选择发送方式": "Tekan lama dan geser ke atas untuk memilih mode kirim",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Pintasan: Tekan lama dan geser ke atas pada tombol Kirim untuk memilih Kirim Sekarang, Kirim ke Antrean, atau Kirim Terjadwal tanpa mengubah pengaturan ini"
 }

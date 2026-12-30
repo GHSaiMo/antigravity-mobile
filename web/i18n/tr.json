@@ -3717,7 +3717,13 @@
     "未找到目标文件": "Dosya bulunamadı",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Hedef dosya ana bilgisayarda bulunamadı. Taşınmış, temizlenmiş veya başka bir sohbete ya da çevrimdışı bir cihaza ait olabilir.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Dosyanın bilgisayardaki orijinal yolunda hâlâ bulunduğunu ve silinmediğini, yeniden adlandırılmadığını veya temizlenmediğini doğrulayın",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Başka bir sohbetten veya çok cihazlı Hub üzerinden başka bir bilgisayardaki dosyaya erişiyorsanız hedef cihazın çevrimiçi olduğunu doğrulayın ve mgy update çalıştırın"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Başka bir sohbetten veya çok cihazlı Hub üzerinden başka bir bilgisayardaki dosyaya erişiyorsanız hedef cihazın çevrimiçi olduğunu doğrulayın ve mgy update çalıştırın",
+    "队列发送": "Sıraya Ekle",
+    "运行中可用": "Çalışırken",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Kısayol: Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutun veya sağ tıklayın; hızlı geçiş için Ctrl/⌘+Shift+Enter",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Şimdi Gönder (modlar için basılı tutup kaydırın veya sağ tıklayın, sıraya eklemek için Ctrl/⌘+Shift+Enter)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Sıraya Ekle (modlar için basılı tutup kaydırın veya sağ tıklayın, hemen göndermek için Ctrl/⌘+Shift+Enter)",
+    "发送（长按上滑或右键选择发送方式）": "Gönder (modlar için basılı tutup kaydırın veya sağ tıklayın)"
   },
   "rules": [
     [

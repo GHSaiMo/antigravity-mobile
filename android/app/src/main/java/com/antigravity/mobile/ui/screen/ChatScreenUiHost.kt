@@ -286,6 +286,7 @@ internal class ChatScreenUiHost(
     val permissionSlidePickerState: com.antigravity.mobile.ui.components.PermissionSlidePickerState,
     val workflowSlidePickerState: com.antigravity.mobile.ui.components.WorkflowSlidePickerState,
     val commitSlidePickerState: com.antigravity.mobile.ui.components.CommitSlidePickerState,
+    val sendSlidePickerState: com.antigravity.mobile.ui.components.SendSlidePickerState,
     val expandedFocusRequester: FocusRequester,
     val applyWorkflowTemplate: (String) -> Unit,
     val listJumpAlphaState: androidx.compose.runtime.State<Float>,

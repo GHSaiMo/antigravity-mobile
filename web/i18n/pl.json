@@ -3717,7 +3717,13 @@
     "未找到目标文件": "Nie znaleziono pliku",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "Plik docelowy nie istnieje na komputerze hosta. Mógł zostać przeniesiony, usunięty lub należy do innej rozmowy albo urządzenia offline.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Upewnij się, że plik nadal istnieje w pierwotnej ścieżce na komputerze i nie został usunięty, przemianowany ani wyczyszczony",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Jeśli otwierasz plik z innej rozmowy lub przez Hub wielourządzeniowy, sprawdź, czy docelowe urządzenie jest online, i uruchom mgy update"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Jeśli otwierasz plik z innej rozmowy lub przez Hub wielourządzeniowy, sprawdź, czy docelowe urządzenie jest online, i uruchom mgy update",
+    "队列发送": "Wyślij do kolejki",
+    "运行中可用": "W trakcie",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Skrót: Przytrzymaj lub kliknij prawym przyciskiem Wyślij, aby wybrać Wyślij teraz, Wyślij do kolejki lub Zaplanowane wysyłanie; Ctrl/⌘+Shift+Enter szybko przełącza",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Wyślij teraz (przytrzymaj/przesuń lub PPM dla trybów, Ctrl/⌘+Shift+Enter do kolejki)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Dodaj do kolejki (przytrzymaj/przesuń lub PPM dla trybów, Ctrl/⌘+Shift+Enter aby wysłać teraz)",
+    "发送（长按上滑或右键选择发送方式）": "Wyślij (przytrzymaj/przesuń lub PPM dla trybów wysyłania)"
   },
   "rules": [
     [

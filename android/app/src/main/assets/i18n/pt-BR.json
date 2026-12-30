@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Toque em um host para alternar; toque em \"⋯\" à direita para gerar QR de pareamento, renomear, copiar ID ou remover.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Conectado a este computador. Toque em \"⋯\" à direita para gerar QR de pareamento, renomear ou copiar o ID do dispositivo.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Quando o host estiver online, gere um QR ou link único para outros dispositivos. Pressione ou deslize o título inicial para alternar hosts.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Quando o host estiver online, gere aqui um QR ou link único para outro celular, iPad ou navegador sem precisar rodar mgy pair no computador."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Quando o host estiver online, gere aqui um QR ou link único para outro celular, iPad ou navegador sem precisar rodar mgy pair no computador.",
+  "队列发送": "Enviar para a fila",
+  "运行中可用": "Em execução",
+  "长按上滑选择发送方式": "Mantenha pressionado e deslize para escolher o modo de envio",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Atalho: Mantenha pressionado e deslize para cima no botão Enviar para escolher Enviar agora, Enviar para a fila ou Envio agendado sem alterar esta configuração"
 }

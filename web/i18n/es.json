@@ -3717,7 +3717,13 @@
     "未找到目标文件": "Archivo no encontrado",
     "目标文件在电脑端不存在，可能已被移动、清理，或属于其他会话/离线设备。": "El archivo de destino no existe en el ordenador anfitrión. Puede haberse movido, limpiado o pertenecer a otra conversación o a un dispositivo sin conexión.",
     "确认该文件在电脑原路径下仍然存在，未被删除、重命名或清理": "Confirma que el archivo sigue existiendo en su ruta original en el ordenador y que no fue eliminado, renombrado ni limpiado",
-    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Si accedes a un archivo de otra conversación o mediante un Hub multidispositivo, verifica que el dispositivo de destino esté en línea y ejecuta mgy update"
+    "若跨会话或多设备 Hub 访问其他电脑上的文件，请确认目标设备在线并运行 mgy update 升级网关": "Si accedes a un archivo de otra conversación o mediante un Hub multidispositivo, verifica que el dispositivo de destino esté en línea y ejecuta mgy update",
+    "队列发送": "Enviar a la cola",
+    "运行中可用": "En ejecución",
+    "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Atajo: Mantén pulsado o haz clic derecho en Enviar para elegir Enviar ahora, Enviar a la cola o Envío programado; Ctrl/⌘+Shift+Enter cambia rápidamente",
+    "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Enviar ahora (mantén/desliza o clic derecho para modos, Ctrl/⌘+Shift+Enter para la cola)",
+    "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Añadir a la cola (mantén/desliza o clic derecho para modos, Ctrl/⌘+Shift+Enter para enviar ahora)",
+    "发送（长按上滑或右键选择发送方式）": "Enviar (mantén/desliza o clic derecho para modos de envío)"
   },
   "rules": [
     [

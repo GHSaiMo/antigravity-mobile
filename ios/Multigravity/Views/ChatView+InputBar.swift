@@ -165,6 +165,7 @@ struct ChatSwipeBackHost: View {
     let permissionPickerState: PermissionSlidePickerState
     let workflowPickerState: WorkflowSlidePickerState
     let commitPickerState: CommitSlidePickerState
+    let sendPickerState: SendSlidePickerState
     let isSplitDetail: Bool
     let onPushTransitionComplete: () -> Void
     let onRequestSafePop: () -> Void
@@ -175,7 +176,8 @@ struct ChatSwipeBackHost: View {
                 || modelPickerState.isPresented
                 || permissionPickerState.isPresented
                 || workflowPickerState.isPresented
-                || commitPickerState.isPresented,
+                || commitPickerState.isPresented
+                || sendPickerState.isPresented,
             isSplitDetail: isSplitDetail,
             onPushTransitionComplete: onPushTransitionComplete,
             onRequestSafePop: onRequestSafePop
@@ -701,6 +703,7 @@ extension ChatView {
                 viewModel: viewModel,
                 voiceCall: voiceCall,
                 dictationManager: dictationManager,
+                sendPickerState: sendPickerState,
                 expandedComposerState: expandedComposerState,
                 isInputFocused: $isInputFocused,
                 isSlashPickerDismissed: $isSlashPickerDismissed,
@@ -710,6 +713,7 @@ extension ChatView {
                 onPasteImages: { images in handlePickedImages(images) },
                 onSend: handleSend,
                 onAlternateSend: handleAlternateSend,
+                onSelectSlideAction: handleSendSlideAction,
                 onCancel: handleCancel,
                 onStartVoiceCall: handleStartVoiceCall,
                 onStartDictation: handleStartDictation
@@ -1071,10 +1075,12 @@ extension ChatView {
                         viewModel: viewModel,
                         voiceCall: voiceCall,
                         dictationManager: dictationManager,
+                        sendPickerState: sendPickerState,
                         expandedComposerState: expandedComposerState,
                         isInputFocused: isInputFocused,
                         onSend: handleSend,
                         onAlternateSend: handleAlternateSend,
+                        onSelectSlideAction: handleSendSlideAction,
                         onCancel: handleCancel,
                         onStartVoiceCall: handleStartVoiceCall,
                         onStartDictation: handleStartDictation
@@ -1123,6 +1129,7 @@ extension ChatView {
             viewModel: viewModel,
             voiceCall: voiceCall,
             dictationManager: dictationManager,
+            sendPickerState: sendPickerState,
             isInputFocused: $isInputFocused,
             isSlashPickerDismissed: $isSlashPickerDismissed,
             isRegularWidth: horizontalSizeClass == .regular,
@@ -1159,6 +1166,7 @@ extension ChatView {
             },
             onSend: handleSend,
             onAlternateSend: handleAlternateSend,
+            onSelectSlideAction: handleSendSlideAction,
             onCancel: handleCancel,
             onStartVoiceCall: handleStartVoiceCall,
             onStartDictation: handleStartDictation

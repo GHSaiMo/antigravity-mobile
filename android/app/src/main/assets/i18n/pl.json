@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Stuknij hosta, aby się przełączyć; stuknij „⋯” po prawej, aby wygenerować kod QR, zmienić nazwę, skopiować ID lub usunąć.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Połączono z tym komputerem. Stuknij „⋯” po prawej, aby wygenerować kod QR, zmienić nazwę lub skopiować ID urządzenia.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "Gdy host jest online, wygeneruj jednorazowy kod QR lub link dla innych urządzeń. Przytrzymaj lub przesuń tytuł główny, aby przełączyć hosta.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Gdy host jest online, wygeneruj tu jednorazowy kod QR lub link dla innego telefonu, iPada lub przeglądarki bez uruchamiania mgy pair na komputerze."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "Gdy host jest online, wygeneruj tu jednorazowy kod QR lub link dla innego telefonu, iPada lub przeglądarki bez uruchamiania mgy pair na komputerze.",
+  "队列发送": "Wyślij do kolejki",
+  "运行中可用": "W trakcie",
+  "长按上滑选择发送方式": "Przytrzymaj i przesuń w górę, aby wybrać tryb wysyłania",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Skrót: Przytrzymaj i przesuń w górę przycisk Wyślij, aby wybrać Wyślij teraz, Wyślij do kolejki lub Zaplanowane wysyłanie bez zmiany tego ustawienia"
 }

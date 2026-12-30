@@ -76,6 +76,7 @@ public struct ChatView: View {
     @State var permissionPickerState = PermissionSlidePickerState()
     @State var workflowPickerState = WorkflowSlidePickerState()
     @State var commitPickerState = CommitSlidePickerState()
+    @State var sendPickerState = SendSlidePickerState()
     @State var selectedSubagentDetail: SubagentItem? = nil
     @State var btwSheetPresentation: BtwSheetPresentation? = nil
     @State var pendingForkStepIndex: Int? = nil
@@ -703,6 +704,11 @@ public struct ChatView: View {
             expandedComposerOverlayHost
                 .zIndex(420)
 
+            SendSlidePickerOverlay(
+                state: sendPickerState,
+                onSelect: handleSendSlideAction
+            )
+
             if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
                 let attachmentPopoverBottomOffset: CGFloat = {
                     if expandedComposerState.isExpanded {
@@ -807,6 +813,7 @@ public struct ChatView: View {
                 if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
                 if commitPickerState.isPresented { commitPickerState.dismiss() }
+                if sendPickerState.isPresented { sendPickerState.dismiss() }
             }
         }
         .onChange(of: permissionPickerState.isPresented) { _, presented in
@@ -814,6 +821,7 @@ public struct ChatView: View {
                 if modelPickerState.isPresented { modelPickerState.dismiss() }
                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
                 if commitPickerState.isPresented { commitPickerState.dismiss() }
+                if sendPickerState.isPresented { sendPickerState.dismiss() }
             }
         }
         .onChange(of: workflowPickerState.isPresented) { _, presented in
@@ -821,6 +829,7 @@ public struct ChatView: View {
                 if modelPickerState.isPresented { modelPickerState.dismiss() }
                 if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                 if commitPickerState.isPresented { commitPickerState.dismiss() }
+                if sendPickerState.isPresented { sendPickerState.dismiss() }
             }
         }
         .onChange(of: commitPickerState.isPresented) { _, presented in
@@ -828,6 +837,16 @@ public struct ChatView: View {
                 if modelPickerState.isPresented { modelPickerState.dismiss() }
                 if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                if sendPickerState.isPresented { sendPickerState.dismiss() }
+            }
+        }
+        .onChange(of: sendPickerState.isPresented) { _, presented in
+            if presented {
+                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                if commitPickerState.isPresented { commitPickerState.dismiss() }
+                if showAttachmentSheet { showAttachmentSheet = false }
             }
         }
         .navigationTitle(viewModel.currentTitle)

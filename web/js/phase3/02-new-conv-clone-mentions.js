@@ -865,12 +865,16 @@
       const iconStop = btn.querySelector(".icon-stop");
       btn.removeAttribute("aria-disabled");
       if (hasContent || !isRunning) {
-        const chargingImmediate = btn.classList.contains("charging-immediate");
-        const chargingQueue = btn.classList.contains("charging-queue");
+        const slideOpen = btn.classList.contains("slide-open");
+        const slideHoverImmediate = btn.classList.contains("slide-hover-immediate");
+        const slideHoverQueue = btn.classList.contains("slide-hover-queue");
+        const slideHoverSchedule = btn.classList.contains("slide-hover-schedule");
         btn.className = "btn-action-circle send-mode composer-expand-send-btn"
           + (hasContent ? " active" : "")
-          + (chargingImmediate ? " charging-immediate" : "")
-          + (chargingQueue ? " charging-queue" : "");
+          + (slideOpen ? " slide-open" : "")
+          + (slideHoverImmediate ? " slide-hover-immediate" : "")
+          + (slideHoverQueue ? " slide-hover-queue" : "")
+          + (slideHoverSchedule ? " slide-hover-schedule" : "");
         btn.disabled = !hasContent;
         const hasQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
         const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
@@ -878,8 +882,10 @@
           && LocalQueueManager.isImmediateDeliveryStrategy();
         if (isRunning || hasQueue) {
           btn.title = isImmediateStrategy
-            ? tr("立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）")
-            : tr("加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）");
+            ? tr("立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）")
+            : tr("加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）");
+        } else if (hasContent) {
+          btn.title = tr("发送（长按上滑或右键选择发送方式）");
         } else {
           btn.title = tr("发送");
         }

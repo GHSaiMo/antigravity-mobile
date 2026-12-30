@@ -74,12 +74,19 @@ function initScrollListener() {
       const deltaH = currentScrollHeight - pjsLastScrollHeight;
       pjsLastScrollTop = currentScrollTop;
       pjsLastScrollHeight = currentScrollHeight;
+      // Native overflow-anchor: auto shifts scrollTop by deltaH when content above the
+      // viewport expands/collapses (e.g. async Mermaid/image/KaTeX). Preserve visual
+      // reading position without misclassifying that browser compensation as manual scroll.
+      const isAnchorCompensation =
+        !isUserTouching &&
+        Math.abs(deltaH) > 2 &&
+        Math.abs(deltaY - deltaH) <= 3;
 
       if (!isProgrammaticScroll) {
         const ctx = chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId
           ? chatEntryScrollContext
           : null;
-        if (Math.abs(deltaY) > 3) {
+        if (!isAnchorCompensation && Math.abs(deltaY) > 3) {
           if (ctx) ctx.hasUserManuallyScrolled = true;
           if (deltaY < -3) {
             // 用户主动向上滚动：立即中断自动跟底
@@ -105,7 +112,7 @@ function initScrollListener() {
       }
       userIsNearBottom = isAtBottom;
 
-      if (!isProgrammaticScroll && hasAnyMessages && activeCascadeId && currentScrollTop <= 180) {
+      if (!isProgrammaticScroll && !isAnchorCompensation && hasAnyMessages && activeCascadeId && currentScrollTop <= 180) {
         const win = getStepsWindowState(activeCascadeId);
         if (win && win.hasMore && !win.loading && win.loadedOffset > 0) {
           loadEarlierSteps(activeCascadeId);
@@ -120,7 +127,7 @@ function initScrollListener() {
         hidePromptJumpStepperImmediately();
         return;
       }
-      if (!isProgrammaticScroll) {
+      if (!isProgrammaticScroll && !isAnchorCompensation) {
         if (deltaY < -3) {
           // 往上滑（查看旧历史）-> 唤醒 100%，重置 3s 渐隐与 10s 全隐
           wakePromptJumpStepper();
@@ -454,17 +461,23 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
         sendBtn.setAttribute("aria-label", sendBtn.title);
         showOnlyIcon(iconHangup);
       } else if (hasContent || (!isRunning && !voiceEnabled)) {
-        const chargingImmediate = sendBtn.classList.contains("charging-immediate");
-        const chargingQueue = sendBtn.classList.contains("charging-queue");
+        const slideOpen = sendBtn.classList.contains("slide-open");
+        const slideHoverImmediate = sendBtn.classList.contains("slide-hover-immediate");
+        const slideHoverQueue = sendBtn.classList.contains("slide-hover-queue");
+        const slideHoverSchedule = sendBtn.classList.contains("slide-hover-schedule");
         sendBtn.className = "btn-action-circle send-mode"
           + (hasContent ? " active" : "")
-          + (chargingImmediate ? " charging-immediate" : "")
-          + (chargingQueue ? " charging-queue" : "");
+          + (slideOpen ? " slide-open" : "")
+          + (slideHoverImmediate ? " slide-hover-immediate" : "")
+          + (slideHoverQueue ? " slide-hover-queue" : "")
+          + (slideHoverSchedule ? " slide-hover-schedule" : "");
         const trFn = typeof t === "function" ? t : (s) => s;
         if (isBusyOrQueued) {
           sendBtn.title = isImmediateStrategy
-            ? trFn("立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）")
-            : trFn("加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）");
+            ? trFn("立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）")
+            : trFn("加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）");
+        } else if (hasContent) {
+          sendBtn.title = trFn("发送（长按上滑或右键选择发送方式）");
         } else {
           sendBtn.title = trFn("发送");
         }

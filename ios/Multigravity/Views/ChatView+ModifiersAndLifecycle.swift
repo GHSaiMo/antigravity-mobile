@@ -24,6 +24,7 @@ extension ChatView {
                     permissionPickerState: permissionPickerState,
                     workflowPickerState: workflowPickerState,
                     commitPickerState: commitPickerState,
+                    sendPickerState: sendPickerState,
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()

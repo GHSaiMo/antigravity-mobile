@@ -3958,5 +3958,9 @@
   "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。": "Tap a host to switch connection; tap \"⋯\" on the right to generate a pairing QR code, rename, copy device ID, or remove it.",
   "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。": "Connected to this computer. Tap \"⋯\" on the right to generate a pairing QR code, rename the host, or copy the device ID.",
   "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。": "When the active host is online, generate a one-time QR code or link for other devices. Long-press or swipe the home title to switch hosts.",
-  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "When the active host is online, generate a one-time QR code or link here for another phone, iPad, or desktop browser without running mgy pair on the computer."
+  "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。": "When the active host is online, generate a one-time QR code or link here for another phone, iPad, or desktop browser without running mgy pair on the computer.",
+  "队列发送": "Queue Send",
+  "运行中可用": "While running",
+  "长按上滑选择发送方式": "Long-press and slide to choose send mode",
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Shortcut: Long-press and slide up on Send to choose Send Now, Queue Send, or Scheduled Send without changing this setting"
 }
