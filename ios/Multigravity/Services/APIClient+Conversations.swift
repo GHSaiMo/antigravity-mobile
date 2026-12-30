@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum ConversationsFetchResult: Sendable {
     case notModified(etag: String?, archivedCount: Int?)
@@ -291,6 +292,21 @@ extension APIClient {
         }
     }
     
+    private nonisolated struct AnnotationISOFormatterBox: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        init() {
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f
+        }
+    }
+
+    private nonisolated static let annotationISOFormatterLock = OSAllocatedUnfairLock(initialState: AnnotationISOFormatterBox())
+
+    private nonisolated static func formatAnnotationTimestamp(_ date: Date) -> String {
+        annotationISOFormatterLock.withLock { $0.withFrac.string(from: date) }
+    }
+
     // Mark conversation as read both locally and report to upstream language_server
     public func markConversationAsRead(
         cascadeId: String,
@@ -313,9 +329,7 @@ extension APIClient {
             ActivityManager.shared.dismissCompletedActivityIfRead(for: cascadeId)
         }
         
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let nowStr = formatter.string(from: effectiveViewDate)
+        let nowStr = Self.formatAnnotationTimestamp(effectiveViewDate)
         
         let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
@@ -355,12 +369,9 @@ extension APIClient {
             }
         }
 
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
         var failedCount = 0
         for chunk in plan.remoteChunks {
-            let viewStr = formatter.string(from: chunk.viewDate)
+            let viewStr = Self.formatAnnotationTimestamp(chunk.viewDate)
             let annotations = MarkReadAnnotationsPayload(markedAsUnread: false, lastUserViewTime: viewStr)
             let body = ConversationAnnotationUpdateReq(
                 cascadeIds: chunk.cascadeIds,

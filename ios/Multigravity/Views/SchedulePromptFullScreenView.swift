@@ -162,10 +162,7 @@ public struct SchedulePromptFullScreenView: View {
     }
 
     private func shortClock(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: date)
+        ScheduledPromptItem.formatShortClock(date)
     }
 
     private func presetSubtitle(_ date: Date) -> String {
@@ -179,10 +176,7 @@ public struct SchedulePromptFullScreenView: View {
            cal.isDate(date, inSameDayAs: tomorrow) {
             return String(localized: "明天 \(clock)", locale: AppUILanguage.westernDigitLocale)
         }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "MM/dd HH:mm"
-        return fmt.string(from: date)
+        return ScheduledPromptItem.formatMonthDayClock(date)
     }
 
     private var relativeTriggerSummary: String {

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 
 extension ChatViewModel {
@@ -44,13 +45,25 @@ extension ChatViewModel {
         return (target, poolLabel)
     }
 
+    private nonisolated struct ScheduledISOFormatters: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        let plain: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.plain = f2
+        }
+    }
+
+    private nonisolated static let scheduledISOFormattersLock = OSAllocatedUnfairLock(initialState: ScheduledISOFormatters())
+
     private static func parseScheduledISO8601(_ raw: String) -> Date? {
-        let f1 = ISO8601DateFormatter()
-        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f1.date(from: raw) { return d }
-        let f2 = ISO8601DateFormatter()
-        f2.formatOptions = [.withInternetDateTime]
-        return f2.date(from: raw)
+        scheduledISOFormattersLock.withLock { fmts in
+            fmts.withFrac.date(from: raw) ?? fmts.plain.date(from: raw)
+        }
     }
 
     /// Creates a scheduled prompt from the full-screen schedule view (supporting both existing conversations

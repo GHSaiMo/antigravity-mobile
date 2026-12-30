@@ -242,6 +242,7 @@ extension APIClient {
 @MainActor
 final class DemoGuestShareStore {
     static let shared = DemoGuestShareStore()
+    private static let isoFormatter = ISO8601DateFormatter()
     private var sharesByCascade: [String: GuestShareState] = [:]
 
     func share(for cascadeId: String) -> GuestShareState? {
@@ -250,7 +251,7 @@ final class DemoGuestShareStore {
 
     func create(cascadeId: String, fromStepIndex: Int, fromTurnNumber: Int, ttlSeconds: Int) -> GuestShareState {
         let ttl = min(21600, max(300, ttlSeconds))
-        let exp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(ttl)))
+        let exp = Self.isoFormatter.string(from: Date().addingTimeInterval(TimeInterval(ttl)))
         let sid = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
         let st = GuestShareState(
             shareId: sid,
@@ -308,7 +309,7 @@ final class DemoGuestShareStore {
 
     func renew(shareId: String, ttlSeconds: Int) -> GuestShareRenewResponse {
         let ttl = min(21600, max(300, ttlSeconds))
-        let exp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(ttl)))
+        let exp = Self.isoFormatter.string(from: Date().addingTimeInterval(TimeInterval(ttl)))
         let cur = sharesByCascade.values.first(where: { $0.shareId == shareId })
         let wasElevated = cur?.normalizedPermissionMode == "auto" || cur?.normalizedPermissionMode == "turbo"
         let next = GuestShareState(

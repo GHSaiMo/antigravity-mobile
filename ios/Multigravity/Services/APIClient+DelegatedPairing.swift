@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct DelegatedPairSessionResponse: Decodable, Sendable, Equatable {
     public let sessionId: String
@@ -23,13 +24,25 @@ public struct DelegatedPairSessionResponse: Decodable, Sendable, Equatable {
         case ttlSeconds = "ttl_seconds"
     }
 
+    private nonisolated struct RFC3339Formatters: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        let plain: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.plain = f2
+        }
+    }
+
+    private nonisolated static let rfc3339Lock = OSAllocatedUnfairLock(initialState: RFC3339Formatters())
+
     static func parseRFC3339(_ raw: String) -> Date? {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: raw) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        rfc3339Lock.withLock { fmts in
+            fmts.withFrac.date(from: raw) ?? fmts.plain.date(from: raw)
+        }
     }
 }
 

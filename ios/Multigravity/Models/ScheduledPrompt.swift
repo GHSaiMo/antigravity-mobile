@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import os
 import UIKit
 
 /// Wire representation of one gateway-persisted scheduled prompt targeting an existing conversation.
@@ -82,25 +84,64 @@ public nonisolated struct ScheduledPromptItem: Identifiable, Sendable, Codable, 
         return max(media?.count ?? 0, filteredImageUrls.count)
     }
 
+    public nonisolated static func decodeBase64Image(_ raw: String, maxPixelSize: Int? = nil) -> UIImage? {
+        let cleaned: String
+        if let commaIndex = raw.firstIndex(of: ",") {
+            cleaned = String(raw[raw.index(after: commaIndex)...])
+        } else {
+            cleaned = raw
+        }
+        guard let data = Data(base64Encoded: cleaned) else { return nil }
+        if let maxPixelSize, maxPixelSize > 0,
+           let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgImage)
+            }
+        }
+        return UIImage(data: data)
+    }
+
     public func decodedImages() -> [UIImage] {
         guard let media = media, !media.isEmpty else { return [] }
-        return media.compactMap { raw in
-            let cleaned: String
-            if let commaIndex = raw.firstIndex(of: ",") {
-                cleaned = String(raw[raw.index(after: commaIndex)...])
-            } else {
-                cleaned = raw
-            }
-            guard let data = Data(base64Encoded: cleaned) else { return nil }
-            return UIImage(data: data)
+        return media.compactMap { Self.decodeBase64Image($0) }
+    }
+
+    private nonisolated struct ScheduledDisplayFormatters: @unchecked Sendable {
+        let clock: DateFormatter
+        let monthDayClock: DateFormatter
+        init() {
+            let c = DateFormatter()
+            c.locale = Locale(identifier: "en_US_POSIX")
+            c.timeZone = .autoupdatingCurrent
+            c.dateFormat = "HH:mm"
+            self.clock = c
+
+            let md = DateFormatter()
+            md.locale = Locale(identifier: "en_US_POSIX")
+            md.timeZone = .autoupdatingCurrent
+            md.dateFormat = "MM/dd HH:mm"
+            self.monthDayClock = md
         }
     }
 
+    private nonisolated static let displayFormattersLock = OSAllocatedUnfairLock(initialState: ScheduledDisplayFormatters())
+
+    internal nonisolated static func formatShortClock(_ date: Date) -> String {
+        displayFormattersLock.withLock { $0.clock.string(from: date) }
+    }
+
+    internal nonisolated static func formatMonthDayClock(_ date: Date) -> String {
+        displayFormattersLock.withLock { $0.monthDayClock.string(from: date) }
+    }
+
     public var shortClockLabel: String {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: deliverDate)
+        Self.formatShortClock(deliverDate)
     }
 
     public func displayTimeLabel(now: Date = Date()) -> String {
@@ -113,10 +154,7 @@ public nonisolated struct ScheduledPromptItem: Identifiable, Sendable, Codable, 
            cal.isDate(deliverDate, inSameDayAs: tomorrow) {
             return String(localized: "明天 \(clock)", locale: AppUILanguage.westernDigitLocale)
         }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "MM/dd HH:mm"
-        return fmt.string(from: deliverDate)
+        return Self.formatMonthDayClock(deliverDate)
     }
 
     public func relativeCountdownLabel(now: Date = Date()) -> String? {

@@ -3,6 +3,14 @@ import SwiftUI
 @MainActor
 private enum ScheduledQueueExpandMemory {
     static var byCascade: [String: Bool] = [:]
+
+    static func remember(_ expanded: Bool, for cascadeId: String) {
+        guard !cascadeId.isEmpty else { return }
+        if byCascade.count >= 128 && byCascade[cascadeId] == nil {
+            byCascade.removeAll(keepingCapacity: true)
+        }
+        byCascade[cascadeId] = expanded
+    }
 }
 
 /// Upward-expanding scheduled-prompts card mirroring `QueuedMessagesCardView`:
@@ -131,7 +139,7 @@ public struct ScheduledMessagesCardView: View {
             isExpanded.toggle()
         }
         if !cascadeId.isEmpty {
-            ScheduledQueueExpandMemory.byCascade[cascadeId] = isExpanded
+            ScheduledQueueExpandMemory.remember(isExpanded, for: cascadeId)
         }
     }
 
@@ -441,7 +449,7 @@ private struct ScheduledPromptRowView: View {
     let onPreviewImage: (IdentifiableImage) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var decodedImages: [UIImage] = []
+    @State private var decodedThumbnail: UIImage? = nil
 
     var body: some View {
         let parsed = AttachmentRules.parseBlock(item.text)
@@ -474,8 +482,19 @@ private struct ScheduledPromptRowView: View {
             }
 
             // Optional Thumbnail
-            if let firstImg = decodedImages.first {
-                Button(action: { onPreviewImage(IdentifiableImage(image: firstImg)) }) {
+            if let firstImg = decodedThumbnail {
+                Button(action: {
+                    guard let firstRaw = item.media?.first else {
+                        onPreviewImage(IdentifiableImage(image: firstImg))
+                        return
+                    }
+                    Task {
+                        let full = await Task.detached(priority: .userInitiated) {
+                            ScheduledPromptItem.decodeBase64Image(firstRaw)
+                        }.value
+                        onPreviewImage(IdentifiableImage(image: full ?? firstImg))
+                    }
+                }) {
                     Image(uiImage: firstImg)
                         .resizable()
                         .scaledToFill()
@@ -603,8 +622,16 @@ private struct ScheduledPromptRowView: View {
             }
         }
         .padding(.vertical, isCompact ? 3 : 5)
-        .task(id: item.media) {
-            decodedImages = item.decodedImages()
+        .task(id: item.media?.first) {
+            guard let firstRaw = item.media?.first else {
+                decodedThumbnail = nil
+                return
+            }
+            let thumb = await Task.detached(priority: .userInitiated) {
+                ScheduledPromptItem.decodeBase64Image(firstRaw, maxPixelSize: 120)
+            }.value
+            guard !Task.isCancelled else { return }
+            decodedThumbnail = thumb
         }
     }
 }

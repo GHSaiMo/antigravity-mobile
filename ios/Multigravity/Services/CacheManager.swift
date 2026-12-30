@@ -472,6 +472,9 @@ public final class CacheManager: @unchecked Sendable {
         do {
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             lock.lock()
+            if lastWrittenFileDigests.count >= 512 && lastWrittenFileDigests[key] == nil {
+                lastWrittenFileDigests.removeAll(keepingCapacity: true)
+            }
             lastWrittenFileDigests[key] = digest
             lock.unlock()
             return true
@@ -1036,7 +1039,14 @@ public final class CacheManager: @unchecked Sendable {
         lock.lock()
         memSessions.removeAll()
         memSessionOrder.removeAll()
+        memSessionTitles.removeAll()
         memDraftImages.removeAll()
+        memLastViewDates.removeAll()
+        memTouchDates.removeAll()
+        memDraftDates.removeAll()
+        lastWrittenFileDigests.removeAll()
+        lastPersistedSessionSavedAt.removeAll()
+        lastMediaMtimeTouchByPath.removeAll()
         memConversations = nil
         memMcpServers = nil
         memSkills = nil

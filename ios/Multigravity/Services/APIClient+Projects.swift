@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension APIClient {
     // Fetch discovered upstream projects
@@ -44,18 +45,29 @@ extension APIClient {
         return projects
     }
 
+    private nonisolated struct ProjectsISOFormatters: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        let plain: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.plain = f2
+        }
+    }
+
+    private nonisolated static let projectsISOFormattersLock = OSAllocatedUnfairLock(initialState: ProjectsISOFormatters())
+
     private nonisolated static func makeProjectsDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let dateStr = try container.decode(String.self)
-            let isoFormatter = ISO8601DateFormatter()
-            isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = isoFormatter.date(from: dateStr) {
-                return date
-            }
-            let stdFormatter = ISO8601DateFormatter()
-            if let date = stdFormatter.date(from: dateStr) {
+            if let date = Self.projectsISOFormattersLock.withLock({ fmts in
+                fmts.withFrac.date(from: dateStr) ?? fmts.plain.date(from: dateStr)
+            }) {
                 return date
             }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid date: \(dateStr)")

@@ -793,9 +793,20 @@ private struct QueuedAttachmentThumbnailsView: View {
     var body: some View {
         HStack(spacing: 4) {
             if !decodedImages.isEmpty {
-                ForEach(Array(decodedImages.prefix(2).enumerated()), id: \.offset) { _, uiImg in
+                ForEach(Array(decodedImages.prefix(2).enumerated()), id: \.offset) { idx, uiImg in
                     Button(action: {
-                        onPreviewImage(IdentifiableImage(image: uiImg))
+                        let rawMedia = item.media
+                        guard let rawMedia, idx < rawMedia.count else {
+                            onPreviewImage(IdentifiableImage(image: uiImg))
+                            return
+                        }
+                        let raw = rawMedia[idx]
+                        Task {
+                            let full = await Task.detached(priority: .userInitiated) {
+                                QueuedMessageItem.decodeBase64Image(raw)
+                            }.value
+                            onPreviewImage(IdentifiableImage(image: full ?? uiImg))
+                        }
                     }) {
                         Image(uiImage: uiImg)
                             .resizable()
@@ -846,7 +857,16 @@ private struct QueuedAttachmentThumbnailsView: View {
             }
         }
         .task(id: item.media) {
-            decodedImages = item.decodedImages()
+            guard let media = item.media, !media.isEmpty else {
+                decodedImages = []
+                return
+            }
+            let prefixMedia = Array(media.prefix(2))
+            let thumbs = await Task.detached(priority: .userInitiated) {
+                prefixMedia.compactMap { QueuedMessageItem.decodeBase64Image($0, maxPixelSize: 120) }
+            }.value
+            guard !Task.isCancelled else { return }
+            decodedImages = thumbs
         }
     }
 }
@@ -1103,7 +1123,15 @@ private struct QueuedMessagePreviewSheet: View {
                     .background(.ultraThinMaterial)
                 }
                 .task(id: item.id) {
-                    decodedImages = item.decodedImages()
+                    guard let media = item.media, !media.isEmpty else {
+                        decodedImages = []
+                        return
+                    }
+                    let decoded = await Task.detached(priority: .userInitiated) {
+                        media.compactMap { QueuedMessageItem.decodeBase64Image($0) }
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    decodedImages = decoded
                 }
             } else {
                 Color.clear.onAppear { dismiss() }

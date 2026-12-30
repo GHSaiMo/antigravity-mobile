@@ -1559,6 +1559,8 @@ public final class ModelCatalogStore {
         catalog = nil
     }
 
+    private static let isoTimestampFormatter = ISO8601DateFormatter()
+
     /// 用户在设置页主动修改首选/次选模型：立即更新本地配置，并按 Last-Write-Wins 通过网关按当前账号持久化保存。
     public func saveFavoriteModels(
         favorite1: String,
@@ -1591,7 +1593,7 @@ public final class ModelCatalogStore {
                 favoriteModel1: settings.favoriteModel1,
                 favoriteModel2: settings.favoriteModel2,
                 orchestratorExecutorModel: existing.orchestratorExecutorModel ?? existing.modelPreferences?.orchestratorExecutorModel,
-                updatedAt: ISO8601DateFormatter().string(from: Date()),
+                updatedAt: Self.isoTimestampFormatter.string(from: Date()),
                 customized: true,
                 source: (existing.accountEmail?.isEmpty == false) ? "account" : "default"
             )

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Live state for a single-conversation scoped public share link (Refined Variant A + B1-B5).
 public nonisolated struct GuestShareState: Codable, Hashable, Sendable, Identifiable {
@@ -207,12 +208,25 @@ public nonisolated struct GuestShareState: Codable, Hashable, Sendable, Identifi
         return String(format: "%02d:%02d", m, r)
     }
 
+    private nonisolated struct GuestShareISOFormatters: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        let plain: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.plain = f2
+        }
+    }
+
+    private nonisolated static let isoFormattersLock = OSAllocatedUnfairLock(initialState: GuestShareISOFormatters())
+
     private static func parseISO8601(_ str: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: str) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: str)
+        isoFormattersLock.withLock { fmts in
+            fmts.withFrac.date(from: str) ?? fmts.plain.date(from: str)
+        }
     }
 
     public func withUpdatedPermissionMode(_ mode: String) -> GuestShareState {
