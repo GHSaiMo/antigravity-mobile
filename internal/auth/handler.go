@@ -57,9 +57,10 @@ type PairResponse struct {
 	Platform       string         `json:"platform,omitempty"`
 	GatewayID      string         `json:"gateway_id,omitempty"`
 	GatewayName    string         `json:"gateway_name,omitempty"`
-	E2EEGatewayPub string         `json:"e2ee_gateway_pub,omitempty"`
-	E2EESalt       string         `json:"e2ee_salt,omitempty"`
-	RelayCloudURL  string         `json:"relay_cloud_url,omitempty"`
+	E2EEGatewayPub  string         `json:"e2ee_gateway_pub,omitempty"`
+	E2EESalt        string         `json:"e2ee_salt,omitempty"`
+	RelayCloudURL   string         `json:"relay_cloud_url,omitempty"`
+	CanDelegatePair bool           `json:"can_delegate_pair,omitempty"`
 }
 
 type lanHostRefreshFlight struct {
@@ -1251,10 +1252,11 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 	}
 
 	resp := PairResponse{
-		DeviceID:    deviceID,
-		DeviceToken: deviceToken,
-		OS:          runtime.GOOS,
-		Platform:    runtime.GOOS,
+		DeviceID:        deviceID,
+		DeviceToken:     deviceToken,
+		OS:              runtime.GOOS,
+		Platform:        runtime.GOOS,
+		CanDelegatePair: CanDeviceDelegatePairing(&device),
 	}
 
 	// Negotiate persistent E2EE session key if client supplied its P-256 public key.

@@ -346,9 +346,15 @@ func buildRouterWithOptions(
 	}
 	if p != nil {
 		p.SetGuestShareHostConfig(guestShareCfg)
+		if authHandler != nil {
+			p.SetDelegatePairChecker(authHandler.CanRequestDelegatePairing)
+		}
 	}
 	if opts.CLIProxy != nil {
 		opts.CLIProxy.SetGuestShareHostConfig(guestShareCfg)
+		if authHandler != nil {
+			opts.CLIProxy.SetDelegatePairChecker(authHandler.CanRequestDelegatePairing)
+		}
 	}
 
 	// Auth & E2EE endpoints

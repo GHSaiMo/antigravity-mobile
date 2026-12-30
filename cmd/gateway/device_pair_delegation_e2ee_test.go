@@ -142,4 +142,70 @@ func TestDevicePairDelegation_E2EERouterEndToEndAndAntiSmuggling(t *testing.T) {
 	if outerCode != http.StatusOK || innerResp.Status != http.StatusOK {
 		t.Fatalf("ios cancel over E2EE: outer=%d inner=%d body=%s", outerCode, innerResp.Status, string(body))
 	}
+
+	// 5. /gateway/status advertises can_delegate_pair accurately for root vs secondary vs PWA (over E2EE and TrustLAN)
+	keySecondary := bytes.Repeat([]byte{0x43}, 32)
+	secTok := "tok_android_sec_0123456789abcdef0123456789abcdef"
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:         "dev-android-sec",
+		DeviceName:       "Secondary Pixel",
+		Platform:         "android",
+		TokenHash:        auth.HashToken(secTok),
+		CreatedAt:        time.Now(),
+		LastSeenAt:       time.Now(),
+		E2EEKeyB64:       base64.RawURLEncoding.EncodeToString(keySecondary),
+		E2EEReady:        true,
+		IssuedByDeviceID: "dev-ios-root",
+	}); err != nil {
+		t.Fatalf("AddDevice secondary android: %v", err)
+	}
+
+	checkStatusCanDelegate := func(devID string, key []byte, tok string, want bool) {
+		t.Helper()
+		oc, ir, b := callE2EE(devID, key, http.MethodGet, "/gateway/status", tok)
+		if oc != http.StatusOK || ir.Status != http.StatusOK {
+			t.Fatalf("status(%s): outer=%d inner=%d body=%s", devID, oc, ir.Status, string(b))
+		}
+		var st struct {
+			CanDelegatePair bool `json:"can_delegate_pair"`
+		}
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatalf("unmarshal status(%s): %v", devID, err)
+		}
+		if st.CanDelegatePair != want {
+			t.Fatalf("status(%s) can_delegate_pair = %v, want %v (body=%s)", devID, st.CanDelegatePair, want, string(b))
+		}
+	}
+	checkStatusCanDelegate("dev-ios-root", keyIOS, iosTok, true)
+	checkStatusCanDelegate("dev-android-sec", keySecondary, secTok, false)
+	checkStatusCanDelegate("dev-web-pwa", keyPWA, pwaTok, false)
+
+	// TrustLAN router: explicit Bearer token from root mobile still gets can_delegate_pair=true,
+	// secondary mobile gets false, and unauthenticated LAN caller gets false.
+	lanRouter := buildRouterWithOptions(authStore, ah, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{TrustLAN: true}, routerOptions{})
+	checkLANStatus := func(tok string, want bool) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://192.168.50.10:58900/gateway/status", nil)
+		req.RemoteAddr = "192.168.50.88:54321"
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		rr := httptest.NewRecorder()
+		lanRouter.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("LAN status code = %d body=%s", rr.Code, rr.Body.String())
+		}
+		var st struct {
+			CanDelegatePair bool `json:"can_delegate_pair"`
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &st); err != nil {
+			t.Fatalf("unmarshal LAN status: %v", err)
+		}
+		if st.CanDelegatePair != want {
+			t.Fatalf("LAN status(tok=%v) can_delegate_pair = %v, want %v", tok != "", st.CanDelegatePair, want)
+		}
+	}
+	checkLANStatus(iosTok, true)
+	checkLANStatus(secTok, false)
+	checkLANStatus("", false)
 }

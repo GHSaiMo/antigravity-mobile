@@ -488,7 +488,8 @@ data class PairResponse(
     @SerialName("gateway_name") val gatewayName: String? = null,
     @SerialName("e2ee_gateway_pub") val e2eeGatewayPub: String? = null,
     @SerialName("e2ee_salt") val e2eeSalt: String? = null,
-    @SerialName("relay_cloud_url") val relayCloudUrl: String? = null
+    @SerialName("relay_cloud_url") val relayCloudUrl: String? = null,
+    @SerialName("can_delegate_pair") val canDelegatePair: Boolean = false
 )
 
 @Serializable

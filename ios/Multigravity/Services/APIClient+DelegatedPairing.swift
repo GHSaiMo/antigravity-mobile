@@ -107,7 +107,12 @@ extension APIClient {
         let message: String?
     }
 
-    private func delegatedAuthRequest(url: URL, method: String, timeout: TimeInterval = 15.0) async -> URLRequest {
+    private func delegatedAuthRequest(
+        url: URL,
+        method: String,
+        timeout: TimeInterval = 15.0,
+        context: GatewayRequestContext? = nil
+    ) async -> URLRequest {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
@@ -117,7 +122,9 @@ extension APIClient {
             req.httpBody = "{}".data(using: .utf8)
         }
         let token: String?
-        if let kc = KeychainHelper.shared.read(key: .deviceToken), !kc.isEmpty {
+        if let ctxTok = context?.deviceToken, !ctxTok.isEmpty {
+            token = ctxTok
+        } else if let kc = KeychainHelper.shared.read(key: .deviceToken), !kc.isEmpty {
             token = kc
         } else {
             token = await MainActor.run { AppSettings.shared.deviceToken }
@@ -126,6 +133,16 @@ extension APIClient {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         return req
+    }
+
+    private func sendDelegatedRequest(
+        _ req: URLRequest,
+        context: GatewayRequestContext?
+    ) async throws -> (Data, URLResponse) {
+        if let context {
+            return try await transport.send(request: req, context: context)
+        }
+        return try await transport.send(request: req)
     }
 
     private func mapDelegatedError(statusCode: Int, data: Data, isCreate: Bool) -> DelegatedPairError {
@@ -160,11 +177,14 @@ extension APIClient {
         return .serverError(msg)
     }
 
-    /// Creates a short-lived (180s) one-time delegated pairing session on the currently connected gateway.
-    public func createDelegatedPairSession(baseURL: URL) async throws -> DelegatedPairSessionResponse {
+    /// Creates a short-lived (180s) one-time delegated pairing session on the target gateway.
+    public func createDelegatedPairSession(
+        baseURL: URL,
+        context: GatewayRequestContext? = nil
+    ) async throws -> DelegatedPairSessionResponse {
         let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session")
-        let req = await delegatedAuthRequest(url: endpoint, method: "POST", timeout: 15.0)
-        let (data, response) = try await transport.send(request: req)
+        let req = await delegatedAuthRequest(url: endpoint, method: "POST", timeout: 15.0, context: context)
+        let (data, response) = try await sendDelegatedRequest(req, context: context)
         guard let httpResp = response as? HTTPURLResponse else {
             throw DelegatedPairError.gatewayUnavailable
         }
@@ -174,12 +194,45 @@ extension APIClient {
         return try JSONDecoder().decode(DelegatedPairSessionResponse.self, from: data)
     }
 
+    /// Tries candidate base URLs in order for the target host and returns both the created session
+    /// and the exact reachable endpoint URL so subsequent poll/cancel/revoke stay pinned to it.
+    public func createDelegatedPairSession(
+        candidates: [URL],
+        context: GatewayRequestContext? = nil
+    ) async throws -> (session: DelegatedPairSessionResponse, baseURL: URL) {
+        guard !candidates.isEmpty else {
+            throw DelegatedPairError.gatewayUnavailable
+        }
+        var lastError: Error = DelegatedPairError.gatewayUnavailable
+        for candidate in candidates {
+            do {
+                let session = try await createDelegatedPairSession(baseURL: candidate, context: context)
+                return (session, candidate)
+            } catch let err as DelegatedPairError {
+                // Definitive policy/application rejections from the target host should not fall through.
+                switch err {
+                case .delegationDisabled, .platformForbidden, .depthExceeded, .rateLimited, .unsupportedGateway:
+                    throw err
+                default:
+                    lastError = err
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
     /// Polls the current state of a delegated pairing session owned by this device.
-    public func pollDelegatedPairSession(baseURL: URL, sessionId: String) async throws -> DelegatedPairSessionOutcome {
+    public func pollDelegatedPairSession(
+        baseURL: URL,
+        sessionId: String,
+        context: GatewayRequestContext? = nil
+    ) async throws -> DelegatedPairSessionOutcome {
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
         let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)")
-        let req = await delegatedAuthRequest(url: endpoint, method: "GET", timeout: 12.0)
-        let (data, response) = try await transport.send(request: req)
+        let req = await delegatedAuthRequest(url: endpoint, method: "GET", timeout: 12.0, context: context)
+        let (data, response) = try await sendDelegatedRequest(req, context: context)
         guard let httpResp = response as? HTTPURLResponse else {
             throw DelegatedPairError.gatewayUnavailable
         }
@@ -190,19 +243,27 @@ extension APIClient {
     }
 
     /// Best-effort cancellation of an unconsumed delegated pairing session when the sheet closes.
-    public func cancelDelegatedPairSession(baseURL: URL, sessionId: String) async {
+    public func cancelDelegatedPairSession(
+        baseURL: URL,
+        sessionId: String,
+        context: GatewayRequestContext? = nil
+    ) async {
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
         let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)")
-        let req = await delegatedAuthRequest(url: endpoint, method: "DELETE", timeout: 8.0)
-        _ = try? await transport.send(request: req)
+        let req = await delegatedAuthRequest(url: endpoint, method: "DELETE", timeout: 8.0, context: context)
+        _ = try? await sendDelegatedRequest(req, context: context)
     }
 
     /// Targeted revocation of the single device newly paired through this session (within the 10-minute window).
-    public func revokeDelegatedPairedDevice(baseURL: URL, sessionId: String) async throws {
+    public func revokeDelegatedPairedDevice(
+        baseURL: URL,
+        sessionId: String,
+        context: GatewayRequestContext? = nil
+    ) async throws {
         let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
         let endpoint = baseURL.appendingPathComponent("api/v1/auth/device-pair-session/\(encodedId)/revoke-device")
-        let req = await delegatedAuthRequest(url: endpoint, method: "POST", timeout: 12.0)
-        let (data, response) = try await transport.send(request: req)
+        let req = await delegatedAuthRequest(url: endpoint, method: "POST", timeout: 12.0, context: context)
+        let (data, response) = try await sendDelegatedRequest(req, context: context)
         guard let httpResp = response as? HTTPURLResponse else {
             throw DelegatedPairError.gatewayUnavailable
         }

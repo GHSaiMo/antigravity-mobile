@@ -139,6 +139,7 @@ data class GatewayProfile(
     val relayServerUrl: String? = null,
     val customServerUrl: String? = null,
     val e2eeRequiredHosts: List<String> = emptyList(),
+    val canDelegatePair: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
     val lastUsedAtMs: Long = System.currentTimeMillis()
 ) {

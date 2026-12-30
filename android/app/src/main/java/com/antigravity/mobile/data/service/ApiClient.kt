@@ -774,7 +774,8 @@ class ApiClient(
                         activeUrl = candClean,
                         e2eeRequiredHosts = e2eeHosts,
                         cfAccessClientId = pairCfId,
-                        cfAccessClientSecret = pairCfSecret
+                        cfAccessClientSecret = pairCfSecret,
+                        canDelegatePair = pairResp.canDelegatePair
                     )
 
                     if (hadActiveBefore && store.activeProfileId != profile.id) {
@@ -1199,7 +1200,8 @@ class ApiClient(
     data class GatewayStatusMeta(
         val gatewayId: String? = null,
         val gatewayName: String? = null,
-        val platform: String? = null
+        val platform: String? = null,
+        val canDelegatePair: Boolean? = null
     )
 
     internal fun currentPushLangCode(): String = DeviceTitleTargetLanguage.current().bcp47Tag
@@ -1289,10 +1291,24 @@ class ApiClient(
         baseUrlOverride: String? = null,
         tokenOverride: String? = null
     ) : Result<Unit> = unpairImpl(baseUrlOverride, tokenOverride)
-    suspend fun createDelegatedPairSession(): Result<DelegatedPairSessionResponse> = createDelegatedPairSessionImpl()
-    suspend fun pollDelegatedPairSession(sessionId: String): Result<DelegatedPairSessionOutcome> = pollDelegatedPairSessionImpl(sessionId)
-    suspend fun cancelDelegatedPairSession(sessionId: String) = cancelDelegatedPairSessionImpl(sessionId)
-    suspend fun revokeDelegatedPairedDevice(sessionId: String): Result<Unit> = revokeDelegatedPairedDeviceImpl(sessionId)
+    suspend fun createDelegatedPairSession(
+        targetContext: GatewayRequestContext? = null
+    ): Result<DelegatedPairSessionResponse> = createDelegatedPairSessionImpl(targetContext)
+    suspend fun pollDelegatedPairSession(
+        sessionId: String,
+        targetContext: GatewayRequestContext? = null,
+        baseUrlOverride: String? = null
+    ): Result<DelegatedPairSessionOutcome> = pollDelegatedPairSessionImpl(sessionId, targetContext, baseUrlOverride)
+    suspend fun cancelDelegatedPairSession(
+        sessionId: String,
+        targetContext: GatewayRequestContext? = null,
+        baseUrlOverride: String? = null
+    ) = cancelDelegatedPairSessionImpl(sessionId, targetContext, baseUrlOverride)
+    suspend fun revokeDelegatedPairedDevice(
+        sessionId: String,
+        targetContext: GatewayRequestContext? = null,
+        baseUrlOverride: String? = null
+    ): Result<Unit> = revokeDelegatedPairedDeviceImpl(sessionId, targetContext, baseUrlOverride)
     suspend fun getRevertPreview(cascadeId: String, stepIndex: Int) : Result<RevertPreviewResponse> = getRevertPreviewImpl(cascadeId, stepIndex)
     suspend fun executeRevert(cascadeId: String, stepIndex: Int, conversationOnly: Boolean = false) : Result<Unit> = executeRevertImpl(cascadeId, stepIndex, conversationOnly)
     fun resetCompatRefreshThrottle() = resetCompatRefreshThrottleImpl()

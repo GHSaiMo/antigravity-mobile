@@ -675,6 +675,7 @@ public final class PairingService: Sendable {
             let e2ee_gateway_pub: String?
             let e2ee_salt: String?
             let relay_cloud_url: String?
+            let can_delegate_pair: Bool?
         }
 
         func attemptPair(at baseURL: String) async throws -> (deviceId: String, deviceToken: String) {
@@ -910,7 +911,8 @@ public final class PairingService: Sendable {
                     activeURL: candClean,
                     e2eeRequiredHosts: e2eeHosts,
                     cfAccessClientId: info.cfAccessClientId,
-                    cfAccessClientSecret: info.cfAccessClientSecret
+                    cfAccessClientSecret: info.cfAccessClientSecret,
+                    canDelegatePair: decoded.can_delegate_pair ?? false
                 )
 
                 if hadActiveBefore && store.activeProfileId != profile.id {

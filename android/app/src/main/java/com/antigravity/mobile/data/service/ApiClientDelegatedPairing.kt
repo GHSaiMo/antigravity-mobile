@@ -1,10 +1,12 @@
 package com.antigravity.mobile.data.service
 
 import android.util.Log
+import com.antigravity.mobile.data.model.GatewayRequestContext
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -17,7 +19,8 @@ data class DelegatedPairSessionResponse(
     val webUrl: String,
     val hostName: String,
     val expiresAtMs: Long,
-    val ttlSeconds: Int
+    val ttlSeconds: Int,
+    val resolvedBaseUrl: String = ""
 )
 
 data class DelegatedPairDeviceSummary(
@@ -103,58 +106,110 @@ private fun parseIsoTimeMs(raw: String?, fallbackTtlSec: Int): Long {
     return System.currentTimeMillis() + fallbackTtlSec.coerceAtLeast(30) * 1000L
 }
 
-internal suspend fun ApiClient.createDelegatedPairSessionImpl(): Result<DelegatedPairSessionResponse> =
-    withContext(Dispatchers.IO) {
-        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
-            ?: return@withContext Result.failure(
-                DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
-            )
-        try {
-            val endpoint = "$baseUrl/api/v1/auth/device-pair-session"
-            val req = buildAuthorizedRequest(endpoint)
-                .post("{}".toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(req).await().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(parseDelegatedError(resp.code, bodyStr, isCreate = true))
-                }
-                val obj = JSONObject(bodyStr)
-                val ttl = obj.optInt("ttl_seconds", 180)
-                val parsed = DelegatedPairSessionResponse(
-                    sessionId = obj.optString("session_id", ""),
-                    code = obj.optString("code", ""),
-                    uri = obj.optString("uri", ""),
-                    webUrl = obj.optString("web_url", ""),
-                    hostName = obj.optString("host_name", ""),
-                    expiresAtMs = parseIsoTimeMs(obj.optString("expires_at", ""), ttl),
-                    ttlSeconds = ttl
-                )
-                if (parsed.sessionId.isBlank() || parsed.uri.isBlank()) {
-                    return@withContext Result.failure(
-                        DelegatedPairException("invalid_response", "网关返回数据异常".loc, retryable = true)
-                    )
-                }
-                Result.success(parsed)
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w("ApiClient", "createDelegatedPairSession failed: ${e.message}")
-            Result.failure(DelegatedPairException("network", e.message ?: "当前主机未连接，请待连接恢复后再试。".loc, retryable = true))
+private fun ApiClient.buildDelegatedRequest(
+    endpoint: String,
+    targetContext: GatewayRequestContext?
+): Request.Builder {
+    return if (targetContext != null) {
+        buildContextRequest(endpoint, targetContext)
+    } else {
+        buildAuthorizedRequest(endpoint)
+    }
+}
+
+private fun ApiClient.resolveDelegatedCandidates(
+    targetContext: GatewayRequestContext?,
+    baseUrlOverride: String? = null
+): List<String> {
+    val out = mutableListOf<String>()
+    val seen = HashSet<String>()
+    fun add(raw: String?) {
+        val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+        if (seen.add(clean.lowercase())) {
+            out.add(clean)
         }
     }
+    add(baseUrlOverride)
+    if (targetContext != null) {
+        for (c in candidateUrlsFor(targetContext)) {
+            add(c)
+        }
+    } else {
+        add(currentBaseUrl)
+    }
+    return out
+}
 
-internal suspend fun ApiClient.pollDelegatedPairSessionImpl(sessionId: String): Result<DelegatedPairSessionOutcome> =
+internal suspend fun ApiClient.createDelegatedPairSessionImpl(
+    targetContext: GatewayRequestContext? = null
+): Result<DelegatedPairSessionResponse> =
     withContext(Dispatchers.IO) {
-        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        val candidates = resolveDelegatedCandidates(targetContext)
+        if (candidates.isEmpty()) {
+            return@withContext Result.failure(
+                DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
+            )
+        }
+        var lastError: DelegatedPairException =
+            DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
+        for (baseUrl in candidates) {
+            try {
+                val endpoint = "$baseUrl/api/v1/auth/device-pair-session"
+                val req = buildDelegatedRequest(endpoint, targetContext)
+                    .post("{}".toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).await().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val err = parseDelegatedError(resp.code, bodyStr, isCreate = true)
+                        if (!err.retryable || err.errorCode == "too_many_pairing_sessions") {
+                            return@withContext Result.failure(err)
+                        }
+                        lastError = err
+                        return@use
+                    }
+                    val obj = JSONObject(bodyStr)
+                    val ttl = obj.optInt("ttl_seconds", 180)
+                    val parsed = DelegatedPairSessionResponse(
+                        sessionId = obj.optString("session_id", ""),
+                        code = obj.optString("code", ""),
+                        uri = obj.optString("uri", ""),
+                        webUrl = obj.optString("web_url", ""),
+                        hostName = obj.optString("host_name", ""),
+                        expiresAtMs = parseIsoTimeMs(obj.optString("expires_at", ""), ttl),
+                        ttlSeconds = ttl,
+                        resolvedBaseUrl = baseUrl
+                    )
+                    if (parsed.sessionId.isBlank() || parsed.uri.isBlank()) {
+                        lastError = DelegatedPairException("invalid_response", "网关返回数据异常".loc, retryable = true)
+                        return@use
+                    }
+                    return@withContext Result.success(parsed)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w("ApiClient", "createDelegatedPairSession($baseUrl) failed: ${e.message}")
+                lastError = DelegatedPairException("network", e.message ?: "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
+            }
+        }
+        Result.failure(lastError)
+    }
+
+internal suspend fun ApiClient.pollDelegatedPairSessionImpl(
+    sessionId: String,
+    targetContext: GatewayRequestContext? = null,
+    baseUrlOverride: String? = null
+): Result<DelegatedPairSessionOutcome> =
+    withContext(Dispatchers.IO) {
+        val baseUrl = resolveDelegatedCandidates(targetContext, baseUrlOverride).firstOrNull()
             ?: return@withContext Result.failure(
                 DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
             )
         try {
             val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded"
-            val req = buildAuthorizedRequest(endpoint).get().build()
+            val req = buildDelegatedRequest(endpoint, targetContext).get().build()
             client.newCall(req).await().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -186,28 +241,36 @@ internal suspend fun ApiClient.pollDelegatedPairSessionImpl(sessionId: String): 
         }
     }
 
-internal suspend fun ApiClient.cancelDelegatedPairSessionImpl(sessionId: String) =
+internal suspend fun ApiClient.cancelDelegatedPairSessionImpl(
+    sessionId: String,
+    targetContext: GatewayRequestContext? = null,
+    baseUrlOverride: String? = null
+) =
     withContext(Dispatchers.IO) {
-        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/') ?: return@withContext
+        val baseUrl = resolveDelegatedCandidates(targetContext, baseUrlOverride).firstOrNull() ?: return@withContext
         try {
             val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded"
-            val req = buildAuthorizedRequest(endpoint).delete().build()
+            val req = buildDelegatedRequest(endpoint, targetContext).delete().build()
             client.newCall(req).await().use { _ -> }
         } catch (_: Exception) {
         }
     }
 
-internal suspend fun ApiClient.revokeDelegatedPairedDeviceImpl(sessionId: String): Result<Unit> =
+internal suspend fun ApiClient.revokeDelegatedPairedDeviceImpl(
+    sessionId: String,
+    targetContext: GatewayRequestContext? = null,
+    baseUrlOverride: String? = null
+): Result<Unit> =
     withContext(Dispatchers.IO) {
-        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        val baseUrl = resolveDelegatedCandidates(targetContext, baseUrlOverride).firstOrNull()
             ?: return@withContext Result.failure(
                 DelegatedPairException("gateway_unavailable", "当前主机未连接，请待连接恢复后再试。".loc, retryable = true)
             )
         try {
             val encoded = URLEncoder.encode(sessionId, "UTF-8")
             val endpoint = "$baseUrl/api/v1/auth/device-pair-session/$encoded/revoke-device"
-            val req = buildAuthorizedRequest(endpoint)
+            val req = buildDelegatedRequest(endpoint, targetContext)
                 .post("{}".toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).await().use { resp ->

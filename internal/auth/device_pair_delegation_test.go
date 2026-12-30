@@ -135,6 +135,44 @@ func TestDevicePairDelegation_FullLifecycleAndTargetedRevoke(t *testing.T) {
 	if newDev.IssuedByDeviceID != "dev_root_ios" || newDev.IssuedByDeviceName != "My iPhone" {
 		t.Fatalf("expected issuer attribution dev_root_ios/My iPhone, got %q/%q", newDev.IssuedByDeviceID, newDev.IssuedByDeviceName)
 	}
+	if pairResp.CanDelegatePair {
+		t.Fatalf("delegated pair response must advertise can_delegate_pair=false")
+	}
+
+	// Verify direct desktop pairing advertises can_delegate_pair=true for mobile and false for PWA
+	directSess, err := h.pairingMgr.GenerateSession(DefaultPairingTTL)
+	if err != nil {
+		t.Fatalf("GenerateSession: %v", err)
+	}
+	directBody, _ := json.Marshal(PairRequest{
+		PairingCode: directSess.Code,
+		DeviceName:  "Primary Android",
+		Platform:    "android",
+	})
+	directRec := httptest.NewRecorder()
+	h.HandlePair(directRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/pair", bytes.NewReader(directBody)))
+	if directRec.Code != http.StatusOK {
+		t.Fatalf("direct android pair = %d body=%s", directRec.Code, directRec.Body.String())
+	}
+	var directResp PairResponse
+	if err := json.Unmarshal(directRec.Body.Bytes(), &directResp); err != nil {
+		t.Fatalf("unmarshal direct PairResponse: %v", err)
+	}
+	if !directResp.CanDelegatePair {
+		t.Fatalf("direct mobile pair response must advertise can_delegate_pair=true")
+	}
+
+	// Verify CanRequestDelegatePairing matches issuer eligibility
+	rootReq := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	rootReq.Header.Set("Authorization", "Bearer "+iosTok)
+	if !h.CanRequestDelegatePairing(rootReq) {
+		t.Fatalf("root ios device should report CanRequestDelegatePairing=true")
+	}
+	secReq := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	secReq.Header.Set("Authorization", "Bearer "+pairResp.DeviceToken)
+	if h.CanRequestDelegatePairing(secReq) {
+		t.Fatalf("delegated device should report CanRequestDelegatePairing=false")
+	}
 
 	// 4. Issuing phone polls and observes paired outcome + device metadata
 	pollReq2 := httptest.NewRequest(http.MethodGet, "/api/v1/auth/device-pair-session/"+created.SessionID, nil)

@@ -367,7 +367,8 @@ internal suspend fun ApiClient.fetchGatewaySummaryImpl(
                     val gwId = obj?.optString("gateway_id")?.takeIf { it.isNotBlank() }
                     val gwName = obj?.optString("gateway_name")?.takeIf { it.isNotBlank() }
                     val plat = obj?.optString("platform")?.takeIf { it.isNotBlank() }
-                    val meta = GatewayStatusMeta(gwId, gwName, plat)
+                    val canDelegatePair = obj?.optBoolean("can_delegate_pair", false) ?: false
+                    val meta = GatewayStatusMeta(gwId, gwName, plat, canDelegatePair)
                     val sumObj = obj?.optJSONObject("summary")
                     if (sumObj != null) {
                         return@withContext GatewaySummarySnapshot(

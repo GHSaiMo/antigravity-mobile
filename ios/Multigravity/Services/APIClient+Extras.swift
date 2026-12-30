@@ -104,6 +104,7 @@ extension APIClient {
             if let activeId = GatewayProfileStore.shared.activeProfileId {
                 let gwId = json["gateway_id"] as? String
                 let gwName = json["gateway_name"] as? String
+                let canDelegatePair = (json["can_delegate_pair"] as? Bool) ?? false
                 let plat = ConnectionRoutePolicy.resolvedGatewayPlatform(
                     os: json["os"] as? String,
                     platform: json["platform"] as? String
@@ -112,7 +113,8 @@ extension APIClient {
                     profileId: activeId,
                     gatewayId: gwId,
                     gatewayName: gwName,
-                    platform: plat
+                    platform: plat,
+                    canDelegatePair: canDelegatePair
                 )
                 AppSettings.shared.updateGatewayPlatformIfChanged(plat)
             }

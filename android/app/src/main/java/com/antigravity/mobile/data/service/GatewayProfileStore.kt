@@ -321,7 +321,8 @@ class GatewayProfileStore private constructor(
         activeUrl: String,
         e2eeRequiredHosts: List<String>,
         cfAccessClientId: String? = null,
-        cfAccessClientSecret: String? = null
+        cfAccessClientSecret: String? = null,
+        canDelegatePair: Boolean = false
     ): Pair<GatewayProfile, Boolean> {
         synchronized(lock) {
             val validGwId = gatewayId?.trim()?.takeIf { it.isNotEmpty() }
@@ -377,6 +378,7 @@ class GatewayProfileStore private constructor(
                     customServerUrl = cleanCustom ?: existing.customServerUrl,
                     gatewayBaseUrl = cleanActive,
                     e2eeRequiredHosts = mergedHosts,
+                    canDelegatePair = canDelegatePair,
                     lastUsedAtMs = now
                 )
                 current[existingIdx] = updated
@@ -414,6 +416,7 @@ class GatewayProfileStore private constructor(
                 relayServerUrl = cleanRelay,
                 customServerUrl = cleanCustom,
                 e2eeRequiredHosts = e2eeRequiredHosts.map { ConnectionManager.extractHost(it) }.filter { it.isNotEmpty() }.distinct().sorted(),
+                canDelegatePair = canDelegatePair,
                 createdAtMs = now,
                 lastUsedAtMs = now
             )
@@ -468,7 +471,13 @@ class GatewayProfileStore private constructor(
         }
     }
 
-    fun backfillGatewayMetadata(profileId: String, gatewayId: String?, gatewayName: String?, platform: String?) {
+    fun backfillGatewayMetadata(
+        profileId: String,
+        gatewayId: String?,
+        gatewayName: String?,
+        platform: String?,
+        canDelegatePair: Boolean? = null
+    ) {
         synchronized(lock) {
             val current = _profilesFlow.value.toMutableList()
             val idx = current.indexOfFirst { it.id == profileId }
@@ -483,7 +492,8 @@ class GatewayProfileStore private constructor(
             val updated = existing.copy(
                 gatewayId = cleanGw ?: existing.gatewayId,
                 platform = cleanPlat ?: existing.platform,
-                displayName = if (!existing.isCustomName && cleanName != null) cleanName else existing.displayName
+                displayName = if (!existing.isCustomName && cleanName != null) cleanName else existing.displayName,
+                canDelegatePair = canDelegatePair ?: existing.canDelegatePair
             )
             if (updated != existing) {
                 current[idx] = updated
@@ -722,7 +732,13 @@ class GatewayProfileStore private constructor(
             for ((snap, meta) in results) {
                 updated[snap.profileId] = snap
                 if (meta != null) {
-                    backfillGatewayMetadata(snap.profileId, meta.gatewayId, meta.gatewayName, meta.platform)
+                    backfillGatewayMetadata(
+                        profileId = snap.profileId,
+                        gatewayId = meta.gatewayId,
+                        gatewayName = meta.gatewayName,
+                        platform = meta.platform,
+                        canDelegatePair = meta.canDelegatePair
+                    )
                 }
             }
             _summariesFlow.value = updated

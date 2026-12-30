@@ -74,6 +74,9 @@ type GatewayStatus struct {
 	// CloudConversations reports whether the connected upstream has an active cloud conversation backend.
 	CloudConversations bool   `json:"cloud_conversations,omitempty"`
 	CloudBackend       string `json:"cloud_backend,omitempty"`
+	// CanDelegatePair reports whether the authenticated caller is a root mobile device allowed to
+	// issue one-time delegated pairing codes for additional devices via /api/v1/auth/device-pair-session.
+	CanDelegatePair bool `json:"can_delegate_pair,omitempty"`
 }
 
 // NotificationSink receives real-time trajectory status updates.
@@ -215,6 +218,7 @@ type Proxy struct {
 	gatewayID           string
 	gatewayName         string
 	gatewayVersion      string
+	canDelegatePairFn   func(*http.Request) bool
 	selfRestartFn       func(binaryPath string)
 	selfRestartMode     string
 
@@ -1551,6 +1555,14 @@ func (p *Proxy) GatewayIdentity() (string, string) {
 	return p.gatewayID, p.gatewayName
 }
 
+// SetDelegatePairChecker configures the per-request capability predicate reported as
+// `can_delegate_pair` in /gateway/status responses.
+func (p *Proxy) SetDelegatePairChecker(fn func(*http.Request) bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.canDelegatePairFn = fn
+}
+
 // GatewayBootstrapResponse aggregates the cold-boot handshake payloads
 // (/gateway/status, /gateway/models, /gateway/file-limits) into a single RTT.
 type GatewayBootstrapResponse struct {
@@ -1615,6 +1627,14 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 		cloudBackend = p.CloudBackend()
 	}
 
+	p.mu.RLock()
+	delegateCheck := p.canDelegatePairFn
+	p.mu.RUnlock()
+	canDelegatePair := false
+	if r != nil && delegateCheck != nil {
+		canDelegatePair = delegateCheck(r)
+	}
+
 	return GatewayStatus{
 		Status:                status,
 		OS:                    runtime.GOOS,
@@ -1639,6 +1659,7 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 		Compat:                p.currentCompatibility(cur),
 		CloudConversations:    cloudBackend != "",
 		CloudBackend:          cloudBackend,
+		CanDelegatePair:       canDelegatePair,
 	}
 }
 

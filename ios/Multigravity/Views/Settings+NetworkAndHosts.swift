@@ -1046,9 +1046,15 @@ struct PairedHostsSettingsView: View {
     @State private var showRenameAlert: Bool = false
     @State private var gatewayToRemove: GatewayProfile? = nil
     @State private var showRemoveAlert: Bool = false
-    @State private var showSharePairSheet: Bool = false
+    @State private var sharePairTarget: GatewayProfile? = nil
     @State private var copiedToastText: String? = nil
     @State private var toastTask: Task<Void, Never>? = nil
+
+    private enum HostPairReachability: Equatable {
+        case online
+        case checking
+        case offline
+    }
 
     private var isActiveHostConnected: Bool {
         guard settings.isPaired, !settings.isDemoMode, let activeURL = settings.serverURL else {
@@ -1065,25 +1071,33 @@ struct PairedHostsSettingsView: View {
         return false
     }
 
-    private var activeHostDisplayName: String {
-        store.activeProfile?.resolvedDisplayName ?? settings.gatewayPlatformDisplayName
+    private func pairReachability(for profile: GatewayProfile) -> HostPairReachability {
+        if store.activeProfileId == profile.id {
+            return isActiveHostConnected ? .online : .offline
+        }
+        guard let summary = store.summaries[profile.id] else {
+            return .checking
+        }
+        if summary.isRefreshing && summary.updatedAt == .distantPast {
+            return .checking
+        }
+        return summary.isReachable ? .online : .offline
     }
 
-    private var activeHostPlatformIcon: String {
-        store.activeProfile?.platformIconName ?? "desktopcomputer"
-    }
-
-    private var activeRouteDescription: String {
-        guard let url = settings.serverURL else {
+    private func routeDescription(for profile: GatewayProfile) -> String {
+        let isActive = (store.activeProfileId == profile.id)
+        let candidateURL: URL? = isActive
+            ? settings.serverURL
+            : profile.candidateURLs(isCellular: !NetworkStatus.shared.isDirectWifi, allowVpnLan: NetworkStatus.shared.isVpnActive).first
+        guard let url = candidateURL else {
             return String(localized: "已连接")
         }
         let route = AppSettings.classifyRoute(
             url: url,
-            lanURL: settings.lanServerURL,
-            customURL: settings.customServerURL
+            lanURL: profile.lanServerURL,
+            customURL: profile.customServerURL
         )
-        let routeName = route.shortLabel
-        return "\(String(localized: "已连接")) · \(routeName)"
+        return "\(String(localized: "已连接")) · \(route.shortLabel)"
     }
 
     private var cameraRestricted: Bool {
@@ -1108,64 +1122,45 @@ struct PairedHostsSettingsView: View {
         let isMulti = profiles.count > 1
 
         Form {
-            Section(
-                header: Text(isMulti ? String(localized: "已配对主机（\(profiles.count)）", locale: AppUILanguage.westernDigitLocale) : String(localized: "已配对主机")),
-                footer: Text(
-                    isMulti
-                        ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可生成配对二维码、重命名主机、复制设备 ID 或移除主机。")
-                        : String(localized: "当前已连接此电脑。点击右侧「⋯」可生成配对二维码、重命名主机或复制设备 ID。")
-                )
-            ) {
-                if profiles.isEmpty && settings.isPaired {
+            let hostsHeader = isMulti
+                ? String(localized: "已配对主机（\(profiles.count)）", locale: AppUILanguage.westernDigitLocale)
+                : String(localized: "已配对主机")
+            let hostsFooter = isMulti
+                ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。")
+                : String(localized: "当前已连接此电脑。点击右侧「⋯」可重命名主机或复制设备 ID。")
+
+            if profiles.isEmpty && settings.isPaired {
+                Section(header: Text(hostsHeader), footer: Text(hostsFooter)) {
                     legacySingleHostRow
-                } else {
-                    ForEach(profiles) { profile in
+                }
+            } else {
+                ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
+                    let isFirst = (index == 0)
+                    let isLast = (index == profiles.count - 1)
+                    Section {
                         hostRow(profile: profile)
+                        if !settings.isDemoMode && profile.canDelegatePair {
+                            delegatePairRow(for: profile)
+                        }
+                    } header: {
+                        if isFirst {
+                            Text(hostsHeader)
+                        }
+                    } footer: {
+                        if isLast {
+                            Text(hostsFooter)
+                        }
                     }
                 }
             }
 
             Section(
-                header: Text("配对与扩展"),
                 footer: Text(
                     isMulti
-                        ? String(localized: "当前主机在线时可直接生成一次性配对二维码或链接供其他设备接入；在首页长按或左右轻扫顶部标题可快速切换主机。")
-                        : String(localized: "当前主机在线时可直接在本机生成一次性配对二维码或链接，供其他手机、iPad 或电脑浏览器快速接入，无需再回电脑敲 mgy pair。")
+                        ? String(localized: "绑定多台主机后，在首页长按或左右轻扫顶部标题也可快速切换主机。")
+                        : String(localized: "一台手机可同时配对多台电脑。添加第 2 台主机后，在首页长按或左右轻扫顶部标题即可快速切换。")
                 )
             ) {
-                if settings.isPaired && !settings.isDemoMode {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        showSharePairSheet = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "qrcode")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(isActiveHostConnected ? .indigo : .secondary)
-                                .frame(width: 22)
-                            Text("配对其他设备")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(isActiveHostConnected ? .primary : .secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(isActiveHostConnected ? String(localized: "生成二维码或链接") : String(localized: "主机离线"))
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(Color(uiColor: .tertiaryLabel))
-                        }
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isActiveHostConnected)
-                }
-
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onAddGateway()
@@ -1217,6 +1212,7 @@ struct PairedHostsSettingsView: View {
                 }
             }
         }
+        .listSectionSpacing(.compact)
         .navigationTitle("已配对主机")
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .bottom) {
@@ -1244,19 +1240,25 @@ struct PairedHostsSettingsView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copiedToastText)
         .onAppear {
             watchBridge.activate()
+            if settings.isPaired, !settings.isDemoMode, let url = settings.serverURL {
+                Task {
+                    await APIClient.shared.refreshGatewayCompat(baseURL: url)
+                }
+            }
             if store.profiles.count > 1 {
-                store.refreshInactiveSummaries(force: false, minInterval: 20.0)
+                store.refreshInactiveSummaries(force: false, minInterval: 10.0)
             }
         }
         .onDisappear {
             toastTask?.cancel()
             toastTask = nil
         }
-        .sheet(isPresented: $showSharePairSheet) {
+        .sheet(item: $sharePairTarget) { profile in
             ShareDevicePairingSheet(
-                hostDisplayName: activeHostDisplayName,
-                hostPlatformIcon: activeHostPlatformIcon,
-                routeDescription: activeRouteDescription
+                targetProfileId: profile.id,
+                hostDisplayName: profile.resolvedDisplayName,
+                hostPlatformIcon: profile.platformIconName,
+                routeDescription: routeDescription(for: profile)
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -1385,16 +1387,6 @@ struct PairedHostsSettingsView: View {
                 .accessibilityHidden(true)
                 .overlay {
                     Menu {
-                        if isActive && !settings.isDemoMode {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                showSharePairSheet = true
-                            } label: {
-                                Label(String(localized: "配对其他设备"), systemImage: "qrcode")
-                            }
-                            .disabled(!isActiveHostConnected)
-                        }
-
                         Button {
                             gatewayToRename = profile
                             gatewayRenameText = profile.resolvedDisplayName
@@ -1434,6 +1426,51 @@ struct PairedHostsSettingsView: View {
                 .layoutPriority(1)
         }
         .padding(.vertical, 3)
+    }
+
+    @ViewBuilder
+    private func delegatePairRow(for profile: GatewayProfile) -> some View {
+        let reachability = pairReachability(for: profile)
+        let isOnline = (reachability == .online)
+
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            sharePairTarget = profile
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(isOnline ? .indigo : .secondary)
+                    .frame(width: 34)
+                Text("配对其他设备")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(isOnline ? .primary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                if reachability == .checking {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.secondary)
+                } else {
+                    Text(isOnline ? String(localized: "生成二维码或链接") : String(localized: "主机离线"))
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                if isOnline {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(Color(uiColor: .tertiaryLabel))
+                }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isOnline)
     }
 
     @ViewBuilder

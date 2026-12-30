@@ -30,8 +30,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,10 +45,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.antigravity.mobile.data.model.GatewayRequestContext
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DelegatedPairDeviceSummary
 import com.antigravity.mobile.data.service.DelegatedPairException
 import com.antigravity.mobile.data.service.DelegatedPairSessionResponse
+import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
@@ -81,6 +88,8 @@ internal fun ShareDevicePairingDialog(
     hostDisplayName: String,
     hostPlatformIcon: ImageVector,
     routeDescription: String,
+    targetProfileId: String? = null,
+    targetContext: GatewayRequestContext? = null,
     onDismiss: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
@@ -95,6 +104,8 @@ internal fun ShareDevicePairingDialog(
     var showRevokeConfirm by remember { mutableStateOf(false) }
     var revokeError by remember { mutableStateOf<String?>(null) }
     var activeSessionIdForCleanup by remember { mutableStateOf<String?>(null) }
+    var activeBaseUrlForCleanup by remember { mutableStateOf<String?>(null) }
+    var resolvedRouteDescription by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     fun copyToClipboard(label: String, text: String, toast: String) {
@@ -114,15 +125,44 @@ internal fun ShareDevicePairingDialog(
         if (!keepCurrentCard) {
             uiState = SharePairUiState.Loading
         }
-        val res = client.createDelegatedPairSession()
+        val res = client.createDelegatedPairSession(targetContext = targetContext)
         isRefreshing = false
         res.onSuccess { session ->
             val bmp = withContext(Dispatchers.Default) { buildDelegatedQrBitmap(session.uri, 512) }
             activeSessionIdForCleanup = session.sessionId
+            activeBaseUrlForCleanup = session.resolvedBaseUrl.takeIf { it.isNotBlank() }
+            if (session.resolvedBaseUrl.isNotBlank()) {
+                val host = ConnectionManager.extractHost(session.resolvedBaseUrl)
+                val isLan = ConnectionManager.isLanHost(host) || ConnectionManager.isTailscaleHost(host)
+                resolvedRouteDescription = if (isLan) {
+                    "${"已连接".loc} · ${"局域网直连".loc}"
+                } else {
+                    "${"已连接".loc} · ${"E2EE 端到端加密".loc}"
+                }
+            }
             remainingSeconds = maxOf(0, ceil((session.expiresAtMs - System.currentTimeMillis()) / 1000.0).toInt())
             uiState = SharePairUiState.Active(session, bmp)
         }.onFailure { err ->
-            val retryable = (err as? DelegatedPairException)?.retryable ?: true
+            val dpErr = err as? DelegatedPairException
+            val retryable = dpErr?.retryable ?: true
+            if (dpErr != null && dpErr.errorCode in setOf(
+                    "delegation_disabled",
+                    "delegation_platform_forbidden",
+                    "delegation_depth_exceeded",
+                    "unsupported_gateway"
+                )
+            ) {
+                val pid = targetProfileId ?: GatewayProfileStore.sharedOrNull()?.activeProfileId
+                if (!pid.isNullOrBlank()) {
+                    GatewayProfileStore.sharedOrNull()?.backfillGatewayMetadata(
+                        profileId = pid,
+                        gatewayId = null,
+                        gatewayName = null,
+                        platform = null,
+                        canDelegatePair = false
+                    )
+                }
+            }
             uiState = SharePairUiState.Failed(err.message ?: "无法生成配对二维码".loc, canRetry = retryable)
         }
     }
@@ -148,7 +188,11 @@ internal fun ShareDevicePairingDialog(
         val pollJob = launch {
             while (true) {
                 delay(2_000L)
-                val pollRes = client.pollDelegatedPairSession(session.sessionId)
+                val pollRes = client.pollDelegatedPairSession(
+                    sessionId = session.sessionId,
+                    targetContext = targetContext,
+                    baseUrlOverride = activeBaseUrlForCleanup ?: session.resolvedBaseUrl.takeIf { it.isNotBlank() }
+                )
                 pollRes.onSuccess { outcome ->
                     when (outcome.status) {
                         "paired" -> {
@@ -199,27 +243,63 @@ internal fun ShareDevicePairingDialog(
     DisposableEffect(Unit) {
         onDispose {
             val sid = activeSessionIdForCleanup
+            val baseOverride = activeBaseUrlForCleanup
             activeSessionIdForCleanup = null
             if (!sid.isNullOrBlank() && apiClient != null) {
                 delegatedCleanupScope.launch {
-                    apiClient.cancelDelegatedPairSession(sid)
+                    apiClient.cancelDelegatedPairSession(
+                        sessionId = sid,
+                        targetContext = targetContext,
+                        baseUrlOverride = baseOverride
+                    )
                 }
             }
         }
     }
 
+    val layoutDirection = LocalLayoutDirection.current
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = true,
+            decorFitsSystemWindows = false
+        )
     ) {
+        ConfigureFullScreenDarkDialogWindow(
+            opaqueBlackBackground = true,
+            lightSystemBars = !colors.isDark,
+            opaqueBackgroundColor = colors.background.toArgb()
+        )
+        val rootView = LocalView.current
+        val screenLocScratch = remember(rootView) { IntArray(2) }
+        var rootPositionKey by remember { mutableStateOf(0L) }
+        val safeSystemPadding = rememberDialogSafeSystemBarsPadding(positionKey = rootPositionKey)
+        val safeTop = safeSystemPadding.calculateTopPadding()
+        val safeBottom = safeSystemPadding.calculateBottomPadding()
+        val safeStart = safeSystemPadding.calculateStartPadding(layoutDirection)
+        val safeEnd = safeSystemPadding.calculateEndPadding(layoutDirection)
+
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .onGloballyPositioned { coords ->
+                    rootView.getLocationOnScreen(screenLocScratch)
+                    val size = coords.size
+                    val key = ((screenLocScratch[0].toLong() and 0xFFFFL) shl 48) or
+                        ((screenLocScratch[1].toLong() and 0xFFFFL) shl 32) or
+                        ((size.width.toLong() and 0xFFFFL) shl 16) or
+                        (size.height.toLong() and 0xFFFFL)
+                    if (key != rootPositionKey) {
+                        rootPositionKey = key
+                    }
+                },
             color = colors.background
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = safeStart, top = safeTop, end = safeEnd, bottom = safeBottom)
+            ) {
                 // Top Bar
                 Row(
                     modifier = Modifier
@@ -277,7 +357,7 @@ internal fun ShareDevicePairingDialog(
                             remainingSeconds = remainingSeconds,
                             hostDisplayName = s.session.hostName.ifBlank { hostDisplayName },
                             hostPlatformIcon = hostPlatformIcon,
-                            routeDescription = routeDescription,
+                            routeDescription = resolvedRouteDescription ?: routeDescription,
                             isRefreshing = isRefreshing,
                             onCopyUri = { copyToClipboard("Pairing Link", s.session.uri, "已复制配对链接".loc) },
                             onCopyCode = { copyToClipboard("Pairing Code", s.session.code, "已复制配对码".loc) },
@@ -293,7 +373,7 @@ internal fun ShareDevicePairingDialog(
                             remainingSeconds = 0,
                             hostDisplayName = s.session.hostName.ifBlank { hostDisplayName },
                             hostPlatformIcon = hostPlatformIcon,
-                            routeDescription = routeDescription,
+                            routeDescription = resolvedRouteDescription ?: routeDescription,
                             isRefreshing = isRefreshing,
                             onCopyUri = {},
                             onCopyCode = {},
@@ -448,7 +528,11 @@ internal fun ShareDevicePairingDialog(
                         scope.launch {
                             isRevoking = true
                             revokeError = null
-                            val res = client.revokeDelegatedPairedDevice(st.session.sessionId)
+                            val res = client.revokeDelegatedPairedDevice(
+                                sessionId = st.session.sessionId,
+                                targetContext = targetContext,
+                                baseUrlOverride = activeBaseUrlForCleanup ?: st.session.resolvedBaseUrl.takeIf { it.isNotBlank() }
+                            )
                             isRevoking = false
                             res.onSuccess {
                                 haptic.medium()

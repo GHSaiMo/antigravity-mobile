@@ -386,10 +386,11 @@ internal suspend fun ApiClient.refreshGatewayCompatImpl(
                     isConnected = obj.optString("status").equals("connected", ignoreCase = true)
                     val gwName = obj.optString("gateway_name").takeIf { it.isNotBlank() }
                     val plat = obj.optString("platform").takeIf { it.isNotBlank() }
+                    val canDelegatePair = obj.optBoolean("can_delegate_pair", false)
                     val store = GatewayProfileStore.sharedOrNull()
                     val activeId = store?.activeProfileId
                     if (store != null && activeId != null && (reqProfileId == null || activeId == reqProfileId)) {
-                        store.backfillGatewayMetadata(activeId, gwId, gwName, plat)
+                        store.backfillGatewayMetadata(activeId, gwId, gwName, plat, canDelegatePair)
                     }
                     if (!plat.isNullOrBlank() &&
                         (reqProfileId == null || activeId == reqProfileId) &&

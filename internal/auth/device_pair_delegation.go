@@ -49,6 +49,48 @@ func isAllowedDelegationPlatform(platform string) bool {
 	}
 }
 
+// CanDeviceDelegatePairing reports whether dev is eligible to issue mobile-delegated
+// pairing codes under current host policy (enabled, allowed mobile platform, root
+// depth = 0, genuine paired device).
+func CanDeviceDelegatePairing(dev *PairedDevice) bool {
+	if dev == nil || !IsMobilePairDelegationEnabled() {
+		return false
+	}
+	if dev.DeviceID == "" || strings.HasPrefix(dev.DeviceID, "lan-") ||
+		strings.HasPrefix(dev.DeviceID, GuestDevicePrefix) || dev.DeviceID == "admin-local" {
+		return false
+	}
+	if !isAllowedDelegationPlatform(dev.Platform) {
+		return false
+	}
+	return strings.TrimSpace(dev.IssuedByDeviceID) == ""
+}
+
+// CanRequestDelegatePairing reports whether r is authenticated by a root mobile device
+// eligible to issue delegated pairing sessions via /api/v1/auth/device-pair-session.
+// It validates the explicit Bearer device token directly (mirroring authenticateDelegationIssuer),
+// so paired mobile apps receive an accurate capability signal even under TrustLAN or localhost.
+func (h *AuthHandler) CanRequestDelegatePairing(r *http.Request) bool {
+	if h == nil || h.store == nil || r == nil || !IsMobilePairDelegationEnabled() {
+		return false
+	}
+	tok := BearerToken(r)
+	if tok == "" || strings.HasPrefix(tok, GuestTokenPrefix) {
+		return false
+	}
+	if adminTok := strings.TrimSpace(GetAdminToken()); adminTok != "" && ConstantTimeTokenEquals(tok, adminTok) {
+		return false
+	}
+	dev, ok := h.store.ValidateToken(tok)
+	if !ok || dev == nil {
+		return false
+	}
+	if e2eeDevID := e2ee.DecryptedDeviceID(r.Context()); e2eeDevID != "" && e2eeDevID != dev.DeviceID {
+		return false
+	}
+	return CanDeviceDelegatePairing(dev)
+}
+
 func (h *AuthHandler) buildPairingSessionArtifacts(session *PairingSession) pairingSessionArtifacts {
 	lanHost := h.resolveLANHost()
 	h.mu.RLock()

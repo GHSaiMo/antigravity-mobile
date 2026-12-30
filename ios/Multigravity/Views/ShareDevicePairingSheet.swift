@@ -6,9 +6,22 @@ import UIKit
 /// Sheet allowing a paired, connected root iOS device to generate a short-lived one-time pairing
 /// QR code & pairing link for another phone, iPad, or desktop browser (Web PWA).
 struct ShareDevicePairingSheet: View {
+    let targetProfileId: String?
     let hostDisplayName: String
     let hostPlatformIcon: String
     let routeDescription: String
+
+    init(
+        targetProfileId: String? = nil,
+        hostDisplayName: String,
+        hostPlatformIcon: String,
+        routeDescription: String
+    ) {
+        self.targetProfileId = targetProfileId
+        self.hostDisplayName = hostDisplayName
+        self.hostPlatformIcon = hostPlatformIcon
+        self.routeDescription = routeDescription
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -34,6 +47,8 @@ struct ShareDevicePairingSheet: View {
     @State private var toastTask: Task<Void, Never>? = nil
     @State private var activeSessionIdForCleanup: String? = nil
     @State private var activeBaseURLForCleanup: URL? = nil
+    @State private var activeContextForCleanup: GatewayRequestContext? = nil
+    @State private var resolvedRouteDescription: String? = nil
     @State private var pollingTask: Task<Void, Never>? = nil
     @State private var timerTask: Task<Void, Never>? = nil
 
@@ -119,9 +134,12 @@ struct ShareDevicePairingSheet: View {
                 toastTask?.cancel()
                 toastTask = nil
                 if let sid = activeSessionIdForCleanup, let baseURL = activeBaseURLForCleanup {
+                    let cleanupCtx = activeContextForCleanup
                     activeSessionIdForCleanup = nil
+                    activeBaseURLForCleanup = nil
+                    activeContextForCleanup = nil
                     Task.detached(priority: .utility) {
-                        await APIClient.shared.cancelDelegatedPairSession(baseURL: baseURL, sessionId: sid)
+                        await APIClient.shared.cancelDelegatedPairSession(baseURL: baseURL, sessionId: sid, context: cleanupCtx)
                     }
                 }
             }
@@ -157,7 +175,7 @@ struct ShareDevicePairingSheet: View {
                             Circle()
                                 .fill(Color.green)
                                 .frame(width: 7, height: 7)
-                            Text(routeDescription)
+                            Text(resolvedRouteDescription ?? routeDescription)
                                 .font(.system(size: 12.5))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
@@ -652,8 +670,35 @@ struct ShareDevicePairingSheet: View {
     }
 
     @MainActor
+    private func resolveTargetHost() -> (candidates: [URL], context: GatewayRequestContext?, profileId: String?) {
+        let store = GatewayProfileStore.shared
+        let effectiveId = targetProfileId ?? store.activeProfileId
+        let isActive = (effectiveId == nil || effectiveId == store.activeProfileId)
+        let context = effectiveId.flatMap { store.requestContext(for: $0) }
+        var candidates: [URL] = []
+        if isActive, let activeURL = AppSettings.shared.serverURL {
+            candidates.append(activeURL)
+        }
+        if let context {
+            let isCell = !NetworkStatus.shared.isDirectWifi
+            let allowVpn = NetworkStatus.shared.isVpnActive
+            for cand in context.candidateURLs(isCellular: isCell, allowVpnLan: allowVpn) {
+                if !candidates.contains(where: { $0.absoluteString.caseInsensitiveCompare(cand.absoluteString) == .orderedSame }) {
+                    candidates.append(cand)
+                }
+            }
+        }
+        return (candidates, isActive ? nil : context, effectiveId)
+    }
+
+    @MainActor
     private func issueNewSession() async {
-        guard let baseURL = AppSettings.shared.serverURL, !AppSettings.shared.isDemoMode else {
+        guard !AppSettings.shared.isDemoMode else {
+            state = .failed(DelegatedPairError.gatewayUnavailable.localizedDescription, canRetry: false)
+            return
+        }
+        let target = resolveTargetHost()
+        guard !target.candidates.isEmpty else {
             state = .failed(DelegatedPairError.gatewayUnavailable.localizedDescription, canRetry: false)
             return
         }
@@ -668,19 +713,41 @@ struct ShareDevicePairingSheet: View {
         defer { isRefreshing = false }
 
         do {
-            let session = try await APIClient.shared.createDelegatedPairSession(baseURL: baseURL)
+            let result = try await APIClient.shared.createDelegatedPairSession(
+                candidates: target.candidates,
+                context: target.context
+            )
             guard !Task.isCancelled else { return }
+            let session = result.session
+            let resolvedURL = result.baseURL
             qrImage = Self.renderQRImage(from: session.uri)
             activeSessionIdForCleanup = session.sessionId
-            activeBaseURLForCleanup = baseURL
+            activeBaseURLForCleanup = resolvedURL
+            activeContextForCleanup = target.context
+            let profile = target.profileId.flatMap { GatewayProfileStore.shared.profile(for: $0) }
+            let route = AppSettings.classifyRoute(
+                url: resolvedURL,
+                lanURL: profile?.lanServerURL ?? AppSettings.shared.lanServerURL,
+                customURL: profile?.customServerURL ?? AppSettings.shared.customServerURL
+            )
+            resolvedRouteDescription = "\(String(localized: "已连接")) · \(route.shortLabel)"
             remainingSeconds = max(0, Int(ceil(session.expiresAt.timeIntervalSinceNow)))
             state = .active(session)
-            startCountdownAndPolling(baseURL: baseURL, session: session)
+            startCountdownAndPolling(baseURL: resolvedURL, context: target.context, session: session)
         } catch let err as DelegatedPairError {
             let retryable: Bool
             switch err {
             case .unsupportedGateway, .delegationDisabled, .platformForbidden, .depthExceeded:
                 retryable = false
+                if let pid = target.profileId {
+                    GatewayProfileStore.shared.backfillGatewayMetadata(
+                        profileId: pid,
+                        gatewayId: nil,
+                        gatewayName: nil,
+                        platform: nil,
+                        canDelegatePair: false
+                    )
+                }
             default:
                 retryable = true
             }
@@ -691,7 +758,11 @@ struct ShareDevicePairingSheet: View {
     }
 
     @MainActor
-    private func startCountdownAndPolling(baseURL: URL, session: DelegatedPairSessionResponse) {
+    private func startCountdownAndPolling(
+        baseURL: URL,
+        context: GatewayRequestContext?,
+        session: DelegatedPairSessionResponse
+    ) {
         timerTask?.cancel()
         timerTask = Task { @MainActor in
             while !Task.isCancelled {
@@ -713,7 +784,11 @@ struct ShareDevicePairingSheet: View {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled else { return }
                 do {
-                    let outcome = try await APIClient.shared.pollDelegatedPairSession(baseURL: baseURL, sessionId: session.sessionId)
+                    let outcome = try await APIClient.shared.pollDelegatedPairSession(
+                        baseURL: baseURL,
+                        sessionId: session.sessionId,
+                        context: context
+                    )
                     guard !Task.isCancelled else { return }
                     switch outcome.status {
                     case "paired":
@@ -751,15 +826,21 @@ struct ShareDevicePairingSheet: View {
 
     @MainActor
     private func performRevoke() async {
-        guard case .paired(let session, let device) = state,
-              let baseURL = AppSettings.shared.serverURL else {
+        guard case .paired(let session, let device) = state else {
             return
         }
+        let targetURL = activeBaseURLForCleanup ?? resolveTargetHost().candidates.first
+        guard let baseURL = targetURL else { return }
+        let ctx = activeContextForCleanup
         isRevoking = true
         revokeErrorMessage = nil
         defer { isRevoking = false }
         do {
-            try await APIClient.shared.revokeDelegatedPairedDevice(baseURL: baseURL, sessionId: session.sessionId)
+            try await APIClient.shared.revokeDelegatedPairedDevice(
+                baseURL: baseURL,
+                sessionId: session.sessionId,
+                context: ctx
+            )
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             state = .revoked(device.deviceName.isEmpty ? String(localized: "新设备") : device.deviceName)
         } catch {

@@ -211,6 +211,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
     public var e2eeRequiredHosts: [String]
     public var cachedPermissionPreset: String
     public var workspaceNotes: [String: String]
+    public var canDelegatePair: Bool
     public var createdAt: Date
     public var lastUsedAt: Date
 
@@ -231,6 +232,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         case e2eeRequiredHosts
         case cachedPermissionPreset
         case workspaceNotes
+        case canDelegatePair
         case createdAt
         case lastUsedAt
     }
@@ -255,6 +257,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         self.e2eeRequiredHosts = try c.decode([String].self, forKey: .e2eeRequiredHosts)
         self.cachedPermissionPreset = try c.decode(String.self, forKey: .cachedPermissionPreset)
         self.workspaceNotes = try c.decode([String: String].self, forKey: .workspaceNotes)
+        self.canDelegatePair = try c.decodeIfPresent(Bool.self, forKey: .canDelegatePair) ?? false
         self.createdAt = try c.decode(Date.self, forKey: .createdAt)
         self.lastUsedAt = try c.decode(Date.self, forKey: .lastUsedAt)
     }
@@ -276,6 +279,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         e2eeRequiredHosts: [String] = [],
         cachedPermissionPreset: String = "strict",
         workspaceNotes: [String: String] = [:],
+        canDelegatePair: Bool = false,
         createdAt: Date = Date(),
         lastUsedAt: Date = Date()
     ) {
@@ -295,6 +299,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         self.e2eeRequiredHosts = e2eeRequiredHosts
         self.cachedPermissionPreset = cachedPermissionPreset
         self.workspaceNotes = workspaceNotes
+        self.canDelegatePair = canDelegatePair
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
     }
@@ -806,7 +811,8 @@ public final class GatewayProfileStore {
         activeURL: String,
         e2eeRequiredHosts: [String],
         cfAccessClientId: String? = nil,
-        cfAccessClientSecret: String? = nil
+        cfAccessClientSecret: String? = nil,
+        canDelegatePair: Bool = false
     ) -> (profile: GatewayProfile, isNew: Bool) {
         let cleanGwId = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let validGwId = (cleanGwId?.isEmpty == false) ? cleanGwId : nil
@@ -870,6 +876,7 @@ public final class GatewayProfileStore {
             var hostSet = Set(updated.e2eeRequiredHosts)
             for h in e2eeRequiredHosts where !h.isEmpty { hostSet.insert(h) }
             updated.e2eeRequiredHosts = Array(hostSet).sorted()
+            updated.canDelegatePair = canDelegatePair
             updated.lastUsedAt = now
             profiles[idx] = updated
 
@@ -915,6 +922,7 @@ public final class GatewayProfileStore {
             e2eeRequiredHosts: Array(Set(e2eeRequiredHosts)).sorted(),
             cachedPermissionPreset: "strict",
             workspaceNotes: [:],
+            canDelegatePair: canDelegatePair,
             createdAt: now,
             lastUsedAt: now
         )
@@ -968,7 +976,13 @@ public final class GatewayProfileStore {
         persistToDisk()
     }
 
-    public func backfillGatewayMetadata(profileId: String, gatewayId: String?, gatewayName: String?, platform: String?) {
+    public func backfillGatewayMetadata(
+        profileId: String,
+        gatewayId: String?,
+        gatewayName: String?,
+        platform: String?,
+        canDelegatePair: Bool? = nil
+    ) {
         guard let idx = profiles.firstIndex(where: { $0.id == profileId }) else { return }
         var p = profiles[idx]
         if let gw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty,
@@ -991,6 +1005,10 @@ public final class GatewayProfileStore {
            !name.isEmpty,
            p.displayName != name {
             p.displayName = name
+            changed = true
+        }
+        if let canDelegatePair, p.canDelegatePair != canDelegatePair {
+            p.canDelegatePair = canDelegatePair
             changed = true
         }
         if changed {
@@ -1218,18 +1236,24 @@ public final class GatewayProfileStore {
         let isCell = !NetworkStatus.shared.isDirectWifi
         let allowVpnLan = NetworkStatus.shared.isVpnActive
         inFlightSummaryTask = Task { [weak self] in
-            await withTaskGroup(of: (String, GatewaySummarySnapshot, String?, String?, String?).self) { group in
+            await withTaskGroup(of: (String, GatewaySummarySnapshot, String?, String?, String?, Bool?).self) { group in
                 for ctx in contexts {
                     group.addTask {
                         await Self.fetchSingleSummary(context: ctx, isCellular: isCell, allowVpnLan: allowVpnLan)
                     }
                 }
-                for await (pid, snap, gwId, gwName, platform) in group {
+                for await (pid, snap, gwId, gwName, platform, canDelegatePair) in group {
                     guard !Task.isCancelled, let self else { break }
                     await MainActor.run {
                         self.summaries[pid] = snap
-                        if gwId != nil || gwName != nil || platform != nil {
-                            self.backfillGatewayMetadata(profileId: pid, gatewayId: gwId, gatewayName: gwName, platform: platform)
+                        if gwId != nil || gwName != nil || platform != nil || canDelegatePair != nil {
+                            self.backfillGatewayMetadata(
+                                profileId: pid,
+                                gatewayId: gwId,
+                                gatewayName: gwName,
+                                platform: platform,
+                                canDelegatePair: canDelegatePair
+                            )
                         }
                     }
                 }
@@ -1252,6 +1276,7 @@ public final class GatewayProfileStore {
         let os: String?
         let gateway_id: String?
         let gateway_name: String?
+        let can_delegate_pair: Bool?
         let summary: Summary?
     }
 
@@ -1259,10 +1284,10 @@ public final class GatewayProfileStore {
         context: GatewayRequestContext,
         isCellular: Bool,
         allowVpnLan: Bool = false
-    ) async -> (String, GatewaySummarySnapshot, String?, String?, String?) {
+    ) async -> (String, GatewaySummarySnapshot, String?, String?, String?, Bool?) {
         let candidates = context.candidateURLs(isCellular: isCellular, allowVpnLan: allowVpnLan)
         guard !candidates.isEmpty else {
-            return (context.profileId, GatewaySummarySnapshot(profileId: context.profileId, isReachable: false, isRefreshing: false, gatewayName: context.displayName), nil, nil, nil)
+            return (context.profileId, GatewaySummarySnapshot(profileId: context.profileId, isReachable: false, isRefreshing: false, gatewayName: context.displayName), nil, nil, nil, nil)
         }
 
         for baseURL in candidates {
@@ -1283,6 +1308,7 @@ public final class GatewayProfileStore {
                 }
                 if let parsed = try? JSONDecoder().decode(StatusSummaryResp.self, from: data) {
                     let plat = parsed.platform ?? parsed.os
+                    let canDel = parsed.can_delegate_pair ?? false
                     if let s = parsed.summary {
                         let snap = GatewaySummarySnapshot(
                             profileId: context.profileId,
@@ -1295,7 +1321,7 @@ public final class GatewayProfileStore {
                             gatewayName: parsed.gateway_name ?? context.displayName,
                             updatedAt: Date()
                         )
-                        return (context.profileId, snap, parsed.gateway_id, parsed.gateway_name, plat)
+                        return (context.profileId, snap, parsed.gateway_id, parsed.gateway_name, plat, canDel)
                     }
 
                     // Older gateway without `summary` field: degrade gracefully via GetAllCascadeTrajectories.
@@ -1311,7 +1337,7 @@ public final class GatewayProfileStore {
                         gatewayName: parsed.gateway_name ?? context.displayName,
                         updatedAt: Date()
                     )
-                    return (context.profileId, snap, parsed.gateway_id, parsed.gateway_name, plat)
+                    return (context.profileId, snap, parsed.gateway_id, parsed.gateway_name, plat, canDel)
                 }
             } catch {
                 continue
@@ -1328,6 +1354,7 @@ public final class GatewayProfileStore {
                 gatewayName: context.displayName,
                 updatedAt: Date()
             ),
+            nil,
             nil,
             nil,
             nil
