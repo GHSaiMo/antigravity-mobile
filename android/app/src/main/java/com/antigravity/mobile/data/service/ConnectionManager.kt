@@ -2383,8 +2383,13 @@ class ConnectionManager(context: Context) {
             }
             val parts = clean.split(".")
             if (isHttps && parts.size >= 3) {
-                val parentSuffix = "." + parts.drop(1).joinToString(".")
-                if (allowed.any { it.endsWith(parentSuffix) }) return true
+                val parentDomain = parts.drop(1).joinToString(".")
+                if (!isPublicOrDynamicDnsSuffix(parentDomain)) {
+                    val parentSuffix = ".$parentDomain"
+                    if (allowed.any { it.isNotEmpty() && it.endsWith(parentSuffix) && !isSharedMultiTenantDomain(it) }) {
+                        return true
+                    }
+                }
             }
             return isPrivateOrTailscaleHost(clean)
         }
@@ -2406,6 +2411,39 @@ class ConnectionManager(context: Context) {
             "multigravity.app",
             "jiuge.space"
         )
+
+        internal val PUBLIC_AND_DYNAMIC_DNS_SUFFIXES = setOf(
+            // Common multi-label public TLDs (eTLDs)
+            "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk",
+            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+            "com.hk", "org.hk", "net.hk", "edu.hk", "gov.hk",
+            "com.tw", "org.tw", "net.tw", "edu.tw", "gov.tw", "idv.tw",
+            "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp", "ed.jp",
+            "co.kr", "or.kr", "ne.kr", "go.kr",
+            "com.au", "net.au", "org.au", "edu.au", "gov.au",
+            "co.nz", "com.sg", "com.my", "com.br", "com.mx", "com.ar",
+            "co.in", "net.in", "org.in", "co.za", "co.id", "co.il",
+            "com.tr", "com.ua", "com.vn", "com.ph", "com.pl", "eu.org",
+            // Shared dynamic DNS, tunnel, and PaaS multi-tenant suffixes
+            "trycloudflare.com", "cfargotunnel.com", "multigravity.app", "jiuge.space",
+            "duckdns.org", "ddns.net", "ddnsking.com", "no-ip.org", "no-ip.biz", "no-ip.info",
+            "hopto.org", "zapto.org", "sytes.net", "myftp.org", "myftp.biz",
+            "dynv6.net", "dyndns.org", "afraid.org", "mooo.com", "freeddns.org",
+            "ts.net", "tailscale.net", "ngrok.io", "ngrok.app", "ngrok-free.app", "ngrok-free.dev",
+            "localtunnel.me", "serveo.net", "localhost.run", "pinggy.link", "zrok.io",
+            "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app", "netlify.app",
+            "fly.dev", "onrender.com", "herokuapp.com", "railway.app", "azurewebsites.net",
+            "appspot.com", "web.app", "firebaseapp.com", "cloudfront.net", "amazonaws.com",
+            "synology.me", "direct.quickconnect.to", "quickconnect.to", "myqnapcloud.com",
+            "asuscomm.com", "tplinkdns.com", "oray.net", "vicp.fun", "3322.org", "f3322.net"
+        )
+
+        internal fun isPublicOrDynamicDnsSuffix(parentDomain: String): Boolean {
+            val clean = parentDomain.trim().trimEnd('.').lowercase()
+            if (clean.isEmpty()) return true
+            if (clean in PUBLIC_AND_DYNAMIC_DNS_SUFFIXES) return true
+            return isSharedMultiTenantDomain(clean)
+        }
 
         internal fun isExcludedEndpointHealPath(encodedPath: String?): Boolean {
             val clean = encodedPath?.trim()?.lowercase()?.trimEnd('/')?.ifEmpty { "/" } ?: return true
@@ -2515,12 +2553,12 @@ class ConnectionManager(context: Context) {
             val parts = host.split(".")
             if (parts.size >= 3) {
                 val parentDomain = parts.drop(1).joinToString(".")
-                if (isSharedMultiTenantDomain(parentDomain)) {
+                if (isPublicOrDynamicDnsSuffix(parentDomain)) {
                     return false
                 }
                 val parentSuffix = ".$parentDomain"
                 if (configuredHosts.any { h ->
-                        !isLanHost(h) && !isTailscaleHost(h) && h.endsWith(parentSuffix)
+                        !isLanHost(h) && !isTailscaleHost(h) && !isSharedMultiTenantDomain(h) && h.endsWith(parentSuffix)
                     }
                 ) {
                     return true

@@ -125,11 +125,14 @@ object RelayPoolResolver {
         val sampleFirst = firstLabel.replace("{sid}", "01234567")
         if (!DNS_LABEL_REGEX.matches(sampleFirst)) return null
 
-        val suffixLabels = suffix.removePrefix(".").split('.')
-        // Require at least two labels after the first dot (e.g. ".example.com") so a malicious
-        // template like "{sid}.com" can never widen trustedSuffixes to an entire public TLD.
+        val bareSuffix = suffix.removePrefix(".")
+        val suffixLabels = bareSuffix.split('.')
+        // Require at least two labels after the first dot (e.g. ".example.com") and block
+        // public eTLDs / shared dynamic-DNS suffixes so a malicious template like "{sid}.co.uk"
+        // or "{sid}.duckdns.org" can never widen trustedSuffixes.
         if (suffixLabels.size < 2) return null
         if (suffixLabels.any { !DNS_LABEL_REGEX.matches(it) }) return null
+        if (bareSuffix in ConnectionManager.PUBLIC_AND_DYNAMIC_DNS_SUFFIXES) return null
         val tld = suffixLabels.last()
         if (!PUBLIC_TLD_REGEX.matches(tld) || tld in DISALLOWED_RELAY_TLDS) return null
         return suffix

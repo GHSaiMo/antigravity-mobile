@@ -523,19 +523,26 @@ object E2eeCrypto {
     }
 
     fun base64UrlEncode(data: ByteArray): String =
-        Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(data)
 
     fun decodeBase64Flexible(raw: String): ByteArray? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        val std = trimmed.replace('-', '+').replace('_', '/')
+        val compact = buildString(trimmed.length) {
+            for (ch in trimmed) {
+                if (!ch.isWhitespace()) append(ch)
+            }
+        }
+        if (compact.isEmpty()) return null
+        val std = compact.replace('-', '+').replace('_', '/')
         val padded = when (std.length % 4) {
+            0 -> std
             2 -> "$std=="
             3 -> "$std="
-            else -> std
+            else -> return null
         }
         return try {
-            Base64.decode(padded, Base64.DEFAULT)
+            java.util.Base64.getDecoder().decode(padded)
         } catch (_: Exception) {
             null
         }

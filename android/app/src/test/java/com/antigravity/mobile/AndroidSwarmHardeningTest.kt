@@ -4,12 +4,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.hardware.biometrics.BiometricPrompt
+import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.data.model.ScheduledPromptItem
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DesktopWorkbenchLoopbackProxy
 import com.antigravity.mobile.data.service.DiagnosticLogStore
+import com.antigravity.mobile.data.service.E2eeCrypto
 import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.RelayPoolResolver
 import com.antigravity.mobile.data.service.ShareZipArchiveValidator
 import com.antigravity.mobile.data.service.encodeSinglePathSegment
 import com.antigravity.mobile.ui.components.BoundedExpandStateCache
@@ -243,6 +247,164 @@ class AndroidSwarmHardeningTest {
         assertNull(cache.get("c2"))
         assertEquals(true, cache.get("c3"))
         assertEquals(false, cache.get("c4"))
+    }
+
+    @Test
+    fun pairingPinnedGatewayPublicKey_failsClosedOnMismatchMissingOrMalformed() {
+        val validKey1 = ByteArray(65) { i -> if (i == 0) 0x04 else (i and 0xff).toByte() }
+        val validKey2 = ByteArray(65) { i -> if (i == 0) 0x04 else ((i + 1) and 0xff).toByte() }
+        val badPrefix = ByteArray(65) { i -> if (i == 0) 0x02 else (i and 0xff).toByte() }
+        val shortKey = ByteArray(32) { 0x04 }
+
+        val urlB64Key1 = E2eeCrypto.base64UrlEncode(validKey1)
+        val stdB64Key1 = java.util.Base64.getEncoder().encodeToString(validKey1)
+        val urlB64Key2 = E2eeCrypto.base64UrlEncode(validKey2)
+        val urlB64BadPrefix = E2eeCrypto.base64UrlEncode(badPrefix)
+        val urlB64Short = E2eeCrypto.base64UrlEncode(shortKey)
+
+        // Legacy non-pinned pairing remains allowed when QR omits pk
+        assertTrue(ApiClient.validatePinnedGatewayPublicKey(null, null))
+        assertTrue(ApiClient.validatePinnedGatewayPublicKey("   ", null))
+
+        // Exact key matches across URL-safe and standard Base64 encodings
+        assertTrue(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, urlB64Key1))
+        assertTrue(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, stdB64Key1))
+
+        // Mismatch, stripped response key, wrong prefix, or truncated key MUST fail closed
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, urlB64Key2))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, null))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, ""))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, urlB64BadPrefix))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, urlB64Short))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Short, urlB64Short))
+        assertFalse(ApiClient.validatePinnedGatewayPublicKey(urlB64Key1, "not-valid-base64!!!"))
+    }
+
+    @Test
+    fun pairingRelayCloudUrl_blocksArbitraryHostOverCleartextLanButAllowsAuthenticatedE2ee() {
+        val lanInfo = PairingInfo(
+            host = "192.168.1.25",
+            port = 58900,
+            code = "123456",
+            ssl = false,
+            e2eePubKey = "pinned-pub"
+        )
+        val lanBase = "http://192.168.1.25:58900"
+
+        // Over cleartext LAN pairing (useEncryptedPair = false), an attacker cannot inject an arbitrary domain
+        // or an unpinned trycloudflare.com quick tunnel
+        assertFalse(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "https://attacker-mitm.example.com",
+                info = lanInfo,
+                usedBase = lanBase,
+                useEncryptedPair = false,
+                prefs = null
+            )
+        )
+        assertFalse(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "https://attacker-tunnel.trycloudflare.com",
+                info = lanInfo,
+                usedBase = lanBase,
+                useEncryptedPair = false,
+                prefs = null
+            )
+        )
+        // Non-HTTPS or LAN URLs are always rejected as relay_cloud_url
+        assertFalse(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "http://192.168.1.25:58900",
+                info = lanInfo,
+                usedBase = lanBase,
+                useEncryptedPair = false,
+                prefs = null
+            )
+        )
+        // Trusted official managed relay host remains accepted on dual-mode LAN pairing
+        assertTrue(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "https://r-a1b2c3d4.jp1.multigravity.app",
+                info = lanInfo,
+                usedBase = lanBase,
+                useEncryptedPair = false,
+                prefs = null
+            )
+        )
+        // When the pairing exchange itself is E2EE-authenticated, any valid public HTTPS relay URL is trusted
+        assertTrue(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "https://r-a1b2c3d4.byo-relay.example.net",
+                info = lanInfo,
+                usedBase = "https://r-a1b2c3d4.jp1.multigravity.app",
+                useEncryptedPair = true,
+                prefs = null
+            )
+        )
+        assertFalse(
+            ApiClient.isTrustedPairingRelayCloudUrl(
+                dualRelay = "https://user:pass@r-a1b2c3d4.byo-relay.example.net",
+                info = lanInfo,
+                usedBase = "https://r-a1b2c3d4.jp1.multigravity.app",
+                useEncryptedPair = true,
+                prefs = null
+            )
+        )
+    }
+
+    @Test
+    fun trustedEndpointAndAdvertisedCloudUrl_blockSharedDynamicDnsAndPublicEtldSiblings() {
+        val ddnsInfo = PairingInfo(
+            host = "myhome.duckdns.org",
+            port = 443,
+            code = "123456",
+            ssl = true,
+            ddnsHost = "myhome.duckdns.org"
+        )
+        // Exact host passes; sibling under shared dynamic DNS / public eTLD / PaaS MUST fail
+        assertTrue(ConnectionManager.isTrustedEndpoint("https://myhome.duckdns.org", ddnsInfo, "https://myhome.duckdns.org"))
+        assertFalse(ConnectionManager.isTrustedEndpoint("https://evil.duckdns.org", ddnsInfo, "https://myhome.duckdns.org"))
+
+        val ukInfo = PairingInfo(host = "myhome.co.uk", port = 443, code = "123456", ssl = true)
+        assertFalse(ConnectionManager.isTrustedEndpoint("https://attacker.co.uk", ukInfo, "https://myhome.co.uk"))
+
+        val paasInfo = PairingInfo(host = "mygw.vercel.app", port = 443, code = "123456", ssl = true)
+        assertFalse(ConnectionManager.isTrustedEndpoint("https://attacker.vercel.app", paasInfo, "https://mygw.vercel.app"))
+
+        // Same guard in isValidAdvertisedCloudUrl
+        assertFalse(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                raw = "https://evil.duckdns.org",
+                configuredEndpoints = listOf("https://myhome.duckdns.org"),
+                trustedByE2ee = false
+            )
+        )
+        assertFalse(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                raw = "https://attacker.co.uk",
+                configuredEndpoints = listOf("https://myhome.co.uk"),
+                trustedByE2ee = false
+            )
+        )
+
+        // Legitimate private custom domain siblings (including under a 2-label eTLD) remain allowed
+        val corpInfo = PairingInfo(host = "gw1.acme-corp.example", port = 443, code = "123456", ssl = true)
+        assertTrue(ConnectionManager.isTrustedEndpoint("https://gw2.acme-corp.example", corpInfo, "https://gw1.acme-corp.example"))
+        val ukCorpInfo = PairingInfo(host = "gw1.acme.co.uk", port = 443, code = "123456", ssl = true)
+        assertTrue(ConnectionManager.isTrustedEndpoint("https://gw2.acme.co.uk", ukCorpInfo, "https://gw1.acme.co.uk"))
+        assertTrue(
+            ConnectionManager.isValidAdvertisedCloudUrl(
+                raw = "https://gw2.acme.co.uk",
+                configuredEndpoints = listOf("https://gw1.acme.co.uk"),
+                trustedByE2ee = false
+            )
+        )
+
+        // RelayPoolResolver must also refuse public eTLD / shared dynamic-DNS suffixes as pool templates
+        assertNull(RelayPoolResolver.extractValidTemplateSuffix("{sid}.co.uk"))
+        assertNull(RelayPoolResolver.extractValidTemplateSuffix("{sid}.duckdns.org"))
+        assertNull(RelayPoolResolver.extractValidTemplateSuffix("{sid}.trycloudflare.com"))
+        assertEquals(".jp1.multigravity.app", RelayPoolResolver.extractValidTemplateSuffix("{sid}.jp1.multigravity.app"))
     }
 
     private class TestContext(private val rootDir: File) : ContextWrapper(null) {

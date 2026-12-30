@@ -32,6 +32,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -84,6 +85,55 @@ class ApiClient(
         const val SEND_MESSAGE_DEFAULT_TIMEOUT_SECONDS = 30L
         const val SEND_MESSAGE_MEDIA_TIMEOUT_SECONDS = 180L
         const val LARGE_PAYLOAD_TIMEOUT_BYTE_THRESHOLD = 256 * 1024
+
+        /**
+         * Verifies that a pairing response's [responsePubB64] matches the QR-pinned uncompressed
+         * 65-byte P-256 gateway public key [pinnedPubB64] whenever the QR code specifies one.
+         * Mirrors iOS `PairingService` to prevent LAN MITM public-key substitution or silent E2EE downgrade.
+         */
+        internal fun validatePinnedGatewayPublicKey(
+            pinnedPubB64: String?,
+            responsePubB64: String?
+        ): Boolean {
+            val pinned = pinnedPubB64?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+            val pinnedBytes = E2eeCrypto.decodeBase64Flexible(pinned) ?: return false
+            if (pinnedBytes.size != 65 || pinnedBytes[0] != 0x04.toByte()) return false
+
+            val resp = responsePubB64?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            val respBytes = E2eeCrypto.decodeBase64Flexible(resp) ?: return false
+            if (respBytes.size != 65 || respBytes[0] != 0x04.toByte()) return false
+
+            return MessageDigest.isEqual(pinnedBytes, respBytes)
+        }
+
+        /**
+         * Validates `pairResp.relay_cloud_url` during pairing. Always requires a well-formed public
+         * HTTPS URL without credentials; over cleartext LAN pairing (`useEncryptedPair == false`),
+         * additionally requires the host to be trusted by the QR/pairing context so a LAN MITM
+         * cannot inject an arbitrary third-party relay host.
+         */
+        internal fun isTrustedPairingRelayCloudUrl(
+            dualRelay: String,
+            info: PairingInfo,
+            usedBase: String,
+            useEncryptedPair: Boolean,
+            prefs: PreferencesManager?
+        ): Boolean {
+            val candidate = dualRelay.trim().trimEnd('/')
+            if (candidate.isEmpty()) return false
+            if (!ConnectionManager.isValidAdvertisedCloudUrl(candidate, prefs, trustedByE2ee = true)) {
+                return false
+            }
+            if (useEncryptedPair) return true
+            val host = ConnectionManager.extractHost(candidate)
+            if (host.endsWith(".trycloudflare.com")) {
+                val explicitQrHosts = listOfNotNull(info.host, info.relayHost, info.ddnsHost)
+                    .map { ConnectionManager.extractHost(it) }
+                    .filter { it.isNotEmpty() }
+                return host in explicitQrHosts
+            }
+            return ConnectionManager.isTrustedEndpoint(candidate, info, usedBase)
+        }
 
         /**
          * Resolves the OkHttp read/write timeout for message-dispatch endpoints
@@ -646,6 +696,13 @@ class ApiClient(
                     }
                     val pairResp = json.decodeFromString<PairResponse>(respStr)
 
+                    // Always verify QR-pinned gateway public key whenever present (both E2EE relay
+                    // and LAN pairing) to prevent LAN MITM key substitution or silent E2EE downgrade.
+                    val hasPinnedPub = gwPub != null
+                    if (!validatePinnedGatewayPublicKey(gwPub, pairResp.e2eeGatewayPub)) {
+                        return@use PairAttemptOutcome.GatewayRejected("E2EE gateway public key mismatch")
+                    }
+
                     // Derive E2EE session key in memory without mutating active prefs prematurely
                     // (protects existing gateways if adding a 2nd host).
                     var derivedE2eeKeyB64: String? = null
@@ -660,6 +717,9 @@ class ApiClient(
                         } catch (e: Exception) {
                             Log.w("ApiClient", "Derive E2EE key failed: ${e.message}")
                         }
+                    }
+                    if ((useEncryptedPair || hasPinnedPub) && derivedE2eeKeyB64 == null) {
+                        return@use PairAttemptOutcome.GatewayRejected("E2EE key derivation failed")
                     }
 
                     var lanUrl: String? = info.lanBaseUrl
@@ -722,7 +782,13 @@ class ApiClient(
                     val dualRelay = pairResp.relayCloudUrl?.trim()?.trimEnd('/')
                     if (!dualRelay.isNullOrBlank() &&
                         !derivedE2eeKeyB64.isNullOrBlank() &&
-                        ConnectionManager.isValidAdvertisedCloudUrl(dualRelay, prefs, trustedByE2ee = true)
+                        isTrustedPairingRelayCloudUrl(
+                            dualRelay = dualRelay,
+                            info = info,
+                            usedBase = candClean,
+                            useEncryptedPair = useEncryptedPair,
+                            prefs = prefs
+                        )
                     ) {
                         relayUrl = dualRelay
                         cloudUrl = dualRelay
