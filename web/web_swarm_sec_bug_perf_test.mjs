@@ -591,3 +591,111 @@ test("BUG-SWARM-05: SubagentManager.stop rollback respects newer sync, ui_prefs_
   const shareGuestSrc = readWeb("js/share_guest.js");
   assert.match(shareGuestSrc, /if \(shareState\.status === "active"\) \{\s*stopRenewPoller\(\);/);
 });
+
+test("SEC-SWARM-05: window.__MGY_E2EE__.getCreds exposes only non-secret deviceId and hasCreds() reflects auth state", () => {
+  const e2eeBundle = readBundleDir("js/e2ee");
+  const store = new Map([
+    ["agy_e2ee_device_id", "dev-secret-check"],
+    ["agy_e2ee_key_b64", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],
+    ["agy_e2ee_bearer", "super-secret-device-bearer-token"],
+  ]);
+  const sandbox = {
+    console, Date, Math, JSON, URL, URLSearchParams, Headers, Request, Response, Uint8Array,
+    DataView, ArrayBuffer, TextEncoder, TextDecoder, EventTarget, Set, Map, Promise, Error,
+    setTimeout: () => 0, clearTimeout: () => {},
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    crypto: globalThis.crypto,
+    fetch: async () => new Response("{}", { status: 200 }),
+    WebSocket: function () {},
+    location: { protocol: "https:", hostname: "r-abc123.multigravity.app", host: "r-abc123.multigravity.app", origin: "https://r-abc123.multigravity.app", href: "https://r-abc123.multigravity.app/", pathname: "/", search: "", hash: "" },
+    history: { replaceState: () => {} },
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    navigator: {},
+    document: { querySelector: () => null, documentElement: { getAttribute: () => "" } },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeBundle, sandbox, { filename: "web/js/e2ee.js" });
+
+  assert.equal(sandbox.__MGY_E2EE__.hasCreds(), true);
+  const creds = sandbox.__MGY_E2EE__.getCreds();
+  assert.deepEqual({ ...creds }, { deviceId: "dev-secret-check" });
+  assert.equal("keyB64" in creds, false, "getCreds must NEVER expose raw keyB64");
+  assert.equal("bearer" in creds, false, "getCreds must NEVER expose raw bearer token");
+
+  sandbox.__MGY_E2EE__.clearCreds();
+  assert.equal(sandbox.__MGY_E2EE__.hasCreds(), false);
+  assert.equal(sandbox.__MGY_E2EE__.getCreds(), null);
+});
+
+test("SEC-SWARM-06: URL auto-pairing, parsePairingInput, and parseScannedPairing preserve &pk= E2EE gateway key pin", () => {
+  // 1. parsePairingInput handles agy://pair and https:// URLs with code/pair_code + pk
+  const actionsSrc = readWeb("js/actions/02-viewer-and-session-actions.js");
+  const pStart = actionsSrc.indexOf("function parsePairingInput(");
+  const pEnd = actionsSrc.indexOf("function getDeviceKey(", pStart);
+  assert.ok(pStart >= 0 && pEnd > pStart);
+  const actCtx = { URL, String };
+  vm.runInNewContext(actionsSrc.slice(pStart, pEnd) + "\nthis.parsePairingInput = parsePairingInput;", actCtx, { filename: "02-viewer-and-session-actions.js#parsePairingInput" });
+
+  assert.deepEqual(
+    { ...actCtx.parsePairingInput("agy://pair?host=r-abc.multigravity.app&code=CODE123&pk=PUBKEY_ABC") },
+    { code: "CODE123", pk: "PUBKEY_ABC" }
+  );
+  assert.deepEqual(
+    { ...actCtx.parsePairingInput("https://r-abc.multigravity.app/?code=CODE456&pk=PUBKEY_DEF") },
+    { code: "CODE456", pk: "PUBKEY_DEF" }
+  );
+  assert.deepEqual(
+    { ...actCtx.parsePairingInput("https://r-abc.multigravity.app/?pair_code=CODE789&pk=PUBKEY_GHI") },
+    { code: "CODE789", pk: "PUBKEY_GHI" }
+  );
+  assert.deepEqual({ ...actCtx.parsePairingInput("RAWCODE") }, { code: "RAWCODE", pk: "" });
+
+  // 2. parseScannedPairing handles https:// pairing URLs with pk while rejecting unrelated URLs
+  const scanSrc = readWeb("js/scan.js");
+  const sStart = scanSrc.indexOf("function parseScannedPairing(");
+  const sEnd = scanSrc.indexOf("function scanSetStatus(", sStart);
+  assert.ok(sStart >= 0 && sEnd > sStart);
+  const scanCtx = { URL, String };
+  vm.runInNewContext(scanSrc.slice(sStart, sEnd) + "\nthis.parseScannedPairing = parseScannedPairing;", scanCtx, { filename: "scan.js#parseScannedPairing" });
+
+  assert.deepEqual(
+    { ...scanCtx.parseScannedPairing("https://r-abc.multigravity.app/?code=SCANNED1&pk=SCAN_PK_1") },
+    { code: "SCANNED1", pk: "SCAN_PK_1" }
+  );
+  assert.ok(scanCtx.parseScannedPairing("https://evil.example.com/no-code").error);
+
+  // 3. init/01-delegation-sheets-prefs.js captures pk before replaceState and sets expectedPk / expectedPkCode
+  const initSrc = readWeb("js/init/01-delegation-sheets-prefs.js");
+  const iStart = initSrc.indexOf("const urlParams = new URLSearchParams(window.location.search);");
+  const iEnd = initSrc.indexOf("updateAuthUI();", iStart);
+  assert.ok(iStart >= 0 && iEnd > iStart);
+
+  const inputEl = { value: "", dataset: {} };
+  let replacedUrl = "";
+  const initCtx = {
+    URLSearchParams,
+    window: {
+      location: { search: "?code=AUTO99&pk=PINNED_PUB_99", pathname: "/", hash: "#c=1" },
+      history: { replaceState: (_s, _t, u) => { replacedUrl = u; } },
+    },
+    document: {
+      title: "Multigravity",
+      getElementById: (id) => (id === "input-pairing-code" ? inputEl : null),
+    },
+    isDevicePaired: () => false,
+    openPairingSheet: () => {},
+  };
+  vm.runInNewContext(initSrc.slice(iStart, iEnd), initCtx, { filename: "01-delegation-sheets-prefs.js#autoPair" });
+  assert.equal(replacedUrl, "/#c=1", "query string must be scrubbed from URL");
+  assert.equal(inputEl.value, "AUTO99");
+  assert.equal(inputEl.dataset.expectedPk, "PINNED_PUB_99", "auto-pairing must preserve &pk= pin");
+  assert.equal(inputEl.dataset.expectedPkCode, "AUTO99");
+});

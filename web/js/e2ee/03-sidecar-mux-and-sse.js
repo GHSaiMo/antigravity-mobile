@@ -932,8 +932,14 @@
     return new SidecarEventSource(rawUrl, options, ownerWindow);
   }
 
+  function getPublicCredsSummary() {
+    const c = getStoredCreds();
+    return c ? { deviceId: c.deviceId } : null;
+  }
+
   window.__MGY_E2EE__ = {
-    getCreds: getStoredCreds,
+    getCreds: getPublicCredsSummary,
+    hasCreds: () => Boolean(getStoredCreds()),
     clearCreds: clearStoredCreds,
     syncSW: syncCredsToSW,
     isRelayOrigin: isRelayOrigin,

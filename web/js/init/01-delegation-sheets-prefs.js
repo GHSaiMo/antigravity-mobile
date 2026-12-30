@@ -1206,7 +1206,8 @@ function initApp() {
 
   // Pairing codes in the URL must never silently replace an existing device token.
   const urlParams = new URLSearchParams(window.location.search);
-  const autoPairCode = urlParams.get("pair_code") || urlParams.get("code");
+  const autoPairCode = (urlParams.get("pair_code") || urlParams.get("code") || "").trim();
+  const autoPairPk = (urlParams.get("pk") || "").trim();
   if (autoPairCode) {
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
     const alreadyPaired = isDevicePaired();
@@ -1215,7 +1216,16 @@ function initApp() {
       : "链接包含配对码，请确认后再配对。";
     openPairingSheet(hint);
     const inputEl = document.getElementById("input-pairing-code");
-    if (inputEl) inputEl.value = autoPairCode;
+    if (inputEl) {
+      inputEl.value = autoPairCode;
+      if (autoPairPk) {
+        inputEl.dataset.expectedPk = autoPairPk;
+        inputEl.dataset.expectedPkCode = autoPairCode;
+      } else {
+        delete inputEl.dataset.expectedPk;
+        delete inputEl.dataset.expectedPkCode;
+      }
+    }
   }
 
   updateAuthUI();

@@ -50,20 +50,24 @@ function loadJsQR() {
 function parseScannedPairing(text) {
   const raw = String(text || "").trim();
   if (!raw) return { error: "二维码内容为空" };
-  if (raw.startsWith("agy://pair")) {
+  if (/^agy:\/\/pair(?:[/?#]|$)/i.test(raw) || /^https?:\/\//i.test(raw)) {
     let code = "";
     let pk = "";
     try {
-      const u = new URL(raw.replace(/^agy:\/\//i, "https://"));
-      code = (u.searchParams.get("code") || "").trim();
+      const normalized = /^agy:\/\//i.test(raw) ? raw.replace(/^agy:\/\//i, "https://") : raw;
+      const u = new URL(normalized);
+      code = (u.searchParams.get("pair_code") || u.searchParams.get("code") || "").trim();
       pk = (u.searchParams.get("pk") || "").trim();
     } catch (_) {
-      const m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+      const m = raw.match(/[?&](?:pair_code|code)=([A-Za-z0-9_-]+)/);
       code = m ? m[1] : "";
       const mPk = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
       pk = mPk ? mPk[1] : "";
     }
-    return code ? { code, pk } : { error: "配对二维码里没有配对码" };
+    if (code) return { code, pk };
+    return /^agy:\/\//i.test(raw)
+      ? { error: "配对二维码里没有配对码" }
+      : { error: "这不是 Multigravity 的配对二维码" };
   }
   // 网关的配对码是 64 位十六进制；允许直接扫描只含配对码的二维码
   if (/^[A-Fa-f0-9]{16,}$/.test(raw)) return { code: raw, pk: "" };

@@ -1109,15 +1109,17 @@ function parsePairingInput(raw) {
   if (!raw) return null;
 
   // Case 1: agy://pair?host=...&port=...&code=...&pk=...
-  if (raw.startsWith("agy://pair")) {
+  // Case 2: https://.../?code=...&pk=... or ?pair_code=...&pk=...
+  if (/^agy:\/\/pair(?:[/?#]|$)/i.test(raw) || /^https?:\/\//i.test(raw)) {
     let code = "";
     let pk = "";
     try {
-      const url = new URL(raw.replace(/^agy:\/\//i, "https://"));
-      code = (url.searchParams.get("code") || "").trim();
+      const normalized = /^agy:\/\//i.test(raw) ? raw.replace(/^agy:\/\//i, "https://") : raw;
+      const url = new URL(normalized);
+      code = (url.searchParams.get("pair_code") || url.searchParams.get("code") || "").trim();
       pk = (url.searchParams.get("pk") || "").trim();
     } catch (_) {
-      const match = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+      const match = raw.match(/[?&](?:pair_code|code)=([A-Za-z0-9_-]+)/);
       if (match) code = match[1];
       const pkMatch = raw.match(/[?&]pk=([A-Za-z0-9+/=_-]+)/);
       if (pkMatch) pk = pkMatch[1];
