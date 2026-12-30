@@ -828,10 +828,11 @@ public final class PushNotificationManager: NSObject {
         }
 
         do {
+            let session = AVAudioSession.sharedInstance()
             let hasActiveCaptureSession = VoiceCallManager.shared.isInCall
                 || AudioRecorderManager.shared.isRecordingOrStarting
-                || AudioDictationManager.shared.isDictating
-            let session = AVAudioSession.sharedInstance()
+                || session.category == .playAndRecord
+                || session.category == .record
             var ownedAmbientSession = false
             if !hasActiveCaptureSession {
                 try session.setCategory(.ambient, options: [.mixWithOthers])
