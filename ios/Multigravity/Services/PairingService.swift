@@ -866,7 +866,8 @@ public final class PairingService: Sendable {
                 if let dualRelay = decoded.relay_cloud_url?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !dualRelay.isEmpty,
                    hasE2EEKey,
-                   NetworkTransport.isValidAdvertisedCloudURL(dualRelay, trustedByE2EE: true) {
+                   Self.isTrustedEndpoint(dualRelay, pairing: info, usedBase: baseURL)
+                       || (useEncryptedPair && NetworkTransport.isValidAdvertisedCloudURL(dualRelay, trustedByE2EE: true)) {
                     relayURL = dualRelay
                     cloudURL = dualRelay
                     if let rHost = URL(string: dualRelay)?.host {
