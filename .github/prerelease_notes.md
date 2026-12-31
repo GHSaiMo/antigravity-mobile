@@ -25,6 +25,8 @@
   - 常驻麦克风按钮新增 **轻点直接进入锁定录音**，单手口述更省力。
 - **修复上游退避重试期间提前误判失败并误推通知（Go 网关 / 通知器）**：
   - 当 Antigravity 遇到偶发网络抖动触发自动退避重试（如 `retrying in 4s`）时，不再提前把会话判为终态 `FAILED`、跳过排队消息或秒推「任务执行失败」通知，避免误判后手动重发撞车。
+- **修复自定义 Agent 顶层对话在实时列表被误判为子代理而隐藏（Go 网关 / Hub，`#308`）**：
+  - 兼容 Antigravity `2.43+` 实时 `GetAllCascadeTrajectories` 省略 `agentScript.mainAgent` 布尔标记的行为，仅在显式标为 `hidden`/`subagent` 或 SQLite 原生元数据确认为子代理脚本时才过滤，并对下发给移动/Web 端的可见摘要自动剥离 `agentScript`，同步补齐离线 SQLite 兜底标记。
 - **编排卡片与子智能体详情半屏补齐动态翻译与术语统一（Android / iOS / Web / 网关，`#306`）**：
   - 为对话内编排卡片与子智能体详情半屏完整接入 AI 动态翻译并与概览面板共享缓存桶，全端 20 语种统一「子智能体」术语。
 - **配额页未授权备用号过滤与 Free 账号假 Claude 占位移除（Go 网关 / iOS / Android / Web，`#307`）**：
@@ -70,6 +72,8 @@
   - Single-tapping the Always-On Mic button now starts locked recording immediately without holding.
 - **Prevented Premature `FAILED` Alerts During Upstream Network Backoff Retries (Gateway / Notifier)**:
   - Fixed an issue where transient upstream network retries (`retrying in 4s`) triggered premature `FAILED` status, skipped queued prompts, and sent false failure push notifications before the automatic retry succeeded.
+- **Kept Top-Level Custom-Agent Conversations Visible When Live RPC Omits `agentScript.mainAgent` (Gateway / Hub, `#308`)**:
+  - Updated live `agentScript` classification across proxy and Hub to hide only explicit `hidden`/`subagent` scripts while preserving SQLite `AgentScriptItem` hints as a backstop for genuine subagents, stripping non-subagent `agentScript` from outbound client summaries, and marking offline SQLite subagent fallbacks explicitly.
 - **Dynamic Translation for Workflow Cards & Subagent Detail Sheets (`#306`)**:
   - Wired dynamic AI translation into inline workflow cards and subagent detail bottom sheets across Android, iOS, Web, and Gateway, sharing the title/subagent cache bucket and unifying terminology across 20 locales.
 - **Quota Accuracy: Pending-OAuth Backup Filter & Free-Tier Claude Placeholder Fix (`#307`)**:
