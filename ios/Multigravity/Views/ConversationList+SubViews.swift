@@ -578,52 +578,54 @@ struct ConversationSearch<LeadingAccessory: View, TrailingAccessory: View, Custo
                         if showCustomBottomBar {
                             customBottomBar()
                         } else {
-                            GlassEffectContainerCompat(spacing: 10) {
-                                HStack(spacing: 10) {
-                                    if onDismissBottomCapsuleSearch == nil {
-                                        leadingAccessory()
-                                    }
+                            // Intentionally avoid `GlassEffectContainerCompat` here: on iOS 26/27,
+                            // sharing a glass container between a `Menu` accessory and the sibling
+                            // search capsule causes the capsule to swallow taps on the menu's
+                            // overlapping bottom row.
+                            HStack(spacing: 10) {
+                                if onDismissBottomCapsuleSearch == nil {
+                                    leadingAccessory()
+                                }
 
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "magnifyingglass")
-                                            .foregroundStyle(.secondary)
-                                        TextField(prompt, text: $text)
-                                            .textFieldStyle(.plain)
-                                            .focused(isSearchFocused)
-                                            .submitLabel(.search)
-                                            .autocorrectionDisabled()
-                                            .onAppear {
-                                                onBottomCapsuleAppear?()
-                                            }
-                                        if !text.isEmpty {
-                                            Button { text = "" } label: {
-                                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                            }
-                                            .buttonStyle(.plain)
+                                HStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass")
+                                        .foregroundStyle(.secondary)
+                                    TextField(prompt, text: $text)
+                                        .textFieldStyle(.plain)
+                                        .focused(isSearchFocused)
+                                        .submitLabel(.search)
+                                        .autocorrectionDisabled()
+                                        .onAppear {
+                                            onBottomCapsuleAppear?()
                                         }
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 48)
-                                    .frame(maxWidth: .infinity)
-                                    .mgyGlassCapsule()
-
-                                    if let onDismiss = onDismissBottomCapsuleSearch {
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            onDismiss()
-                                        } label: {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 16, weight: .semibold))
-                                                .foregroundStyle(iconColor)
-                                                .frame(width: 48, height: 48)
-                                                .contentShape(Circle())
+                                    if !text.isEmpty {
+                                        Button { text = "" } label: {
+                                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                                         }
                                         .buttonStyle(.plain)
-                                        .mgyGlassCircle()
-                                        .accessibilityLabel(String(localized: "关闭搜索"))
-                                    } else {
-                                        trailingAccessory()
                                     }
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(height: 48)
+                                .frame(maxWidth: .infinity)
+                                .mgyGlassCapsule()
+
+                                if let onDismiss = onDismissBottomCapsuleSearch {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        onDismiss()
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(iconColor)
+                                            .frame(width: 48, height: 48)
+                                            .contentShape(Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .mgyGlassCircle()
+                                    .accessibilityLabel(String(localized: "关闭搜索"))
+                                } else {
+                                    trailingAccessory()
                                 }
                             }
                         }

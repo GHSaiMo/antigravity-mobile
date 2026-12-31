@@ -1129,41 +1129,43 @@ public struct ConversationListView: View {
         let left = settings.homeBottomLeft
         let right = settings.effectiveHomeBottomRight
         let itemSpacing: CGFloat = usesSplitLayout ? 10 : 12
-        GlassEffectContainer(spacing: itemSpacing) {
-            HStack(spacing: itemSpacing) {
-                if left != .none {
-                    homeBottomSideButtonView(for: left, isRightSlot: false, inGlassCircle: true)
+        // Intentionally avoid wrapping this HStack in `GlassEffectContainer`: on iOS 26/27,
+        // placing a `.glassEffect()` `Menu` inside the same `GlassEffectContainer` as a sibling
+        // `.glassEffect()` capsule causes the sibling capsule to swallow hit-testing where the
+        // opened menu's bottom row (e.g. "已归档") overlaps the capsule.
+        HStack(spacing: itemSpacing) {
+            if left != .none {
+                homeBottomSideButtonView(for: left, isRightSlot: false, inGlassCircle: true)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+
+            matchedWidthNewChatCapsule
+
+            if left != .none && right != .none {
+                if right == .compactSearch {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if usesSplitLayout {
+                            pendingSplitSearchFocus = true
+                        }
+                        isCompactSearchPresented = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(settings.homeIconTheme.swiftUIColor)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel(String(localized: "搜索"))
+                } else {
+                    homeBottomSideButtonView(for: right, isRightSlot: true, inGlassCircle: true)
                         .frame(width: 48, height: 48)
                         .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
-                }
-
-                matchedWidthNewChatCapsule
-
-                if left != .none && right != .none {
-                    if right == .compactSearch {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if usesSplitLayout {
-                                pendingSplitSearchFocus = true
-                            }
-                            isCompactSearchPresented = true
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(settings.homeIconTheme.swiftUIColor)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel(String(localized: "搜索"))
-                    } else {
-                        homeBottomSideButtonView(for: right, isRightSlot: true, inGlassCircle: true)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: .circle)
-                    }
                 }
             }
         }
