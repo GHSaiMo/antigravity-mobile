@@ -453,7 +453,11 @@ extension ChatView {
             return
         }
 
-        scrollHUD.markProgrammaticScroll(duration: animated ? 0.22 : 0.15)
+        if animated {
+            scrollHUD.markAnimatedProgrammaticScroll(duration: 0.22)
+        } else {
+            scrollHUD.markProgrammaticScroll(duration: 0.15)
+        }
         let target = "BOTTOM_ANCHOR"
         if animated {
             withAnimation(.easeOut(duration: 0.2)) {

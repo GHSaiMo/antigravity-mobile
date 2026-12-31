@@ -37,6 +37,9 @@ enum ChatScrollBottomPolicyTests {
         testColdUnreadEntryDoesNotExposeOldRows()
         testUnreadEntrySyncOrderingAndFallback()
         testPostSyncBottomSnapRearmGuardForNewUnreadReply()
+        testStatusBarScrollToTopDetectedFromFrameOneAndThroughTail()
+        testExternalScrollFiltersGeometryClampsAndOverscrollBounces()
+        testReadingAlignmentCompensatesReflowButRelinquishesOnExternalScroll()
         print("ChatScrollBottomPolicyTests passed")
     }
 
@@ -563,6 +566,390 @@ enum ChatScrollBottomPolicyTests {
                 isAutoFollowing: true
             ),
             "bookmarked entry must never re-arm bottom snap"
+        )
+    }
+
+    static func testStatusBarScrollToTopDetectedFromFrameOneAndThroughTail() {
+        // Reproduces the diagnostic log sequence after expanding a long user bubble:
+        // minY = -113 (iPhone nav bar + status bar inset), maxY = 29700, starting at 28631.
+        let frames: [(CGFloat, CGFloat)] = [
+            (28631, 21063),
+            (21063, 8796),
+            (8796, 700),
+            (700, -41),
+            (-41, -107),
+            (-107, -112),
+            (-112, -112.95),
+        ]
+        var active = false
+        for (oldY, newY) in frames {
+            let decision = ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: oldY,
+                newOffsetY: newY,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 113,
+                newBottomInset: 113,
+                isSettled: true,
+                isAlreadyExternalScrolling: active,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 5.0
+            )
+            assertTrue(
+                decision == .externalScrollUp,
+                "status-bar scroll-to-top \(oldY) -> \(newY) must classify as externalScrollUp"
+            )
+            active = true
+        }
+
+        // Sub-pixel ease-out tail (-112.95 -> -113.0) keeps extending external-scroll settle timer.
+        let tail = ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+            oldOffsetY: -112.95,
+            newOffsetY: -113.0,
+            minOffsetY: -113,
+            maxOffsetY: 29700,
+            oldContentHeight: 30500,
+            newContentHeight: 30500,
+            oldBoundsHeight: 800,
+            newBoundsHeight: 800,
+            oldTopInset: 113,
+            newTopInset: 113,
+            oldBottomInset: 113,
+            newBottomInset: 113,
+            isSettled: true,
+            isAlreadyExternalScrolling: true,
+            isAnimatingFollow: false,
+            isAnimatedProgrammaticScrolling: false,
+            secondsSinceLastGeometryChange: 5.0
+        )
+        assertTrue(tail == .continueExternalScroll, "sub-pixel ease-out tail must keep external scroll active")
+
+        // Status-bar tap while streaming follow displayLink is active and contentSize just grew
+        // still interrupts follow immediately on frame 1.
+        let duringStream = ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+            oldOffsetY: 29700,
+            newOffsetY: 28900,
+            minOffsetY: -113,
+            maxOffsetY: 29720,
+            oldContentHeight: 30500,
+            newContentHeight: 30520,
+            oldBoundsHeight: 800,
+            newBoundsHeight: 800,
+            oldTopInset: 113,
+            newTopInset: 113,
+            oldBottomInset: 113,
+            newBottomInset: 113,
+            isSettled: true,
+            isAlreadyExternalScrolling: false,
+            isAnimatingFollow: true,
+            isAnimatedProgrammaticScrolling: false,
+            secondsSinceLastGeometryChange: 0.0
+        )
+        assertTrue(
+            duringStream == .externalScrollUp,
+            "status-bar scroll-to-top during active streaming growth must interrupt follow"
+        )
+    }
+
+    static func testExternalScrollFiltersGeometryClampsAndOverscrollBounces() {
+        // 1. Content shrink clamping offset to the new maxY is NOT a status-bar scroll-to-top.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: 28000,
+                newOffsetY: 23000,
+                minOffsetY: -113,
+                maxOffsetY: 23000,
+                oldContentHeight: 28800,
+                newContentHeight: 23800,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 0.0
+            ) == .ignore,
+            "content-shrink clamp to maxY must be ignored"
+        )
+
+        // 2. KVO ordering case: contentSize KVO already updated oldContentHeight 1ms before UIKit clamped offset to maxY.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: 28000,
+                newOffsetY: 23000,
+                minOffsetY: -113,
+                maxOffsetY: 23000,
+                oldContentHeight: 23800,
+                newContentHeight: 23800,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 0.002
+            ) == .ignore,
+            "recent geometry-change clamp to maxY must be ignored"
+        )
+
+        // 3. Bottom overscroll bounce-back (> maxY returning to maxY) must be ignored.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: 29900,
+                newOffsetY: 29700,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 5.0
+            ) == .ignore,
+            "bottom overscroll bounce-back must be ignored"
+        )
+
+        // 4. Top overscroll bounce-back (pull-to-refresh release from -173 back to -113) must be ignored.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: -173,
+                newOffsetY: -113,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 5.0
+            ) == .ignore,
+            "pull-to-refresh top overscroll release must be ignored"
+        )
+
+        // 5. Inset or bounds changes, animated programmatic scrolls (fast collapse), and unsettled entry are ignored.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: -103,
+                newOffsetY: -113,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 103,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 5.0
+            ) == .ignore,
+            "adjustedContentInset change must be ignored"
+        )
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: 28631,
+                newOffsetY: 12000,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: true,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: true,
+                secondsSinceLastGeometryChange: 5.0
+            ) == .ignore,
+            "animated programmatic scroll (e.g. proxy.scrollTo in fast collapse) must be ignored"
+        )
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                oldOffsetY: 28631,
+                newOffsetY: 0,
+                minOffsetY: -113,
+                maxOffsetY: 29700,
+                oldContentHeight: 30500,
+                newContentHeight: 30500,
+                oldBoundsHeight: 800,
+                newBoundsHeight: 800,
+                oldTopInset: 113,
+                newTopInset: 113,
+                oldBottomInset: 0,
+                newBottomInset: 0,
+                isSettled: false,
+                isAlreadyExternalScrolling: false,
+                isAnimatingFollow: false,
+                isAnimatedProgrammaticScrolling: false,
+                secondsSinceLastGeometryChange: 5.0
+            ) == .ignore,
+            "unsettled entry phase must be ignored"
+        )
+    }
+
+    static func testReadingAlignmentCompensatesReflowButRelinquishesOnExternalScroll() {
+        // 1. Exact bug reproduction: settled anchor at 28631 whose content Y did NOT change (desiredY == 28631),
+        //    while status-bar scroll-to-top moved currentOffsetY to 8796 / 700 / -113.
+        //    MUST relinquish stale anchor rather than yanking back to 28631 and flashing.
+        for curY: CGFloat in [28000, 8796, 700, -41, -113] {
+            let action = ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: curY,
+                clampedDesiredY: 28631,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            )
+            assertTrue(
+                action == .relinquishStaleAnchor,
+                "unmoved anchor must relinquish when viewport externally scrolled to \(curY)"
+            )
+        }
+
+        // 2. Even if a small +30pt reflow coincided with status-bar scroll-to-top, viewport jumped -19835pt away -> relinquish.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 8796,
+                clampedDesiredY: 28661,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .relinquishStaleAnchor,
+            "status-bar scroll-to-top coinciding with a small resize must still relinquish stale anchor"
+        )
+
+        // 3. Genuine image/embed/streaming reflow above reader (+320pt): viewport stayed at 28631 -> MUST align!
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 28631,
+                clampedDesiredY: 28951,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "genuine layout growth above reader must align to keep reading position stable"
+        )
+
+        // 4. Genuine reflow partially compensated by SwiftUI (+120pt out of +320pt) -> MUST finish aligning!
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 28751,
+                clampedDesiredY: 28951,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "partially compensated reflow must finish aligning"
+        )
+
+        // 5. Genuine shrink above reader (-400pt) -> MUST align!
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 28631,
+                clampedDesiredY: 28231,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "genuine layout shrink above reader must align"
+        )
+
+        // 6. Explicit turn jump, entry anchoring, and active window refill always align.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 28631,
+                clampedDesiredY: 1200,
+                lastAlignedTargetOffsetY: nil,
+                needsInitialAlignment: true,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "explicit turn jump must align"
+        )
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 0,
+                clampedDesiredY: 14500,
+                lastAlignedTargetOffsetY: 14500,
+                needsInitialAlignment: false,
+                isEntryAnchoring: true,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "entry anchoring window must absorb HostingScrollView reset"
+        )
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 0,
+                clampedDesiredY: 14500,
+                lastAlignedTargetOffsetY: 14500,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: true,
+                isWithinExplicitJumpGrace: false
+            ) == .align,
+            "active refill compensation must absorb HostingScrollView reset"
+        )
+
+        // 7. Tiny sub-4pt rounding drift when anchor did not move neither fights nor drops anchor.
+        assertTrue(
+            ChatScrollBottomPolicy.evaluateReadingAlignment(
+                currentOffsetY: 28630,
+                clampedDesiredY: 28631,
+                lastAlignedTargetOffsetY: 28631,
+                needsInitialAlignment: false,
+                isEntryAnchoring: false,
+                hasPendingRefillCompensation: false,
+                isWithinExplicitJumpGrace: false
+            ) == .alreadyAligned,
+            "tiny sub-4pt rounding noise must be treated as alreadyAligned"
         )
     }
 }

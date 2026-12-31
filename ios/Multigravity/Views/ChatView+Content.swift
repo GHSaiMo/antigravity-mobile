@@ -534,7 +534,7 @@ extension ChatView {
         }()
 
         if shouldScrollToTop {
-            scrollHUD.markProgrammaticScroll(duration: 0.22)
+            scrollHUD.markAnimatedProgrammaticScroll(duration: 0.25)
         }
 
         withAnimation(.easeInOut(duration: 0.2)) {
@@ -564,6 +564,7 @@ extension ChatView {
                 ChatScrollPhaseCompatModifier(
                     onInteracting: {
                         scrollHUD.beginGestureFreeze()
+                        scrollHUD.bottomPinner?.cancelExternalScrollTracking()
                         scrollHUD.bottomPinner?.stopAllAnimations()
                         scrollHUD.markUserManualControl()
                         scrollHUD.isUserDragging = true
@@ -583,6 +584,7 @@ extension ChatView {
                     },
                     onTracking: {
                         scrollHUD.beginGestureFreeze()
+                        scrollHUD.bottomPinner?.cancelExternalScrollTracking()
                         scrollHUD.bottomPinner?.stopAllAnimations()
                         scrollHUD.isUserDragging = true
                         scrollHUD.cancelScrollHealAndJumpTasks()
@@ -592,6 +594,9 @@ extension ChatView {
                         scrollHUD.isScrollMoving = true
                     },
                     onIdle: {
+                        if scrollHUD.bottomPinner?.isActivelyExternalScrolling == true {
+                            return
+                        }
                         handleScrollIdleSettled(proxy: proxy)
                     },
                     onUnknown: { isScrolling in
@@ -615,6 +620,7 @@ extension ChatView {
     }
 
     private func handleScrollIdleSettled(proxy: ScrollViewProxy) {
+        scrollHUD.bottomPinner?.cancelExternalScrollTracking()
         scrollHUD.isUserDragging = false
         scrollHUD.isScrollMoving = false
         scrollHUD.pendingRefillCompensation = nil
@@ -652,7 +658,10 @@ extension ChatView {
         if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
             if !scrollHUD.isAutoFollowing, scrollHUD.readingAnchor == nil,
                let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
-                scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
+                scrollHUD.readingAnchor = ChatPendingAnchor(
+                    bookmark: bookmark,
+                    liveAlignedOffsetY: bookmark.fallbackContentOffsetY
+                )
             }
             scrollHUD.bottomPinner?.scheduleReadingAlignment()
             captureLiveBookmarkIfNeeded()
@@ -690,16 +699,17 @@ extension ChatView {
             scrollHUD.messagesContentHeight = metrics.contentHeight
         }
         var shouldWakeStepper = false
-        let prevOffsetY = scrollHUD.lastQuantizedOffsetY
+        let prevOffsetFromTop = scrollHUD.lastQuantizedOffsetFromTop
         let prevContentH = scrollHUD.lastKnownContentHeight
-        if prevOffsetY >= 0 && !scrollHUD.isRecentlyProgrammaticScrolling {
-            let offsetDelta = metrics.quantizedOffsetY - prevOffsetY
+        if let prevOffsetFromTop, !scrollHUD.isRecentlyProgrammaticScrolling {
+            let offsetDelta = metrics.quantizedOffsetFromTop - prevOffsetFromTop
             let isUserDrivenMotion = scrollHUD.isUserDragging
                 || (scrollHUD.isScrollMoving && scrollHUD.hasUserManuallyScrolledThisVisit)
-            // Only a real scroll-to-top should relinquish a pinned reading anchor.
+            // Fallback for single-step status-bar jumps (animated status-bar scroll-to-top is
+            // already handled on frame 1 inside ChatScrollBottomPinner's contentOffset KVO).
             let isStatusBarScrollToTop = scrollHUD.entryPhase == .settled
-                && metrics.quantizedOffsetY <= 8
-                && prevOffsetY > 120
+                && metrics.quantizedOffsetFromTop <= 8
+                && prevOffsetFromTop > 120
                 && prevContentH > 0
                 && abs(metrics.contentHeight - prevContentH) < 6
             if isStatusBarScrollToTop && metrics.quantizedDistanceFromBottom > 48 {
@@ -727,7 +737,7 @@ extension ChatView {
                 }
             }
         }
-        scrollHUD.lastQuantizedOffsetY = metrics.quantizedOffsetY
+        scrollHUD.lastQuantizedOffsetFromTop = metrics.quantizedOffsetFromTop
         scrollHUD.lastQuantizedDistanceFromBottom = metrics.quantizedDistanceFromBottom
         if metrics.contentHeight > 0 {
             scrollHUD.lastKnownContentHeight = metrics.contentHeight
@@ -996,7 +1006,11 @@ extension ChatView {
                     scrollHUD.enterUserBrowsing()
                     scrollHUD.isNearBottom = false
                     scrollHUD.readingAnchor = ChatPendingAnchor(
-                        messageId: targetId, offsetFromTop: 0, isUnreadReplyStart: false
+                        messageId: targetId,
+                        offsetFromTop: 0,
+                        isUnreadReplyStart: false,
+                        needsInitialAlignment: true,
+                        explicitJumpGraceUntil: CACurrentMediaTime() + ChatScrollBottomPolicy.explicitJumpAlignmentGraceDuration
                     )
                     scrollHUD.markProgrammaticScroll()
                     scrollHUD.bottomPinner?.scheduleReadingAlignment()
@@ -1143,7 +1157,10 @@ extension ChatView {
             } else {
                 if scrollHUD.readingAnchor == nil,
                    let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
-                    scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
+                    scrollHUD.readingAnchor = ChatPendingAnchor(
+                        bookmark: bookmark,
+                        liveAlignedOffsetY: bookmark.fallbackContentOffsetY
+                    )
                 }
                 if let anchor = scrollHUD.readingAnchor {
                     scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
@@ -1666,8 +1683,8 @@ extension ChatView {
         if let sv = scrollHUD.underlyingScrollView, sv.bounds.height > 1 {
             let originY = scrollHUD.bottomPinner?.contentOriginYInScrollView() ?? 0
             visibleTopContentY = sv.contentOffset.y + sv.adjustedContentInset.top - originY
-        } else if scrollHUD.lastQuantizedOffsetY >= 0 {
-            visibleTopContentY = scrollHUD.lastQuantizedOffsetY
+        } else if let qTop = scrollHUD.lastQuantizedOffsetFromTop {
+            visibleTopContentY = max(0, qTop)
         } else {
             visibleTopContentY = 0
         }
@@ -1790,7 +1807,10 @@ extension ChatView {
             await viewModel.loadOlderMessages(beforeApplyPrepend: {
                 guard !scrollHUD.isAutoFollowing, !scrollHUD.isUserDragging, !scrollHUD.isScrollMoving,
                       let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) else { return }
-                let anchor = ChatPendingAnchor(bookmark: bookmark)
+                let anchor = ChatPendingAnchor(
+                    bookmark: bookmark,
+                    liveAlignedOffsetY: bookmark.fallbackContentOffsetY
+                )
                 scrollHUD.readingAnchor = anchor
                 scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
                 focusMessageId = bookmark.anchorMessageId

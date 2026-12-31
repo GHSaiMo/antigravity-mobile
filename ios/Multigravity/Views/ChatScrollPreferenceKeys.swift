@@ -32,12 +32,29 @@ struct ChatPendingAnchor: Equatable {
     /// 是否是「新未读 Agent 回复开头」（短回复自然贴底时自动切回跟底态，且不写入书签）。
     let isUnreadReplyStart: Bool
     var mediaAnchor: ChatMediaAnchor?
+    /// `true` when this anchor is an explicit programmatic jump (e.g. turn navigator) that has not
+    /// yet been applied to `UIScrollView.contentOffset`.
+    var needsInitialAlignment: Bool = false
+    /// Last clamped `contentOffset.y` aligned or observed at rest for this anchor.
+    /// Once settled, `alignReadingPosition` only moves `contentOffset.y` when the anchor row's own
+    /// content position shifts due to reflow above the reader, never fighting external scrolls
+    /// (such as iOS status-bar scroll-to-top).
+    var lastAlignedTargetOffsetY: CGFloat? = nil
+    /// Short `CACurrentMediaTime()` deadline for an explicit turn/message jump to absorb layout settle.
+    var explicitJumpGraceUntil: CFTimeInterval = 0
 }
 
 extension ChatPendingAnchor {
-    init(bookmark: ChatScrollBookmark) {
-        self.init(messageId: bookmark.anchorMessageId, offsetFromTop: bookmark.offsetFromTop,
-                  isUnreadReplyStart: false, mediaAnchor: bookmark.mediaAnchor)
+    init(bookmark: ChatScrollBookmark, liveAlignedOffsetY: CGFloat? = nil) {
+        self.init(
+            messageId: bookmark.anchorMessageId,
+            offsetFromTop: bookmark.offsetFromTop,
+            isUnreadReplyStart: false,
+            mediaAnchor: bookmark.mediaAnchor,
+            needsInitialAlignment: false,
+            lastAlignedTargetOffsetY: liveAlignedOffsetY,
+            explicitJumpGraceUntil: 0
+        )
     }
 
     var bookmark: ChatScrollBookmark {
@@ -419,9 +436,10 @@ final class ChatScrollHUDState {
         rowProbeViews.removeAll()
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         timestampReveal.reset()
-        lastQuantizedOffsetY = -1
+        lastQuantizedOffsetFromTop = nil
         lastQuantizedDistanceFromBottom = 0
         lastKnownContentHeight = 0
+        animatedProgrammaticScrollGuardUntil = 0
         pendingGeometryMetrics = nil
         pendingGeometryWakeStepper = false
         hasScheduledGeometryCommit = false
@@ -564,8 +582,9 @@ final class ChatScrollHUDState {
     @ObservationIgnored weak var bottomPinner: ChatScrollBottomPinner.Coordinator? = nil
     @ObservationIgnored var lastFollowScrollAt: Date = .distantPast
     @ObservationIgnored var programmaticScrollGuardUntil: Date = .distantPast
+    @ObservationIgnored var animatedProgrammaticScrollGuardUntil: CFTimeInterval = 0
     @ObservationIgnored var lastAnchorMaxY: CGFloat = 0
-    @ObservationIgnored var lastQuantizedOffsetY: CGFloat = -1
+    @ObservationIgnored var lastQuantizedOffsetFromTop: CGFloat? = nil
     @ObservationIgnored var lastQuantizedDistanceFromBottom: CGFloat = 0
     @ObservationIgnored var lastKnownContentHeight: CGFloat = 0
     @ObservationIgnored var pendingGeometryMetrics: ChatScrollMetrics? = nil
@@ -595,6 +614,22 @@ final class ChatScrollHUDState {
         if candidate > programmaticScrollGuardUntil {
             programmaticScrollGuardUntil = candidate
         }
+    }
+
+    /// Marks an animated programmatic scroll (`proxy.scrollTo` / `UIView.animate`) that may emit
+    /// asynchronous `contentOffset` KVO ticks after `isApplyingOffset` returns to `false`.
+    /// Instant synchronous `applyOffsetY` writes intentionally do NOT set this guard so a status-bar
+    /// scroll-to-top right after an instant alignment is detected immediately on frame 1.
+    func markAnimatedProgrammaticScroll(duration: TimeInterval = 0.25) {
+        markProgrammaticScroll(duration: duration)
+        let candidate = CACurrentMediaTime() + max(0.25, duration + 0.12)
+        if candidate > animatedProgrammaticScrollGuardUntil {
+            animatedProgrammaticScrollGuardUntil = candidate
+        }
+    }
+
+    var isAnimatedProgrammaticScrolling: Bool {
+        CACurrentMediaTime() < animatedProgrammaticScrollGuardUntil
     }
 
     var isRecentlyProgrammaticScrolling: Bool {
@@ -637,6 +672,8 @@ final class ChatScrollHUDState {
         rowProbeViews.removeAll()
         messagesContentHeight = 0
         lastKnownContentHeight = 0
+        lastQuantizedOffsetFromTop = nil
+        animatedProgrammaticScrollGuardUntil = 0
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         timestampReveal.reset()
         cancelEntryPhaseTask()
@@ -781,6 +818,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var lastEmittedScrollMetrics: ChatScrollMetrics? = nil
         private var pendingBoundsPinWorkItem: DispatchWorkItem?
         private var legacyScrollIdleWorkItem: DispatchWorkItem?
+        private var externalScrollIdleWorkItem: DispatchWorkItem?
         private var pendingBoundsPinAllowsDecrease: Bool = false
         private var pendingBoundsPinInheritedDuration: Double = 0
         private var displayLink: CADisplayLink?
@@ -794,6 +832,24 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var bottomSnapGuard = ChatBottomSnapGuard()
         private var syncOffsetCircuitBreaker = ChatSyncOffsetCircuitBreaker()
         private var lastObservedAdjustedInsets: UIEdgeInsets = .zero
+        private var lastObservedOffsetY: CGFloat? = nil
+        private var lastObservedOffsetContentHeight: CGFloat = 0
+        private var lastObservedOffsetBoundsHeight: CGFloat = 0
+        private var lastObservedOffsetInsets: UIEdgeInsets = .zero
+        private var lastGeometryChangeAt: CFTimeInterval = 0
+        private var isExternalScrollActive: Bool = false
+        private var lastExternalScrollTickAt: CFTimeInterval = 0
+
+        var isActivelyExternalScrolling: Bool {
+            isExternalScrollActive && (CACurrentMediaTime() - lastExternalScrollTickAt) < 0.08
+        }
+
+        func cancelExternalScrollTracking() {
+            externalScrollIdleWorkItem?.cancel()
+            externalScrollIdleWorkItem = nil
+            isExternalScrollActive = false
+            lastExternalScrollTickAt = 0
+        }
 
         func armImmediateBottomSnapForWindowExpansion(
             duration: CFTimeInterval = ChatScrollBottomPolicy.expansionSnapWindowDuration
@@ -950,6 +1006,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             scrollView = sv
             self.anchorView = anchorView
             lastObservedAdjustedInsets = sv.adjustedContentInset
+            lastObservedOffsetY = sv.contentOffset.y
+            lastObservedOffsetContentHeight = sv.contentSize.height
+            lastObservedOffsetBoundsHeight = sv.bounds.height
+            lastObservedOffsetInsets = sv.adjustedContentInset
+            lastGeometryChangeAt = 0
+            cancelExternalScrollTracking()
             scrollHUD.underlyingScrollView = sv
             scrollHUD.bottomPinner = self
             onAttachScrollView()
@@ -960,10 +1022,30 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             revealPan.maximumNumberOfTouches = 1
             sv.addGestureRecognizer(revealPan)
             timestampRevealPan = revealPan
-            contentOffsetObservation = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+            contentOffsetObservation = sv.observe(\.contentOffset, options: [.old, .new]) { [weak self] scrollView, change in
                 guard Thread.isMainThread else { return }
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    let newY = scrollView.contentOffset.y
+                    let oldY = self.lastObservedOffsetY ?? change.oldValue?.y ?? newY
+                    let prevContentH = self.lastObservedOffsetContentHeight
+                    let prevBoundsH = self.lastObservedOffsetBoundsHeight
+                    let prevInsets = self.lastObservedOffsetInsets
+                    let curContentH = scrollView.contentSize.height
+                    let curBoundsH = scrollView.bounds.height
+                    let curInsets = scrollView.adjustedContentInset
+                    let now = CACurrentMediaTime()
+                    if abs(curContentH - prevContentH) >= 0.5
+                        || abs(curBoundsH - prevBoundsH) >= 0.5
+                        || abs(curInsets.top - prevInsets.top) >= 0.5
+                        || abs(curInsets.bottom - prevInsets.bottom) >= 0.5 {
+                        self.lastGeometryChangeAt = now
+                    }
+                    self.lastObservedOffsetY = newY
+                    self.lastObservedOffsetContentHeight = curContentH
+                    self.lastObservedOffsetBoundsHeight = curBoundsH
+                    self.lastObservedOffsetInsets = curInsets
+
                     if !self.isApplyingOffset,
                        !self.isInSyncLayoutMutation,
                        !self.isLeavingInNavigationTransition(for: scrollView),
@@ -973,6 +1055,36 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                             _ = self.applyPendingRefillDeltaIfNeeded(fromSyncLayoutOrKVO: true)
                         } else if !scrollView.isTracking, self.isImmediateBottomSnapArmed {
                             self.alignBottomPositionBeforeDisplayIfArmed()
+                        } else if !scrollView.isTracking,
+                                  !self.scrollHUD.isUserDragging,
+                                  !self.hasPendingBoundsPin,
+                                  scrollView.refreshControl?.isRefreshing != true {
+                            let minY = -curInsets.top
+                            let maxY = max(minY, curContentH - curBoundsH + curInsets.bottom)
+                            let decision = ChatScrollBottomPolicy.evaluateExternalOffsetChange(
+                                oldOffsetY: oldY,
+                                newOffsetY: newY,
+                                minOffsetY: minY,
+                                maxOffsetY: maxY,
+                                oldContentHeight: prevContentH,
+                                newContentHeight: curContentH,
+                                oldBoundsHeight: prevBoundsH,
+                                newBoundsHeight: curBoundsH,
+                                oldTopInset: prevInsets.top,
+                                newTopInset: curInsets.top,
+                                oldBottomInset: prevInsets.bottom,
+                                newBottomInset: curInsets.bottom,
+                                isSettled: self.scrollHUD.entryPhase == .settled,
+                                isAlreadyExternalScrolling: self.isExternalScrollActive,
+                                isAnimatingFollow: self.isAnimatingFollow,
+                                isAnimatedProgrammaticScrolling: self.scrollHUD.isAnimatedProgrammaticScrolling,
+                                secondsSinceLastGeometryChange: self.lastGeometryChangeAt > 0
+                                    ? (now - self.lastGeometryChangeAt)
+                                    : .greatestFiniteMagnitude
+                            )
+                            if decision != .ignore {
+                                self.handleExternalScrollOffsetChange(decision, on: scrollView, now: now)
+                            }
                         }
                     }
                     self.emitScrollMetricsIfChanged(for: scrollView)
@@ -982,8 +1094,13 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             contentSizeObservation = sv.observe(\.contentSize, options: [.old, .new]) { [weak self] scrollView, change in
                 guard Thread.isMainThread, let oldSize = change.oldValue, let newSize = change.newValue else { return }
                 MainActor.assumeIsolated {
-                    self?.emitScrollMetricsIfChanged(for: scrollView)
-                    self?.handleContentSizeChange(scrollView: scrollView, oldSize: oldSize, newSize: newSize)
+                    guard let self else { return }
+                    if abs(newSize.height - oldSize.height) >= 0.5 {
+                        self.lastGeometryChangeAt = CACurrentMediaTime()
+                        self.lastObservedOffsetContentHeight = newSize.height
+                    }
+                    self.emitScrollMetricsIfChanged(for: scrollView)
+                    self.handleContentSizeChange(scrollView: scrollView, oldSize: oldSize, newSize: newSize)
                 }
             }
             boundsObservation = sv.observe(\.bounds, options: [.old, .new]) { [weak self] scrollView, change in
@@ -994,8 +1111,11 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 let newH = newBounds.height
                 guard abs(newH - oldH) > 0.5 else { return }
                 MainActor.assumeIsolated {
-                    self?.emitScrollMetricsIfChanged(for: scrollView)
-                    self?.handleBoundsHeightChange(scrollView: scrollView, oldHeight: oldH, newHeight: newH)
+                    guard let self else { return }
+                    self.lastGeometryChangeAt = CACurrentMediaTime()
+                    self.lastObservedOffsetBoundsHeight = newH
+                    self.emitScrollMetricsIfChanged(for: scrollView)
+                    self.handleBoundsHeightChange(scrollView: scrollView, oldHeight: oldH, newHeight: newH)
                 }
             }
             DispatchQueue.main.async { [weak self, weak sv] in
@@ -1037,6 +1157,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             scheduleReadingAlignment()
             guard insetChanged else { return }
             lastObservedAdjustedInsets = insets
+            lastObservedOffsetInsets = insets
+            lastGeometryChangeAt = CACurrentMediaTime()
             emitScrollMetricsIfChanged(for: sv)
             if scrollHUD.entryPhase == .anchoringTarget {
                 schedulePendingAnchorApply()
@@ -1100,6 +1222,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         func alignReadingPosition(fromSyncLayoutOrKVO: Bool = false) {
             guard !isApplyingOffset,
                   !isInSyncLayoutMutation,
+                  !isExternalScrollActive,
                   scrollHUD.bottomPinner === self,
                   !preserveScrollOnReturn else { return }
             if let sv = scrollView, isLeavingInNavigationTransition(for: sv) {
@@ -1111,16 +1234,65 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             if !scrollHUD.isScrollMoving,
                let anchor = scrollHUD.layoutAnchor,
                let sv = scrollView, sv.window != nil,
+               !scrollHUD.isUserDragging,
+               !sv.isTracking,
+               !sv.isDragging,
+               !sv.isDecelerating,
+               sv.bounds.height > 1,
+               sv.contentSize.height > 0,
                let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
                row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 {
                 let rect = row.convert(row.bounds, to: sv)
-                if applyClampedOffsetY(
-                    targetOffset(for: anchor, row: rect, in: sv),
-                    fromSyncLayoutOrKVO: fromSyncLayoutOrKVO
-                ) {
+                let rawDesiredY = targetOffset(for: anchor, row: rect, in: sv)
+                let minY = -sv.adjustedContentInset.top
+                let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+                let clampedDesiredY = min(max(rawDesiredY, minY), maxY)
+                let now = CACurrentMediaTime()
+                let isEntryAnchoring = scrollHUD.entryPhase == .anchoringTarget
+                let hasPendingRefill = scrollHUD.pendingRefillCompensation != nil
+                let isWithinJumpGrace = anchor.explicitJumpGraceUntil > 0 && now <= anchor.explicitJumpGraceUntil
+
+                let action = ChatScrollBottomPolicy.evaluateReadingAlignment(
+                    currentOffsetY: sv.contentOffset.y,
+                    clampedDesiredY: clampedDesiredY,
+                    lastAlignedTargetOffsetY: anchor.lastAlignedTargetOffsetY,
+                    needsInitialAlignment: anchor.needsInitialAlignment,
+                    isEntryAnchoring: isEntryAnchoring,
+                    hasPendingRefillCompensation: hasPendingRefill,
+                    isWithinExplicitJumpGrace: isWithinJumpGrace
+                )
+                switch action {
+                case .align:
+                    let allowFallback = isEntryAnchoring || hasPendingRefill || anchor.needsInitialAlignment || isWithinJumpGrace
+                    if applyClampedOffsetY(
+                        clampedDesiredY,
+                        fromSyncLayoutOrKVO: fromSyncLayoutOrKVO,
+                        allowAsyncFallbackOnTrip: allowFallback,
+                        relinquishAnchorIdOnTrip: allowFallback ? nil : anchor.messageId
+                    ) {
+                        if scrollHUD.readingAnchor?.messageId == anchor.messageId {
+                            scrollHUD.readingAnchor?.needsInitialAlignment = false
+                            scrollHUD.readingAnchor?.lastAlignedTargetOffsetY = clampedDesiredY
+                        }
+                        if scrollHUD.pendingRefillCompensation?.anchor.messageId == anchor.messageId {
+                            scrollHUD.pendingRefillCompensation?.lastObservedRowMinY = rect.minY
+                            scrollHUD.pendingRefillCompensation?.didCompensateRefill = true
+                        }
+                        return
+                    }
+                case .alreadyAligned:
+                    if scrollHUD.readingAnchor?.messageId == anchor.messageId {
+                        scrollHUD.readingAnchor?.needsInitialAlignment = false
+                        scrollHUD.readingAnchor?.lastAlignedTargetOffsetY = clampedDesiredY
+                    }
                     if scrollHUD.pendingRefillCompensation?.anchor.messageId == anchor.messageId {
                         scrollHUD.pendingRefillCompensation?.lastObservedRowMinY = rect.minY
                         scrollHUD.pendingRefillCompensation?.didCompensateRefill = true
+                    }
+                    return
+                case .relinquishStaleAnchor:
+                    if scrollHUD.readingAnchor?.messageId == anchor.messageId {
+                        scrollHUD.readingAnchor = nil
                     }
                     return
                 }
@@ -1276,7 +1448,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
 
             if !scrollHUD.isAutoFollowing {
-                scrollHUD.readingAnchor = anchor
+                var settledAnchor = anchor
+                settledAnchor.needsInitialAlignment = false
+                settledAnchor.lastAlignedTargetOffsetY = clamped
+                scrollHUD.readingAnchor = settledAnchor
             }
             scrollHUD.hasAppliedEntryAnchorOnce = true
             scrollHUD.lastAppliedEntryAnchorId = anchor.messageId
@@ -1329,11 +1504,13 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let dist: CGFloat = (maxOffsetY <= minOffsetY + 1) ? 0 : (maxOffsetY - offsetY)
             let qDist = (dist / 8).rounded() * 8
             let qOffsetY = (offsetY / 8).rounded() * 8
+            let qOffsetFromTop = ((offsetY - minOffsetY) / 8).rounded() * 8
             let overshoot: CGFloat = (maxOffsetY > minOffsetY + 1) ? max(0, -dist) : 0
             let qOvershoot: CGFloat = overshoot > 64 ? (overshoot / 16).rounded() * 16 : 0
             let metrics = ChatScrollMetrics(
                 quantizedDistanceFromBottom: qDist,
                 quantizedOffsetY: qOffsetY,
+                quantizedOffsetFromTop: qOffsetFromTop,
                 viewportHeight: (vh / 2).rounded() * 2,
                 contentHeight: (ch / 4).rounded() * 4,
                 overshoot: qOvershoot
@@ -1346,6 +1523,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         func detach() {
             stopAllAnimations()
             cancelLegacyScrollIdleCheck()
+            cancelExternalScrollTracking()
             isEntryPinScheduled = false
             isAnchorApplyScheduled = false
             isBottomLayoutScheduled = false
@@ -1353,6 +1531,11 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             clearImmediateBottomSnap()
             syncOffsetCircuitBreaker.reset()
             lastObservedAdjustedInsets = .zero
+            lastObservedOffsetY = nil
+            lastObservedOffsetContentHeight = 0
+            lastObservedOffsetBoundsHeight = 0
+            lastObservedOffsetInsets = .zero
+            lastGeometryChangeAt = 0
             lastEmittedScrollMetrics = nil
             contentOffsetObservation?.invalidate()
             contentOffsetObservation = nil
@@ -1648,6 +1831,74 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             legacyScrollIdleWorkItem = nil
         }
 
+        private func handleExternalScrollOffsetChange(
+            _ decision: ChatExternalOffsetChangeDecision,
+            on sv: UIScrollView,
+            now: CFTimeInterval
+        ) {
+            let wasActive = isExternalScrollActive
+            isExternalScrollActive = true
+            lastExternalScrollTickAt = now
+            clearImmediateBottomSnap()
+            syncOffsetCircuitBreaker.reset()
+            stopAllAnimations()
+            cancelLegacyScrollIdleCheck()
+            scrollHUD.readingAnchor = nil
+            scrollHUD.pendingRefillCompensation = nil
+            scrollHUD.isScrollMoving = true
+            scrollHUD.markUserManualControl()
+            if scrollHUD.lockedTurnIndex != nil {
+                scrollHUD.lockedTurnIndex = nil
+            }
+            if !wasActive {
+                onUserTouchScrollBegan()
+            }
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            switch decision {
+            case .externalScrollUp:
+                if maxY > minY + 1 {
+                    interruptFollowFromUserGesture()
+                }
+            case .externalScrollDown:
+                scrollHUD.wasScrollingDownward = true
+            case .continueExternalScroll, .ignore:
+                break
+            }
+            scheduleExternalScrollIdleCheck()
+        }
+
+        private func scheduleExternalScrollIdleCheck() {
+            externalScrollIdleWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.externalScrollIdleWorkItem = nil
+                guard self.isExternalScrollActive else { return }
+                guard let sv = self.scrollView, sv.window != nil else {
+                    self.isExternalScrollActive = false
+                    return
+                }
+                if sv.isDragging || sv.isTracking || sv.isDecelerating || self.isAnimatingFollow {
+                    self.isExternalScrollActive = false
+                    return
+                }
+                let elapsed = CACurrentMediaTime() - self.lastExternalScrollTickAt
+                if elapsed < ChatScrollBottomPolicy.externalScrollIdleSettleDelay * 0.8 {
+                    self.scheduleExternalScrollIdleCheck()
+                    return
+                }
+                self.isExternalScrollActive = false
+                self.scrollHUD.isUserDragging = false
+                self.scrollHUD.isScrollMoving = false
+                self.onLegacyScrollIdle?()
+            }
+            externalScrollIdleWorkItem = work
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + ChatScrollBottomPolicy.externalScrollIdleSettleDelay,
+                execute: work
+            )
+        }
+
         private func handleLegacyScrollOffsetChanged(for sv: UIScrollView) {
             if #available(iOS 18.0, *) { return }
             guard !isApplyingOffset else { return }
@@ -1692,6 +1943,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 syncOffsetCircuitBreaker.reset()
                 stopAllAnimations()
                 cancelLegacyScrollIdleCheck()
+                cancelExternalScrollTracking()
                 scrollHUD.markUserManualControl()
                 scrollHUD.isUserDragging = true
                 if #available(iOS 18.0, *) {} else {
@@ -1875,6 +2127,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         deinit {
             displayLink?.invalidate()
             legacyScrollIdleWorkItem?.cancel()
+            externalScrollIdleWorkItem?.cancel()
         }
 
         private func startFollowAnimationIfNeeded() {
@@ -1955,7 +2208,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             on sv: UIScrollView
         ) {
             guard !sv.isDecelerating, !sv.isDragging, !sv.isTracking else { return }
-            scrollHUD.markProgrammaticScroll(duration: duration)
+            scrollHUD.markAnimatedProgrammaticScroll(duration: duration)
             UIView.animate(
                 withDuration: duration,
                 delay: 0,
@@ -1969,7 +2222,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 
         /// 无动画精准定位到指定内容偏移（自动钳制在合法 `[minY, maxY]` 内），用于规则 4 恢复离开时的阅读高度。
         @discardableResult
-        func applyClampedOffsetY(_ rawY: CGFloat, fromSyncLayoutOrKVO: Bool = false) -> Bool {
+        func applyClampedOffsetY(
+            _ rawY: CGFloat,
+            fromSyncLayoutOrKVO: Bool = false,
+            allowAsyncFallbackOnTrip: Bool = true,
+            relinquishAnchorIdOnTrip: String? = nil
+        ) -> Bool {
             guard let sv = scrollView,
                   !preserveScrollOnReturn,
                   !isLeavingInNavigationTransition(for: sv),
@@ -1988,7 +2246,14 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             if abs(sv.contentOffset.y - clamped) >= 0.5 {
                 if fromSyncLayoutOrKVO {
                     return applyOffsetYFromSyncLayoutOrKVO(clamped, on: sv) { [weak self] in
-                        self?.scheduleReadingAlignment()
+                        guard let self else { return }
+                        if let anchorId = relinquishAnchorIdOnTrip,
+                           self.scrollHUD.readingAnchor?.messageId == anchorId {
+                            self.scrollHUD.readingAnchor = nil
+                        }
+                        if allowAsyncFallbackOnTrip {
+                            self.scheduleReadingAlignment()
+                        }
                     }
                 }
                 applyOffsetY(clamped, on: sv)
@@ -2081,6 +2346,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
 struct ChatScrollMetrics: Equatable {
     let quantizedDistanceFromBottom: CGFloat
     let quantizedOffsetY: CGFloat
+    let quantizedOffsetFromTop: CGFloat
     let viewportHeight: CGFloat
     let contentHeight: CGFloat
     let overshoot: CGFloat
@@ -2281,7 +2547,7 @@ final class ChatStickyCollapseTracker {
             && rectInViewport.minY < -8
             && rectInViewport.maxY > 56
         if shouldPin {
-            entries[id] = ChatStickyCollapseEntry(
+            let nextEntry = ChatStickyCollapseEntry(
                 id: id,
                 title: title,
                 scrollAnchorID: scrollAnchorID,
@@ -2290,6 +2556,11 @@ final class ChatStickyCollapseTracker {
                 maxY: rectInViewport.maxY,
                 onCollapse: onCollapse
             )
+            let previous = entries[id]
+            entries[id] = nextEntry
+            if previous != nil && entries.count == 1 && previous == nextEntry {
+                return
+            }
         } else if entries.removeValue(forKey: id) == nil {
             return
         }
@@ -2352,7 +2623,6 @@ extension EnvironmentValues {
 private nonisolated struct StickyCollapsibleGeometry: Equatable, Sendable {
     let shouldPin: Bool
     let quantizedMinY: CGFloat
-    let quantizedMaxY: CGFloat
 }
 
 struct ChatStickyCollapsibleModifier: ViewModifier {
@@ -2378,12 +2648,11 @@ struct ChatStickyCollapsibleModifier: ViewModifier {
                                 && rect.minY < -8
                                 && rect.maxY > 56
                             guard shouldPin else {
-                                return StickyCollapsibleGeometry(shouldPin: false, quantizedMinY: 0, quantizedMaxY: 0)
+                                return StickyCollapsibleGeometry(shouldPin: false, quantizedMinY: 0)
                             }
                             return StickyCollapsibleGeometry(
                                 shouldPin: true,
-                                quantizedMinY: (rect.minY / 4).rounded() * 4,
-                                quantizedMaxY: (rect.maxY / 4).rounded() * 4
+                                quantizedMinY: min(-12, (rect.minY / 32).rounded() * 32)
                             )
                         } action: { geom in
                             if geom.shouldPin {
@@ -2396,7 +2665,7 @@ struct ChatStickyCollapsibleModifier: ViewModifier {
                                         x: 0,
                                         y: geom.quantizedMinY,
                                         width: 100,
-                                        height: max(80, geom.quantizedMaxY - geom.quantizedMinY)
+                                        height: max(80, 64 - geom.quantizedMinY)
                                     ),
                                     onCollapse: onCollapse
                                 )

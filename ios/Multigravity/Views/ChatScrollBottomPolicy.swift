@@ -217,6 +217,19 @@ nonisolated enum ChatScrollBottomPolicy {
         )
     }
 
+    /// Grace window (s) after a `contentSize` / `bounds` / `adjustedContentInset` mutation
+    /// during which an offset clamp to `maxY` or downward offset adjustment is attributed to
+    /// geometry reflow rather than an external scroll.
+    static let externalScrollGeometryGraceDuration: Double = 0.05
+
+    /// Idle debounce (s) after the last `contentOffset` tick of an external (non-pan) scroll
+    /// such as UIKit's status-bar scroll-to-top before settling HUD/window state.
+    static let externalScrollIdleSettleDelay: Double = 0.14
+
+    /// Grace window (s) after an explicit programmatic jump (e.g. turn navigator) during which
+    /// layout convergence keeps aligning to the requested target before switching to reflow-only mode.
+    static let explicitJumpAlignmentGraceDuration: Double = 0.35
+
     /// Returns `true` when deferred window expansion should schedule a bounded short retry
     /// instead of dropping the expansion task permanently.
     static func shouldRetryWindowExpansion(
@@ -225,6 +238,146 @@ nonisolated enum ChatScrollBottomPolicy {
     ) -> Bool {
         isScrollingNow && busyRetryCount >= 0 && busyRetryCount < maxExpansionBusyRetries
     }
+
+    /// Classifies a non-dragging, non-programmatic `UIScrollView.contentOffset.y` change so
+    /// UIKit's native status-bar scroll-to-top (which bypasses `panGestureRecognizer` and on
+    /// iOS 18+/26+/27+ can animate without holding SwiftUI's `onScrollPhaseChange` in `.animating`)
+    /// immediately relinquishes stale reading anchors and exits auto-follow on frame 1.
+    static func evaluateExternalOffsetChange(
+        oldOffsetY: CGFloat,
+        newOffsetY: CGFloat,
+        minOffsetY: CGFloat,
+        maxOffsetY: CGFloat,
+        oldContentHeight: CGFloat,
+        newContentHeight: CGFloat,
+        oldBoundsHeight: CGFloat,
+        newBoundsHeight: CGFloat,
+        oldTopInset: CGFloat,
+        newTopInset: CGFloat,
+        oldBottomInset: CGFloat,
+        newBottomInset: CGFloat,
+        isSettled: Bool,
+        isAlreadyExternalScrolling: Bool,
+        isAnimatingFollow: Bool,
+        isAnimatedProgrammaticScrolling: Bool,
+        secondsSinceLastGeometryChange: Double
+    ) -> ChatExternalOffsetChangeDecision {
+        guard isSettled,
+              !isAnimatedProgrammaticScrolling,
+              oldBoundsHeight > 1,
+              newBoundsHeight > 1,
+              oldContentHeight > 0,
+              newContentHeight > 0 else {
+            return .ignore
+        }
+
+        let delta = newOffsetY - oldOffsetY
+        if isAlreadyExternalScrolling {
+            guard abs(delta) > 0.01 else { return .ignore }
+            if delta < -0.5 { return .externalScrollUp }
+            if delta > 0.5 { return .externalScrollDown }
+            return .continueExternalScroll
+        }
+
+        guard maxOffsetY > minOffsetY + 1 else { return .ignore }
+
+        let boundsStable = abs(newBoundsHeight - oldBoundsHeight) < 0.5
+        let insetsStable = abs(newTopInset - oldTopInset) < 0.5
+            && abs(newBottomInset - oldBottomInset) < 0.5
+        guard boundsStable && insetsStable else { return .ignore }
+
+        if delta < -0.5 {
+            // Bottom overscroll bounce-back returning toward maxOffsetY is not a scroll-to-top.
+            if oldOffsetY > maxOffsetY + 0.5 && newOffsetY >= maxOffsetY - 2.0 {
+                return .ignore
+            }
+            if isAnimatingFollow && delta > -4.0 {
+                return .ignore
+            }
+            let contentShrank = newContentHeight < oldContentHeight - 0.5
+            let clampedAtMaxY = abs(newOffsetY - maxOffsetY) <= 2.0
+            if clampedAtMaxY && (contentShrank || secondsSinceLastGeometryChange < externalScrollGeometryGraceDuration) {
+                return .ignore
+            }
+            return .externalScrollUp
+        }
+
+        if delta > 0.5 {
+            // Top overscroll bounce-back (e.g. pull-to-refresh release) returning toward minOffsetY
+            // is not an external downward scroll.
+            if oldOffsetY < minOffsetY - 0.5 && newOffsetY <= minOffsetY + 2.0 {
+                return .ignore
+            }
+            guard !isAnimatingFollow else { return .ignore }
+            let contentStable = abs(newContentHeight - oldContentHeight) < 0.5
+            guard contentStable && secondsSinceLastGeometryChange >= externalScrollGeometryGraceDuration else {
+                return .ignore
+            }
+            return .externalScrollDown
+        }
+
+        return .ignore
+    }
+
+    /// Determines whether `alignReadingPosition` should apply `clampedDesiredY` to compensate
+    /// layout reflow above the reader, do nothing, or relinquish a stale reading anchor when
+    /// `currentOffsetY` moved away externally while the anchor row itself did not move.
+    static func evaluateReadingAlignment(
+        currentOffsetY: CGFloat,
+        clampedDesiredY: CGFloat,
+        lastAlignedTargetOffsetY: CGFloat?,
+        needsInitialAlignment: Bool,
+        isEntryAnchoring: Bool,
+        hasPendingRefillCompensation: Bool,
+        isWithinExplicitJumpGrace: Bool
+    ) -> ChatReadingAlignmentAction {
+        if needsInitialAlignment || isEntryAnchoring || hasPendingRefillCompensation || isWithinExplicitJumpGrace {
+            return abs(currentOffsetY - clampedDesiredY) < 0.5 ? .alreadyAligned : .align
+        }
+
+        if abs(currentOffsetY - clampedDesiredY) < 0.5 {
+            return .alreadyAligned
+        }
+
+        guard let baseline = lastAlignedTargetOffsetY else {
+            return abs(currentOffsetY - clampedDesiredY) >= 4.0 ? .relinquishStaleAnchor : .alreadyAligned
+        }
+
+        let reflowDelta = clampedDesiredY - baseline
+        let scrollDelta = currentOffsetY - baseline
+
+        if abs(reflowDelta) >= 0.5 {
+            if abs(scrollDelta) <= 24 {
+                return .align
+            }
+            let sameDirection = (scrollDelta > 0 && reflowDelta > 0) || (scrollDelta < 0 && reflowDelta < 0)
+            if sameDirection && abs(scrollDelta) <= abs(reflowDelta) + 24 {
+                return .align
+            }
+            return .relinquishStaleAnchor
+        }
+
+        if abs(currentOffsetY - clampedDesiredY) >= 4.0 {
+            return .relinquishStaleAnchor
+        }
+        return .alreadyAligned
+    }
+}
+
+/// Classification of a non-dragging, non-programmatic `UIScrollView.contentOffset.y` change
+/// (e.g. iOS status-bar scroll-to-top, hardware keyboard PageUp/Home, trackpad, or VoiceOver scroll).
+nonisolated enum ChatExternalOffsetChangeDecision: Equatable, Sendable {
+    case ignore
+    case externalScrollUp
+    case externalScrollDown
+    case continueExternalScroll
+}
+
+/// Decision for `ChatScrollBottomPinner.Coordinator.alignReadingPosition`.
+nonisolated enum ChatReadingAlignmentAction: Equatable, Sendable {
+    case align
+    case alreadyAligned
+    case relinquishStaleAnchor
 }
 
 /// Time-bounded, monotonic synchronous bottom-snap guard for bootstrap window expansion and
