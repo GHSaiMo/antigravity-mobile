@@ -26,9 +26,7 @@ extension ChatView {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ZStack(alignment: .bottomTrailing) {
-                            messagesScrollView(proxy: proxy, viewportWidth: geometry.size.width, viewportHeight: geometry.size.height)
-                                .opacity(jumpTransitionDimmed ? 0.35 : 1.0)
-                                .animation(.easeOut(duration: 0.2), value: jumpTransitionDimmed)
+                            makeMessagesScrollContainer(proxy: proxy, viewportWidth: geometry.size.width, viewportHeight: geometry.size.height)
 
                             if let jumpIdx = jumpingToTurnIndex {
                                 HStack(spacing: 8) {
@@ -69,39 +67,44 @@ extension ChatView {
                             .padding(.trailing, 14)
                             .padding(.bottom, 12)
                         }
-                        .onAppear {
-                            currentViewportHeight = geometry.size.height
-                        }
-                        .onChange(of: geometry.size.height) { oldHeight, newHeight in
-                            guard abs(newHeight - oldHeight) > 0.5 else { return }
-                            DispatchQueue.main.async {
-                                if abs(currentViewportHeight - newHeight) > 0.5 {
-                                    currentViewportHeight = newHeight
+                        .modifier(
+                            ChatViewportMetricsModifier(
+                                viewportSize: geometry.size,
+                                onAppearHeight: { height in
+                                    currentViewportHeight = height
+                                },
+                                onHeightChange: { oldHeight, newHeight in
+                                    guard abs(newHeight - oldHeight) > 0.5 else { return }
+                                    DispatchQueue.main.async {
+                                        if abs(currentViewportHeight - newHeight) > 0.5 {
+                                            currentViewportHeight = newHeight
+                                        }
+                                        if !hasInitiallyAligned {
+                                            commitEntryAlignmentIfNeeded(proxy: proxy)
+                                            return
+                                        }
+                                        // 底层 UIScrollView 已挂接时，视口高度变化（键盘、多行输入、浮卡伸缩）统一由
+                                        // ChatScrollBottomPinner.boundsObservation 独家控制，此处仅作未挂接时的兜底。
+                                        guard scrollHUD.underlyingScrollView == nil else { return }
+                                        if !scrollHUD.isUserDragging && (scrollHUD.isAutoFollowing || scrollHUD.isKeyboardPinningBottom) {
+                                            scrollToBottom(proxy: proxy, animated: !scrollHUD.isSettlingInitialEntry)
+                                        }
+                                    }
+                                },
+                                onWidthChange: { oldWidth, newWidth in
+                                    // When folding/unfolding iPhone Duo or toggling the split sidebar,
+                                    // message bubbles re-wrap; keep the latest message anchored at bottom.
+                                    if abs(newWidth - oldWidth) > 1,
+                                       hasInitiallyAligned,
+                                       scrollHUD.isNearBottom,
+                                       scrollHUD.isAutoFollowing {
+                                        DispatchQueue.main.async {
+                                            scrollToBottom(proxy: proxy, animated: false)
+                                        }
+                                    }
                                 }
-                                if !hasInitiallyAligned {
-                                    commitEntryAlignmentIfNeeded(proxy: proxy)
-                                    return
-                                }
-                                // 底层 UIScrollView 已挂接时，视口高度变化（键盘、多行输入、浮卡伸缩）统一由
-                                // ChatScrollBottomPinner.boundsObservation 独家控制，此处仅作未挂接时的兜底。
-                                guard scrollHUD.underlyingScrollView == nil else { return }
-                                if !scrollHUD.isUserDragging && (scrollHUD.isAutoFollowing || scrollHUD.isKeyboardPinningBottom) {
-                                    scrollToBottom(proxy: proxy, animated: !scrollHUD.isSettlingInitialEntry)
-                                }
-                            }
-                        }
-                        .onChange(of: geometry.size.width) { oldWidth, newWidth in
-                            // When folding/unfolding iPhone Duo or toggling the split sidebar,
-                            // message bubbles re-wrap; keep the latest message anchored at bottom.
-                            if abs(newWidth - oldWidth) > 1,
-                               hasInitiallyAligned,
-                               scrollHUD.isNearBottom,
-                               scrollHUD.isAutoFollowing {
-                                DispatchQueue.main.async {
-                                    scrollToBottom(proxy: proxy, animated: false)
-                                }
-                            }
-                        }
+                            )
+                        )
                     }
                 }
                 }
@@ -114,108 +117,19 @@ extension ChatView {
                 }
             }
         }
-        // 会话切换、Agent 运行状态翻转（跑完了）、提交/改动面板关闭后重新探测 Commit / Changes 是否该显示
-        .task(id: "\(viewModel.cascadeId)|\(viewModel.isRunning)|\(viewModel.gitSheet == nil)") {
-            if viewModel.isDraftConversation {
-                try? await Task.sleep(nanoseconds: 420_000_000)
-                guard !Task.isCancelled else { return }
-            }
-            await viewModel.refreshActionAvailability()
-        }
-        .sheet(isPresented: $showErrorTroubleshootSheet) {
-            if let err = viewModel.errorMessage {
-                ErrorTroubleshootSheet(
-                    rawError: err,
-                    onRetry: {
-                        if viewModel.failedDocumentDownload != nil {
-                            showErrorTroubleshootSheet = false
-                            viewModel.retryFailedDocumentDownload()
-                        } else {
-                            viewModel.errorMessage = nil
-                            Task { await viewModel.loadMessages() }
-                        }
-                    },
-                    onStartNewSession: {
-                        viewModel.errorMessage = nil
-                        viewModel.failedDocumentDownload = nil
-                        NotificationCenter.default.post(
-                            name: .startNewSessionForWorkspace,
-                            object: viewModel.workspaceName
-                        )
-                    }
-                )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
-        }
-        .sheet(isPresented: $viewModel.showConfirmUndoSheet, onDismiss: {
-            viewModel.cancelUndoSheet()
-        }) {
-            ConfirmUndoSheet(viewModel: viewModel)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: Binding(
-            get: { viewModel.changesSheet != nil },
-            set: { if !$0 { viewModel.closeChangesSheet() } }
-        )) {
-            CascadeChangesSheet(viewModel: viewModel)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: Binding(
-            get: { viewModel.gitSheet != nil },
-            set: { if !$0 { viewModel.closeGitSheet() } }
-        )) {
-            GitCommitSheet(viewModel: viewModel) {
-                viewModel.closeGitSheet()
-                insertCommitAndPush()
-            }
-        }
-        .sheet(item: $viewModel.exportedMarkdownFile) { file in
-            ShareSheetView(activityItems: [file.url])
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $selectedSubagentDetail) { sa in
-            SubagentDetailSheet(
-                subagent: sa,
-                rootConversationId: viewModel.rootBrowserCascadeId,
-                onStopSubagent: { item in
-                    await viewModel.stopSubagent(item)
-                },
-                onAskBtw: { quote in
-                    btwSheetPresentation = BtwSheetPresentation(anchorStepIndex: nil, anchorPreview: quote)
-                }
+        .modifier(
+            ChatContentAreaSheetsModifier(
+                viewModel: viewModel,
+                showErrorTroubleshootSheet: $showErrorTroubleshootSheet,
+                selectedSubagentDetail: $selectedSubagentDetail,
+                btwSheetPresentation: $btwSheetPresentation,
+                showWorkflowTemplateSheet: $showWorkflowTemplateSheet,
+                workflowSheetStartInEditMode: $workflowSheetStartInEditMode,
+                showDraftWorkspaceSwitcher: $showDraftWorkspaceSwitcher,
+                onInsertCommitAndPush: { insertCommitAndPush() },
+                onFocusInput: { isInputFocused = true }
             )
-        }
-        .sheet(isPresented: $showWorkflowTemplateSheet, onDismiss: {
-            workflowSheetStartInEditMode = false
-        }) {
-            let activeCid = (!viewModel.isDraftConversation && !viewModel.cascadeId.isEmpty) ? viewModel.cascadeId : nil
-            let draftProj = (activeCid == nil) ? (viewModel.draftProject ?? viewModel.draftSession?.project) : nil
-            let scopedWsUri = (draftProj?.isPureChat == false && !(draftProj?.uri.isEmpty ?? true)) ? draftProj?.uri : nil
-            let scopedPid = (draftProj?.isPureChat == false && !(draftProj?.rawId?.isEmpty ?? true)) ? draftProj?.rawId : nil
-            WorkflowTemplateSheet(
-                initialEditing: workflowSheetStartInEditMode,
-                slashCommands: viewModel.slashCommands,
-                cascadeId: activeCid,
-                workspaceUri: scopedWsUri,
-                projectId: scopedPid
-            ) { templatePrompt in
-                viewModel.applyWorkflowTemplate(templatePrompt)
-                isInputFocused = true
-            }
-            .onAppear {
-                viewModel.ensureSlashCommands()
-            }
-        }
-        .sheet(isPresented: $showDraftWorkspaceSwitcher) {
-            NewConversationSheet(onSelectProject: { project in
-                viewModel.switchDraftProject(project)
-                showDraftWorkspaceSwitcher = false
-            })
-            .presentationDragIndicator(.visible)
-        }
+        )
     }
     
     @ViewBuilder
@@ -250,72 +164,6 @@ extension ChatView {
     }
 
     @ViewBuilder
-    var chatLiveSyncPill: some View {
-        if !viewModel.messages.isEmpty && !viewModel.isDraftConversation && !isAwaitingEntryReveal {
-            if viewModel.syncFailureWhileCached {
-                HStack(spacing: 7) {
-                    Image(systemName: "icloud.and.arrow.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(String(localized: "已显示缓存"))
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task { await viewModel.retryLiveSync() }
-                    } label: {
-                        if viewModel.isRetryingSync {
-                            ProgressView()
-                                .scaleEffect(0.65)
-                                .frame(width: 14, height: 14)
-                        } else {
-                            Text(String(localized: "刷新"))
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.14), in: Capsule())
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.isRetryingSync)
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
-                )
-                .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if ((viewModel.isSyncingLive || viewModel.isShowingCachedMessages) || viewModel.showJustSyncedPill) && !viewModel.hasActiveSendDelivery {
-                let isSyncingNow = viewModel.isSyncingLive || viewModel.isShowingCachedMessages
-                ZStack {
-                    if isSyncingNow {
-                        ProgressView()
-                            .scaleEffect(0.72)
-                            .tint(.secondary)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(Color.green)
-                    }
-                }
-                .frame(width: 26, height: 26)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(
-                    Circle()
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
-                )
-                .shadow(color: Color.black.opacity(0.10), radius: 5, x: 0, y: 2)
-                .accessibilityLabel(isSyncingNow ? (viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "同步中")) : String(localized: "已同步"))
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-    }
-    
-    @ViewBuilder
     func errorStateView(err: String) -> some View {
         ErrorDiagnosticStateView(
             rawError: err,
@@ -330,13 +178,6 @@ extension ChatView {
                 )
             }
         )
-    }
-    
-    func messagesScrollView(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
-        let step1 = messagesScrollCore(proxy: proxy, viewportWidth: viewportWidth, viewportHeight: viewportHeight)
-        let step2 = applyScrollGesturesAndLifecycle(step1, proxy: proxy)
-        let step3 = applyScrollLoadingAndTriggerHandlers(step2, proxy: proxy)
-        return applyScrollMessageAndFocusHandlers(step3, proxy: proxy)
     }
 
     var entryWait: ChatScrollBottomPolicy.EntryWait? {
@@ -362,7 +203,7 @@ extension ChatView {
             && !viewModel.hasActiveSendDelivery
     }
 
-    private func messagesScrollCore(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
+    private func makeMessagesScrollContainer(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> ChatMessagesScrollContainerView {
         let _ = gestureReleaseTick
         let window = messageWindow
         scrollHUD.lastRenderedWindow = window
@@ -388,86 +229,77 @@ extension ChatView {
                 collapseMutation: collapseMutation
             )
         }
-        return ScrollView(.vertical, showsIndicators: true) {
-            messagesList(proxy: proxy, viewportHeight: viewportHeight, window: window)
-                .environment(\.markdownAvailableWidth, agentMarkdownWidth)
-                .environment(\.chatGestureFreeze, scrollHUD.gestureFreeze)
-                .frame(width: resolvedListWidth)
-                .frame(maxWidth: .infinity)
-                .opacity(isAwaitingEntryReveal ? 0.0 : (showDelayedCachedDim ? 0.62 : 1.0))
-                .animation(.easeInOut(duration: 0.16), value: showDelayedCachedDim)
-                .coordinateSpace(name: "ChatScrollContentSpace")
-                .background(
-                    ChatScrollBottomPinner(
-                        scrollHUD: scrollHUD,
-                        canPin: hasInitiallyAligned && !preserveScrollOnReturn,
-                        preserveScrollOnReturn: preserveScrollOnReturn,
-                        isKeyboardActive: isInputFocused || isDockedKeyboardVisible,
-                        hasScrollableContent: !viewModel.messages.isEmpty || shouldShowThinkingBubble,
-                        includesTail: window.atEnd,
-                        onAttachScrollView: {
-                            ensureFreshVisitPrepared()
-                        },
-                        onUserTouchScrollBegan: {
-                            if isAwaitingEntryReveal { hasRevealedEntry = true }
-                            // Freeze exactly the rows rendered before the touch without mutating @State.
-                            scrollHUD.beginGestureFreeze(fallbackWindow: window)
-                            if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
-                                activeTurnJumpTask?.cancel()
-                                activeTurnJumpTask = nil
-                                jumpTransitionDimmed = false
-                                jumpingToTurnIndex = nil
-                            }
-                            if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                                hasInitiallyAligned = true
-                            }
-                        },
-                        onUserInterruptFollow: {
-                            if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
-                                activeTurnJumpTask?.cancel()
-                                activeTurnJumpTask = nil
-                                jumpTransitionDimmed = false
-                                jumpingToTurnIndex = nil
-                            }
-                            if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                                hasInitiallyAligned = true
-                            }
-                            // 仅当真实距底已超过 72pt 时才视为脱离底部并唤醒跳轮/回底按钮，
-                            // 避免身处底部时轻微触摸抖动或回弹误弹出回底按钮。
-                            if liveDistanceFromBottom() >= ChatScrollBottomPolicy.interruptRevealThreshold {
-                                if scrollHUD.isNearBottom {
-                                    scrollHUD.isNearBottom = false
-                                }
-                                wakeStepper()
-                            } else {
-                                if !scrollHUD.isNearBottom {
-                                    scrollHUD.isNearBottom = true
-                                }
-                                hideStepperImmediately()
-                            }
-                        },
-                        onScrollMetricsChange: { metrics in
-                            handleScrollMetricsChange(metrics, proxy: proxy)
-                        },
-                        onLegacyScrollIdle: {
-                            handleScrollIdleSettled(proxy: proxy)
-                        }
-                    )
-                )
-        }
-        .coordinateSpace(name: "ChatScrollViewportSpace")
-        .environment(\.chatStickyCollapseTracker, stickyCollapseTracker)
-        // 仅当进场目标为「最底边」时首帧使用 .bottom 初始锚点；
-        // 存在历史书签或需直达新未读 Agent 回复开头时，取消底部初始锚点，避免 SwiftUI 贴底与单一控制器锚点对齐互相拉扯。
-        .mgyDefaultScrollAnchor((entryBookmark == nil && !entryIsUnread) ? .bottom : nil, for: .initialOffset)
-        .mgyDefaultScrollAnchor(.top, for: .alignment)
-        .overlay(alignment: .top) {
-            ChatStickyCollapseBarView(
-                tracker: stickyCollapseTracker,
-                topOffset: showsCollapsedFloatingActivityPill ? 38 : 0,
-                isSuppressed: isOverviewHubExpanded,
-                suppressingExpandedState: expandedComposerState
-            ) { entry in
+        let listView = makeMessagesListView(proxy: proxy, viewportHeight: viewportHeight, window: window)
+        let contentDecorations = ChatScrollContentDecorationsModifier(
+            agentMarkdownWidth: agentMarkdownWidth,
+            resolvedListWidth: resolvedListWidth,
+            scrollHUD: scrollHUD,
+            isAwaitingEntryReveal: isAwaitingEntryReveal,
+            showDelayedCachedDim: showDelayedCachedDim,
+            canPin: hasInitiallyAligned && !preserveScrollOnReturn,
+            preserveScrollOnReturn: preserveScrollOnReturn,
+            isKeyboardActive: isInputFocused || isDockedKeyboardVisible,
+            hasScrollableContent: !viewModel.messages.isEmpty || shouldShowThinkingBubble,
+            includesTail: window.atEnd,
+            onAttachScrollView: {
+                ensureFreshVisitPrepared()
+            },
+            onUserTouchScrollBegan: {
+                if isAwaitingEntryReveal { hasRevealedEntry = true }
+                // Freeze exactly the rows rendered before the touch without mutating @State.
+                scrollHUD.beginGestureFreeze(fallbackWindow: window)
+                if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                    activeTurnJumpTask?.cancel()
+                    activeTurnJumpTask = nil
+                    jumpTransitionDimmed = false
+                    jumpingToTurnIndex = nil
+                }
+                if !hasInitiallyAligned && !viewModel.messages.isEmpty {
+                    hasInitiallyAligned = true
+                }
+            },
+            onUserInterruptFollow: {
+                if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                    activeTurnJumpTask?.cancel()
+                    activeTurnJumpTask = nil
+                    jumpTransitionDimmed = false
+                    jumpingToTurnIndex = nil
+                }
+                if !hasInitiallyAligned && !viewModel.messages.isEmpty {
+                    hasInitiallyAligned = true
+                }
+                // 仅当真实距底已超过 72pt 时才视为脱离底部并唤醒跳轮/回底按钮，
+                // 避免身处底部时轻微触摸抖动或回弹误弹出回底按钮。
+                if liveDistanceFromBottom() >= ChatScrollBottomPolicy.interruptRevealThreshold {
+                    if scrollHUD.isNearBottom {
+                        scrollHUD.isNearBottom = false
+                    }
+                    wakeStepper()
+                } else {
+                    if !scrollHUD.isNearBottom {
+                        scrollHUD.isNearBottom = true
+                    }
+                    hideStepperImmediately()
+                }
+            },
+            onScrollMetricsChange: { metrics in
+                handleScrollMetricsChange(metrics, proxy: proxy)
+            },
+            onLegacyScrollIdle: {
+                handleScrollIdleSettled(proxy: proxy)
+            }
+        )
+        let coreChrome = ChatScrollCoreChromeModifier(
+            viewModel: viewModel,
+            stickyCollapseTracker: stickyCollapseTracker,
+            // 仅当进场目标为「最底边」时首帧使用 .bottom 初始锚点；
+            // 存在历史书签或需直达新未读 Agent 回复开头时，取消底部初始锚点，避免 SwiftUI 贴底与单一控制器锚点对齐互相拉扯。
+            initialAnchor: (entryBookmark == nil && !entryIsUnread) ? .bottom : nil,
+            stickyTopOffset: showsCollapsedFloatingActivityPill ? 38 : 0,
+            isOverviewHubExpanded: isOverviewHubExpanded,
+            expandedComposerState: expandedComposerState,
+            isAwaitingEntryReveal: isAwaitingEntryReveal,
+            onCollapseStickyEntry: { entry in
                 Self.performFastCollapse(
                     stickyTracker: stickyCollapseTracker,
                     scrollHUD: scrollHUD,
@@ -477,28 +309,201 @@ extension ChatView {
                     proxy: proxy,
                     collapseMutation: entry.onCollapse
                 )
+            },
+            onTurnsCountChange: {
+                // Defer turn-index HUD sync past the active SwiftUI frame so mutating
+                // `scrollHUD.currentVisibleTurnIndex` (observed by `ChatToolbarPrincipalView`)
+                // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.032) {
+                    updateCurrentVisibleTurn(viewportHeight: currentViewportHeight > 0 ? currentViewportHeight : viewportHeight)
+                }
             }
-        }
-        .overlay(alignment: .bottom) {
-            ZStack {
-                chatLiveSyncPill
+        )
+        let gesturesAndLifecycle = ChatScrollGesturesAndLifecycleModifier(
+            onTapBackground: {
+                let showingLaunchpad = viewModel.messages.isEmpty
+                    && AppSettings.shared.shouldShowNewChatLaunchpad
+                    && viewModel.branchOrigin == nil
+                if isInputFocused && !showingLaunchpad {
+                    isInputFocused = false
+                }
+            },
+            onInteracting: {
+                scrollHUD.beginGestureFreeze()
+                scrollHUD.bottomPinner?.cancelExternalScrollTracking()
+                scrollHUD.bottomPinner?.stopAllAnimations()
+                scrollHUD.markUserManualControl()
+                scrollHUD.isUserDragging = true
+                scrollHUD.isScrollMoving = true
+                if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                    activeTurnJumpTask?.cancel()
+                    activeTurnJumpTask = nil
+                    jumpTransitionDimmed = false
+                    jumpingToTurnIndex = nil
+                }
+                if !hasInitiallyAligned && !viewModel.messages.isEmpty {
+                    hasInitiallyAligned = true
+                }
+                if scrollHUD.lockedTurnIndex != nil {
+                    scrollHUD.lockedTurnIndex = nil
+                }
+            },
+            onTracking: {
+                scrollHUD.beginGestureFreeze()
+                scrollHUD.bottomPinner?.cancelExternalScrollTracking()
+                scrollHUD.bottomPinner?.stopAllAnimations()
+                scrollHUD.isUserDragging = true
+                scrollHUD.cancelScrollHealAndJumpTasks()
+            },
+            onDeceleratingOrAnimating: {
+                scrollHUD.isUserDragging = false
+                scrollHUD.isScrollMoving = true
+            },
+            onIdle: {
+                if scrollHUD.bottomPinner?.isActivelyExternalScrolling == true {
+                    return
+                }
+                handleScrollIdleSettled(proxy: proxy)
+            },
+            onUnknown: { isScrolling in
+                scrollHUD.isUserDragging = false
+                scrollHUD.isScrollMoving = isScrolling
+            },
+            onRefresh: {
+                await viewModel.loadMessages()
+            },
+            onAppearAction: {
+                ensureFreshVisitPrepared()
+                if !viewModel.messages.isEmpty {
+                    DispatchQueue.main.async {
+                        commitEntryAlignmentIfNeeded(proxy: proxy)
+                    }
+                }
             }
-            .padding(.bottom, 10)
-            .animation(.snappy(duration: 0.24), value: viewModel.isSyncingLive)
-            .animation(.snappy(duration: 0.24), value: viewModel.isShowingCachedMessages)
-            .animation(.snappy(duration: 0.24), value: viewModel.syncFailureWhileCached)
-            .animation(.snappy(duration: 0.24), value: viewModel.showJustSyncedPill)
-            .animation(.snappy(duration: 0.24), value: viewModel.hasActiveSendDelivery)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: viewModel.turnsCount) { _, _ in
-            // Defer turn-index HUD sync past the active SwiftUI frame so mutating
-            // `scrollHUD.currentVisibleTurnIndex` (observed by `ChatToolbarPrincipalView`)
-            // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.032) {
-                updateCurrentVisibleTurn(viewportHeight: currentViewportHeight > 0 ? currentViewportHeight : viewportHeight)
+        )
+        let loadingAndTriggers = ChatScrollLoadingAndTriggersModifier(
+            viewModel: viewModel,
+            hasInitiallyAligned: hasInitiallyAligned,
+            isSyncingCachedAndVisible: isSyncingCachedChat && !isAwaitingEntryReveal,
+            entryWait: entryWait,
+            initialLoadCompletedTick: initialLoadCompletedTick,
+            onInitiallyAlignedChange: { aligned in
+                if aligned && settledMessageIds == nil {
+                    markCurrentMessagesSettled()
+                }
+            },
+            onLoadingOlderChange: { wasLoading, isLoading in
+                if wasLoading && !isLoading {
+                    markCurrentMessagesSettled()
+                }
+            },
+            onCachedSyncDimTask: {
+                await runCachedSyncDimTask()
+            },
+            onEntryWaitTask: {
+                await runEntryWaitTask(proxy: proxy)
+            },
+            onLiveSyncCompletedTickChange: {
+                handleLiveSyncCompletedTick(proxy: proxy)
+            },
+            onInitialLoadCompletedTickChange: {
+                // A restored session or failed initial fetch has no new live tick.
+                // A successful fetch is handled exclusively by liveSyncCompletedTick.
+                guard !viewModel.messages.isEmpty, !viewModel.isEntryCacheKnownStale,
+                      restoredFromSessionStore || viewModel.liveSyncCompletedTick == 0 else { return }
+                markCurrentMessagesSettled()
+                commitEntryAlignmentIfNeeded(proxy: proxy, allowStaleFallback: true)
+            },
+            onIsLoadingChange: { loading in
+                if !loading {
+                    if !viewModel.messages.isEmpty {
+                        DispatchQueue.main.async {
+                            commitEntryAlignmentIfNeeded(proxy: proxy)
+                        }
+                    }
+                    if canScheduleAutoFocus {
+                        scheduleAutoFocus(delay: 0.2)
+                    }
+                }
+            },
+            onIsSyncingLiveChange: { wasSyncing, isSyncing in
+                if !wasSyncing && isSyncing && scrollHUD.entryPhase == .settlingBottom {
+                    scrollHUD.beginBottomEntrySettle(maxDuration: ChatScrollBottomPolicy.initialSyncSettleDuration)
+                }
+            },
+            onScrollToBottomTriggerChange: {
+                activeTurnJumpTask?.cancel()
+                activeTurnJumpTask = nil
+                jumpTransitionDimmed = false
+                jumpingToTurnIndex = nil
+                focusMessageId = nil
+                scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+                scrollHUD.lockedTurnIndex = nil
+                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+                scheduleCoalescedScrollToBottom(proxy: proxy, animated: true, refreshHUD: true)
             }
-        }
+        )
+        let messageAndFocus = ChatScrollMessageAndFocusModifier(
+            viewModel: viewModel,
+            isInputFocused: isInputFocused,
+            targetScrollTurnId: targetScrollTurnId,
+            onLastMessageRenderIdChange: { lastId in
+                guard lastId != nil else { return }
+                if !hasInitiallyAligned {
+                    DispatchQueue.main.async {
+                        if !hasInitiallyAligned {
+                            commitEntryAlignmentIfNeeded(proxy: proxy)
+                        }
+                    }
+                    return
+                }
+                guard scrollHUD.isAutoFollowing else { return }
+                guard !scrollHUD.isSettlingInitialEntry, !viewModel.isSyncingLive else { return }
+                scheduleCoalescedScrollToBottom(proxy: proxy, animated: true)
+            },
+            onInputFocusedChange: { focused in
+                if focused {
+                    initialKeyboardLatch = false
+                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
+                        wakeStepper()
+                    }
+                    armKeyboardBottomPinIfNearBottom(proxy: proxy, settleDelay: 0.35)
+                } else {
+                    scrollHUD.cancelKeyboardBottomPin()
+                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
+                        wakeStepper()
+                    }
+                }
+            },
+            onKeyboardWillChangeFrame: { notif in
+                handleKeyboardWillChangeFrame(notif, proxy: proxy)
+            },
+            onKeyboardDidShow: {
+                handleKeyboardDidShow(proxy: proxy)
+            },
+            onKeyboardWillHide: {
+                scrollHUD.lastKeyboardOverlapHeight = 0
+                scrollHUD.cancelKeyboardBottomPin()
+            },
+            onFocusInputTriggerChange: {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    isInputFocused = true
+                }
+            },
+            onTargetScrollTurnIdChange: { targetId in
+                handleTargetScrollTurnIdChange(targetId, proxy: proxy)
+            }
+        )
+        return ChatMessagesScrollContainerView(
+            jumpTransitionDimmed: jumpTransitionDimmed,
+            listView: listView,
+            contentDecorations: contentDecorations,
+            coreChrome: coreChrome,
+            gesturesAndLifecycle: gesturesAndLifecycle,
+            loadingAndTriggers: loadingAndTriggers,
+            messageAndFocus: messageAndFocus
+        )
     }
 
     @MainActor
@@ -543,80 +548,6 @@ extension ChatView {
                 proxy.scrollTo(anchorID, anchor: .top)
             }
         }
-    }
-
-    private func applyScrollGesturesAndLifecycle<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
-        content
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .background(Color(uiColor: .systemBackground))
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    let showingLaunchpad = viewModel.messages.isEmpty
-                        && AppSettings.shared.shouldShowNewChatLaunchpad
-                        && viewModel.branchOrigin == nil
-                    if isInputFocused && !showingLaunchpad {
-                        isInputFocused = false
-                    }
-                }
-            )
-            .modifier(
-                ChatScrollPhaseCompatModifier(
-                    onInteracting: {
-                        scrollHUD.beginGestureFreeze()
-                        scrollHUD.bottomPinner?.cancelExternalScrollTracking()
-                        scrollHUD.bottomPinner?.stopAllAnimations()
-                        scrollHUD.markUserManualControl()
-                        scrollHUD.isUserDragging = true
-                        scrollHUD.isScrollMoving = true
-                        if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
-                            activeTurnJumpTask?.cancel()
-                            activeTurnJumpTask = nil
-                            jumpTransitionDimmed = false
-                            jumpingToTurnIndex = nil
-                        }
-                        if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                            hasInitiallyAligned = true
-                        }
-                        if scrollHUD.lockedTurnIndex != nil {
-                            scrollHUD.lockedTurnIndex = nil
-                        }
-                    },
-                    onTracking: {
-                        scrollHUD.beginGestureFreeze()
-                        scrollHUD.bottomPinner?.cancelExternalScrollTracking()
-                        scrollHUD.bottomPinner?.stopAllAnimations()
-                        scrollHUD.isUserDragging = true
-                        scrollHUD.cancelScrollHealAndJumpTasks()
-                    },
-                    onDeceleratingOrAnimating: {
-                        scrollHUD.isUserDragging = false
-                        scrollHUD.isScrollMoving = true
-                    },
-                    onIdle: {
-                        if scrollHUD.bottomPinner?.isActivelyExternalScrolling == true {
-                            return
-                        }
-                        handleScrollIdleSettled(proxy: proxy)
-                    },
-                    onUnknown: { isScrolling in
-                        scrollHUD.isUserDragging = false
-                        scrollHUD.isScrollMoving = isScrolling
-                    }
-                )
-            )
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable {
-                await viewModel.loadMessages()
-            }
-            .onAppear {
-                ensureFreshVisitPrepared()
-                if !viewModel.messages.isEmpty {
-                    DispatchQueue.main.async {
-                        commitEntryAlignmentIfNeeded(proxy: proxy)
-                    }
-                }
-            }
     }
 
     private func handleScrollIdleSettled(proxy: ScrollViewProxy) {
@@ -822,208 +753,112 @@ extension ChatView {
         settledMessageIds = next
     }
 
-    private func applyScrollLoadingAndTriggerHandlers<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
-        content
-            .onChange(of: hasInitiallyAligned) { _, aligned in
-                if aligned && settledMessageIds == nil {
-                    markCurrentMessagesSettled()
-                }
-            }
-            .onChange(of: viewModel.isLoadingOlder) { wasLoading, isLoading in
-                if wasLoading && !isLoading {
-                    markCurrentMessagesSettled()
-                }
-            }
-            .task(id: isSyncingCachedChat && !isAwaitingEntryReveal) {
-                guard isSyncingCachedChat && !isAwaitingEntryReveal else {
-                    if showDelayedCachedDim { showDelayedCachedDim = false }
-                    return
-                }
-                try? await Task.sleep(nanoseconds: UInt64(ChatScrollBottomPolicy.cachedSyncDimDelay * 1_000_000_000))
-                guard !Task.isCancelled, isSyncingCachedChat, !isAwaitingEntryReveal else { return }
-                showDelayedCachedDim = true
-            }
-            .task(id: entryWait) {
-                // A live snapshot replaces the stale-cache timeout with a new,
-                // bounded measurement window. Never reveal on an old deadline.
-                guard let wait = entryWait else { return }
-                try? await Task.sleep(nanoseconds: UInt64(wait.timeout * 1_000_000_000))
-                guard !Task.isCancelled, entryWait == wait else { return }
-                if wait.shouldWaitForUnreadSync(
-                    isUnread: entryIsUnread,
-                    isSyncing: viewModel.isSyncingLive,
-                    isConnected: NetworkStatus.shared.isConnected
-                ) {
-                    keepEntryLoader = true
-                    let remaining = ChatScrollBottomPolicy.initialSyncSettleDuration - wait.timeout
-                    try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
-                    guard !Task.isCancelled, entryWait == wait else { return }
-                }
-                commitEntryAlignmentIfNeeded(
-                    proxy: proxy,
-                    isPostNetworkRefresh: viewModel.liveSyncCompletedTick > 0,
-                    allowStaleFallback: true
-                )
-                hasRevealedEntry = true
-            }
-            .onChange(of: viewModel.liveSyncCompletedTick) { _, _ in
-                guard !viewModel.messages.isEmpty else { return }
-                markCurrentMessagesSettled()
-                let resolvedTarget = resolveEntryScrollTarget()
-                let targetUnreadId: String? = {
-                    if case .unreadAgentStart(let id) = resolvedTarget { return id }
-                    return nil
-                }()
-                let shouldRearmBottom = ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
-                    hasBookmark: entryBookmark != nil,
-                    isUnreadEntry: entryIsUnread,
-                    targetIsBottom: resolvedTarget == .bottom,
-                    targetUnreadAgentId: targetUnreadId,
-                    lastAppliedEntryAnchorId: scrollHUD.lastAppliedEntryAnchorId,
-                    isAutoFollowing: scrollHUD.isAutoFollowing
-                )
-                if shouldRearmBottom {
-                    scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
-                    if !scrollHUD.hasUserManuallyScrolledThisVisit && scrollHUD.isAutoFollowing {
-                        scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
-                            duration: ChatScrollBottomPolicy.entryBottomSnapWindowDuration
-                        )
-                    }
-                }
-                commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
-            }
-            .onChange(of: initialLoadCompletedTick) { _, _ in
-                // A restored session or failed initial fetch has no new live tick.
-                // A successful fetch is handled exclusively by liveSyncCompletedTick.
-                guard !viewModel.messages.isEmpty, !viewModel.isEntryCacheKnownStale,
-                      restoredFromSessionStore || viewModel.liveSyncCompletedTick == 0 else { return }
-                markCurrentMessagesSettled()
-                commitEntryAlignmentIfNeeded(proxy: proxy, allowStaleFallback: true)
-            }
-            .onChange(of: viewModel.isLoading) { _, loading in
-                if !loading {
-                    if !viewModel.messages.isEmpty {
-                        DispatchQueue.main.async {
-                            commitEntryAlignmentIfNeeded(proxy: proxy)
-                        }
-                    }
-                    if canScheduleAutoFocus {
-                        scheduleAutoFocus(delay: 0.2)
-                    }
-                }
-            }
-            .onChange(of: viewModel.isSyncingLive) { wasSyncing, isSyncing in
-                if !wasSyncing && isSyncing && scrollHUD.entryPhase == .settlingBottom {
-                    scrollHUD.beginBottomEntrySettle(maxDuration: ChatScrollBottomPolicy.initialSyncSettleDuration)
-                }
-            }
-            .onChange(of: viewModel.scrollToBottomTrigger) { _, _ in
-                activeTurnJumpTask?.cancel()
-                activeTurnJumpTask = nil
-                jumpTransitionDimmed = false
-                jumpingToTurnIndex = nil
-                focusMessageId = nil
-                scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                scrollHUD.lockedTurnIndex = nil
-                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                scheduleCoalescedScrollToBottom(proxy: proxy, animated: true, refreshHUD: true)
-            }
+    private func runCachedSyncDimTask() async {
+        guard isSyncingCachedChat && !isAwaitingEntryReveal else {
+            if showDelayedCachedDim { showDelayedCachedDim = false }
+            return
+        }
+        try? await Task.sleep(nanoseconds: UInt64(ChatScrollBottomPolicy.cachedSyncDimDelay * 1_000_000_000))
+        guard !Task.isCancelled, isSyncingCachedChat, !isAwaitingEntryReveal else { return }
+        showDelayedCachedDim = true
     }
 
-    private func applyScrollMessageAndFocusHandlers<Content: View>(_ content: Content, proxy: ScrollViewProxy) -> some View {
-        content
-            // Match ForEach identity. A server acknowledgement can replace the
-            // optimistic step ID without inserting a new row.
-            .onChange(of: viewModel.messages.last?.stableRenderId) { _, lastId in
-                guard lastId != nil else { return }
-                if !hasInitiallyAligned {
-                    DispatchQueue.main.async {
-                        if !hasInitiallyAligned {
-                            commitEntryAlignmentIfNeeded(proxy: proxy)
-                        }
-                    }
-                    return
-                }
-                guard scrollHUD.isAutoFollowing else { return }
-                guard !scrollHUD.isSettlingInitialEntry, !viewModel.isSyncingLive else { return }
-                scheduleCoalescedScrollToBottom(proxy: proxy, animated: true)
+    private func runEntryWaitTask(proxy: ScrollViewProxy) async {
+        // A live snapshot replaces the stale-cache timeout with a new,
+        // bounded measurement window. Never reveal on an old deadline.
+        guard let wait = entryWait else { return }
+        try? await Task.sleep(nanoseconds: UInt64(wait.timeout * 1_000_000_000))
+        guard !Task.isCancelled, entryWait == wait else { return }
+        if wait.shouldWaitForUnreadSync(
+            isUnread: entryIsUnread,
+            isSyncing: viewModel.isSyncingLive,
+            isConnected: NetworkStatus.shared.isConnected
+        ) {
+            keepEntryLoader = true
+            let remaining = ChatScrollBottomPolicy.initialSyncSettleDuration - wait.timeout
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled, entryWait == wait else { return }
+        }
+        commitEntryAlignmentIfNeeded(
+            proxy: proxy,
+            isPostNetworkRefresh: viewModel.liveSyncCompletedTick > 0,
+            allowStaleFallback: true
+        )
+        hasRevealedEntry = true
+    }
+
+    private func handleLiveSyncCompletedTick(proxy: ScrollViewProxy) {
+        guard !viewModel.messages.isEmpty else { return }
+        markCurrentMessagesSettled()
+        let resolvedTarget = resolveEntryScrollTarget()
+        let targetUnreadId: String? = {
+            if case .unreadAgentStart(let id) = resolvedTarget { return id }
+            return nil
+        }()
+        let shouldRearmBottom = ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+            hasBookmark: entryBookmark != nil,
+            isUnreadEntry: entryIsUnread,
+            targetIsBottom: resolvedTarget == .bottom,
+            targetUnreadAgentId: targetUnreadId,
+            lastAppliedEntryAnchorId: scrollHUD.lastAppliedEntryAnchorId,
+            isAutoFollowing: scrollHUD.isAutoFollowing
+        )
+        if shouldRearmBottom {
+            scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
+            if !scrollHUD.hasUserManuallyScrolledThisVisit && scrollHUD.isAutoFollowing {
+                scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
+                    duration: ChatScrollBottomPolicy.entryBottomSnapWindowDuration
+                )
             }
-            .onChange(of: isInputFocused) { _, focused in
-                if focused {
-                    initialKeyboardLatch = false
-                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
-                        wakeStepper()
-                    }
-                    armKeyboardBottomPinIfNearBottom(proxy: proxy, settleDelay: 0.35)
-                } else {
-                    scrollHUD.cancelKeyboardBottomPin()
-                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
-                        wakeStepper()
-                    }
+        }
+        commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
+    }
+
+    private func handleTargetScrollTurnIdChange(_ targetId: String?, proxy: ScrollViewProxy) {
+        guard let requested = targetId else { return }
+        targetScrollTurnId = nil
+        if !hasExpandedInitialMessageWindow {
+            initialWindowExpandTask?.cancel()
+            initialWindowExpandTask = nil
+            hasExpandedInitialMessageWindow = true
+        }
+        let resolvedTargetId = renderedRowID(for: requested)
+        scrollHUD.cancelScrollHealAndJumpTasks()
+        scrollHUD.pendingRefillCompensation = nil
+        if resolvedTargetId != "BOTTOM_ANCHOR", viewModel.branchOrigin?.isSideQuestion == true,
+           !visibleRenderedMessages.contains(where: { $0.id == resolvedTargetId }) {
+            showSharedBranchContext = true
+        }
+        focusMessageId = resolvedTargetId == "BOTTOM_ANCHOR" ? nil : resolvedTargetId
+        if resolvedTargetId == "BOTTOM_ANCHOR" {
+            scrollHUD.hasUserManuallyScrolledThisVisit = true
+            scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+            scrollHUD.isNearBottom = true
+            scrollHUD.markProgrammaticScroll()
+            ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            scrollHUD.bottomPinner?.stopAllAnimations()
+            scheduleCoalescedScrollToBottom(proxy: proxy, animated: false, refreshHUD: true)
+        } else {
+            scrollHUD.enterUserBrowsing()
+            scrollHUD.isNearBottom = false
+            scrollHUD.readingAnchor = ChatPendingAnchor(
+                messageId: resolvedTargetId,
+                offsetFromTop: 0,
+                isUnreadReplyStart: false,
+                needsInitialAlignment: true,
+                explicitJumpGraceUntil: CACurrentMediaTime() + ChatScrollBottomPolicy.explicitJumpAlignmentGraceDuration
+            )
+            scrollHUD.markProgrammaticScroll()
+            scrollHUD.bottomPinner?.scheduleReadingAlignment()
+        }
+        highlightedTurnMessageId = resolvedTargetId
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            if highlightedTurnMessageId == resolvedTargetId {
+                withAnimation(.easeOut(duration: 0.3)) {
+                    highlightedTurnMessageId = nil
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
-                handleKeyboardWillChangeFrame(notif, proxy: proxy)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                handleKeyboardDidShow(proxy: proxy)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                scrollHUD.lastKeyboardOverlapHeight = 0
-                scrollHUD.cancelKeyboardBottomPin()
-            }
-            .onChange(of: viewModel.focusInputTrigger) {
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 100_000_000)
-                    isInputFocused = true
-                }
-            }
-            .onChange(of: targetScrollTurnId) { _, targetId in
-                guard let requested = targetId else { return }
-                targetScrollTurnId = nil
-                if !hasExpandedInitialMessageWindow {
-                    initialWindowExpandTask?.cancel()
-                    initialWindowExpandTask = nil
-                    hasExpandedInitialMessageWindow = true
-                }
-                let targetId = renderedRowID(for: requested)
-                scrollHUD.cancelScrollHealAndJumpTasks()
-                scrollHUD.pendingRefillCompensation = nil
-                if targetId != "BOTTOM_ANCHOR", viewModel.branchOrigin?.isSideQuestion == true,
-                   !visibleRenderedMessages.contains(where: { $0.id == targetId }) {
-                    showSharedBranchContext = true
-                }
-                focusMessageId = targetId == "BOTTOM_ANCHOR" ? nil : targetId
-                if targetId == "BOTTOM_ANCHOR" {
-                    scrollHUD.hasUserManuallyScrolledThisVisit = true
-                    scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                    scrollHUD.isNearBottom = true
-                    scrollHUD.markProgrammaticScroll()
-                    ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                    scrollHUD.bottomPinner?.stopAllAnimations()
-                    scheduleCoalescedScrollToBottom(proxy: proxy, animated: false, refreshHUD: true)
-                } else {
-                    scrollHUD.enterUserBrowsing()
-                    scrollHUD.isNearBottom = false
-                    scrollHUD.readingAnchor = ChatPendingAnchor(
-                        messageId: targetId,
-                        offsetFromTop: 0,
-                        isUnreadReplyStart: false,
-                        needsInitialAlignment: true,
-                        explicitJumpGraceUntil: CACurrentMediaTime() + ChatScrollBottomPolicy.explicitJumpAlignmentGraceDuration
-                    )
-                    scrollHUD.markProgrammaticScroll()
-                    scrollHUD.bottomPinner?.scheduleReadingAlignment()
-                }
-                highlightedTurnMessageId = targetId
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                    if highlightedTurnMessageId == targetId {
-                        withAnimation(.easeOut(duration: 0.3)) {
-                            highlightedTurnMessageId = nil
-                        }
-                    }
-                }
-            }
+        }
     }
     
     var canScheduleAutoFocus: Bool {
@@ -1198,468 +1033,117 @@ extension ChatView {
         }
     }
 
-    @ViewBuilder
-    func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat, window: ChatMessageWindow) -> some View {
-        let lastId = viewModel.messages.last?.id
-        let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
-        // Default-expand the LAST step_plan card on entry (whether running or completed)
-        // unless the user previously explicitly collapsed that plan card.
-        let activePlanId: String? = viewModel.messages.last(where: { $0.isStepPlan })?.id
-        let firstUserMessageId: String? = (viewModel.isScheduledTask && !viewModel.hasMore && !viewModel.isSubagentSession)
-            ? viewModel.messages.first(where: { $0.isUser })?.id
-            : nil
-        let canRevert = GatewayCompatStore.shared.isAvailable(GatewayFeature.revert)
-        let highlightedId = highlightedTurnMessageId
-        let branchOrigin = viewModel.branchOrigin
-        let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
-        let ciPlacement = viewModel.cachedCIRunsTimelinePlacement()
-
-        // 仅活跃的 /btw 旁路分支按时间顺序折叠共享前文；普通分叉或从旁路提升为独立会话后直接展示完整对话（对齐桌面客户端）。
-        let collapsesSharedPrefix = branchOrigin?.isSideQuestion == true && (branchOrigin?.forkStepIndex ?? -1) >= 0
-        let (sharedPrefixMessages, branchOnlyMessages): ([ChatMessage], [ChatMessage]) = {
-            guard collapsesSharedPrefix, let origin = branchOrigin else {
-                return ([], viewModel.messages)
-            }
-            let branchStepOf: (ChatMessage) -> Int? = { msg in
-                if let si = msg.effectiveStepIndex { return si }
-                if let toolStep = msg.toolDetails?.compactMap(\.stepIndex).max() { return toolStep }
-                if let anchor = msg.stepPlan?.anchorStepIndex { return anchor }
-                return nil
-            }
-            var firstBranchIdx: Int? = nil
-            var lastSharedIdx: Int? = nil
-            for (idx, msg) in viewModel.messages.enumerated() {
-                guard let si = branchStepOf(msg) else { continue }
-                if si > origin.forkStepIndex {
-                    if firstBranchIdx == nil { firstBranchIdx = idx }
-                } else {
-                    lastSharedIdx = idx
-                }
-            }
-            if let split = firstBranchIdx {
-                return (Array(viewModel.messages[..<split]), Array(viewModel.messages[split...]))
-            }
-            if let lastShared = lastSharedIdx {
-                let split = lastShared + 1
-                return (Array(viewModel.messages[..<split]), Array(viewModel.messages[split...]))
-            }
-            return ([], viewModel.messages)
-        }()
-
-        let liveVoicePending = voiceCall.pendingVoiceBubbleItem(for: viewModel.cascadeId, existingMessages: viewModel.messages)
-        let shouldReserveFloatingHubTopClearance = showsCollapsedFloatingActivityPill
-        UnboundedVerticalStackLayout(spacing: 8, placementNotifier: scrollHUD.layoutPlacementNotifier) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: shouldReserveFloatingHubTopClearance ? 40 : 1)
-                .id("TOP_ANCHOR")
-
-            if window.atStart, let origin = branchOrigin {
-                BranchOriginBannerView(
-                    origin: origin,
-                    hiddenCount: sharedPrefixMessages.count,
-                    isExpanded: showSharedBranchContext,
-                    isRunning: viewModel.isRunning || viewModel.isAwaitingResponse,
-                    isPromoting: viewModel.isPromotingSideQuestion,
-                    onToggleExpand: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showSharedBranchContext.toggle()
-                        }
-                    },
-                    onReturnToParent: {
-                        NotificationCenter.default.post(
-                            name: .openConversationById,
-                            object: origin.parentCascadeId
-                        )
-                    },
-                    onPromoteToStandalone: origin.isSideQuestion ? {
-                        showPromoteSideQuestionDialog = true
-                    } : nil
-                )
-                .id("BRANCH_ORIGIN_BANNER")
-            }
-
-            if let origin = branchOrigin, origin.isSideQuestion {
-                if showSharedBranchContext {
-                    if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
-                        loadOlderMessagesButton(proxy: proxy)
-                    }
-                    if window.atStart && !ciPlacement.leadingRuns.isEmpty {
-                        leadingCIRunsSection(ciPlacement.leadingRuns)
-                    }
-                    let visibleSharedMessages = sharedPrefixMessages.filter { window.contains($0.id) }
-                    let sharedTSMap = viewModel.cachedTimestampDecorations(
-                        for: sharedPrefixMessages,
-                        visibleSlice: visibleSharedMessages[...],
-                        sliceKey: "shared"
-                    )
-                    ForEach(visibleSharedMessages, id: \.stableRenderId) { message in
-                        let tsInfo = sharedTSMap[message.id]
-                        messageRow(
-                            message: message,
-                            isLast: false,
-                            isActive: false,
-                            isActivePlan: false,
-                            isHighlighted: highlightedId == message.id,
-                            firstUserMessageId: firstUserMessageId,
-                            canRevert: false,
-                            attachedSideQuestions: [],
-                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
-                            canInsertToParent: false,
-                            timeDividerText: tsInfo?.divider,
-                            previousTimestamp: tsInfo?.prevTimestamp,
-                            proxy: proxy
-                        )
-                        .opacity(0.82)
-                    }
-                    if let last = sharedPrefixMessages.last, window.contains(last.id) {
-                        BranchForkDividerView {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showSharedBranchContext = false
-                            }
-                        }
-                        .id("BRANCH_FORK_DIVIDER")
-                    }
-                }
-
-                if branchOnlyMessages.isEmpty && !viewModel.isRunning && !viewModel.isAwaitingResponse {
-                    emptyStateView
-                }
-
-                let visibleBranchMessages = branchOnlyMessages.filter { window.contains($0.id) }
-                let branchTSMap = viewModel.cachedTimestampDecorations(
-                    for: branchOnlyMessages,
-                    visibleSlice: visibleBranchMessages[...],
-                    sliceKey: "branch"
-                )
-                let lastBranchAgentMessageId: String? = branchOnlyMessages.last(where: { msg in
-                    msg.isAgent && !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                })?.id
-                let isSidePromoteDisabled = viewModel.isRunning || viewModel.isAwaitingResponse || viewModel.isPromotingSideQuestion
-                ForEach(visibleBranchMessages, id: \.stableRenderId) { message in
-                    let tsInfo = branchTSMap[message.id]
-                    let isLatestPromoteTarget = message.id == lastBranchAgentMessageId
-                    messageRow(
-                        message: message,
-                        isLast: message.id == lastId,
-                        isActive: (message.id == lastId) && isStreamingOrRunning,
-                        isActivePlan: message.id == activePlanId,
-                        isHighlighted: highlightedId == message.id,
-                        firstUserMessageId: firstUserMessageId,
-                        canRevert: canRevert,
-                        attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
-                        attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
-                        canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
-                        canPromoteToStandalone: isLatestPromoteTarget,
-                        isPromoteDisabled: isLatestPromoteTarget && isSidePromoteDisabled,
-                        isPromotingToStandalone: isLatestPromoteTarget && viewModel.isPromotingSideQuestion,
-                        timeDividerText: tsInfo?.divider,
-                        previousTimestamp: tsInfo?.prevTimestamp,
-                        proxy: proxy
-                    )
-                }
-            } else {
-                if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
-                    loadOlderMessagesButton(proxy: proxy)
-                }
-                if window.atStart && !ciPlacement.leadingRuns.isEmpty {
-                    leadingCIRunsSection(ciPlacement.leadingRuns)
-                }
-                
-                if viewModel.messages.isEmpty && liveVoicePending == nil {
-                    let showingLaunchpad = AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil
-                    emptyStateView
-                        .frame(
-                            minHeight: max(viewportHeight - 16, 140),
-                            alignment: showingLaunchpad ? .top : .center
-                        )
-                        .background {
-                            if showingLaunchpad {
-                                Color.clear
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        if isInputFocused || initialKeyboardLatch {
-                                            autoFocusTask?.cancel()
-                                            hasAutoFocused = true
-                                            initialKeyboardLatch = false
-                                            isInputFocused = false
-                                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                                        }
-                                    }
-                            }
-                        }
-                }
-
-                let subagentGrouping = viewModel.cachedConsecutiveSubagentGrouping()
-                let messageTSMap = viewModel.cachedTimestampDecorations(
-                    for: viewModel.messages,
-                    visibleSlice: window.rows,
-                    sliceKey: "main"
-                )
-                ForEach(window.rows, id: \.stableRenderId) { message in
-                    if let groupedSubs = subagentGrouping.groupByHeadId[message.id] {
-                        let attachedCIs = ciPlacement.byMessageId[message.id] ?? []
-                        VStack(alignment: .leading, spacing: 2) {
-                            MessageTimestampSwipeOffsetContainer(
-                                revealState: scrollHUD.timestampReveal,
-                                offsetFactor: 1.0,
-                                content: SubagentGroupInlineCardView(items: groupedSubs)
-                                    .padding(.horizontal, 12)
-                            )
-                            if !attachedCIs.isEmpty {
-                                inlineCIRunsSection(attachedCIs)
-                            }
-                        }
-                            .background(
-                                ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
-                                    handlePendingAnchorSpan(span, for: message.id)
-                                }
-                            )
-                    } else {
-                        let tsInfo = messageTSMap[message.id]
-                        messageRow(
-                            message: message,
-                            isLast: message.id == lastId,
-                            isActive: (message.id == lastId) && isStreamingOrRunning,
-                            isActivePlan: message.id == activePlanId,
-                            isHighlighted: highlightedId == message.id,
-                            firstUserMessageId: firstUserMessageId,
-                            canRevert: canRevert,
-                            attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
-                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
-                            canInsertToParent: false,
-                            timeDividerText: tsInfo?.divider,
-                            previousTimestamp: tsInfo?.prevTimestamp,
-                            proxy: proxy
-                        )
-                    }
-                }
-            }
-
-            if window.atEnd, let liveVoice = liveVoicePending {
-                HStack(alignment: .bottom, spacing: 8) {
-                    Spacer(minLength: 40)
-                    VoiceInteractionUserBubble(
-                        bodyText: "",
-                        voiceChat: liveVoice.voiceChat,
-                        isLive: liveVoice.isLive,
-                        onCopy: {}
-                    )
-                }
-                .padding(.horizontal, 12)
-                .id("LIVE_VOICE_CALL_BUBBLE")
-            }
-
-            if let thinking = window.thinking {
-                MessageTimestampSwipeOffsetContainer(
-                    revealState: scrollHUD.timestampReveal,
-                    offsetFactor: MessageTimestampRevealState.leftPaddedFactor,
-                    content: AgentThinkingBubbleView(
-                        focusText: thinking.focus,
-                        startedAt: thinking.startedAt
-                    )
-                )
-                    .id("THINKING_INDICATOR")
-                    .transition(.opacity)
-            }
-            
-            if window.atEnd {
-                Color.clear
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 1)
-                    .id("BOTTOM_ANCHOR")
-            }
-        }
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    var shouldShowThinkingBubble: Bool {
-        (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
-    }
-
-    @ViewBuilder
-    private func leadingCIRunsSection(_ runs: [CIRunItem]) -> some View {
-        inlineCIRunsSection(runs)
-            .id("CI_WORKFLOW_RUNS_LEADING")
-    }
-
-    @ViewBuilder
-    private func inlineCIRunsSection(_ runs: [CIRunItem]) -> some View {
-        VStack(spacing: 10) {
-            ForEach(runs) { ciRun in
-                MessageTimestampSwipeRow(
-                    revealState: scrollHUD.timestampReveal,
-                    offsetFactor: 1.0,
-                    timeText: MessageTimestampFormatter.railTimeLabel(for: ciRun.startedAt ?? ciRun.updatedAt),
-                    durationText: nil
-                ) {
-                    CIWorkflowCardView(
-                        run: ciRun,
-                        onRefresh: {
-                            await viewModel.refreshCIRun(ciRun)
-                        },
-                        onToggleWatch: { enabled in
-                            await viewModel.toggleCIWatch(ciRun, enabled: enabled)
-                        },
-                        onToggleAutoWatchRepo: { autoWatch in
-                            await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch)
-                        },
-                        onHide: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                viewModel.hideCIRun(ciRun)
-                            }
-                        }
-                    )
-                    .equatable()
-                    .padding(.horizontal, 14)
-                }
-            }
-        }
-        .padding(.top, 6)
-        .padding(.bottom, 2)
-    }
-
-    @ViewBuilder
-    func messageRow(
-        message: ChatMessage,
-        isLast: Bool,
-        isActive: Bool,
-        isActivePlan: Bool,
-        isHighlighted: Bool,
-        firstUserMessageId: String?,
-        canRevert: Bool,
-        attachedSideQuestions: [SideQuestionCardItem],
-        attachedCIRuns: [CIRunItem] = [],
-        canInsertToParent: Bool,
-        canPromoteToStandalone: Bool = false,
-        isPromoteDisabled: Bool = false,
-        isPromotingToStandalone: Bool = false,
-        timeDividerText: String?,
-        previousTimestamp: String?,
-        proxy: ScrollViewProxy
-    ) -> some View {
-        EquatableMessageRow(
-            message: message,
-            isActive: isActive,
-            isActivePlan: isActivePlan,
-            isScheduledTaskPrompt: viewModel.isScheduledTaskPromptMessage(message, firstUserMessageId: firstUserMessageId),
-            deliveryStatus: viewModel.deliveryStatus(for: message),
-            isHighlighted: isHighlighted,
-            canRevert: canRevert,
-            attachedSideQuestions: attachedSideQuestions,
-            attachedCIRuns: attachedCIRuns,
-            canInsertToParent: canInsertToParent,
-            canPromoteToStandalone: canPromoteToStandalone,
-            isPromoteDisabled: isPromoteDisabled,
-            isPromotingToStandalone: isPromotingToStandalone,
-            timeDividerText: timeDividerText,
-            previousTimestamp: previousTimestamp,
+    private func makeMessagesListView(proxy: ScrollViewProxy, viewportHeight: CGFloat, window: ChatMessageWindow) -> ChatMessagesListView {
+        ChatMessagesListView(
+            viewModel: viewModel,
             scrollHUD: scrollHUD,
+            voiceCall: voiceCall,
+            narrationPlayer: narrationPlayer,
+            viewportHeight: viewportHeight,
+            window: window,
+            highlightedTurnMessageId: highlightedTurnMessageId,
+            showsCollapsedFloatingActivityPill: showsCollapsedFloatingActivityPill,
+            hasInitiallyAligned: hasInitiallyAligned,
+            settledMessageIds: settledMessageIds,
+            isInputFocused: isInputFocused,
+            initialKeyboardLatch: initialKeyboardLatch,
+            showSharedBranchContext: $showSharedBranchContext,
+            showPromoteSideQuestionDialog: $showPromoteSideQuestionDialog,
+            selectedSubagentDetail: $selectedSubagentDetail,
+            pendingForkStepIndex: $pendingForkStepIndex,
+            btwSheetPresentation: $btwSheetPresentation,
+            previewBubbleGallery: $previewBubbleGallery,
+            previewVideoItem: $previewVideoItem,
+            bubbleShareCardPresentation: $bubbleShareCardPresentation,
+            bubbleTextSelectionPresentation: $bubbleTextSelectionPresentation,
+            preserveScrollOnReturn: $preserveScrollOnReturn,
+            onTriggerAutoLoadOlderMessages: { triggerAutoLoadOlderMessages() },
+            onHandlePendingAnchorSpan: { span, msgId in handlePendingAnchorSpan(span, for: msgId) },
             onFollowStreamGrowth: { followStreamGrowth(proxy: proxy) },
-            onUndo: { msg in viewModel.requestUndo(for: msg) },
-            onExportMarkdown: { markdown in viewModel.exportMessageMarkdown(markdown) },
-            onCompact: {
-                Task {
-                    _ = await viewModel.sendCompactCommand()
-                }
-            },
-            onStartNewSession: {
-                NotificationCenter.default.post(
-                    name: .startNewSessionForWorkspace,
-                    object: viewModel.workspaceName
-                )
-            },
-            onStopWorkflow: {
-                handleCancel()
-            },
-            onSelectSubagent: { sa in
-                selectedSubagentDetail = sa
-            },
-            onFork: { target in
-                if let stepIdx = target.effectiveStepIndex {
-                    pendingForkStepIndex = stepIdx
-                }
-            },
-            onNarrate: { text in
-                narrationPlayer.play(text: text, baseURL: AppSettings.shared.gatewayURL)
-            },
-            onAskBtw: { stepIdx, preview in
-                btwSheetPresentation = BtwSheetPresentation(anchorStepIndex: stepIdx, anchorPreview: preview)
-            },
-            onOpenSideQuestion: { targetId in
-                NotificationCenter.default.post(name: .openConversationById, object: targetId)
-            },
-            onInsertToParent: { text in
-                viewModel.insertConclusionIntoParent(text: text)
-            },
-            onPromoteToStandalone: {
-                showPromoteSideQuestionDialog = true
-            },
-            makeShareContext: { shareContext(for: message) },
-            onPreviewGallery: { gallery in
-                previewBubbleGallery = gallery
-            },
-            onPreviewVideo: { videoItem in
-                previewVideoItem = videoItem
-            },
-            onPresentShareCard: { presentation in
-                bubbleShareCardPresentation = presentation
-            },
-            onPresentTextSelection: { presentation in
-                preserveScrollOnReturn = true
-                bubbleTextSelectionPresentation = presentation
-            },
-            onQuoteSelection: { snippet in
-                preserveScrollOnReturn = true
-                viewModel.addQuote(snippet)
+            onCancel: { handleCancel() },
+            onShareContext: { msg in shareContext(for: msg) },
+            onFocusInputAfterQuote: {
                 if viewModel.pendingInteraction == nil {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         isInputFocused = true
                     }
                 }
             },
-            onSideQuestionSelection: { stepIdx, snippet in
-                preserveScrollOnReturn = true
-                btwSheetPresentation = BtwSheetPresentation(
-                    anchorStepIndex: stepIdx,
-                    anchorPreview: snippet,
-                    selectedQuote: snippet
-                )
-            },
-            activeGuestShare: (message.isUser && viewModel.activeGuestShare?.fromStepIndex == message.effectiveStepIndex)
-                ? viewModel.activeGuestShare
-                : nil,
-            liveSharePermissionMode: viewModel.effectiveConversationPermissionMode,
-            canShareFromHere: viewModel.canShareFromMessage,
-            onShareFromHere: { msg in viewModel.presentGuestShareCreatePrompt(for: msg) },
-            onRefreshCIRun: { ciRun in await viewModel.refreshCIRun(ciRun) },
-            onToggleCIWatch: { ciRun, enabled in await viewModel.toggleCIWatch(ciRun, enabled: enabled) },
-            onToggleCIAutoWatchRepo: { ciRun, autoWatch in await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch) },
-            onHideCIRun: { ciRun in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    viewModel.hideCIRun(ciRun)
+            onDismissLaunchpadKeyboard: {
+                if isInputFocused || initialKeyboardLatch {
+                    autoFocusTask?.cancel()
+                    hasAutoFocused = true
+                    initialKeyboardLatch = false
+                    isInputFocused = false
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
+            },
+            onLaunchpadFillPrompt: { prompt in
+                viewModel.inputText = prompt
+                if prompt.contains("[") && prompt.contains("]") {
+                    viewModel.pendingPlaceholderSearchStartUTF16 = 0
+                    viewModel.pendingSelectFirstPlaceholder = true
+                }
+                hasAutoFocused = true
+                isInputFocused = true
+            },
+            onLaunchpadSelectWorkflowTemplate: { templatePrompt in
+                viewModel.applyWorkflowTemplate(templatePrompt)
+                hasAutoFocused = true
+                isInputFocused = true
+            },
+            onLaunchpadSelectSlashCommand: { cmd in
+                if cmd.name.lowercased() == "workflow" && (cmd.definitionPath ?? "").isEmpty {
+                    autoFocusTask?.cancel()
+                    hasAutoFocused = true
+                    initialKeyboardLatch = false
+                    isInputFocused = false
+                    showWorkflowTemplateSheet = true
+                } else {
+                    viewModel.selectSlashCommand(cmd)
+                    hasAutoFocused = true
+                    isInputFocused = true
+                }
+            },
+            onLaunchpadSwitchWorkspace: {
+                autoFocusTask?.cancel()
+                hasAutoFocused = true
+                initialKeyboardLatch = false
+                isInputFocused = false
+                showDraftWorkspaceSwitcher = true
+            },
+            onLaunchpadTapDirtyFiles: {
+                if !viewModel.isDraftConversation {
+                    autoFocusTask?.cancel()
+                    hasAutoFocused = true
+                    initialKeyboardLatch = false
+                    isInputFocused = false
+                    viewModel.openGitSheet()
+                } else {
+                    viewModel.inputText = String(localized: "请先检查当前未提交的改动，指出潜在风险并给出优化建议")
+                    hasAutoFocused = true
+                    isInputFocused = true
+                }
+            },
+            onLaunchpadDismissKeyboard: {
+                autoFocusTask?.cancel()
+                hasAutoFocused = true
+                initialKeyboardLatch = false
+                isInputFocused = false
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            },
+            onLaunchpadOpenWorkflowTemplates: {
+                autoFocusTask?.cancel()
+                hasAutoFocused = true
+                initialKeyboardLatch = false
+                isInputFocused = false
+                showWorkflowTemplateSheet = true
             }
         )
-        .equatable()
-        .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
-        .modifier(LiveRowEntranceModifier(
-            animate: !message.isUser
-                && hasInitiallyAligned
-                && scrollHUD.entryPhase == .settled
-                && !viewModel.isSyncingLive
-                && !viewModel.isLoadingOlder
-                && settledMessageIds != nil
-                && !(settledMessageIds?.contains(message.id) ?? true)
-                && !(settledMessageIds?.contains(message.stableRenderId) ?? true)
-        ))
-        .background(
-            ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
-                handlePendingAnchorSpan(span, for: message.id)
-            }
-        )
+    }
+
+    var shouldShowThinkingBubble: Bool {
+        (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
     }
 
     private func handlePendingAnchorSpan(_ span: RowVerticalSpan, for messageId: String) {
@@ -1818,148 +1302,6 @@ extension ChatView {
         }
     }
 
-    @ViewBuilder
-    func loadOlderMessagesButton(proxy: ScrollViewProxy) -> some View {
-        Group {
-            if viewModel.isLoadingOlder {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .scaleEffect(0.85)
-                    Text(String(localized: "正在加载更早的消息…"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-            } else {
-                Button(action: {
-                    triggerAutoLoadOlderMessages()
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 13))
-                        Text("查看更早的消息")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Color(uiColor: .secondarySystemBackground).opacity(0.8))
-                    .clipShape(Capsule())
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .onAppear {
-            if hasInitiallyAligned && !scrollHUD.isAutoFollowing && viewModel.hasMore && !viewModel.isLoadingOlder && !viewModel.isLoading {
-                triggerAutoLoadOlderMessages()
-            }
-        }
-    }
-    
-
-    @ViewBuilder
-    var emptyStateView: some View {
-        if AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil {
-            NewChatLaunchpadView(
-                viewModel: viewModel,
-                isKeyboardFocused: isInputFocused,
-                isAwaitingInitialAutoFocus: initialKeyboardLatch && viewModel.pendingInteraction == nil,
-                onFillPrompt: { prompt in
-                    viewModel.inputText = prompt
-                    if prompt.contains("[") && prompt.contains("]") {
-                        viewModel.pendingPlaceholderSearchStartUTF16 = 0
-                        viewModel.pendingSelectFirstPlaceholder = true
-                    }
-                    hasAutoFocused = true
-                    isInputFocused = true
-                },
-                onSelectWorkflowTemplate: { templatePrompt in
-                    viewModel.applyWorkflowTemplate(templatePrompt)
-                    hasAutoFocused = true
-                    isInputFocused = true
-                },
-                onSelectSlashCommand: { cmd in
-                    if cmd.name.lowercased() == "workflow" && (cmd.definitionPath ?? "").isEmpty {
-                        autoFocusTask?.cancel()
-                        hasAutoFocused = true
-                        initialKeyboardLatch = false
-                        isInputFocused = false
-                        showWorkflowTemplateSheet = true
-                    } else {
-                        viewModel.selectSlashCommand(cmd)
-                        hasAutoFocused = true
-                        isInputFocused = true
-                    }
-                },
-                onSwitchWorkspace: {
-                    autoFocusTask?.cancel()
-                    hasAutoFocused = true
-                    initialKeyboardLatch = false
-                    isInputFocused = false
-                    showDraftWorkspaceSwitcher = true
-                },
-                onTapDirtyFiles: {
-                    if !viewModel.isDraftConversation {
-                        autoFocusTask?.cancel()
-                        hasAutoFocused = true
-                        initialKeyboardLatch = false
-                        isInputFocused = false
-                        viewModel.openGitSheet()
-                    } else {
-                        viewModel.inputText = String(localized: "请先检查当前未提交的改动，指出潜在风险并给出优化建议")
-                        hasAutoFocused = true
-                        isInputFocused = true
-                    }
-                },
-                onDismissKeyboard: {
-                    autoFocusTask?.cancel()
-                    hasAutoFocused = true
-                    initialKeyboardLatch = false
-                    isInputFocused = false
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                },
-                onOpenWorkflowTemplates: {
-                    autoFocusTask?.cancel()
-                    hasAutoFocused = true
-                    initialKeyboardLatch = false
-                    isInputFocused = false
-                    showWorkflowTemplateSheet = true
-                }
-            )
-        } else {
-            VStack(spacing: 16) {
-                Spacer(minLength: 60)
-                
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: 58, height: 58)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(.accentColor)
-                }
-                
-                VStack(spacing: 6) {
-                    Text(viewModel.currentTitle)
-                        .font(.system(size: 16.5, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    
-                    Text((viewModel.isPureChat || viewModel.currentTitle == String(localized: "新对话") || viewModel.currentTitle == "新对话") ? String(localized: "新对话模式，在下方输入指令开启对话") : String(localized: "已连接工作区，在下方输入指令开启对话"))
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                }
-                
-                Spacer(minLength: 60)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 32)
-        }
-    }
-    
     // MARK: - Prompt Jump Stepper Helpers
 
     /// 判断当前消息列表是否完整容纳于视口内（无纵向溢出可滚动距离）。
@@ -2718,5 +2060,1156 @@ private extension ChatMessageWindow {
             if lhs != rhs { return false }
         }
         return true
+    }
+}
+
+// MARK: - Concrete Non-Generic Views & ViewModifiers (Breaks Swift TypeDecoder Recursion Depth)
+
+private struct ChatMessagesScrollContainerView: View {
+    let jumpTransitionDimmed: Bool
+    let listView: ChatMessagesListView
+    let contentDecorations: ChatScrollContentDecorationsModifier
+    let coreChrome: ChatScrollCoreChromeModifier
+    let gesturesAndLifecycle: ChatScrollGesturesAndLifecycleModifier
+    let loadingAndTriggers: ChatScrollLoadingAndTriggersModifier
+    let messageAndFocus: ChatScrollMessageAndFocusModifier
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            listView
+                .modifier(contentDecorations)
+        }
+        .modifier(coreChrome)
+        .modifier(gesturesAndLifecycle)
+        .modifier(loadingAndTriggers)
+        .modifier(messageAndFocus)
+        .opacity(jumpTransitionDimmed ? 0.35 : 1.0)
+        .animation(.easeOut(duration: 0.2), value: jumpTransitionDimmed)
+    }
+}
+
+private struct ChatMessagesListView: View {
+    let viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+    let voiceCall: VoiceCallManager
+    let narrationPlayer: NarrationAudioPlayer
+    let viewportHeight: CGFloat
+    let window: ChatMessageWindow
+    let highlightedTurnMessageId: String?
+    let showsCollapsedFloatingActivityPill: Bool
+    let hasInitiallyAligned: Bool
+    let settledMessageIds: Set<String>?
+    let isInputFocused: Bool
+    let initialKeyboardLatch: Bool
+    @Binding var showSharedBranchContext: Bool
+    @Binding var showPromoteSideQuestionDialog: Bool
+    @Binding var selectedSubagentDetail: SubagentItem?
+    @Binding var pendingForkStepIndex: Int?
+    @Binding var btwSheetPresentation: BtwSheetPresentation?
+    @Binding var previewBubbleGallery: ImageGalleryData?
+    @Binding var previewVideoItem: DraftVideoPreviewItem?
+    @Binding var bubbleShareCardPresentation: BubbleShareCardPresentation?
+    @Binding var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation?
+    @Binding var preserveScrollOnReturn: Bool
+    let onTriggerAutoLoadOlderMessages: () -> Void
+    let onHandlePendingAnchorSpan: (RowVerticalSpan, String) -> Void
+    let onFollowStreamGrowth: () -> Void
+    let onCancel: () -> Void
+    let onShareContext: (ChatMessage) -> ShareCardContext
+    let onFocusInputAfterQuote: () -> Void
+    let onDismissLaunchpadKeyboard: () -> Void
+    let onLaunchpadFillPrompt: (String) -> Void
+    let onLaunchpadSelectWorkflowTemplate: (String) -> Void
+    let onLaunchpadSelectSlashCommand: (SlashCommandOption) -> Void
+    let onLaunchpadSwitchWorkspace: () -> Void
+    let onLaunchpadTapDirtyFiles: () -> Void
+    let onLaunchpadDismissKeyboard: () -> Void
+    let onLaunchpadOpenWorkflowTemplates: () -> Void
+
+    var body: some View {
+        let lastId = viewModel.messages.last?.id
+        let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
+        // Default-expand the LAST step_plan card on entry (whether running or completed)
+        // unless the user previously explicitly collapsed that plan card.
+        let activePlanId: String? = viewModel.messages.last(where: { $0.isStepPlan })?.id
+        let firstUserMessageId: String? = (viewModel.isScheduledTask && !viewModel.hasMore && !viewModel.isSubagentSession)
+            ? viewModel.messages.first(where: { $0.isUser })?.id
+            : nil
+        let canRevert = GatewayCompatStore.shared.isAvailable(GatewayFeature.revert)
+        let highlightedId = highlightedTurnMessageId
+        let branchOrigin = viewModel.branchOrigin
+        let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
+        let ciPlacement = viewModel.cachedCIRunsTimelinePlacement()
+
+        // 仅活跃的 /btw 旁路分支按时间顺序折叠共享前文；普通分叉或从旁路提升为独立会话后直接展示完整对话（对齐桌面客户端）。
+        let collapsesSharedPrefix = branchOrigin?.isSideQuestion == true && (branchOrigin?.forkStepIndex ?? -1) >= 0
+        let (sharedPrefixMessages, branchOnlyMessages): ([ChatMessage], [ChatMessage]) = {
+            guard collapsesSharedPrefix, let origin = branchOrigin else {
+                return ([], viewModel.messages)
+            }
+            let branchStepOf: (ChatMessage) -> Int? = { msg in
+                if let si = msg.effectiveStepIndex { return si }
+                if let toolStep = msg.toolDetails?.compactMap(\.stepIndex).max() { return toolStep }
+                if let anchor = msg.stepPlan?.anchorStepIndex { return anchor }
+                return nil
+            }
+            var firstBranchIdx: Int? = nil
+            var lastSharedIdx: Int? = nil
+            for (idx, msg) in viewModel.messages.enumerated() {
+                guard let si = branchStepOf(msg) else { continue }
+                if si > origin.forkStepIndex {
+                    if firstBranchIdx == nil { firstBranchIdx = idx }
+                } else {
+                    lastSharedIdx = idx
+                }
+            }
+            if let split = firstBranchIdx {
+                return (Array(viewModel.messages[..<split]), Array(viewModel.messages[split...]))
+            }
+            if let lastShared = lastSharedIdx {
+                let split = lastShared + 1
+                return (Array(viewModel.messages[..<split]), Array(viewModel.messages[split...]))
+            }
+            return ([], viewModel.messages)
+        }()
+
+        let liveVoicePending = voiceCall.pendingVoiceBubbleItem(for: viewModel.cascadeId, existingMessages: viewModel.messages)
+        let shouldReserveFloatingHubTopClearance = showsCollapsedFloatingActivityPill
+        UnboundedVerticalStackLayout(spacing: 8, placementNotifier: scrollHUD.layoutPlacementNotifier) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: shouldReserveFloatingHubTopClearance ? 40 : 1)
+                .id("TOP_ANCHOR")
+
+            if window.atStart, let origin = branchOrigin {
+                BranchOriginBannerView(
+                    origin: origin,
+                    hiddenCount: sharedPrefixMessages.count,
+                    isExpanded: showSharedBranchContext,
+                    isRunning: viewModel.isRunning || viewModel.isAwaitingResponse,
+                    isPromoting: viewModel.isPromotingSideQuestion,
+                    onToggleExpand: {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            showSharedBranchContext.toggle()
+                        }
+                    },
+                    onReturnToParent: {
+                        NotificationCenter.default.post(
+                            name: .openConversationById,
+                            object: origin.parentCascadeId
+                        )
+                    },
+                    onPromoteToStandalone: origin.isSideQuestion ? {
+                        showPromoteSideQuestionDialog = true
+                    } : nil
+                )
+                .id("BRANCH_ORIGIN_BANNER")
+            }
+
+            if let origin = branchOrigin, origin.isSideQuestion {
+                if showSharedBranchContext {
+                    if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
+                        makeLoadOlderButton()
+                    }
+                    if window.atStart && !ciPlacement.leadingRuns.isEmpty {
+                        ChatInlineCIRunsSectionView(runs: ciPlacement.leadingRuns, viewModel: viewModel, scrollHUD: scrollHUD)
+                            .id("CI_WORKFLOW_RUNS_LEADING")
+                    }
+                    let visibleSharedMessages = sharedPrefixMessages.filter { window.contains($0.id) }
+                    let sharedTSMap = viewModel.cachedTimestampDecorations(
+                        for: sharedPrefixMessages,
+                        visibleSlice: visibleSharedMessages[...],
+                        sliceKey: "shared"
+                    )
+                    ForEach(visibleSharedMessages, id: \.stableRenderId) { message in
+                        let tsInfo = sharedTSMap[message.id]
+                        makeRowView(
+                            message: message,
+                            isActive: false,
+                            isActivePlan: false,
+                            isHighlighted: highlightedId == message.id,
+                            firstUserMessageId: firstUserMessageId,
+                            canRevert: false,
+                            attachedSideQuestions: [],
+                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
+                            canInsertToParent: false,
+                            timeDividerText: tsInfo?.divider,
+                            previousTimestamp: tsInfo?.prevTimestamp
+                        )
+                        .opacity(0.82)
+                    }
+                    if let last = sharedPrefixMessages.last, window.contains(last.id) {
+                        BranchForkDividerView {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showSharedBranchContext = false
+                            }
+                        }
+                        .id("BRANCH_FORK_DIVIDER")
+                    }
+                }
+
+                if branchOnlyMessages.isEmpty && !viewModel.isRunning && !viewModel.isAwaitingResponse {
+                    makeEmptyStateView()
+                }
+
+                let visibleBranchMessages = branchOnlyMessages.filter { window.contains($0.id) }
+                let branchTSMap = viewModel.cachedTimestampDecorations(
+                    for: branchOnlyMessages,
+                    visibleSlice: visibleBranchMessages[...],
+                    sliceKey: "branch"
+                )
+                let lastBranchAgentMessageId: String? = branchOnlyMessages.last(where: { msg in
+                    msg.isAgent && !msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                })?.id
+                let isSidePromoteDisabled = viewModel.isRunning || viewModel.isAwaitingResponse || viewModel.isPromotingSideQuestion
+                ForEach(visibleBranchMessages, id: \.stableRenderId) { message in
+                    let tsInfo = branchTSMap[message.id]
+                    let isLatestPromoteTarget = message.id == lastBranchAgentMessageId
+                    makeRowView(
+                        message: message,
+                        isActive: (message.id == lastId) && isStreamingOrRunning,
+                        isActivePlan: message.id == activePlanId,
+                        isHighlighted: highlightedId == message.id,
+                        firstUserMessageId: firstUserMessageId,
+                        canRevert: canRevert,
+                        attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
+                        attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
+                        canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
+                        canPromoteToStandalone: isLatestPromoteTarget,
+                        isPromoteDisabled: isLatestPromoteTarget && isSidePromoteDisabled,
+                        isPromotingToStandalone: isLatestPromoteTarget && viewModel.isPromotingSideQuestion,
+                        timeDividerText: tsInfo?.divider,
+                        previousTimestamp: tsInfo?.prevTimestamp
+                    )
+                }
+            } else {
+                if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
+                    makeLoadOlderButton()
+                }
+                if window.atStart && !ciPlacement.leadingRuns.isEmpty {
+                    ChatInlineCIRunsSectionView(runs: ciPlacement.leadingRuns, viewModel: viewModel, scrollHUD: scrollHUD)
+                        .id("CI_WORKFLOW_RUNS_LEADING")
+                }
+
+                if viewModel.messages.isEmpty && liveVoicePending == nil {
+                    let showingLaunchpad = AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil
+                    makeEmptyStateView()
+                        .frame(
+                            minHeight: max(viewportHeight - 16, 140),
+                            alignment: showingLaunchpad ? .top : .center
+                        )
+                        .background {
+                            if showingLaunchpad {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        onDismissLaunchpadKeyboard()
+                                    }
+                            }
+                        }
+                }
+
+                let subagentGrouping = viewModel.cachedConsecutiveSubagentGrouping()
+                let messageTSMap = viewModel.cachedTimestampDecorations(
+                    for: viewModel.messages,
+                    visibleSlice: window.rows,
+                    sliceKey: "main"
+                )
+                ForEach(window.rows, id: \.stableRenderId) { message in
+                    if let groupedSubs = subagentGrouping.groupByHeadId[message.id] {
+                        ChatGroupedSubagentRowView(
+                            messageId: message.id,
+                            groupedSubs: groupedSubs,
+                            attachedCIs: ciPlacement.byMessageId[message.id] ?? [],
+                            viewModel: viewModel,
+                            scrollHUD: scrollHUD,
+                            onHandlePendingAnchorSpan: onHandlePendingAnchorSpan
+                        )
+                    } else {
+                        let tsInfo = messageTSMap[message.id]
+                        makeRowView(
+                            message: message,
+                            isActive: (message.id == lastId) && isStreamingOrRunning,
+                            isActivePlan: message.id == activePlanId,
+                            isHighlighted: highlightedId == message.id,
+                            firstUserMessageId: firstUserMessageId,
+                            canRevert: canRevert,
+                            attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
+                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
+                            canInsertToParent: false,
+                            timeDividerText: tsInfo?.divider,
+                            previousTimestamp: tsInfo?.prevTimestamp
+                        )
+                    }
+                }
+            }
+
+            if window.atEnd, let liveVoice = liveVoicePending {
+                HStack(alignment: .bottom, spacing: 8) {
+                    Spacer(minLength: 40)
+                    VoiceInteractionUserBubble(
+                        bodyText: "",
+                        voiceChat: liveVoice.voiceChat,
+                        isLive: liveVoice.isLive,
+                        onCopy: {}
+                    )
+                }
+                .padding(.horizontal, 12)
+                .id("LIVE_VOICE_CALL_BUBBLE")
+            }
+
+            if let thinking = window.thinking {
+                MessageTimestampSwipeOffsetContainer(
+                    revealState: scrollHUD.timestampReveal,
+                    offsetFactor: MessageTimestampRevealState.leftPaddedFactor,
+                    content: AgentThinkingBubbleView(
+                        focusText: thinking.focus,
+                        startedAt: thinking.startedAt
+                    )
+                )
+                .id("THINKING_INDICATOR")
+                .transition(.opacity)
+            }
+
+            if window.atEnd {
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 1)
+                    .id("BOTTOM_ANCHOR")
+            }
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func makeLoadOlderButton() -> ChatLoadOlderMessagesButtonView {
+        ChatLoadOlderMessagesButtonView(
+            viewModel: viewModel,
+            scrollHUD: scrollHUD,
+            hasInitiallyAligned: hasInitiallyAligned,
+            onTriggerAutoLoadOlderMessages: onTriggerAutoLoadOlderMessages
+        )
+    }
+
+    private func makeEmptyStateView() -> ChatEmptyStateView {
+        ChatEmptyStateView(
+            viewModel: viewModel,
+            isInputFocused: isInputFocused,
+            initialKeyboardLatch: initialKeyboardLatch,
+            onFillPrompt: onLaunchpadFillPrompt,
+            onSelectWorkflowTemplate: onLaunchpadSelectWorkflowTemplate,
+            onSelectSlashCommand: onLaunchpadSelectSlashCommand,
+            onSwitchWorkspace: onLaunchpadSwitchWorkspace,
+            onTapDirtyFiles: onLaunchpadTapDirtyFiles,
+            onDismissKeyboard: onLaunchpadDismissKeyboard,
+            onOpenWorkflowTemplates: onLaunchpadOpenWorkflowTemplates
+        )
+    }
+
+    private func makeRowView(
+        message: ChatMessage,
+        isActive: Bool,
+        isActivePlan: Bool,
+        isHighlighted: Bool,
+        firstUserMessageId: String?,
+        canRevert: Bool,
+        attachedSideQuestions: [SideQuestionCardItem],
+        attachedCIRuns: [CIRunItem],
+        canInsertToParent: Bool,
+        canPromoteToStandalone: Bool = false,
+        isPromoteDisabled: Bool = false,
+        isPromotingToStandalone: Bool = false,
+        timeDividerText: String?,
+        previousTimestamp: String?
+    ) -> ChatMessageRowContainerView {
+        ChatMessageRowContainerView(
+            message: message,
+            isActive: isActive,
+            isActivePlan: isActivePlan,
+            isHighlighted: isHighlighted,
+            firstUserMessageId: firstUserMessageId,
+            canRevert: canRevert,
+            attachedSideQuestions: attachedSideQuestions,
+            attachedCIRuns: attachedCIRuns,
+            canInsertToParent: canInsertToParent,
+            canPromoteToStandalone: canPromoteToStandalone,
+            isPromoteDisabled: isPromoteDisabled,
+            isPromotingToStandalone: isPromotingToStandalone,
+            timeDividerText: timeDividerText,
+            previousTimestamp: previousTimestamp,
+            viewModel: viewModel,
+            scrollHUD: scrollHUD,
+            narrationPlayer: narrationPlayer,
+            hasInitiallyAligned: hasInitiallyAligned,
+            settledMessageIds: settledMessageIds,
+            showPromoteSideQuestionDialog: $showPromoteSideQuestionDialog,
+            selectedSubagentDetail: $selectedSubagentDetail,
+            pendingForkStepIndex: $pendingForkStepIndex,
+            btwSheetPresentation: $btwSheetPresentation,
+            previewBubbleGallery: $previewBubbleGallery,
+            previewVideoItem: $previewVideoItem,
+            bubbleShareCardPresentation: $bubbleShareCardPresentation,
+            bubbleTextSelectionPresentation: $bubbleTextSelectionPresentation,
+            preserveScrollOnReturn: $preserveScrollOnReturn,
+            onFollowStreamGrowth: onFollowStreamGrowth,
+            onCancel: onCancel,
+            onShareContext: onShareContext,
+            onFocusInputAfterQuote: onFocusInputAfterQuote,
+            onHandlePendingAnchorSpan: onHandlePendingAnchorSpan
+        )
+    }
+}
+
+private struct ChatInlineCIRunsSectionView: View {
+    let runs: [CIRunItem]
+    let viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(runs) { ciRun in
+                MessageTimestampSwipeRow(
+                    revealState: scrollHUD.timestampReveal,
+                    offsetFactor: 1.0,
+                    timeText: MessageTimestampFormatter.railTimeLabel(for: ciRun.startedAt ?? ciRun.updatedAt),
+                    durationText: nil
+                ) {
+                    CIWorkflowCardView(
+                        run: ciRun,
+                        onRefresh: {
+                            await viewModel.refreshCIRun(ciRun)
+                        },
+                        onToggleWatch: { enabled in
+                            await viewModel.toggleCIWatch(ciRun, enabled: enabled)
+                        },
+                        onToggleAutoWatchRepo: { autoWatch in
+                            await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch)
+                        },
+                        onHide: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.hideCIRun(ciRun)
+                            }
+                        }
+                    )
+                    .equatable()
+                    .padding(.horizontal, 14)
+                }
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+}
+
+private struct ChatGroupedSubagentRowView: View {
+    let messageId: String
+    let groupedSubs: [SubagentItem]
+    let attachedCIs: [CIRunItem]
+    let viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+    let onHandlePendingAnchorSpan: (RowVerticalSpan, String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            MessageTimestampSwipeOffsetContainer(
+                revealState: scrollHUD.timestampReveal,
+                offsetFactor: 1.0,
+                content: SubagentGroupInlineCardView(items: groupedSubs)
+                    .padding(.horizontal, 12)
+            )
+            if !attachedCIs.isEmpty {
+                ChatInlineCIRunsSectionView(runs: attachedCIs, viewModel: viewModel, scrollHUD: scrollHUD)
+            }
+        }
+        .background(
+            ChatRowFrameProbe(messageId: messageId, scrollHUD: scrollHUD) { span in
+                onHandlePendingAnchorSpan(span, messageId)
+            }
+        )
+    }
+}
+
+private struct ChatMessageRowContainerView: View {
+    let message: ChatMessage
+    let isActive: Bool
+    let isActivePlan: Bool
+    let isHighlighted: Bool
+    let firstUserMessageId: String?
+    let canRevert: Bool
+    let attachedSideQuestions: [SideQuestionCardItem]
+    let attachedCIRuns: [CIRunItem]
+    let canInsertToParent: Bool
+    let canPromoteToStandalone: Bool
+    let isPromoteDisabled: Bool
+    let isPromotingToStandalone: Bool
+    let timeDividerText: String?
+    let previousTimestamp: String?
+    let viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+    let narrationPlayer: NarrationAudioPlayer
+    let hasInitiallyAligned: Bool
+    let settledMessageIds: Set<String>?
+    @Binding var showPromoteSideQuestionDialog: Bool
+    @Binding var selectedSubagentDetail: SubagentItem?
+    @Binding var pendingForkStepIndex: Int?
+    @Binding var btwSheetPresentation: BtwSheetPresentation?
+    @Binding var previewBubbleGallery: ImageGalleryData?
+    @Binding var previewVideoItem: DraftVideoPreviewItem?
+    @Binding var bubbleShareCardPresentation: BubbleShareCardPresentation?
+    @Binding var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation?
+    @Binding var preserveScrollOnReturn: Bool
+    let onFollowStreamGrowth: () -> Void
+    let onCancel: () -> Void
+    let onShareContext: (ChatMessage) -> ShareCardContext
+    let onFocusInputAfterQuote: () -> Void
+    let onHandlePendingAnchorSpan: (RowVerticalSpan, String) -> Void
+
+    var body: some View {
+        EquatableMessageRow(
+            message: message,
+            isActive: isActive,
+            isActivePlan: isActivePlan,
+            isScheduledTaskPrompt: viewModel.isScheduledTaskPromptMessage(message, firstUserMessageId: firstUserMessageId),
+            deliveryStatus: viewModel.deliveryStatus(for: message),
+            isHighlighted: isHighlighted,
+            canRevert: canRevert,
+            attachedSideQuestions: attachedSideQuestions,
+            attachedCIRuns: attachedCIRuns,
+            canInsertToParent: canInsertToParent,
+            canPromoteToStandalone: canPromoteToStandalone,
+            isPromoteDisabled: isPromoteDisabled,
+            isPromotingToStandalone: isPromotingToStandalone,
+            timeDividerText: timeDividerText,
+            previousTimestamp: previousTimestamp,
+            scrollHUD: scrollHUD,
+            onFollowStreamGrowth: onFollowStreamGrowth,
+            onUndo: { msg in viewModel.requestUndo(for: msg) },
+            onExportMarkdown: { markdown in viewModel.exportMessageMarkdown(markdown) },
+            onCompact: {
+                Task {
+                    _ = await viewModel.sendCompactCommand()
+                }
+            },
+            onStartNewSession: {
+                NotificationCenter.default.post(
+                    name: .startNewSessionForWorkspace,
+                    object: viewModel.workspaceName
+                )
+            },
+            onStopWorkflow: onCancel,
+            onSelectSubagent: { sa in
+                selectedSubagentDetail = sa
+            },
+            onFork: { target in
+                if let stepIdx = target.effectiveStepIndex {
+                    pendingForkStepIndex = stepIdx
+                }
+            },
+            onNarrate: { text in
+                narrationPlayer.play(text: text, baseURL: AppSettings.shared.gatewayURL)
+            },
+            onAskBtw: { stepIdx, preview in
+                btwSheetPresentation = BtwSheetPresentation(anchorStepIndex: stepIdx, anchorPreview: preview)
+            },
+            onOpenSideQuestion: { targetId in
+                NotificationCenter.default.post(name: .openConversationById, object: targetId)
+            },
+            onInsertToParent: { text in
+                viewModel.insertConclusionIntoParent(text: text)
+            },
+            onPromoteToStandalone: {
+                showPromoteSideQuestionDialog = true
+            },
+            makeShareContext: { onShareContext(message) },
+            onPreviewGallery: { gallery in
+                previewBubbleGallery = gallery
+            },
+            onPreviewVideo: { videoItem in
+                previewVideoItem = videoItem
+            },
+            onPresentShareCard: { presentation in
+                bubbleShareCardPresentation = presentation
+            },
+            onPresentTextSelection: { presentation in
+                preserveScrollOnReturn = true
+                bubbleTextSelectionPresentation = presentation
+            },
+            onQuoteSelection: { snippet in
+                preserveScrollOnReturn = true
+                viewModel.addQuote(snippet)
+                onFocusInputAfterQuote()
+            },
+            onSideQuestionSelection: { stepIdx, snippet in
+                preserveScrollOnReturn = true
+                btwSheetPresentation = BtwSheetPresentation(
+                    anchorStepIndex: stepIdx,
+                    anchorPreview: snippet,
+                    selectedQuote: snippet
+                )
+            },
+            activeGuestShare: (message.isUser && viewModel.activeGuestShare?.fromStepIndex == message.effectiveStepIndex)
+                ? viewModel.activeGuestShare
+                : nil,
+            liveSharePermissionMode: viewModel.effectiveConversationPermissionMode,
+            canShareFromHere: viewModel.canShareFromMessage,
+            onShareFromHere: { msg in viewModel.presentGuestShareCreatePrompt(for: msg) },
+            onRefreshCIRun: { ciRun in await viewModel.refreshCIRun(ciRun) },
+            onToggleCIWatch: { ciRun, enabled in await viewModel.toggleCIWatch(ciRun, enabled: enabled) },
+            onToggleCIAutoWatchRepo: { ciRun, autoWatch in await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch) },
+            onHideCIRun: { ciRun in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.hideCIRun(ciRun)
+                }
+            }
+        )
+        .equatable()
+        .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
+        .modifier(LiveRowEntranceModifier(
+            animate: !message.isUser
+                && hasInitiallyAligned
+                && scrollHUD.entryPhase == .settled
+                && !viewModel.isSyncingLive
+                && !viewModel.isLoadingOlder
+                && settledMessageIds != nil
+                && !(settledMessageIds?.contains(message.id) ?? true)
+                && !(settledMessageIds?.contains(message.stableRenderId) ?? true)
+        ))
+        .background(
+            ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
+                onHandlePendingAnchorSpan(span, message.id)
+            }
+        )
+    }
+}
+
+private struct ChatLoadOlderMessagesButtonView: View {
+    let viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+    let hasInitiallyAligned: Bool
+    let onTriggerAutoLoadOlderMessages: () -> Void
+
+    var body: some View {
+        Group {
+            if viewModel.isLoadingOlder {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .scaleEffect(0.85)
+                    Text(String(localized: "正在加载更早的消息…"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+            } else {
+                Button(action: {
+                    onTriggerAutoLoadOlderMessages()
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 13))
+                        Text("查看更早的消息")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Color(uiColor: .secondarySystemBackground).opacity(0.8))
+                    .clipShape(Capsule())
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .onAppear {
+            if hasInitiallyAligned && !scrollHUD.isAutoFollowing && viewModel.hasMore && !viewModel.isLoadingOlder && !viewModel.isLoading {
+                onTriggerAutoLoadOlderMessages()
+            }
+        }
+    }
+}
+
+private struct ChatEmptyStateView: View {
+    let viewModel: ChatViewModel
+    let isInputFocused: Bool
+    let initialKeyboardLatch: Bool
+    let onFillPrompt: (String) -> Void
+    let onSelectWorkflowTemplate: (String) -> Void
+    let onSelectSlashCommand: (SlashCommandOption) -> Void
+    let onSwitchWorkspace: () -> Void
+    let onTapDirtyFiles: () -> Void
+    let onDismissKeyboard: () -> Void
+    let onOpenWorkflowTemplates: () -> Void
+
+    var body: some View {
+        if AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil {
+            NewChatLaunchpadView(
+                viewModel: viewModel,
+                isKeyboardFocused: isInputFocused,
+                isAwaitingInitialAutoFocus: initialKeyboardLatch && viewModel.pendingInteraction == nil,
+                onFillPrompt: onFillPrompt,
+                onSelectWorkflowTemplate: onSelectWorkflowTemplate,
+                onSelectSlashCommand: onSelectSlashCommand,
+                onSwitchWorkspace: onSwitchWorkspace,
+                onTapDirtyFiles: onTapDirtyFiles,
+                onDismissKeyboard: onDismissKeyboard,
+                onOpenWorkflowTemplates: onOpenWorkflowTemplates
+            )
+        } else {
+            VStack(spacing: 16) {
+                Spacer(minLength: 60)
+
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: 58, height: 58)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundColor(.accentColor)
+                }
+
+                VStack(spacing: 6) {
+                    Text(viewModel.currentTitle)
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+
+                    Text((viewModel.isPureChat || viewModel.currentTitle == String(localized: "新对话") || viewModel.currentTitle == "新对话") ? String(localized: "新对话模式，在下方输入指令开启对话") : String(localized: "已连接工作区，在下方输入指令开启对话"))
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer(minLength: 60)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 32)
+        }
+    }
+}
+
+private struct ChatViewportMetricsModifier: ViewModifier {
+    let viewportSize: CGSize
+    let onAppearHeight: (CGFloat) -> Void
+    let onHeightChange: (CGFloat, CGFloat) -> Void
+    let onWidthChange: (CGFloat, CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                onAppearHeight(viewportSize.height)
+            }
+            .onChange(of: viewportSize.height) { oldHeight, newHeight in
+                onHeightChange(oldHeight, newHeight)
+            }
+            .onChange(of: viewportSize.width) { oldWidth, newWidth in
+                onWidthChange(oldWidth, newWidth)
+            }
+    }
+}
+
+private struct ChatContentAreaSheetsModifier: ViewModifier {
+    @Bindable var viewModel: ChatViewModel
+    @Binding var showErrorTroubleshootSheet: Bool
+    @Binding var selectedSubagentDetail: SubagentItem?
+    @Binding var btwSheetPresentation: BtwSheetPresentation?
+    @Binding var showWorkflowTemplateSheet: Bool
+    @Binding var workflowSheetStartInEditMode: Bool
+    @Binding var showDraftWorkspaceSwitcher: Bool
+    let onInsertCommitAndPush: () -> Void
+    let onFocusInput: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // 会话切换、Agent 运行状态翻转（跑完了）、提交/改动面板关闭后重新探测 Commit / Changes 是否该显示
+            .task(id: "\(viewModel.cascadeId)|\(viewModel.isRunning)|\(viewModel.gitSheet == nil)") {
+                if viewModel.isDraftConversation {
+                    try? await Task.sleep(nanoseconds: 420_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                await viewModel.refreshActionAvailability()
+            }
+            .sheet(isPresented: $showErrorTroubleshootSheet) {
+                if let err = viewModel.errorMessage {
+                    ErrorTroubleshootSheet(
+                        rawError: err,
+                        onRetry: {
+                            if viewModel.failedDocumentDownload != nil {
+                                showErrorTroubleshootSheet = false
+                                viewModel.retryFailedDocumentDownload()
+                            } else {
+                                viewModel.errorMessage = nil
+                                Task { await viewModel.loadMessages() }
+                            }
+                        },
+                        onStartNewSession: {
+                            viewModel.errorMessage = nil
+                            viewModel.failedDocumentDownload = nil
+                            NotificationCenter.default.post(
+                                name: .startNewSessionForWorkspace,
+                                object: viewModel.workspaceName
+                            )
+                        }
+                    )
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                }
+            }
+            .sheet(isPresented: $viewModel.showConfirmUndoSheet, onDismiss: {
+                viewModel.cancelUndoSheet()
+            }) {
+                ConfirmUndoSheet(viewModel: viewModel)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: Binding(
+                get: { viewModel.changesSheet != nil },
+                set: { if !$0 { viewModel.closeChangesSheet() } }
+            )) {
+                CascadeChangesSheet(viewModel: viewModel)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: Binding(
+                get: { viewModel.gitSheet != nil },
+                set: { if !$0 { viewModel.closeGitSheet() } }
+            )) {
+                GitCommitSheet(viewModel: viewModel) {
+                    viewModel.closeGitSheet()
+                    onInsertCommitAndPush()
+                }
+            }
+            .sheet(item: $viewModel.exportedMarkdownFile) { file in
+                ShareSheetView(activityItems: [file.url])
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $selectedSubagentDetail) { sa in
+                SubagentDetailSheet(
+                    subagent: sa,
+                    rootConversationId: viewModel.rootBrowserCascadeId,
+                    onStopSubagent: { item in
+                        await viewModel.stopSubagent(item)
+                    },
+                    onAskBtw: { quote in
+                        btwSheetPresentation = BtwSheetPresentation(anchorStepIndex: nil, anchorPreview: quote)
+                    }
+                )
+            }
+            .sheet(isPresented: $showWorkflowTemplateSheet, onDismiss: {
+                workflowSheetStartInEditMode = false
+            }) {
+                let activeCid = (!viewModel.isDraftConversation && !viewModel.cascadeId.isEmpty) ? viewModel.cascadeId : nil
+                let draftProj = (activeCid == nil) ? (viewModel.draftProject ?? viewModel.draftSession?.project) : nil
+                let scopedWsUri = (draftProj?.isPureChat == false && !(draftProj?.uri.isEmpty ?? true)) ? draftProj?.uri : nil
+                let scopedPid = (draftProj?.isPureChat == false && !(draftProj?.rawId?.isEmpty ?? true)) ? draftProj?.rawId : nil
+                WorkflowTemplateSheet(
+                    initialEditing: workflowSheetStartInEditMode,
+                    slashCommands: viewModel.slashCommands,
+                    cascadeId: activeCid,
+                    workspaceUri: scopedWsUri,
+                    projectId: scopedPid
+                ) { templatePrompt in
+                    viewModel.applyWorkflowTemplate(templatePrompt)
+                    onFocusInput()
+                }
+                .onAppear {
+                    viewModel.ensureSlashCommands()
+                }
+            }
+            .sheet(isPresented: $showDraftWorkspaceSwitcher) {
+                NewConversationSheet(onSelectProject: { project in
+                    viewModel.switchDraftProject(project)
+                    showDraftWorkspaceSwitcher = false
+                })
+                .presentationDragIndicator(.visible)
+            }
+    }
+}
+
+private struct ChatLiveSyncPillOverlayView: View {
+    let viewModel: ChatViewModel
+    let isAwaitingEntryReveal: Bool
+
+    var body: some View {
+        ZStack {
+            if !viewModel.messages.isEmpty && !viewModel.isDraftConversation && !isAwaitingEntryReveal {
+                if viewModel.syncFailureWhileCached {
+                    HStack(spacing: 7) {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(String(localized: "已显示缓存"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await viewModel.retryLiveSync() }
+                        } label: {
+                            if viewModel.isRetryingSync {
+                                ProgressView()
+                                    .scaleEffect(0.65)
+                                    .frame(width: 14, height: 14)
+                            } else {
+                                Text(String(localized: "刷新"))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.isRetryingSync)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                    )
+                    .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if ((viewModel.isSyncingLive || viewModel.isShowingCachedMessages) || viewModel.showJustSyncedPill) && !viewModel.hasActiveSendDelivery {
+                    let isSyncingNow = viewModel.isSyncingLive || viewModel.isShowingCachedMessages
+                    ZStack {
+                        if isSyncingNow {
+                            ProgressView()
+                                .scaleEffect(0.72)
+                                .tint(.secondary)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(Color.green)
+                        }
+                    }
+                    .frame(width: 26, height: 26)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
+                    )
+                    .shadow(color: Color.black.opacity(0.10), radius: 5, x: 0, y: 2)
+                    .accessibilityLabel(isSyncingNow ? (viewModel.isRetryingSync ? String(localized: "更新中…") : String(localized: "同步中")) : String(localized: "已同步"))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.bottom, 10)
+        .animation(.snappy(duration: 0.24), value: viewModel.isSyncingLive)
+        .animation(.snappy(duration: 0.24), value: viewModel.isShowingCachedMessages)
+        .animation(.snappy(duration: 0.24), value: viewModel.syncFailureWhileCached)
+        .animation(.snappy(duration: 0.24), value: viewModel.showJustSyncedPill)
+        .animation(.snappy(duration: 0.24), value: viewModel.hasActiveSendDelivery)
+    }
+}
+
+private struct ChatScrollContentDecorationsModifier: ViewModifier {
+    let agentMarkdownWidth: CGFloat
+    let resolvedListWidth: CGFloat
+    let scrollHUD: ChatScrollHUDState
+    let isAwaitingEntryReveal: Bool
+    let showDelayedCachedDim: Bool
+    let canPin: Bool
+    let preserveScrollOnReturn: Bool
+    let isKeyboardActive: Bool
+    let hasScrollableContent: Bool
+    let includesTail: Bool
+    let onAttachScrollView: () -> Void
+    let onUserTouchScrollBegan: () -> Void
+    let onUserInterruptFollow: () -> Void
+    let onScrollMetricsChange: (ChatScrollMetrics) -> Void
+    let onLegacyScrollIdle: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.markdownAvailableWidth, agentMarkdownWidth)
+            .environment(\.chatGestureFreeze, scrollHUD.gestureFreeze)
+            .frame(width: resolvedListWidth)
+            .frame(maxWidth: .infinity)
+            .opacity(isAwaitingEntryReveal ? 0.0 : (showDelayedCachedDim ? 0.62 : 1.0))
+            .animation(.easeInOut(duration: 0.16), value: showDelayedCachedDim)
+            .coordinateSpace(name: "ChatScrollContentSpace")
+            .background(
+                ChatScrollBottomPinner(
+                    scrollHUD: scrollHUD,
+                    canPin: canPin,
+                    preserveScrollOnReturn: preserveScrollOnReturn,
+                    isKeyboardActive: isKeyboardActive,
+                    hasScrollableContent: hasScrollableContent,
+                    includesTail: includesTail,
+                    onAttachScrollView: onAttachScrollView,
+                    onUserTouchScrollBegan: onUserTouchScrollBegan,
+                    onUserInterruptFollow: onUserInterruptFollow,
+                    onScrollMetricsChange: onScrollMetricsChange,
+                    onLegacyScrollIdle: onLegacyScrollIdle
+                )
+            )
+    }
+}
+
+private struct ChatScrollCoreChromeModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let stickyCollapseTracker: ChatStickyCollapseTracker
+    let initialAnchor: UnitPoint?
+    let stickyTopOffset: CGFloat
+    let isOverviewHubExpanded: Bool
+    let expandedComposerState: ChatExpandedComposerState
+    let isAwaitingEntryReveal: Bool
+    let onCollapseStickyEntry: (ChatStickyCollapseEntry) -> Void
+    let onTurnsCountChange: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(name: "ChatScrollViewportSpace")
+            .environment(\.chatStickyCollapseTracker, stickyCollapseTracker)
+            .mgyDefaultScrollAnchor(initialAnchor, for: .initialOffset)
+            .mgyDefaultScrollAnchor(.top, for: .alignment)
+            .overlay(alignment: .top) {
+                ChatStickyCollapseBarView(
+                    tracker: stickyCollapseTracker,
+                    topOffset: stickyTopOffset,
+                    isSuppressed: isOverviewHubExpanded,
+                    suppressingExpandedState: expandedComposerState,
+                    onTapCollapse: onCollapseStickyEntry
+                )
+            }
+            .overlay(alignment: .bottom) {
+                ChatLiveSyncPillOverlayView(
+                    viewModel: viewModel,
+                    isAwaitingEntryReveal: isAwaitingEntryReveal
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: viewModel.turnsCount) { _, _ in
+                onTurnsCountChange()
+            }
+    }
+}
+
+private struct ChatScrollGesturesAndLifecycleModifier: ViewModifier {
+    let onTapBackground: () -> Void
+    let onInteracting: () -> Void
+    let onTracking: () -> Void
+    let onDeceleratingOrAnimating: () -> Void
+    let onIdle: () -> Void
+    let onUnknown: (Bool) -> Void
+    let onRefresh: () async -> Void
+    let onAppearAction: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .background(Color(uiColor: .systemBackground))
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    onTapBackground()
+                }
+            )
+            .modifier(
+                ChatScrollPhaseCompatModifier(
+                    onInteracting: onInteracting,
+                    onTracking: onTracking,
+                    onDeceleratingOrAnimating: onDeceleratingOrAnimating,
+                    onIdle: onIdle,
+                    onUnknown: onUnknown
+                )
+            )
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable {
+                await onRefresh()
+            }
+            .onAppear {
+                onAppearAction()
+            }
+    }
+}
+
+private struct ChatScrollLoadingAndTriggersModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let hasInitiallyAligned: Bool
+    let isSyncingCachedAndVisible: Bool
+    let entryWait: ChatScrollBottomPolicy.EntryWait?
+    let initialLoadCompletedTick: Int
+    let onInitiallyAlignedChange: (Bool) -> Void
+    let onLoadingOlderChange: (Bool, Bool) -> Void
+    let onCachedSyncDimTask: () async -> Void
+    let onEntryWaitTask: () async -> Void
+    let onLiveSyncCompletedTickChange: () -> Void
+    let onInitialLoadCompletedTickChange: () -> Void
+    let onIsLoadingChange: (Bool) -> Void
+    let onIsSyncingLiveChange: (Bool, Bool) -> Void
+    let onScrollToBottomTriggerChange: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: hasInitiallyAligned) { _, aligned in
+                onInitiallyAlignedChange(aligned)
+            }
+            .onChange(of: viewModel.isLoadingOlder) { wasLoading, isLoading in
+                onLoadingOlderChange(wasLoading, isLoading)
+            }
+            .task(id: isSyncingCachedAndVisible) {
+                await onCachedSyncDimTask()
+            }
+            .task(id: entryWait) {
+                await onEntryWaitTask()
+            }
+            .onChange(of: viewModel.liveSyncCompletedTick) { _, _ in
+                onLiveSyncCompletedTickChange()
+            }
+            .onChange(of: initialLoadCompletedTick) { _, _ in
+                onInitialLoadCompletedTickChange()
+            }
+            .onChange(of: viewModel.isLoading) { _, loading in
+                onIsLoadingChange(loading)
+            }
+            .onChange(of: viewModel.isSyncingLive) { wasSyncing, isSyncing in
+                onIsSyncingLiveChange(wasSyncing, isSyncing)
+            }
+            .onChange(of: viewModel.scrollToBottomTrigger) { _, _ in
+                onScrollToBottomTriggerChange()
+            }
+    }
+}
+
+private struct ChatScrollMessageAndFocusModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let isInputFocused: Bool
+    let targetScrollTurnId: String?
+    let onLastMessageRenderIdChange: (String?) -> Void
+    let onInputFocusedChange: (Bool) -> Void
+    let onKeyboardWillChangeFrame: (Notification) -> Void
+    let onKeyboardDidShow: () -> Void
+    let onKeyboardWillHide: () -> Void
+    let onFocusInputTriggerChange: () -> Void
+    let onTargetScrollTurnIdChange: (String?) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // Match ForEach identity. A server acknowledgement can replace the
+            // optimistic step ID without inserting a new row.
+            .onChange(of: viewModel.messages.last?.stableRenderId) { _, lastId in
+                onLastMessageRenderIdChange(lastId)
+            }
+            .onChange(of: isInputFocused) { _, focused in
+                onInputFocusedChange(focused)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
+                onKeyboardWillChangeFrame(notif)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                onKeyboardDidShow()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                onKeyboardWillHide()
+            }
+            .onChange(of: viewModel.focusInputTrigger) {
+                onFocusInputTriggerChange()
+            }
+            .onChange(of: targetScrollTurnId) { _, targetId in
+                onTargetScrollTurnIdChange(targetId)
+            }
     }
 }

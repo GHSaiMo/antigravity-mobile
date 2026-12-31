@@ -39,22 +39,35 @@ enum MgyScrollRole {
     }
 }
 
-extension View {
-    @ViewBuilder
-    func mgyPresentationSizingPage() -> some View {
+struct MgyPresentationSizingPageModifier: ViewModifier {
+    func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            self.presentationSizing(.page)
+            content.presentationSizing(.page)
         } else {
-            self
+            content
         }
     }
+}
 
-    @ViewBuilder
-    func mgyDefaultScrollAnchor(_ anchor: UnitPoint?, for role: MgyScrollRole) -> some View {
+struct MgyDefaultScrollAnchorModifier: ViewModifier {
+    let anchor: UnitPoint?
+    let role: MgyScrollRole
+
+    func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            self.defaultScrollAnchor(anchor, for: role.swiftUIRole)
+            content.defaultScrollAnchor(anchor, for: role.swiftUIRole)
         } else {
-            self
+            content
         }
+    }
+}
+
+extension View {
+    func mgyPresentationSizingPage() -> ModifiedContent<Self, MgyPresentationSizingPageModifier> {
+        modifier(MgyPresentationSizingPageModifier())
+    }
+
+    func mgyDefaultScrollAnchor(_ anchor: UnitPoint?, for role: MgyScrollRole) -> ModifiedContent<Self, MgyDefaultScrollAnchorModifier> {
+        modifier(MgyDefaultScrollAnchorModifier(anchor: anchor, role: role))
     }
 }

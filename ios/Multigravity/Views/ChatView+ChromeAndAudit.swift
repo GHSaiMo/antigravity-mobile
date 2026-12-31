@@ -70,17 +70,24 @@ extension EnvironmentValues {
 /// Maximum width of chat content on wide screens (keeps lines readable, like Messages / Notes on iPad).
 let chatReadableMaxWidth: CGFloat = 820
 
-extension View {
-    /// Caps the content at the readable chat width and centers it (no-op on compact widths).
-    @ViewBuilder
-    func readableChatWidth(_ enabled: Bool) -> some View {
+struct ReadableChatWidthModifier: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
         if enabled {
-            self
+            content
                 .frame(maxWidth: chatReadableMaxWidth)
                 .frame(maxWidth: .infinity)
         } else {
-            self
+            content
         }
+    }
+}
+
+extension View {
+    /// Caps the content at the readable chat width and centers it (no-op on compact widths).
+    func readableChatWidth(_ enabled: Bool) -> ModifiedContent<Self, ReadableChatWidthModifier> {
+        modifier(ReadableChatWidthModifier(enabled: enabled))
     }
 }
 

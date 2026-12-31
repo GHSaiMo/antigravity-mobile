@@ -5,45 +5,26 @@ import PhotosUI
 import AVFoundation
 
 extension ChatView {
-    @ViewBuilder
-    func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
-        applyDiscoveryTooltipModifiers(
-            applyBubblePresentationModifiers(
-                applyCoreLifecycleModifiers(content)
-            )
-        )
-    }
-
-    @ViewBuilder
-    func applyCoreLifecycleModifiers<Content: View>(_ content: Content) -> some View {
-        content
-            .background(
-                ChatSwipeBackHost(
-                    expandedComposerState: expandedComposerState,
-                    modelPickerState: modelPickerState,
-                    permissionPickerState: permissionPickerState,
-                    workflowPickerState: workflowPickerState,
-                    commitPickerState: commitPickerState,
-                    sendPickerState: sendPickerState,
-                    isSplitDetail: isSplitDetail,
-                    onPushTransitionComplete: {
-                        handlePushTransitionComplete()
-                    },
-                    onRequestSafePop: {
-                        handleBackButtonTap(trigger: "swipe")
-                    }
-                )
-            )
-            .onChange(of: ShareInbox.shared.deliveryTick) { _, _ in
-                consumeSharedFiles()
-            }
-            .onAppear {
-                handleViewAppear()
-            }
-            .task {
-                await runInitialChatTask()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .permissionPresetDidChange)) { notif in
+    func makeCoreLifecycleModifier() -> ChatCoreLifecycleModifier {
+        ChatCoreLifecycleModifier(
+            viewModel: viewModel,
+            expandedComposerState: expandedComposerState,
+            modelPickerState: modelPickerState,
+            permissionPickerState: permissionPickerState,
+            workflowPickerState: workflowPickerState,
+            commitPickerState: commitPickerState,
+            sendPickerState: sendPickerState,
+            audioRecorder: audioRecorder,
+            voiceCall: voiceCall,
+            isSplitDetail: isSplitDetail,
+            isInputFocused: isInputFocused,
+            showVoiceTroubleshootBubble: showVoiceTroubleshootBubble,
+            onPushTransitionComplete: { handlePushTransitionComplete() },
+            onRequestSafePop: { handleBackButtonTap(trigger: "swipe") },
+            onConsumeSharedFiles: { consumeSharedFiles() },
+            onAppearAction: { handleViewAppear() },
+            onInitialTask: { await runInitialChatTask() },
+            onPermissionPresetDidChange: { notif in
                 if let state = notif.object as? PermissionStateResponse {
                     if viewModel.permissionState.hasConversationOverride {
                         viewModel.permissionState = PermissionStateResponse(
@@ -64,16 +45,16 @@ extension ChatView {
                     }
                     viewModel.lastConfirmedPermissionState = viewModel.permissionState
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .btwInsertedIntoParentDraft)) { notif in
+            },
+            onBtwInsertedIntoParentDraft: { notif in
                 guard let info = notif.userInfo,
                       let targetId = info["cascadeId"] as? String,
                       targetId == viewModel.cascadeId,
                       let merged = info["text"] as? String else { return }
                 viewModel.inputText = merged
                 viewModel.focusInputTrigger &+= 1
-            }
-            .onChange(of: viewModel.cascadeId) { oldId, newId in
+            },
+            onCascadeIdChange: { oldId, newId in
                 showSharedBranchContext = false
                 showPromoteSideQuestionDialog = false
                 pendingExternalLink = nil
@@ -87,135 +68,104 @@ extension ChatView {
                 if isInputFocused {
                     RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
                 }
-            }
-            .onChange(of: isInputFocused) { _, focused in
+            },
+            onInputFocusedChange: { focused in
                 if focused {
                     RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
                 } else {
                     RoamingDraftSyncManager.shared.clearFocus(localKey: viewModel.draftKey)
                 }
-            }
-            .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
+            },
+            onPendingInteractionChange: { hasPending in
                 if hasPending {
                     expandedComposerState.dismiss(animated: false)
                     isInputFocused = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
-            }
-            .onChange(of: showVoiceTroubleshootBubble) { _, showing in
+            },
+            onShowVoiceTroubleshootBubbleChange: { showing in
                 if showing {
                     expandedComposerState.dismiss(animated: false)
                     isInputFocused = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
-            }
-            .onChange(of: audioRecorder.isRecording) { _, recording in
+            },
+            onAudioRecordingChange: { recording in
                 if recording {
                     expandedComposerState.dismiss(animated: false)
                 }
-            }
-            .onChange(of: scenePhase) { _, newPhase in
+            },
+            onScenePhaseChange: { newPhase in
                 handleScenePhaseChange(newPhase)
-            }
-            .onChange(of: viewModel.isActivelyRunning) { wasRunning, isRunning in
+            },
+            onActivelyRunningChange: { wasRunning, isRunning in
                 if wasRunning && !isRunning && isViewAppeared && scenePhase == .active {
                     syncConversationReadStateUpstream()
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
+            },
+            onLiveActivityRecordingFinished: { notif in
                 handleLiveActivityRecordingFinished(notif)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .draftFileUploadDidUpdate)) { notif in
+            },
+            onDraftFileUploadDidUpdate: { notif in
                 viewModel.handleBackgroundUploadUpdate(notification: notif)
-            }
-            .onDisappear {
+            },
+            onDisappearAction: {
                 handleViewDisappear()
-            }
-            .onChange(of: voiceCall.callState) { _, newState in
+            },
+            onVoiceCallStateChange: { newState in
                 handleVoiceCallStateChange(newState)
-            }
-            .onChange(of: voiceCall.isInCall) { wasInCall, inCall in
+            },
+            onVoiceCallInCallChange: { wasInCall, inCall in
                 if inCall {
                     showVoiceTroubleshootBubble = false
                     expandedComposerState.dismiss(animated: false)
                 } else if wasInCall {
                     Task { await viewModel.refreshAfterVoiceCall() }
                 }
-            }
-            .onChange(of: viewModel.activeModel) { _, _ in
+            },
+            onActiveModelChange: {
                 if voiceCall.isInCall {
                     voiceCall.updatePlanModel(viewModel.activeModel)
                 }
             }
+        )
     }
 
-    @ViewBuilder
-    func applyBubblePresentationModifiers<Content: View>(_ content: Content) -> some View {
-        content
-            // Keep hoisted bubble modals inside `.environment(\.openURL / \.currentCascadeId)` so
-            // presented sheets (e.g. MessageShareCardSheet) inherit both values just as they did inside MessageBubbleView.
-            .fullScreenCover(item: $previewBubbleGallery) { gallery in
-                ImageViewerSheet(gallery: gallery)
-                    .presentationBackground(.clear)
-                    .ignoresSafeArea()
-            }
-            .fullScreenCover(item: $previewVideoItem) { videoItem in
-                DraftVideoPreviewSheet(item: videoItem)
-            }
-            .sheet(item: $bubbleShareCardPresentation, onDismiss: {
-                AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
-            }) { presentation in
-                MessageShareCardSheet(
-                    message: presentation.message,
-                    context: presentation.context,
-                    extraImages: presentation.extraImages
-                )
-                .environment(\.currentCascadeId, viewModel.cascadeId)
-                .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
-            .fullScreenCover(item: $bubbleTextSelectionPresentation, onDismiss: {
+    func makeBubblePresentationModifier() -> ChatBubblePresentationModifier {
+        ChatBubblePresentationModifier(
+            viewModel: viewModel,
+            previewBubbleGallery: $previewBubbleGallery,
+            previewVideoItem: $previewVideoItem,
+            bubbleShareCardPresentation: $bubbleShareCardPresentation,
+            bubbleTextSelectionPresentation: $bubbleTextSelectionPresentation,
+            selectedGitHubPRItem: $selectedGitHubPRItem,
+            onDismissTextSelection: {
                 guard shouldFocusInputAfterTextSelectionDismiss else { return }
                 shouldFocusInputAfterTextSelectionDismiss = false
                 guard viewModel.pendingInteraction == nil else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                     isInputFocused = true
                 }
-            }) { presentation in
-                TextSelectionSheet(
-                    title: presentation.title,
-                    content: presentation.content,
-                    markdownContent: presentation.markdownContent,
-                    onQuote: presentation.canQuote ? { snippet in
-                        preserveScrollOnReturn = true
-                        viewModel.addQuote(snippet)
-                        shouldFocusInputAfterTextSelectionDismiss = true
-                    } : nil,
-                    onSideQuestion: presentation.canSideQuestion ? { snippet in
-                        preserveScrollOnReturn = true
-                        let stepIdx = presentation.stepIndex
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            btwSheetPresentation = BtwSheetPresentation(
-                                anchorStepIndex: stepIdx,
-                                anchorPreview: snippet,
-                                selectedQuote: snippet
-                            )
-                        }
-                    } : nil
-                )
-            }
-            .environment(\.openURL, OpenURLAction { url in
-                handleURLTap(url)
-            })
-            .environment(\.openGitHubPRDetail) { url in
-                selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
-            }
-            .environment(\.addQuoteFromEmbed) { snippet in
+            },
+            onQuoteFromTextSelection: { snippet in
+                preserveScrollOnReturn = true
                 viewModel.addQuote(snippet)
+                shouldFocusInputAfterTextSelectionDismiss = true
+            },
+            onSideQuestionFromTextSelection: { stepIdx, snippet in
+                preserveScrollOnReturn = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    btwSheetPresentation = BtwSheetPresentation(
+                        anchorStepIndex: stepIdx,
+                        anchorPreview: snippet,
+                        selectedQuote: snippet
+                    )
+                }
+            },
+            onOpenURL: { url in
+                handleURLTap(url)
             }
-            .environment(\.currentCascadeId, viewModel.cascadeId)
-            .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
+        )
     }
 
     @ViewBuilder
@@ -266,24 +216,28 @@ extension ChatView {
         }
     }
 
-    @ViewBuilder
-    func applyDiscoveryTooltipModifiers<Content: View>(_ content: Content) -> some View {
-        content
-            .onChange(of: modelPickerState.isPresented) { _, presented in
+    func makeDiscoveryTooltipModifier() -> ChatDiscoveryTooltipModifier {
+        ChatDiscoveryTooltipModifier(
+            viewModel: viewModel,
+            modelPickerState: modelPickerState,
+            showAttachmentSheet: showAttachmentSheet,
+            isOverviewHubExpanded: isOverviewHubExpanded,
+            showSettingsSheet: showSettingsSheet,
+            onModelPickerPresentedChange: { presented in
                 if presented {
                     markModelLongPressTipSeen()
                     dismissFavoriteModelsTip()
                 }
-            }
-            .onChange(of: ModelCatalogStore.shared.catalog?.isLive ?? false) { _, isLive in
+            },
+            onCatalogLiveChange: { isLive in
                 if isLive {
                     scheduleFavoriteModelsTipIfNeeded()
                 }
-            }
-            .onChange(of: ModelCatalogStore.shared.catalog) { _, _ in
+            },
+            onCatalogChange: {
                 viewModel.revalidateActiveModelAgainstCatalog()
-            }
-            .onChange(of: viewModel.suggestedResponses) { _, _ in
+            },
+            onSuggestedResponsesChange: {
                 if hasVisibleSuggestedResponsesNow {
                     dismissModelLongPressTip()
                     dismissFavoriteModelsTip()
@@ -291,14 +245,14 @@ extension ChatView {
                     scheduleModelLongPressTipIfNeeded()
                     scheduleFavoriteModelsTipIfNeeded()
                 }
-            }
-            .onChange(of: viewModel.dismissedPredictedSuggestion) { _, _ in
+            },
+            onDismissedPredictedSuggestionChange: {
                 if !hasVisibleSuggestedResponsesNow {
                     scheduleModelLongPressTipIfNeeded()
                     scheduleFavoriteModelsTipIfNeeded()
                 }
-            }
-            .onChange(of: viewModel.pendingInteraction == nil) { _, noPending in
+            },
+            onNoPendingInteractionChange: { noPending in
                 if noPending {
                     if isEditingInteractionWriteIn {
                         isEditingInteractionWriteIn = false
@@ -311,25 +265,14 @@ extension ChatView {
                     dismissFavoriteModelsTip()
                     dismissToolsPermissionTip()
                 }
+            },
+            onDismissFavoriteModelsTip: {
+                dismissFavoriteModelsTip()
             }
-            .onChange(of: showAttachmentSheet) { _, showing in
-                if showing { dismissFavoriteModelsTip() }
-            }
-            .onChange(of: isOverviewHubExpanded) { _, expanded in
-                if expanded { dismissFavoriteModelsTip() }
-            }
-            .onChange(of: showSettingsSheet) { _, showing in
-                if showing { dismissFavoriteModelsTip() }
-            }
+        )
     }
 
-    @ViewBuilder
-    func applyPresentationModifiers<Content: View>(_ content: Content) -> some View {
-        applySecondarySheetsAndAlerts(applyPrimarySheets(content))
-    }
-
-    @ViewBuilder
-    func applyPrimarySheets<Content: View>(_ content: Content) -> some View {
+    func makePrimarySheetsModifier() -> ChatPrimarySheetsModifier {
         let showClassicAttachmentSheet = Binding<Bool>(
             get: { showAttachmentSheet && !AppSettings.shared.useGlassAttachmentPopover },
             set: { newValue in
@@ -338,516 +281,127 @@ extension ChatView {
                 }
             }
         )
-        content
-            .sheet(isPresented: showClassicAttachmentSheet) {
-                AttachmentPickerSheet(
-                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
-                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
-                    onPhotosPicked: { assets in handlePickedAssets(assets) },
-                    onEditedImagesPicked: { images in handlePickedImages(images) },
-                    onOpenAudioRecorder: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
-                    },
-                    onOpenCamera: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleCameraAction() }
-                    },
-                    onOpenDocumentScanner: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
-                    },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) },
-                    canScheduleSend: ScheduledPromptAccessPolicy.canCreateScheduledPrompt(
-                        isSubagentSession: viewModel.isSubagentSession
-                    ),
-                    onOpenScheduleSend: {
-                        handleOpenSchedulePrompt(editing: nil)
-                    }
-                )
+        return ChatPrimarySheetsModifier(
+            viewModel: viewModel,
+            scrollHUD: scrollHUD,
+            showClassicAttachmentSheet: showClassicAttachmentSheet,
+            schedulePromptEditorTarget: $schedulePromptEditorTarget,
+            schedulePromptQuotaReset: schedulePromptQuotaReset,
+            showSendScheduledNowConfirmAlert: $showSendScheduledNowConfirmAlert,
+            scheduledItemToSendNow: $scheduledItemToSendNow,
+            isAttachmentNoticePresented: isAttachmentNoticePresented,
+            pendingForkStepIndex: $pendingForkStepIndex,
+            showPromoteSideQuestionDialog: $showPromoteSideQuestionDialog,
+            canPromoteSideQuestionWithWorktree: canPromoteSideQuestionWithWorktree,
+            isOversizedVideoAlertPresented: isOversizedVideoAlertPresented,
+            oversizedVideoAlertMessage: oversizedVideoAlertMessage,
+            isQuickLookPresented: isQuickLookPresented,
+            isHtmlPreviewPresented: isHtmlPreviewPresented,
+            showNavigatorSheet: $showNavigatorSheet,
+            onPhotosPicked: { assets in handlePickedAssets(assets) },
+            onEditedImagesPicked: { images in handlePickedImages(images) },
+            onOpenAudioRecorder: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
+            },
+            onOpenCamera: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleCameraAction() }
+            },
+            onOpenDocumentScanner: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
+            },
+            onOpenScheduleSend: {
+                handleOpenSchedulePrompt(editing: nil)
+            },
+            onSelectTurn: { turn in
+                jumpToTurn(turn)
+            },
+            onSelectMessage: { turn, messageId in
+                jumpToMessage(in: turn, messageId: messageId)
+            },
+            onJumpToTop: {
+                if let firstTurn = viewModel.turns.first {
+                    jumpToTurn(firstTurn)
+                } else if let firstId = viewModel.messages.first?.id {
+                    scrollHUD.lockedTurnIndex = 1
+                    scrollHUD.currentVisibleTurnIndex = 1
+                    targetScrollTurnId = firstId
+                }
+            },
+            onJumpToBottom: {
+                forceJumpToBottom()
             }
-            .fullScreenCover(item: $schedulePromptEditorTarget) { target in
-                SchedulePromptFullScreenView(
-                    presentation: target,
-                    existingItems: viewModel.scheduledMessages,
-                    quotaResetInfo: schedulePromptQuotaReset,
-                    onConfirm: { text, deliverDate, triggerKind, modelID, modelName in
-                        if let editing = target.editingItem {
-                            return await viewModel.updateScheduledPrompt(
-                                id: editing.id,
-                                text: text,
-                                deliverAt: deliverDate,
-                                triggerKind: triggerKind,
-                                modelID: modelID,
-                                modelDisplayName: modelName
-                            )
-                        } else {
-                            return await viewModel.schedulePrompt(
-                                text: text,
-                                deliverAt: deliverDate,
-                                triggerKind: triggerKind,
-                                modelID: modelID,
-                                modelDisplayName: modelName,
-                                fromComposerDraft: true
-                            )
-                        }
-                    }
-                )
-            }
-            .alert(String(localized: "立即发送定时指令？"), isPresented: $showSendScheduledNowConfirmAlert) {
-                Button(String(localized: "取消"), role: .cancel) {
-                    scheduledItemToSendNow = nil
-                }
-                Button(String(localized: "立即发送")) {
-                    if let item = scheduledItemToSendNow {
-                        scheduledItemToSendNow = nil
-                        Task { await viewModel.sendScheduledPromptNow(item) }
-                    }
-                }
-            } message: {
-                Text(String(localized: "当前对话仍有任务运行中，立即发送将直接投递该定时指令。"))
-            }
-            .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(viewModel.attachmentNotice ?? "")
-            }
-            .confirmationDialog(
-                String(localized: "分叉新会话"),
-                isPresented: Binding(
-                    get: { pendingForkStepIndex != nil },
-                    set: { if !$0 { pendingForkStepIndex = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button(String(localized: "在当前文件夹中分叉")) {
-                    if let stepIdx = pendingForkStepIndex {
-                        pendingForkStepIndex = nil
-                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: false) }
-                    }
-                }
-                Button(String(localized: "在新 Git Worktree 中分叉")) {
-                    if let stepIdx = pendingForkStepIndex {
-                        pendingForkStepIndex = nil
-                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: true) }
-                    }
-                }
-                Button(String(localized: "取消"), role: .cancel) {
-                    pendingForkStepIndex = nil
-                }
-            } message: {
-                Text(String(localized: "选择在当前工作目录分叉，或为 Git 仓库创建独立 Worktree 分叉。"))
-            }
-            .confirmationDialog(
-                String(localized: "转为独立对话"),
-                isPresented: $showPromoteSideQuestionDialog,
-                titleVisibility: .visible
-            ) {
-                Button(String(localized: "在当前工作区继续")) {
-                    showPromoteSideQuestionDialog = false
-                    Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: false) }
-                }
-                if canPromoteSideQuestionWithWorktree {
-                    Button(String(localized: "在新建 Git Worktree 中继续")) {
-                        showPromoteSideQuestionDialog = false
-                        Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: true) }
-                    }
-                }
-                Button(String(localized: "取消"), role: .cancel) {
-                    showPromoteSideQuestionDialog = false
-                }
-            } message: {
-                Text(String(localized: "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。"))
-            }
-            .alert("视频超过上传上限", isPresented: isOversizedVideoAlertPresented) {
-                Button("压缩并上传") {
-                    viewModel.confirmCompressOversizedVideos()
-                }
-                Button("取消", role: .cancel) {
-                    viewModel.dismissOversizedVideos()
-                }
-            } message: {
-                Text(oversizedVideoAlertMessage)
-            }
-            .sheet(item: $viewModel.viewingMarkdownFile, onDismiss: {
-                viewModel.closeMarkdownViewer()
-            }) { (item: MarkdownFileViewerData) in
-                renderMarkdownViewer(data: item)
-                    .presentationDragIndicator(.visible)
-                    .mgyPresentationSizingPage()
-            }
-            .sheet(isPresented: isQuickLookPresented) {
-                if let qlURL = viewModel.quickLookURL {
-                    QuickLookPreviewSheet(url: qlURL, title: viewModel.quickLookTitle) {
-                        viewModel.closeQuickLook()
-                    }
-                    .presentationDragIndicator(.visible)
-                }
-            }
-            .sheet(isPresented: isHtmlPreviewPresented) {
-                if let htmlURL = viewModel.htmlPreviewURL {
-                    HTMLPreviewSheet(url: htmlURL, title: viewModel.htmlPreviewTitle) {
-                        viewModel.closeHTMLPreview()
-                    }
-                    .presentationDragIndicator(.visible)
-                }
-            }
-            .fullScreenCover(item: $viewModel.weChatArchiveItem) { item in
-                WeChatChatArchiveSheet(
-                    item: item,
-                    apiClient: viewModel.apiClient,
-                    baseURL: viewModel.settings.serverURL,
-                    cascadeId: viewModel.cascadeId,
-                    onFallbackToQuickLook: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            viewModel.downloadAndPreviewDocument(uri: item.uri, fileName: item.fileName, isHTML: false)
-                        }
-                    },
-                    onDismiss: {
-                        viewModel.closeWeChatArchive()
-                    }
-                )
-                .presentationBackground(.clear)
-            }
-            .sheet(isPresented: $showNavigatorSheet) {
-                ConversationNavigatorSheet(
-                    turns: viewModel.turns,
-                    chapters: viewModel.chapters,
-                    currentTurnIndex: scrollHUD.currentVisibleTurnIndex,
-                    isLoadingChapterTitles: viewModel.isLoadingChapterTitles,
-                    onSelectTurn: { turn in
-                        jumpToTurn(turn)
-                    },
-                    onSelectMessage: { turn, messageId in
-                        jumpToMessage(in: turn, messageId: messageId)
-                    },
-                    onJumpToTop: {
-                        if let firstTurn = viewModel.turns.first {
-                            jumpToTurn(firstTurn)
-                        } else if let firstId = viewModel.messages.first?.id {
-                            scrollHUD.lockedTurnIndex = 1
-                            scrollHUD.currentVisibleTurnIndex = 1
-                            targetScrollTurnId = firstId
-                        }
-                    },
-                    onJumpToBottom: {
-                        forceJumpToBottom()
-                    }
-                )
-                .onAppear {
-                    viewModel.refreshChapterTitles()
-                }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
+        )
     }
 
-    @ViewBuilder
-    func applySecondarySheetsAndAlerts<Content: View>(_ content: Content) -> some View {
-        content
-            .fullScreenCover(item: inAppBrowserItem) { item in
-                SafariWebViewSheet(url: item.url) {
-                    viewModel.closeInAppBrowser()
+    func makeSecondarySheetsModifier() -> ChatSecondarySheetsModifier {
+        ChatSecondarySheetsModifier(
+            viewModel: viewModel,
+            linkMonitor: linkMonitor,
+            inAppBrowserItem: inAppBrowserItem,
+            selectedGitHubPRItem: $selectedGitHubPRItem,
+            pendingExternalLink: $pendingExternalLink,
+            btwSheetPresentation: $btwSheetPresentation,
+            showSettingsSheet: $showSettingsSheet,
+            pendingAddGatewayAfterSettings: $pendingAddGatewayAfterSettings,
+            showMcpSkillsSheet: $showMcpSkillsSheet,
+            mcpSkillsInitialTabOverride: $mcpSkillsInitialTabOverride,
+            showSwarmSheet: $showSwarmSheet,
+            activeSidecarLaunch: $activeSidecarLaunch,
+            activeDevPreviewLaunch: $activeDevPreviewLaunch,
+            hostBrowserTakeoverURL: $hostBrowserTakeoverURL,
+            showContextAuditSheet: $showContextAuditSheet,
+            onOpenInDefaultBrowser: { url in
+                openExternalWebURLInDefaultBrowser(url)
+            },
+            onPreviewInApp: { url in
+                if let launch = DevPreviewURLBuilder.buildLaunch(from: url) {
+                    activeDevPreviewLaunch = launch
+                } else {
+                    openExternalWebURLDirectly(url)
+                }
+            },
+            onAddElementQuote: { snippet, focusDelay in
+                preserveScrollOnReturn = true
+                viewModel.addQuote(snippet)
+                DispatchQueue.main.asyncAfter(deadline: .now() + focusDelay) {
+                    viewModel.focusInputTrigger &+= 1
+                }
+                CopiedHUD.show(String(localized: "已添加网页元素到对话"))
+            },
+            onJumpToMessage: { msgId in
+                if viewModel.messages.contains(where: { $0.id == msgId }) {
+                    targetScrollTurnId = msgId
+                } else if let matchTurn = viewModel.turns.first(where: { $0.firstMessageId == msgId || $0.messages.contains(where: { $0.id == msgId }) }) {
+                    jumpToTurn(matchTurn)
                 }
             }
-            .sheet(item: $selectedGitHubPRItem) { item in
-                GitHubPRDetailSheet(url: item.url) { browserURL in
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                        viewModel.openInAppBrowser(url: browserURL)
-                    }
-                }
-            }
-            .externalLinkActionDialog(
-                pending: $pendingExternalLink,
-                onOpenInDefaultBrowser: { url in
-                    openExternalWebURLInDefaultBrowser(url)
-                },
-                onPreviewInApp: { url in
-                    if let launch = DevPreviewURLBuilder.buildLaunch(from: url) {
-                        activeDevPreviewLaunch = launch
-                    } else {
-                        openExternalWebURLDirectly(url)
-                    }
-                },
-                onTakeoverInHostBrowser: { url in
-                    hostBrowserTakeoverURL = IdentifiableURL(url: url)
-                }
-            )
-            .sheet(item: $btwSheetPresentation) { ctx in
-                BtwSideQuestionSheet(
-                    parentCascadeId: viewModel.cascadeId,
-                    parentTitle: viewModel.currentTitle,
-                    parentModelId: viewModel.activeModel,
-                    availableModels: ModelCatalogStore.shared.allOptions,
-                    anchorStepIndex: ctx.anchorStepIndex,
-                    anchorPreview: ctx.anchorPreview,
-                    selectedQuote: ctx.selectedQuote,
-                    existingBranches: viewModel.sideQuestions,
-                    onOpenBranch: { targetId in
-                        NotificationCenter.default.post(
-                            name: .openConversationById,
-                            object: targetId
-                        )
-                    },
-                    onStartBranch: { question, stepIdx, quote, model in
-                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx, quote: quote, model: model)
-                    }
-                )
-            }
-            .sheet(isPresented: $showSettingsSheet, onDismiss: {
-                if pendingAddGatewayAfterSettings {
-                    pendingAddGatewayAfterSettings = false
-                    NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
-                }
-            }) {
-                SettingsSheet(
-                    linkMonitor: linkMonitor,
-                    onAddGateway: {
-                        pendingAddGatewayAfterSettings = true
-                    },
-                    onUpstreamLaunched: {
-                        viewModel.errorMessage = nil
-                        Task { await viewModel.loadMessages() }
-                    }
-                )
-            }
-            .sheet(isPresented: $showMcpSkillsSheet, onDismiss: {
-                mcpSkillsInitialTabOverride = nil
-            }) {
-                McpSkillsSheet(
-                    initialTab: mcpSkillsInitialTabOverride ?? (viewModel.hasAnyBackgroundTasks ? .tasks : .mcp),
-                    currentConversationId: viewModel.cascadeId,
-                    browserConversationId: viewModel.rootBrowserCascadeId,
-                    hasActiveSwarm: viewModel.isSwarmActive,
-                    onSelectConversation: { targetId in
-                        NotificationCenter.default.post(
-                            name: .openConversationFromTaskCenter,
-                            object: targetId
-                        )
-                    },
-                    onTasksChanged: { updated in
-                        viewModel.globalBackgroundTasks = updated
-                    },
-                    onOpenSwarm: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            showSwarmSheet = true
-                        }
-                    },
-                    onAddElementQuote: { snippet in
-                        preserveScrollOnReturn = true
-                        viewModel.addQuote(snippet)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                            viewModel.focusInputTrigger &+= 1
-                        }
-                        CopiedHUD.show(String(localized: "已添加网页元素到对话"))
-                    }
-                )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showSwarmSheet) {
-                SwarmSheet(
-                    cascadeId: viewModel.cascadeId,
-                    onSelectConversation: { targetId in
-                        NotificationCenter.default.post(
-                            name: .openConversationFromTaskCenter,
-                            object: targetId
-                        )
-                    }
-                )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
-            .mgyPresentPluginBoard(item: $activeSidecarLaunch) { launch in
-                SidecarBrowserSheet(launch: launch)
-            }
-            .sheet(item: $activeDevPreviewLaunch) { launch in
-                DevPreviewSheet(
-                    launch: launch,
-                    onAddElementQuote: { snippet in
-                        preserveScrollOnReturn = true
-                        viewModel.addQuote(snippet)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            viewModel.focusInputTrigger &+= 1
-                        }
-                        CopiedHUD.show(String(localized: "已添加网页元素到对话"))
-                    }
-                )
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(item: $hostBrowserTakeoverURL) { item in
-                BrowserViewerSheet(
-                    cascadeId: viewModel.rootBrowserCascadeId,
-                    initialNavigateURL: item.url.absoluteString
-                )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showContextAuditSheet) {
-                if let meter = viewModel.contextMeter {
-                    let isRunning = viewModel.isRunning || viewModel.isAwaitingResponse
-                    let hasPending = viewModel.pendingInteraction != nil || viewModel.canProceed
-                    ContextAuditSheetView(
-                        meter: meter,
-                        configuredModelName: viewModel.activeModelName,
-                        isRunning: isRunning,
-                        hasPendingInteraction: hasPending,
-                        canCompact: !viewModel.cascadeId.hasPrefix("local_draft_") && !viewModel.isSubagentSession,
-                        onCompact: {
-                            Task { _ = await viewModel.sendCompactCommand() }
-                        },
-                        onStartNewSession: {
-                            NotificationCenter.default.post(
-                                name: .startNewSessionForWorkspace,
-                                object: viewModel.workspaceName
-                            )
-                        },
-                        onJumpToMessage: { msgId in
-                            if viewModel.messages.contains(where: { $0.id == msgId }) {
-                                targetScrollTurnId = msgId
-                            } else if let matchTurn = viewModel.turns.first(where: { $0.firstMessageId == msgId || $0.messages.contains(where: { $0.id == msgId }) }) {
-                                jumpToTurn(matchTurn)
-                            }
-                        }
-                    )
-                }
-            }
-            .overlay {
-                if viewModel.isDownloadingDocument {
-                    ZStack {
-                        Color.black.opacity(0.12)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                viewModel.cancelDocumentDownload()
-                            }
+        )
+    }
 
-                        VStack(spacing: 10) {
-                            Text("正在下载文件")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.primary)
-
-                            if !viewModel.downloadingDocumentName.isEmpty {
-                                Text(viewModel.downloadingDocumentName)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .frame(maxWidth: 200)
-                            }
-
-                            ZStack {
-                                if viewModel.downloadBytesTotal > 0 {
-                                    ProgressView(value: viewModel.downloadProgress)
-                                        .progressViewStyle(.linear)
-                                        .tint(.accentColor)
-                                        .animation(.easeInOut(duration: 0.15), value: viewModel.downloadProgress)
-                                } else {
-                                    ProgressView()
-                                        .progressViewStyle(.linear)
-                                        .tint(.accentColor)
-                                }
-                            }
-                            .frame(width: 170, height: 4)
-                            .padding(.top, 2)
-
-                            Button {
-                                viewModel.cancelDocumentDownload()
-                            } label: {
-                                Text("取消")
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 5)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 16)
-                        .background(.ultraThinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-                    }
-                    .transition(.opacity)
-                    .animation(.easeInOut(duration: 0.15), value: viewModel.isDownloadingDocument)
-                }
-            }
-            .fullScreenCover(isPresented: $showCameraPicker, onDismiss: {
-                handleCaptureOverlayDismissed()
-            }) {
-                CameraPickerView { capturedImage in
-                    handleCapturedImage(capturedImage)
-                }
-                .ignoresSafeArea()
-            }
-            .fullScreenCover(isPresented: $showDocumentScanner, onDismiss: {
-                handleCaptureOverlayDismissed()
-            }) {
-                DocumentScannerView(
-                    onScanned: { scannedImages in
-                        handleScannedImages(scannedImages)
-                    },
-                    onCancel: {
-                        showDocumentScanner = false
-                    }
-                )
-                .ignoresSafeArea()
-            }
-            .modifier(ChatPermissionAlertsModifier(
-                showCameraUnavailableAlert: $showCameraUnavailableAlert,
-                showCameraPermissionAlert: $showCameraPermissionAlert,
-                showMicrophonePermissionAlert: $showMicrophonePermissionAlert,
-                showOtherSessionRecordingAlert: $showOtherSessionRecordingAlert,
-                audioRecorder: audioRecorder
-            ))
-            .alert("后台任务正在执行", isPresented: $showSendQueuedNowConfirmAlert) {
-                Button("取消", role: .cancel) {
-                    queuedItemToSendNow = nil
-                    pendingSendAllMergedConfirm = false
-                    pendingForceImmediateDraftConfirm = false
-                }
-                Button("仍要立即发送", role: .destructive) {
-                    if pendingForceImmediateDraftConfirm {
-                        pendingForceImmediateDraftConfirm = false
-                        queuedItemToSendNow = nil
-                        pendingSendAllMergedConfirm = false
-                        performSendNow(deliveryOverride: .immediate, skipBackgroundConfirm: true)
-                    } else if pendingSendAllMergedConfirm {
-                        pendingSendAllMergedConfirm = false
-                        queuedItemToSendNow = nil
-                        Task {
-                            await viewModel.sendAllQueuedMergedNow()
-                        }
-                    } else if let item = queuedItemToSendNow {
-                        queuedItemToSendNow = nil
-                        Task {
-                            await viewModel.sendQueuedMessageNow(item: item)
-                        }
-                    }
-                }
-            } message: {
-                Text("当前有正在运行的后台命令或子代理。立即发送将提前触发下一轮对话，可能会导致后台任务被中断或产生冲突。确定仍要立即发送吗？")
-            }
-            .alert("开启全自动 (无沙箱)？", isPresented: $showAutoPermissionConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("确认开启", role: .destructive) {
-                    Task {
-                        await viewModel.updateConversationPermissionMode("turbo")
-                    }
-                }
-            } message: {
-                Text(String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
-            }
-            .alert("停止当前任务？", isPresented: $showStopTaskConfirmAlert) {
-                Button("取消", role: .cancel) {}
-                Button("确认停止", role: .destructive) {
-                    Task {
-                        await viewModel.cancelTask()
-                    }
-                }
-            } message: {
-                Text("确定要终止当前正在执行的 Agent 任务吗？")
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .dismissAllPresentedModals)) { _ in
-                dismissChatModals()
-            }
+    func makeCaptureAndConfirmAlertsModifier() -> ChatCaptureAndConfirmAlertsModifier {
+        ChatCaptureAndConfirmAlertsModifier(
+            viewModel: viewModel,
+            audioRecorder: audioRecorder,
+            showCameraPicker: $showCameraPicker,
+            showDocumentScanner: $showDocumentScanner,
+            showCameraUnavailableAlert: $showCameraUnavailableAlert,
+            showCameraPermissionAlert: $showCameraPermissionAlert,
+            showMicrophonePermissionAlert: $showMicrophonePermissionAlert,
+            showOtherSessionRecordingAlert: $showOtherSessionRecordingAlert,
+            showSendQueuedNowConfirmAlert: $showSendQueuedNowConfirmAlert,
+            queuedItemToSendNow: $queuedItemToSendNow,
+            pendingSendAllMergedConfirm: $pendingSendAllMergedConfirm,
+            pendingForceImmediateDraftConfirm: $pendingForceImmediateDraftConfirm,
+            showAutoPermissionConfirm: $showAutoPermissionConfirm,
+            showStopTaskConfirmAlert: $showStopTaskConfirmAlert,
+            onCaptureOverlayDismissed: { handleCaptureOverlayDismissed() },
+            onCapturedImage: { img in handleCapturedImage(img) },
+            onScannedImages: { imgs in handleScannedImages(imgs) },
+            onPerformForceImmediateSend: {
+                performSendNow(deliveryOverride: .immediate, skipBackgroundConfirm: true)
+            },
+            onDismissChatModals: { dismissChatModals() }
+        )
     }
 
     func dismissChatModals() {
@@ -1536,5 +1090,848 @@ extension ChatView {
             activeVM.saveCurrentDraft()
             activeVM.disconnectStream()
         }
+    }
+}
+
+// MARK: - Concrete Non-Generic ViewModifiers for ChatView (Breaks Swift TypeDecoder Recursion Depth)
+
+struct ChatRootPickersAndKeyboardModifier: ViewModifier {
+    let copyToastMessage: String?
+    let modelPickerState: ModelSlidePickerState
+    let permissionPickerState: PermissionSlidePickerState
+    let workflowPickerState: WorkflowSlidePickerState
+    let commitPickerState: CommitSlidePickerState
+    let sendPickerState: SendSlidePickerState
+    let onKeyboardWillChangeFrame: (Notification) -> Void
+    let onKeyboardWillHide: () -> Void
+    let onSendPickerPresented: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
+                onKeyboardWillChangeFrame(notif)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                onKeyboardWillHide()
+            }
+            .onChange(of: modelPickerState.isPresented) { _, presented in
+                if presented {
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                    if sendPickerState.isPresented { sendPickerState.dismiss() }
+                }
+            }
+            .onChange(of: permissionPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                    if sendPickerState.isPresented { sendPickerState.dismiss() }
+                }
+            }
+            .onChange(of: workflowPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                    if sendPickerState.isPresented { sendPickerState.dismiss() }
+                }
+            }
+            .onChange(of: commitPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if sendPickerState.isPresented { sendPickerState.dismiss() }
+                }
+            }
+            .onChange(of: sendPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                    onSendPickerPresented()
+                }
+            }
+    }
+}
+
+struct ChatCoreLifecycleModifier: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    let viewModel: ChatViewModel
+    let expandedComposerState: ChatExpandedComposerState
+    let modelPickerState: ModelSlidePickerState
+    let permissionPickerState: PermissionSlidePickerState
+    let workflowPickerState: WorkflowSlidePickerState
+    let commitPickerState: CommitSlidePickerState
+    let sendPickerState: SendSlidePickerState
+    let audioRecorder: AudioRecorderManager
+    let voiceCall: VoiceCallManager
+    let isSplitDetail: Bool
+    let isInputFocused: Bool
+    let showVoiceTroubleshootBubble: Bool
+    let onPushTransitionComplete: () -> Void
+    let onRequestSafePop: () -> Void
+    let onConsumeSharedFiles: () -> Void
+    let onAppearAction: () -> Void
+    let onInitialTask: () async -> Void
+    let onPermissionPresetDidChange: (Notification) -> Void
+    let onBtwInsertedIntoParentDraft: (Notification) -> Void
+    let onCascadeIdChange: (String, String) -> Void
+    let onInputFocusedChange: (Bool) -> Void
+    let onPendingInteractionChange: (Bool) -> Void
+    let onShowVoiceTroubleshootBubbleChange: (Bool) -> Void
+    let onAudioRecordingChange: (Bool) -> Void
+    let onScenePhaseChange: (ScenePhase) -> Void
+    let onActivelyRunningChange: (Bool, Bool) -> Void
+    let onLiveActivityRecordingFinished: (Notification) -> Void
+    let onDraftFileUploadDidUpdate: (Notification) -> Void
+    let onDisappearAction: () -> Void
+    let onVoiceCallStateChange: (VoiceCallManager.CallState) -> Void
+    let onVoiceCallInCallChange: (Bool, Bool) -> Void
+    let onActiveModelChange: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                ChatSwipeBackHost(
+                    expandedComposerState: expandedComposerState,
+                    modelPickerState: modelPickerState,
+                    permissionPickerState: permissionPickerState,
+                    workflowPickerState: workflowPickerState,
+                    commitPickerState: commitPickerState,
+                    sendPickerState: sendPickerState,
+                    isSplitDetail: isSplitDetail,
+                    onPushTransitionComplete: onPushTransitionComplete,
+                    onRequestSafePop: onRequestSafePop
+                )
+            )
+            .onChange(of: ShareInbox.shared.deliveryTick) { _, _ in
+                onConsumeSharedFiles()
+            }
+            .onAppear {
+                onAppearAction()
+            }
+            .task {
+                await onInitialTask()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .permissionPresetDidChange)) { notif in
+                onPermissionPresetDidChange(notif)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .btwInsertedIntoParentDraft)) { notif in
+                onBtwInsertedIntoParentDraft(notif)
+            }
+            .onChange(of: viewModel.cascadeId) { oldId, newId in
+                onCascadeIdChange(oldId, newId)
+            }
+            .onChange(of: isInputFocused) { _, focused in
+                onInputFocusedChange(focused)
+            }
+            .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
+                onPendingInteractionChange(hasPending)
+            }
+            .onChange(of: showVoiceTroubleshootBubble) { _, showing in
+                onShowVoiceTroubleshootBubbleChange(showing)
+            }
+            .onChange(of: audioRecorder.isRecording) { _, recording in
+                onAudioRecordingChange(recording)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                onScenePhaseChange(newPhase)
+            }
+            .onChange(of: viewModel.isActivelyRunning) { wasRunning, isRunning in
+                onActivelyRunningChange(wasRunning, isRunning)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
+                onLiveActivityRecordingFinished(notif)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .draftFileUploadDidUpdate)) { notif in
+                onDraftFileUploadDidUpdate(notif)
+            }
+            .onDisappear {
+                onDisappearAction()
+            }
+            .onChange(of: voiceCall.callState) { _, newState in
+                onVoiceCallStateChange(newState)
+            }
+            .onChange(of: voiceCall.isInCall) { wasInCall, inCall in
+                onVoiceCallInCallChange(wasInCall, inCall)
+            }
+            .onChange(of: viewModel.activeModel) { _, _ in
+                onActiveModelChange()
+            }
+    }
+}
+
+struct ChatBubblePresentationModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    @Binding var previewBubbleGallery: ImageGalleryData?
+    @Binding var previewVideoItem: DraftVideoPreviewItem?
+    @Binding var bubbleShareCardPresentation: BubbleShareCardPresentation?
+    @Binding var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation?
+    @Binding var selectedGitHubPRItem: IdentifiableURL?
+    let onDismissTextSelection: () -> Void
+    let onQuoteFromTextSelection: (String) -> Void
+    let onSideQuestionFromTextSelection: (Int?, String) -> Void
+    let onOpenURL: (URL) -> OpenURLAction.Result
+
+    func body(content: Content) -> some View {
+        content
+            // Keep hoisted bubble modals inside `.environment(\.openURL / \.currentCascadeId)` so
+            // presented sheets (e.g. MessageShareCardSheet) inherit both values just as they did inside MessageBubbleView.
+            .fullScreenCover(item: $previewBubbleGallery) { gallery in
+                ImageViewerSheet(gallery: gallery)
+                    .presentationBackground(.clear)
+                    .ignoresSafeArea()
+            }
+            .fullScreenCover(item: $previewVideoItem) { videoItem in
+                DraftVideoPreviewSheet(item: videoItem)
+            }
+            .sheet(item: $bubbleShareCardPresentation, onDismiss: {
+                AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
+            }) { presentation in
+                MessageShareCardSheet(
+                    message: presentation.message,
+                    context: presentation.context,
+                    extraImages: presentation.extraImages
+                )
+                .environment(\.currentCascadeId, viewModel.cascadeId)
+                .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .fullScreenCover(item: $bubbleTextSelectionPresentation, onDismiss: {
+                onDismissTextSelection()
+            }) { presentation in
+                TextSelectionSheet(
+                    title: presentation.title,
+                    content: presentation.content,
+                    markdownContent: presentation.markdownContent,
+                    onQuote: presentation.canQuote ? { snippet in
+                        onQuoteFromTextSelection(snippet)
+                    } : nil,
+                    onSideQuestion: presentation.canSideQuestion ? { snippet in
+                        onSideQuestionFromTextSelection(presentation.stepIndex, snippet)
+                    } : nil
+                )
+            }
+            .environment(\.openURL, OpenURLAction { url in
+                onOpenURL(url)
+            })
+            .environment(\.openGitHubPRDetail) { url in
+                selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
+            }
+            .environment(\.addQuoteFromEmbed) { snippet in
+                viewModel.addQuote(snippet)
+            }
+            .environment(\.currentCascadeId, viewModel.cascadeId)
+            .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
+    }
+}
+
+struct ChatDiscoveryTooltipModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let modelPickerState: ModelSlidePickerState
+    let showAttachmentSheet: Bool
+    let isOverviewHubExpanded: Bool
+    let showSettingsSheet: Bool
+    let onModelPickerPresentedChange: (Bool) -> Void
+    let onCatalogLiveChange: (Bool) -> Void
+    let onCatalogChange: () -> Void
+    let onSuggestedResponsesChange: () -> Void
+    let onDismissedPredictedSuggestionChange: () -> Void
+    let onNoPendingInteractionChange: (Bool) -> Void
+    let onDismissFavoriteModelsTip: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: modelPickerState.isPresented) { _, presented in
+                onModelPickerPresentedChange(presented)
+            }
+            .onChange(of: ModelCatalogStore.shared.catalog?.isLive ?? false) { _, isLive in
+                onCatalogLiveChange(isLive)
+            }
+            .onChange(of: ModelCatalogStore.shared.catalog) { _, _ in
+                onCatalogChange()
+            }
+            .onChange(of: viewModel.suggestedResponses) { _, _ in
+                onSuggestedResponsesChange()
+            }
+            .onChange(of: viewModel.dismissedPredictedSuggestion) { _, _ in
+                onDismissedPredictedSuggestionChange()
+            }
+            .onChange(of: viewModel.pendingInteraction == nil) { _, noPending in
+                onNoPendingInteractionChange(noPending)
+            }
+            .onChange(of: showAttachmentSheet) { _, showing in
+                if showing { onDismissFavoriteModelsTip() }
+            }
+            .onChange(of: isOverviewHubExpanded) { _, expanded in
+                if expanded { onDismissFavoriteModelsTip() }
+            }
+            .onChange(of: showSettingsSheet) { _, showing in
+                if showing { onDismissFavoriteModelsTip() }
+            }
+    }
+}
+
+struct ChatPrimarySheetsModifier: ViewModifier {
+    @Bindable var viewModel: ChatViewModel
+    let scrollHUD: ChatScrollHUDState
+    let showClassicAttachmentSheet: Binding<Bool>
+    @Binding var schedulePromptEditorTarget: SchedulePromptPresentation?
+    let schedulePromptQuotaReset: (date: Date, poolLabel: String)?
+    @Binding var showSendScheduledNowConfirmAlert: Bool
+    @Binding var scheduledItemToSendNow: ScheduledPromptItem?
+    let isAttachmentNoticePresented: Binding<Bool>
+    @Binding var pendingForkStepIndex: Int?
+    @Binding var showPromoteSideQuestionDialog: Bool
+    let canPromoteSideQuestionWithWorktree: Bool
+    let isOversizedVideoAlertPresented: Binding<Bool>
+    let oversizedVideoAlertMessage: String
+    let isQuickLookPresented: Binding<Bool>
+    let isHtmlPreviewPresented: Binding<Bool>
+    @Binding var showNavigatorSheet: Bool
+    let onPhotosPicked: ([PHAsset]) -> Void
+    let onEditedImagesPicked: ([UIImage]) -> Void
+    let onOpenAudioRecorder: () -> Void
+    let onOpenCamera: () -> Void
+    let onOpenDocumentScanner: () -> Void
+    let onOpenScheduleSend: () -> Void
+    let onSelectTurn: (ConversationTurn) -> Void
+    let onSelectMessage: (ConversationTurn, String?) -> Void
+    let onJumpToTop: () -> Void
+    let onJumpToBottom: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: showClassicAttachmentSheet) {
+                AttachmentPickerSheet(
+                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
+                    onPhotosPicked: onPhotosPicked,
+                    onEditedImagesPicked: onEditedImagesPicked,
+                    onOpenAudioRecorder: onOpenAudioRecorder,
+                    onOpenCamera: onOpenCamera,
+                    onOpenDocumentScanner: onOpenDocumentScanner,
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) },
+                    canScheduleSend: ScheduledPromptAccessPolicy.canCreateScheduledPrompt(
+                        isSubagentSession: viewModel.isSubagentSession
+                    ),
+                    onOpenScheduleSend: onOpenScheduleSend
+                )
+            }
+            .fullScreenCover(item: $schedulePromptEditorTarget) { target in
+                SchedulePromptFullScreenView(
+                    presentation: target,
+                    existingItems: viewModel.scheduledMessages,
+                    quotaResetInfo: schedulePromptQuotaReset,
+                    onConfirm: { text, deliverDate, triggerKind, modelID, modelName in
+                        if let editing = target.editingItem {
+                            return await viewModel.updateScheduledPrompt(
+                                id: editing.id,
+                                text: text,
+                                deliverAt: deliverDate,
+                                triggerKind: triggerKind,
+                                modelID: modelID,
+                                modelDisplayName: modelName
+                            )
+                        } else {
+                            return await viewModel.schedulePrompt(
+                                text: text,
+                                deliverAt: deliverDate,
+                                triggerKind: triggerKind,
+                                modelID: modelID,
+                                modelDisplayName: modelName,
+                                fromComposerDraft: true
+                            )
+                        }
+                    }
+                )
+            }
+            .alert(String(localized: "立即发送定时指令？"), isPresented: $showSendScheduledNowConfirmAlert) {
+                Button(String(localized: "取消"), role: .cancel) {
+                    scheduledItemToSendNow = nil
+                }
+                Button(String(localized: "立即发送")) {
+                    if let item = scheduledItemToSendNow {
+                        scheduledItemToSendNow = nil
+                        Task { await viewModel.sendScheduledPromptNow(item) }
+                    }
+                }
+            } message: {
+                Text(String(localized: "当前对话仍有任务运行中，立即发送将直接投递该定时指令。"))
+            }
+            .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(viewModel.attachmentNotice ?? "")
+            }
+            .confirmationDialog(
+                String(localized: "分叉新会话"),
+                isPresented: Binding(
+                    get: { pendingForkStepIndex != nil },
+                    set: { if !$0 { pendingForkStepIndex = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "在当前文件夹中分叉")) {
+                    if let stepIdx = pendingForkStepIndex {
+                        pendingForkStepIndex = nil
+                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: false) }
+                    }
+                }
+                Button(String(localized: "在新 Git Worktree 中分叉")) {
+                    if let stepIdx = pendingForkStepIndex {
+                        pendingForkStepIndex = nil
+                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: true) }
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingForkStepIndex = nil
+                }
+            } message: {
+                Text(String(localized: "选择在当前工作目录分叉，或为 Git 仓库创建独立 Worktree 分叉。"))
+            }
+            .confirmationDialog(
+                String(localized: "转为独立对话"),
+                isPresented: $showPromoteSideQuestionDialog,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "在当前工作区继续")) {
+                    showPromoteSideQuestionDialog = false
+                    Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: false) }
+                }
+                if canPromoteSideQuestionWithWorktree {
+                    Button(String(localized: "在新建 Git Worktree 中继续")) {
+                        showPromoteSideQuestionDialog = false
+                        Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: true) }
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    showPromoteSideQuestionDialog = false
+                }
+            } message: {
+                Text(String(localized: "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。"))
+            }
+            .alert("视频超过上传上限", isPresented: isOversizedVideoAlertPresented) {
+                Button("压缩并上传") {
+                    viewModel.confirmCompressOversizedVideos()
+                }
+                Button("取消", role: .cancel) {
+                    viewModel.dismissOversizedVideos()
+                }
+            } message: {
+                Text(oversizedVideoAlertMessage)
+            }
+            .sheet(item: $viewModel.viewingMarkdownFile, onDismiss: {
+                viewModel.closeMarkdownViewer()
+            }) { (item: MarkdownFileViewerData) in
+                MarkdownViewerSheet(
+                    data: item,
+                    cascadeId: viewModel.cascadeId,
+                    onDismiss: {
+                        viewModel.closeMarkdownViewer()
+                    },
+                    onProceed: {
+                        viewModel.proceedFromViewer()
+                    },
+                    onRetry: {
+                        viewModel.openMarkdownViewer(uri: item.uri, title: item.title, forceRefresh: true)
+                    },
+                    onRefresh: {
+                        viewModel.openMarkdownViewer(uri: item.uri, title: item.title, forceRefresh: true)
+                    }
+                )
+                .presentationDragIndicator(.visible)
+                .mgyPresentationSizingPage()
+            }
+            .sheet(isPresented: isQuickLookPresented) {
+                if let qlURL = viewModel.quickLookURL {
+                    QuickLookPreviewSheet(url: qlURL, title: viewModel.quickLookTitle) {
+                        viewModel.closeQuickLook()
+                    }
+                    .presentationDragIndicator(.visible)
+                }
+            }
+            .sheet(isPresented: isHtmlPreviewPresented) {
+                if let htmlURL = viewModel.htmlPreviewURL {
+                    HTMLPreviewSheet(url: htmlURL, title: viewModel.htmlPreviewTitle) {
+                        viewModel.closeHTMLPreview()
+                    }
+                    .presentationDragIndicator(.visible)
+                }
+            }
+            .fullScreenCover(item: $viewModel.weChatArchiveItem) { item in
+                WeChatChatArchiveSheet(
+                    item: item,
+                    apiClient: viewModel.apiClient,
+                    baseURL: viewModel.settings.serverURL,
+                    cascadeId: viewModel.cascadeId,
+                    onFallbackToQuickLook: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            viewModel.downloadAndPreviewDocument(uri: item.uri, fileName: item.fileName, isHTML: false)
+                        }
+                    },
+                    onDismiss: {
+                        viewModel.closeWeChatArchive()
+                    }
+                )
+                .presentationBackground(.clear)
+            }
+            .sheet(isPresented: $showNavigatorSheet) {
+                ConversationNavigatorSheet(
+                    turns: viewModel.turns,
+                    chapters: viewModel.chapters,
+                    currentTurnIndex: scrollHUD.currentVisibleTurnIndex,
+                    isLoadingChapterTitles: viewModel.isLoadingChapterTitles,
+                    onSelectTurn: onSelectTurn,
+                    onSelectMessage: onSelectMessage,
+                    onJumpToTop: onJumpToTop,
+                    onJumpToBottom: onJumpToBottom
+                )
+                .onAppear {
+                    viewModel.refreshChapterTitles()
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+    }
+}
+
+struct ChatSecondarySheetsModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let linkMonitor: ConversationEventsClient?
+    let inAppBrowserItem: Binding<IdentifiableURL?>
+    @Binding var selectedGitHubPRItem: IdentifiableURL?
+    @Binding var pendingExternalLink: PendingExternalLink?
+    @Binding var btwSheetPresentation: BtwSheetPresentation?
+    @Binding var showSettingsSheet: Bool
+    @Binding var pendingAddGatewayAfterSettings: Bool
+    @Binding var showMcpSkillsSheet: Bool
+    @Binding var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab?
+    @Binding var showSwarmSheet: Bool
+    @Binding var activeSidecarLaunch: SidecarPanelLaunch?
+    @Binding var activeDevPreviewLaunch: DevPreviewLaunch?
+    @Binding var hostBrowserTakeoverURL: IdentifiableURL?
+    @Binding var showContextAuditSheet: Bool
+    let onOpenInDefaultBrowser: (URL) -> Void
+    let onPreviewInApp: (URL) -> Void
+    let onAddElementQuote: (String, TimeInterval) -> Void
+    let onJumpToMessage: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: inAppBrowserItem) { item in
+                SafariWebViewSheet(url: item.url) {
+                    viewModel.closeInAppBrowser()
+                }
+            }
+            .sheet(item: $selectedGitHubPRItem) { item in
+                GitHubPRDetailSheet(url: item.url) { browserURL in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                        viewModel.openInAppBrowser(url: browserURL)
+                    }
+                }
+            }
+            .externalLinkActionDialog(
+                pending: $pendingExternalLink,
+                onOpenInDefaultBrowser: onOpenInDefaultBrowser,
+                onPreviewInApp: onPreviewInApp,
+                onTakeoverInHostBrowser: { url in
+                    hostBrowserTakeoverURL = IdentifiableURL(url: url)
+                }
+            )
+            .sheet(item: $btwSheetPresentation) { ctx in
+                BtwSideQuestionSheet(
+                    parentCascadeId: viewModel.cascadeId,
+                    parentTitle: viewModel.currentTitle,
+                    parentModelId: viewModel.activeModel,
+                    availableModels: ModelCatalogStore.shared.allOptions,
+                    anchorStepIndex: ctx.anchorStepIndex,
+                    anchorPreview: ctx.anchorPreview,
+                    selectedQuote: ctx.selectedQuote,
+                    existingBranches: viewModel.sideQuestions,
+                    onOpenBranch: { targetId in
+                        NotificationCenter.default.post(
+                            name: .openConversationById,
+                            object: targetId
+                        )
+                    },
+                    onStartBranch: { question, stepIdx, quote, model in
+                        await viewModel.startBtwAndOpen(question: question, stepIndex: stepIdx, quote: quote, model: model)
+                    }
+                )
+            }
+            .sheet(isPresented: $showSettingsSheet, onDismiss: {
+                if pendingAddGatewayAfterSettings {
+                    pendingAddGatewayAfterSettings = false
+                    NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
+                }
+            }) {
+                SettingsSheet(
+                    linkMonitor: linkMonitor,
+                    onAddGateway: {
+                        pendingAddGatewayAfterSettings = true
+                    },
+                    onUpstreamLaunched: {
+                        viewModel.errorMessage = nil
+                        Task { await viewModel.loadMessages() }
+                    }
+                )
+            }
+            .sheet(isPresented: $showMcpSkillsSheet, onDismiss: {
+                mcpSkillsInitialTabOverride = nil
+            }) {
+                McpSkillsSheet(
+                    initialTab: mcpSkillsInitialTabOverride ?? (viewModel.hasAnyBackgroundTasks ? .tasks : .mcp),
+                    currentConversationId: viewModel.cascadeId,
+                    browserConversationId: viewModel.rootBrowserCascadeId,
+                    hasActiveSwarm: viewModel.isSwarmActive,
+                    onSelectConversation: { targetId in
+                        NotificationCenter.default.post(
+                            name: .openConversationFromTaskCenter,
+                            object: targetId
+                        )
+                    },
+                    onTasksChanged: { updated in
+                        viewModel.globalBackgroundTasks = updated
+                    },
+                    onOpenSwarm: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            showSwarmSheet = true
+                        }
+                    },
+                    onAddElementQuote: { snippet in
+                        onAddElementQuote(snippet, 0.28)
+                    }
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showSwarmSheet) {
+                SwarmSheet(
+                    cascadeId: viewModel.cascadeId,
+                    onSelectConversation: { targetId in
+                        NotificationCenter.default.post(
+                            name: .openConversationFromTaskCenter,
+                            object: targetId
+                        )
+                    }
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .mgyPresentPluginBoard(item: $activeSidecarLaunch) { launch in
+                SidecarBrowserSheet(launch: launch)
+            }
+            .sheet(item: $activeDevPreviewLaunch) { launch in
+                DevPreviewSheet(
+                    launch: launch,
+                    onAddElementQuote: { snippet in
+                        onAddElementQuote(snippet, 0.25)
+                    }
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $hostBrowserTakeoverURL) { item in
+                BrowserViewerSheet(
+                    cascadeId: viewModel.rootBrowserCascadeId,
+                    initialNavigateURL: item.url.absoluteString
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showContextAuditSheet) {
+                if let meter = viewModel.contextMeter {
+                    let isRunning = viewModel.isRunning || viewModel.isAwaitingResponse
+                    let hasPending = viewModel.pendingInteraction != nil || viewModel.canProceed
+                    ContextAuditSheetView(
+                        meter: meter,
+                        configuredModelName: viewModel.activeModelName,
+                        isRunning: isRunning,
+                        hasPendingInteraction: hasPending,
+                        canCompact: !viewModel.cascadeId.hasPrefix("local_draft_") && !viewModel.isSubagentSession,
+                        onCompact: {
+                            Task { _ = await viewModel.sendCompactCommand() }
+                        },
+                        onStartNewSession: {
+                            NotificationCenter.default.post(
+                                name: .startNewSessionForWorkspace,
+                                object: viewModel.workspaceName
+                            )
+                        },
+                        onJumpToMessage: onJumpToMessage
+                    )
+                }
+            }
+    }
+}
+
+struct ChatCaptureAndConfirmAlertsModifier: ViewModifier {
+    let viewModel: ChatViewModel
+    let audioRecorder: AudioRecorderManager
+    @Binding var showCameraPicker: Bool
+    @Binding var showDocumentScanner: Bool
+    @Binding var showCameraUnavailableAlert: Bool
+    @Binding var showCameraPermissionAlert: Bool
+    @Binding var showMicrophonePermissionAlert: Bool
+    @Binding var showOtherSessionRecordingAlert: Bool
+    @Binding var showSendQueuedNowConfirmAlert: Bool
+    @Binding var queuedItemToSendNow: QueuedMessageItem?
+    @Binding var pendingSendAllMergedConfirm: Bool
+    @Binding var pendingForceImmediateDraftConfirm: Bool
+    @Binding var showAutoPermissionConfirm: Bool
+    @Binding var showStopTaskConfirmAlert: Bool
+    let onCaptureOverlayDismissed: () -> Void
+    let onCapturedImage: (UIImage) -> Void
+    let onScannedImages: ([UIImage]) -> Void
+    let onPerformForceImmediateSend: () -> Void
+    let onDismissChatModals: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if viewModel.isDownloadingDocument {
+                    ZStack {
+                        Color.black.opacity(0.12)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                viewModel.cancelDocumentDownload()
+                            }
+
+                        VStack(spacing: 10) {
+                            Text("正在下载文件")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.primary)
+
+                            if !viewModel.downloadingDocumentName.isEmpty {
+                                Text(viewModel.downloadingDocumentName)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: 200)
+                            }
+
+                            ZStack {
+                                if viewModel.downloadBytesTotal > 0 {
+                                    ProgressView(value: viewModel.downloadProgress)
+                                        .progressViewStyle(.linear)
+                                        .tint(.accentColor)
+                                        .animation(.easeInOut(duration: 0.15), value: viewModel.downloadProgress)
+                                } else {
+                                    ProgressView()
+                                        .progressViewStyle(.linear)
+                                        .tint(.accentColor)
+                                }
+                            }
+                            .frame(width: 170, height: 4)
+                            .padding(.top, 2)
+
+                            Button {
+                                viewModel.cancelDocumentDownload()
+                            } label: {
+                                Text("取消")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(.secondary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 5)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
+                        .background(.ultraThinMaterial)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                    }
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.15), value: viewModel.isDownloadingDocument)
+                }
+            }
+            .fullScreenCover(isPresented: $showCameraPicker, onDismiss: {
+                onCaptureOverlayDismissed()
+            }) {
+                CameraPickerView { capturedImage in
+                    onCapturedImage(capturedImage)
+                }
+                .ignoresSafeArea()
+            }
+            .fullScreenCover(isPresented: $showDocumentScanner, onDismiss: {
+                onCaptureOverlayDismissed()
+            }) {
+                DocumentScannerView(
+                    onScanned: { scannedImages in
+                        onScannedImages(scannedImages)
+                    },
+                    onCancel: {
+                        showDocumentScanner = false
+                    }
+                )
+                .ignoresSafeArea()
+            }
+            .modifier(ChatPermissionAlertsModifier(
+                showCameraUnavailableAlert: $showCameraUnavailableAlert,
+                showCameraPermissionAlert: $showCameraPermissionAlert,
+                showMicrophonePermissionAlert: $showMicrophonePermissionAlert,
+                showOtherSessionRecordingAlert: $showOtherSessionRecordingAlert,
+                audioRecorder: audioRecorder
+            ))
+            .alert("后台任务正在执行", isPresented: $showSendQueuedNowConfirmAlert) {
+                Button("取消", role: .cancel) {
+                    queuedItemToSendNow = nil
+                    pendingSendAllMergedConfirm = false
+                    pendingForceImmediateDraftConfirm = false
+                }
+                Button("仍要立即发送", role: .destructive) {
+                    if pendingForceImmediateDraftConfirm {
+                        pendingForceImmediateDraftConfirm = false
+                        queuedItemToSendNow = nil
+                        pendingSendAllMergedConfirm = false
+                        onPerformForceImmediateSend()
+                    } else if pendingSendAllMergedConfirm {
+                        pendingSendAllMergedConfirm = false
+                        queuedItemToSendNow = nil
+                        Task {
+                            await viewModel.sendAllQueuedMergedNow()
+                        }
+                    } else if let item = queuedItemToSendNow {
+                        queuedItemToSendNow = nil
+                        Task {
+                            await viewModel.sendQueuedMessageNow(item: item)
+                        }
+                    }
+                }
+            } message: {
+                Text("当前有正在运行的后台命令或子代理。立即发送将提前触发下一轮对话，可能会导致后台任务被中断或产生冲突。确定仍要立即发送吗？")
+            }
+            .alert("开启全自动 (无沙箱)？", isPresented: $showAutoPermissionConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("确认开启", role: .destructive) {
+                    Task {
+                        await viewModel.updateConversationPermissionMode("turbo")
+                    }
+                }
+            } message: {
+                Text(String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
+            }
+            .alert("停止当前任务？", isPresented: $showStopTaskConfirmAlert) {
+                Button("取消", role: .cancel) {}
+                Button("确认停止", role: .destructive) {
+                    Task {
+                        await viewModel.cancelTask()
+                    }
+                }
+            } message: {
+                Text("确定要终止当前正在执行的 Agent 任务吗？")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .dismissAllPresentedModals)) { _ in
+                onDismissChatModals()
+            }
     }
 }

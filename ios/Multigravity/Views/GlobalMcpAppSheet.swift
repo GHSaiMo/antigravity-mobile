@@ -1,23 +1,33 @@
 import SwiftUI
 import UIKit
 
-/// Presents interactive UI plugin boards (both `SidecarBrowserSheet` and `GlobalMcpAppSheet`)
-/// full-screen on iPad for unobstructed workspace inspection, and as a `.large` sheet on iPhone.
-extension View {
-    @ViewBuilder
-    func mgyPresentPluginBoard<Item: Identifiable, Content: View>(
-        item: Binding<Item?>,
-        @ViewBuilder content: @escaping (Item) -> Content
-    ) -> some View {
+struct MgyPresentPluginBoardModifier<Item: Identifiable, BoardContent: View>: ViewModifier {
+    @Binding var item: Item?
+    @ViewBuilder let boardContent: (Item) -> BoardContent
+
+    func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
-            self.fullScreenCover(item: item, content: content)
+            content.fullScreenCover(item: $item, content: boardContent)
         } else {
-            self.sheet(item: item) { value in
-                content(value)
+            content.sheet(item: $item) { value in
+                boardContent(value)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
         }
+    }
+}
+
+/// Presents interactive UI plugin boards (both `SidecarBrowserSheet` and `GlobalMcpAppSheet`)
+/// full-screen on iPad for unobstructed workspace inspection, and as a `.large` sheet on iPhone.
+/// Uses a `ViewModifier` rather than `@ViewBuilder if/else` on `Self` so chaining multiple calls
+/// never duplicates the wrapped view's generic type tree inside `_ConditionalContent`.
+extension View {
+    func mgyPresentPluginBoard<Item: Identifiable, Content: View>(
+        item: Binding<Item?>,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> ModifiedContent<Self, MgyPresentPluginBoardModifier<Item, Content>> {
+        modifier(MgyPresentPluginBoardModifier(item: item, boardContent: content))
     }
 }
 

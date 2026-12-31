@@ -282,27 +282,12 @@ public struct ConversationListView: View {
     }
     
     public var body: some View {
-        applyLifecycleAndRoutingModifiers(
-            applySheetAndAlertModifiers(rootLayoutContent)
-        )
-        .onReceive(NotificationCenter.default.publisher(for: .openAccountQuotaSheet)) { notif in
-            let tab = (notif.userInfo?["tab"] as? Int) ?? 0
-            openAccountQuotaSheet(initialTab: tab)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openArchivedConversationsFromSettings)) { _ in
-            showSettings = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                showArchivedModalSheet = true
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .projectArchiveStateChanged)) { _ in
-            guard AppSettings.shared.isPaired else { return }
-            Task {
-                await viewModel.loadArchivedProjects()
-                _ = await ProjectCacheManager.shared.fetchAndCacheProjects()
-                await viewModel.fetchConversations(isBackgroundPoll: false)
-            }
-        }
+        rootLayoutContent
+            .modifier(makeHomePrimarySheetsModifier())
+            .modifier(makeHomeSecondarySheetsAndAlertsModifier())
+            .modifier(makeHomeLifecycleModifier())
+            .modifier(makeHomeShareAndRoutingModifier())
+            .modifier(makeHomeStateObserversModifier())
     }
 
     var rootLayoutContent: some View {

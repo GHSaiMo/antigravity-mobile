@@ -391,9 +391,13 @@ public struct ChatView: View {
     }
     
     public var body: some View {
-        applyPresentationModifiers(
-            applyLifecycleModifiers(rootChatLayout)
-        )
+        rootChatLayout
+            .modifier(makeCoreLifecycleModifier())
+            .modifier(makeBubblePresentationModifier())
+            .modifier(makeDiscoveryTooltipModifier())
+            .modifier(makePrimarySheetsModifier())
+            .modifier(makeSecondarySheetsModifier())
+            .modifier(makeCaptureAndConfirmAlertsModifier())
     }
 
     var chatBottomPadding: CGFloat {
@@ -784,71 +788,42 @@ public struct ChatView: View {
                 .zIndex(600)
             }
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
-            guard !isPoppingBack, isViewAppeared else { return }
-            let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
-            if isDockedKeyboardVisible != docked {
-                DispatchQueue.main.async {
+        .modifier(
+            ChatRootPickersAndKeyboardModifier(
+                copyToastMessage: copyToastMessage,
+                modelPickerState: modelPickerState,
+                permissionPickerState: permissionPickerState,
+                workflowPickerState: workflowPickerState,
+                commitPickerState: commitPickerState,
+                sendPickerState: sendPickerState,
+                onKeyboardWillChangeFrame: { notif in
                     guard !isPoppingBack, isViewAppeared else { return }
+                    let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
                     if isDockedKeyboardVisible != docked {
-                        isDockedKeyboardVisible = docked
+                        DispatchQueue.main.async {
+                            guard !isPoppingBack, isViewAppeared else { return }
+                            if isDockedKeyboardVisible != docked {
+                                isDockedKeyboardVisible = docked
+                            }
+                        }
                     }
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            guard !isPoppingBack, isViewAppeared else { return }
-            if isDockedKeyboardVisible {
-                DispatchQueue.main.async {
+                },
+                onKeyboardWillHide: {
                     guard !isPoppingBack, isViewAppeared else { return }
                     if isDockedKeyboardVisible {
-                        isDockedKeyboardVisible = false
+                        DispatchQueue.main.async {
+                            guard !isPoppingBack, isViewAppeared else { return }
+                            if isDockedKeyboardVisible {
+                                isDockedKeyboardVisible = false
+                            }
+                        }
                     }
+                },
+                onSendPickerPresented: {
+                    if showAttachmentSheet { showAttachmentSheet = false }
                 }
-            }
-        }
-        .onChange(of: modelPickerState.isPresented) { _, presented in
-            if presented {
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-                if sendPickerState.isPresented { sendPickerState.dismiss() }
-            }
-        }
-        .onChange(of: permissionPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-                if sendPickerState.isPresented { sendPickerState.dismiss() }
-            }
-        }
-        .onChange(of: workflowPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-                if sendPickerState.isPresented { sendPickerState.dismiss() }
-            }
-        }
-        .onChange(of: commitPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if sendPickerState.isPresented { sendPickerState.dismiss() }
-            }
-        }
-        .onChange(of: sendPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-                if showAttachmentSheet { showAttachmentSheet = false }
-            }
-        }
+            )
+        )
         .navigationTitle(viewModel.currentTitle)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(CenterToolbarTitleIfAvailable())

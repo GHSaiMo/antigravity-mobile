@@ -80,6 +80,7 @@ private let mgySignalBacktraceCapacity: Int32 = 64
 private nonisolated(unsafe) var mgySignalCrashPathC: UnsafeMutablePointer<CChar>? = nil
 private nonisolated(unsafe) var mgySignalMetaHeaderC: UnsafeMutablePointer<CChar>? = nil
 private nonisolated(unsafe) var mgySignalBacktraceBuffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>? = nil
+private nonisolated(unsafe) var mgySignalAltStackBase: UnsafeMutableRawPointer? = nil
 private nonisolated(unsafe) var mgySignalHandlingActive: Int32 = 0
 
 private func mgyWriteCStr(_ fd: Int32, _ s: UnsafePointer<CChar>) {
@@ -562,12 +563,26 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             buf.initialize(repeating: nil, count: Int(mgySignalBacktraceCapacity))
             mgySignalBacktraceBuffer = buf
         }
+        // Install an alternate signal stack so main-thread stack-overflow SIGSEGV crashes
+        // can still execute mgyPOSIXSignalHandler and persist a backtrace instead of dying
+        // immediately on the exhausted stack guard page.
+        if mgySignalAltStackBase == nil {
+            let altStackSize = max(Int(SIGSTKSZ), 65536)
+            let altMem = UnsafeMutableRawPointer.allocate(byteCount: altStackSize, alignment: 16)
+            var altStack = stack_t(ss_sp: altMem, ss_size: altStackSize, ss_flags: 0)
+            if Darwin.sigaltstack(&altStack, nil) == 0 {
+                mgySignalAltStackBase = altMem
+            } else {
+                altMem.deallocate()
+            }
+        }
 
+        let onStackFlag: Int32 = mgySignalAltStackBase != nil ? SA_ONSTACK : 0
         for sig in mgyCapturedSignals {
             var newAction = sigaction()
             newAction.__sigaction_u.__sa_handler = mgyPOSIXSignalHandler
             sigemptyset(&newAction.sa_mask)
-            newAction.sa_flags = SA_NODEFER | SA_RESETHAND
+            newAction.sa_flags = SA_NODEFER | SA_RESETHAND | onStackFlag
             sigaction(sig, &newAction, nil)
         }
     }
@@ -671,12 +686,14 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                     let excType = crash.exceptionType?.intValue ?? 0
                     let excCode = crash.exceptionCode?.intValue ?? 0
                     let reason = Self.sanitize(crash.terminationReason ?? "")
+                    let vmRegion = Self.sanitize(crash.virtualMemoryRegionInfo ?? "")
+                    let vmRegionLine = vmRegion.isEmpty ? "" : "\nvirtualMemoryRegionInfo=\(vmRegion)"
                     let formattedTree = Self.formatMetricKitCallStackTree(crash.callStackTree.jsonRepresentation())
                     let summary = Self.sanitize(
                         """
                         source=MetricKit MXCrashDiagnostic
                         signal=\(sigNum) exceptionType=\(excType) exceptionCode=\(excCode)
-                        terminationReason=\(reason)
+                        terminationReason=\(reason)\(vmRegionLine)
                         \(formattedTree)
                         """
                     )
@@ -798,10 +815,15 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 let bodyBudget = max(2_000, maxBytes - 1_600)
 
                 for (tPos, entry) in orderedStacks.prefix(maxThreads).enumerated() {
+                    let isAttributed = (entry.stack["threadAttributed"] as? Bool) ?? false
                     guard let rootFrames = entry.stack["callStackRootFrames"] as? [[String: Any]], !rootFrames.isEmpty else {
+                        if isAttributed || entry.index == 0 {
+                            let block = "Thread \(entry.index)\(isAttributed ? " [attributed]" : ""): (no frames in MetricKit payload)"
+                            threadBlocks.append(block)
+                            totalBodyLen += block.count + 1
+                        }
                         continue
                     }
-                    let isAttributed = (entry.stack["threadAttributed"] as? Bool) ?? false
                     var lines: [String] = [
                         "Thread \(entry.index)\(isAttributed ? " [attributed]" : ""):"
                     ]

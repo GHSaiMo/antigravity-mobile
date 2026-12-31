@@ -173,17 +173,24 @@ struct MultigravityApp: App {
     #endif
 }
 
+private struct ApplyingRTLWesternDigitsLocaleModifier: ViewModifier {
+    let locale: Locale?
+
+    func body(content: Content) -> some View {
+        if let locale {
+            content.environment(\.locale, locale)
+        } else {
+            content
+        }
+    }
+}
+
 public extension View {
     /// Forces Western ASCII digits (`0-9`) across all SwiftUI `Text` interpolations when an RTL
     /// locale (`ar` / `he`) is active while preserving that locale's translations, leaving all
     /// 18 LTR locales completely untouched.
-    @ViewBuilder
     func applyingRTLWesternDigitsLocale(_ locale: Locale?) -> some View {
-        if let locale {
-            self.environment(\.locale, locale)
-        } else {
-            self
-        }
+        modifier(ApplyingRTLWesternDigitsLocaleModifier(locale: locale))
     }
 }
 

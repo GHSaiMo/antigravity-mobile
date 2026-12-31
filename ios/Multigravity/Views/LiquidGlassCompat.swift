@@ -27,24 +27,25 @@ struct GlassEffectContainerCompat<Content: View>: View {
     }
 }
 
-extension View {
-    /// Applies native Liquid Glass capsule styling on iOS 26+ and a frosted material capsule fallback on iOS 18.
-    @ViewBuilder
-    func mgyGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
+struct MgyGlassCapsuleModifier: ViewModifier {
+    let tint: Color?
+    let interactive: Bool
+
+    func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.glassEffect(
+                content.glassEffect(
                     interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
                     in: .capsule
                 )
             } else {
-                self.glassEffect(
+                content.glassEffect(
                     interactive ? .regular.interactive() : .regular,
                     in: .capsule
                 )
             }
         } else {
-            self
+            content
                 .background {
                     ZStack {
                         Capsule().fill(.regularMaterial)
@@ -60,24 +61,27 @@ extension View {
                 .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
         }
     }
+}
 
-    /// Applies native Liquid Glass circle styling on iOS 26+ and a frosted material circle fallback on iOS 18.
-    @ViewBuilder
-    func mgyGlassCircle(tint: Color? = nil, interactive: Bool = true) -> some View {
+struct MgyGlassCircleModifier: ViewModifier {
+    let tint: Color?
+    let interactive: Bool
+
+    func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                self.glassEffect(
+                content.glassEffect(
                     interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
                     in: .circle
                 )
             } else {
-                self.glassEffect(
+                content.glassEffect(
                     interactive ? .regular.interactive() : .regular,
                     in: .circle
                 )
             }
         } else {
-            self
+            content
                 .background {
                     ZStack {
                         Circle().fill(.regularMaterial)
@@ -93,24 +97,43 @@ extension View {
                 .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
         }
     }
+}
 
-    /// Applies `.glass` / `.glassProminent` button style on iOS 26+ and capsule `.bordered` / `.borderedProminent` on iOS 18.
-    @ViewBuilder
-    func mgyGlassButtonStyle(prominent: Bool = false) -> some View {
+struct MgyGlassButtonStyleModifier: ViewModifier {
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             if prominent {
-                self.buttonStyle(.glassProminent)
+                content.buttonStyle(.glassProminent)
             } else {
-                self.buttonStyle(.glass)
+                content.buttonStyle(.glass)
             }
         } else {
             if prominent {
-                self.buttonStyle(.borderedProminent)
+                content.buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
             } else {
-                self.buttonStyle(.bordered)
+                content.buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
             }
         }
+    }
+}
+
+extension View {
+    /// Applies native Liquid Glass capsule styling on iOS 26+ and a frosted material capsule fallback on iOS 18.
+    func mgyGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> ModifiedContent<Self, MgyGlassCapsuleModifier> {
+        modifier(MgyGlassCapsuleModifier(tint: tint, interactive: interactive))
+    }
+
+    /// Applies native Liquid Glass circle styling on iOS 26+ and a frosted material circle fallback on iOS 18.
+    func mgyGlassCircle(tint: Color? = nil, interactive: Bool = true) -> ModifiedContent<Self, MgyGlassCircleModifier> {
+        modifier(MgyGlassCircleModifier(tint: tint, interactive: interactive))
+    }
+
+    /// Applies `.glass` / `.glassProminent` button style on iOS 26+ and capsule `.bordered` / `.borderedProminent` on iOS 18.
+    func mgyGlassButtonStyle(prominent: Bool = false) -> ModifiedContent<Self, MgyGlassButtonStyleModifier> {
+        modifier(MgyGlassButtonStyleModifier(prominent: prominent))
     }
 }
