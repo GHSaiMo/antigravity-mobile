@@ -155,7 +155,7 @@ extension ConversationListView {
         }
         .sheet(isPresented: $showBackgroundTasksSheet) {
             McpSkillsSheet(
-                initialTab: .tasks,
+                initialTab: backgroundTasksInitialTab,
                 currentConversationId: navigationPath.last?.id,
                 onSelectConversation: { targetId in
                     openConversationById(targetId)
@@ -166,6 +166,62 @@ extension ConversationListView {
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .mgyPresentPluginBoard(item: $activeGlobalPluginTarget) { target in
+            GlobalMcpAppSheet(target: target)
+        }
+        .mgyPresentPluginBoard(item: $activeHomeSidecarLaunch) { launch in
+            SidecarBrowserSheet(launch: launch)
+        }
+        .sheet(item: $rebindPluginSlotContext) { ctx in
+            NavigationStack {
+                HomeBottomPluginEntrypointPickerView(
+                    slotTitle: ctx.isRightSlot ? String(localized: "右侧槽位") : String(localized: "左侧槽位"),
+                    isRightSlot: ctx.isRightSlot
+                )
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(String(localized: "完成")) {
+                            rebindPluginSlotContext = nil
+                        }
+                    }
+                }
+            }
+            .tint(.indigo)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .confirmationDialog(
+            unavailablePluginPrompt.map { String(localized: "当前主机未启用「\($0.target.title)」") } ?? "",
+            isPresented: Binding(
+                get: { unavailablePluginPrompt != nil },
+                set: { if !$0 { unavailablePluginPrompt = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let prompt = unavailablePluginPrompt {
+                Button(String(localized: "更换此槽位插件")) {
+                    let isRight = prompt.isRightSlot
+                    unavailablePluginPrompt = nil
+                    rebindPluginSlotContext = RebindPluginSlotContext(isRightSlot: isRight)
+                }
+                Button(String(localized: "前往插件管理")) {
+                    unavailablePluginPrompt = nil
+                    openHomePanelTab(.plugins)
+                }
+                if GatewayProfileStore.shared.hasMultipleGateways {
+                    Button(String(localized: "切换主机")) {
+                        unavailablePluginPrompt = nil
+                        settingsInitialDestination = .pairedHosts
+                        showSettings = true
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    unavailablePluginPrompt = nil
+                }
+            }
+        } message: {
+            Text(String(localized: "你的底栏绑定配置已保留，切回已启用该插件的主机后将自动恢复；也可以现在更换此槽位插件。"))
         }
         .sheet(isPresented: $showArchivedModalSheet) {
             ArchivedConversationsModalSheet(

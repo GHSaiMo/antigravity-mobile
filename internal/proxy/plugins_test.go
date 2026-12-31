@@ -741,3 +741,194 @@ func TestHandleGetPluginsExposesLiveWebUISidecars(t *testing.T) {
 		t.Errorf("traversal or non-loopback sidecar must not expose webUiSidecarId: %+v", ev)
 	}
 }
+
+func TestHandleGetPluginsExposesMcpAppAndSidecarUIEntrypoints(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllPlugins"):
+			_, _ = w.Write([]byte(`{
+				"plugins": [
+					{
+						"id": "tasks",
+						"name": "tasks",
+						"displayName": "Tasks Suite",
+						"enabled": true
+					},
+					{
+						"id": "ppt-master-app",
+						"name": "ppt-master-app",
+						"displayName": "PPT Master Panel",
+						"enabled": true
+					},
+					{
+						"id": "cloudflare",
+						"name": "cloudflare",
+						"displayName": "Cloudflare",
+						"path": "file:///plugins/cloudflare",
+						"enabled": true,
+						"sidecars": [{"sidecarId": "cloudflare/d1-studio"}]
+					},
+					{
+						"id": "disabled-plugin",
+						"name": "disabled-plugin",
+						"displayName": "Disabled Plugin",
+						"disabled": true
+					}
+				]
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetSidecars"):
+			_, _ = w.Write([]byte(`{
+				"sidecars": [
+					{
+						"sidecarId": "cloudflare/d1-studio",
+						"displayName": "Cloudflare D1 Studio",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/cloudflare",
+						"webPort": 41200
+					}
+				]
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetMcpServerStates"):
+			_, _ = w.Write([]byte(`{
+				"states": [
+					{
+						"spec": {"serverName": "tasks_tasks", "pluginName": "tasks"},
+						"status": "MCP_SERVER_STATUS_READY",
+						"tools": [
+							{
+								"name": "open_tasks",
+								"title": "Tasks",
+								"description": "Manage tasks board",
+								"_meta": {
+									"ui": {"resourceUri": "ui://tasks/app.html"},
+									"com.google.antigravity/ui": {
+										"entrypoints": [
+											{"type": "aux_pane", "title": "Tasks Pane", "hideFloatingComposer": true},
+											{"type": "global", "title": "Tasks Board"},
+											{"type": "unknown_kind", "title": "Ignored"}
+										]
+									}
+								}
+							},
+							{
+								"name": "inline_only_tool",
+								"_meta": {
+									"ui": {"resourceUri": "ui://tasks/inline.html"}
+								}
+							},
+							{
+								"name": "bad_uri_tool",
+								"_meta": {
+									"ui": {"resourceUri": "https://evil.example/app.html"},
+									"com.google.antigravity/ui": {
+										"entrypoints": [{"type": "global", "title": "Bad"}]
+									}
+								}
+							}
+						]
+					},
+					{
+						"spec": {"serverName": "ppt-master-app_ppt-master-ui", "pluginName": "ppt-master-app"},
+						"status": "MCP_SERVER_STATUS_READY",
+						"tools": [
+							{
+								"name": "open_confirm_ui",
+								"description": "Design confirmation panel",
+								"_meta": {
+									"ui/resourceUri": "ui://ppt-master/confirm.html",
+									"com.google.antigravity/ui": {
+										"entrypoints": [
+											{"type": "aux_pane", "title": "PPT Master 方案确认"}
+										]
+									}
+								}
+							}
+						]
+					},
+					{
+						"spec": {"serverName": "disabled-plugin_srv", "pluginName": "disabled-plugin"},
+						"status": "MCP_SERVER_STATUS_READY",
+						"tools": [
+							{
+								"name": "open_disabled",
+								"_meta": {
+									"ui": {"resourceUri": "ui://disabled/app.html"},
+									"com.google.antigravity/ui": {
+										"entrypoints": [{"type": "global", "title": "Should Skip"}]
+									}
+								}
+							}
+						]
+					},
+					{
+						"spec": {"serverName": "offline_srv", "disabled": true},
+						"status": "MCP_SERVER_STATUS_DISABLED",
+						"tools": [
+							{
+								"name": "open_offline",
+								"_meta": {
+									"ui": {"resourceUri": "ui://offline/app.html"},
+									"com.google.antigravity/ui": {
+										"entrypoints": [{"type": "global", "title": "Offline Skip"}]
+									}
+								}
+							}
+						]
+					}
+				]
+			}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/gateway/plugins", nil)
+	rec := httptest.NewRecorder()
+	p.HandleGetPlugins(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp PluginListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if len(resp.UIEntrypoints) != 3 {
+		t.Fatalf("expected 3 UI entrypoints (tasks global+aux, cloudflare sidecar, ppt-master aux-only), got %d: %+v", len(resp.UIEntrypoints), resp.UIEntrypoints)
+	}
+
+	// Global entrypoints must precede aux_pane-only entrypoints.
+	if !resp.UIEntrypoints[0].HasGlobal || !resp.UIEntrypoints[1].HasGlobal || resp.UIEntrypoints[2].HasGlobal {
+		t.Fatalf("expected global entrypoints sorted before aux_pane-only: %+v", resp.UIEntrypoints)
+	}
+
+	byID := make(map[string]PluginUIEntrypoint, len(resp.UIEntrypoints))
+	for _, ep := range resp.UIEntrypoints {
+		byID[ep.ID] = ep
+	}
+
+	tk, ok := byID["mcp:tasks_tasks:open_tasks"]
+	if !ok {
+		t.Fatalf("missing tasks MCP App entrypoint: %+v", resp.UIEntrypoints)
+	}
+	if tk.Kind != "mcp_app" || !tk.HasGlobal || !tk.HasAuxPane || tk.GlobalTitle != "Tasks Board" || tk.AuxPaneTitle != "Tasks Pane" || tk.Title != "Tasks Board" || !tk.HideFloatingComposer || tk.ResourceURI != "ui://tasks/app.html" {
+		t.Errorf("tasks entrypoint mismatch: %+v", tk)
+	}
+
+	cf, ok := byID["sidecar:cloudflare/d1-studio"]
+	if !ok {
+		t.Fatalf("missing cloudflare sidecar UI entrypoint: %+v", resp.UIEntrypoints)
+	}
+	if cf.Kind != "sidecar_web_ui" || !cf.HasGlobal || cf.Title != "Cloudflare D1 Studio" || cf.SidecarID != "cloudflare/d1-studio" {
+		t.Errorf("cloudflare sidecar entrypoint mismatch: %+v", cf)
+	}
+
+	ppt, ok := byID["mcp:ppt-master-app_ppt-master-ui:open_confirm_ui"]
+	if !ok {
+		t.Fatalf("missing ppt-master aux_pane-only entrypoint: %+v", resp.UIEntrypoints)
+	}
+	if ppt.HasGlobal || !ppt.HasAuxPane || ppt.Title != "PPT Master 方案确认" || ppt.ResourceURI != "ui://ppt-master/confirm.html" {
+		t.Errorf("ppt-master aux_pane entrypoint mismatch: %+v", ppt)
+	}
+}

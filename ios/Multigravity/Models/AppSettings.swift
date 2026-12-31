@@ -615,6 +615,11 @@ public final class AppSettings {
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let cardIconWorkspaceFilterEnabledKey = "antigravity.card_icon_workspace_filter_enabled"
     private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
+    private let homeBottomLeftKey = "antigravity.home_bottom_left_v1"
+    private let homeBottomCenterKey = "antigravity.home_bottom_center_v1"
+    private let homeBottomRightKey = "antigravity.home_bottom_right_v1"
+    private let homeBottomLeftPluginTargetKey = "antigravity.home_bottom_left_plugin_target_v1"
+    private let homeBottomRightPluginTargetKey = "antigravity.home_bottom_right_plugin_target_v1"
     private let taskAssistModeKey = "antigravity.task_assist_mode"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
@@ -710,6 +715,111 @@ public final class AppSettings {
     public var showActiveHostAsHomeTitle: Bool {
         didSet {
             UserDefaults.standard.set(showActiveHostAsHomeTitle, forKey: showActiveHostAsHomeTitleKey)
+        }
+    }
+
+    private var isReconcilingHomeBottomSlots: Bool = false
+
+    /// 首页底栏左侧小按钮（默认：首页功能开关；关闭后右侧锁定关闭，中间主按钮全宽居中）
+    public var homeBottomLeft: HomeBottomSideItem {
+        didSet {
+            UserDefaults.standard.set(homeBottomLeft.rawValue, forKey: homeBottomLeftKey)
+            reconcileHomeBottomSlots()
+        }
+    }
+
+    /// 首页底栏中间主按钮（大按钮：搜索框 / 新建对话，默认：搜索框）
+    public var homeBottomCenter: HomeBottomCenterItem {
+        didSet {
+            UserDefaults.standard.set(homeBottomCenter.rawValue, forKey: homeBottomCenterKey)
+            reconcileHomeBottomSlots(previousCenter: oldValue)
+        }
+    }
+
+    /// 首页底栏右侧小按钮（默认关闭，关闭时中间主按钮自动延伸至最右边）
+    public var homeBottomRight: HomeBottomSideItem {
+        didSet {
+            UserDefaults.standard.set(homeBottomRight.rawValue, forKey: homeBottomRightKey)
+            reconcileHomeBottomSlots()
+        }
+    }
+
+    /// 左侧自定义插件入口绑定目标（含标题与图标快照，切主机或停用时不清空）
+    public var homeBottomLeftPluginTarget: HomeBottomPluginTarget? {
+        didSet {
+            if let target = homeBottomLeftPluginTarget,
+               let data = try? JSONEncoder().encode(target) {
+                UserDefaults.standard.set(data, forKey: homeBottomLeftPluginTargetKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: homeBottomLeftPluginTargetKey)
+            }
+            reconcileHomeBottomSlots()
+        }
+    }
+
+    /// 右侧自定义插件入口绑定目标（含标题与图标快照，切主机或停用时不清空）
+    public var homeBottomRightPluginTarget: HomeBottomPluginTarget? {
+        didSet {
+            if let target = homeBottomRightPluginTarget,
+               let data = try? JSONEncoder().encode(target) {
+                UserDefaults.standard.set(data, forKey: homeBottomRightPluginTargetKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: homeBottomRightPluginTargetKey)
+            }
+            reconcileHomeBottomSlots()
+        }
+    }
+
+    public var homeBottomSlots: HomeBottomBarSlots {
+        HomeBottomBarSlots(
+            left: homeBottomLeft,
+            center: homeBottomCenter,
+            right: homeBottomRight,
+            leftPluginTarget: homeBottomLeftPluginTarget,
+            rightPluginTarget: homeBottomRightPluginTarget
+        )
+    }
+
+    public var effectiveHomeBottomRight: HomeBottomSideItem {
+        homeBottomSlots.effectiveRight
+    }
+
+    public var homeBottomHasAnySearch: Bool {
+        homeBottomSlots.hasAnySearch
+    }
+
+    public func applyHomeBottomPreset(_ preset: HomeBottomBarPresetDescriptor) {
+        isReconcilingHomeBottomSlots = true
+        homeBottomLeft = preset.left
+        homeBottomCenter = preset.center
+        homeBottomRight = preset.left == .none ? .none : preset.right
+        isReconcilingHomeBottomSlots = false
+        reconcileHomeBottomSlots()
+    }
+
+    public func homeBottomSummaryText() -> String {
+        let slots = homeBottomSlots
+        if let matched = HomeBottomBarPolicy.presets.first(where: {
+            $0.left == slots.left && $0.center == slots.center && $0.right == slots.effectiveRight
+        }) {
+            return matched.localizedTitle
+        }
+        return String(localized: "自定义")
+    }
+
+    private func reconcileHomeBottomSlots(previousCenter: HomeBottomCenterItem? = nil) {
+        guard !isReconcilingHomeBottomSlots else { return }
+        isReconcilingHomeBottomSlots = true
+        defer { isReconcilingHomeBottomSlots = false }
+        let reconciled = HomeBottomBarPolicy.reconcile(homeBottomSlots, previousCenter: previousCenter)
+        if homeBottomLeft != reconciled.left {
+            homeBottomLeft = reconciled.left
+        }
+        if homeBottomCenter != reconciled.center {
+            homeBottomCenter = reconciled.center
+        }
+        if homeBottomRight != reconciled.right {
+            homeBottomRight = reconciled.right
         }
     }
 
@@ -2797,6 +2907,25 @@ public final class AppSettings {
             self.cardIconWorkspaceFilterEnabled = defaults.bool(forKey: cardIconWorkspaceFilterEnabledKey)
         }
         self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
+        let parsedLeftPlugin: HomeBottomPluginTarget? = defaults.data(forKey: homeBottomLeftPluginTargetKey).flatMap {
+            try? JSONDecoder().decode(HomeBottomPluginTarget.self, from: $0)
+        }
+        let parsedRightPlugin: HomeBottomPluginTarget? = defaults.data(forKey: homeBottomRightPluginTargetKey).flatMap {
+            try? JSONDecoder().decode(HomeBottomPluginTarget.self, from: $0)
+        }
+        let rawBottomSlots = HomeBottomBarSlots(
+            left: HomeBottomSideItem(rawValue: defaults.string(forKey: homeBottomLeftKey) ?? "") ?? .homeMenu,
+            center: HomeBottomCenterItem(rawValue: defaults.string(forKey: homeBottomCenterKey) ?? "") ?? .searchBar,
+            right: HomeBottomSideItem(rawValue: defaults.string(forKey: homeBottomRightKey) ?? "") ?? .none,
+            leftPluginTarget: parsedLeftPlugin,
+            rightPluginTarget: parsedRightPlugin
+        )
+        let reconciledBottomSlots = HomeBottomBarPolicy.reconcile(rawBottomSlots)
+        self.homeBottomLeft = reconciledBottomSlots.left
+        self.homeBottomCenter = reconciledBottomSlots.center
+        self.homeBottomRight = reconciledBottomSlots.right
+        self.homeBottomLeftPluginTarget = reconciledBottomSlots.leftPluginTarget
+        self.homeBottomRightPluginTarget = reconciledBottomSlots.rightPluginTarget
         var resolvedOverviewHub: Bool
         if defaults.object(forKey: useFloatingOverviewHubKey) != nil {
             resolvedOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)

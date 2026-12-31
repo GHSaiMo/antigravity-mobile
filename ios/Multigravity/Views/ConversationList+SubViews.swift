@@ -130,7 +130,7 @@ struct VerticalBarHostNetworkToolbarContent: ToolbarContent {
 }
 
 @available(iOS 27.1, *)
-private struct VerticalBarHostNetworkQuickButton: View {
+struct VerticalBarHostNetworkQuickButton: View {
     let isDemoMode: Bool
     let linkMonitor: ConversationEventsClient
     let onOpenSettingsRoot: () -> Void
@@ -464,7 +464,7 @@ private struct HomeBottomNewChatToolbarContentV27<MenuContent: View>: ToolbarCon
 #endif
 
 @available(iOS 26.0, *)
-private struct HomeBottomNewChatButton<MenuContent: View>: View {
+struct HomeBottomNewChatButton<MenuContent: View>: View {
     let targetSubtitle: String?
     let accessibilityTargetName: String
     let isVerticalBar: Bool
@@ -539,6 +539,8 @@ struct SidebarToggleToolbarItem: ToolbarContent {
 struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
     @Binding var text: String
     let usesBottomCapsule: Bool
+    var minimizeSystemSearch: Bool = true
+    var attachSystemSearch: Bool = true
     let bottomSafeArea: CGFloat
     var filterName: String? = nil
     var isSearchFocused: FocusState<Bool>.Binding
@@ -617,17 +619,61 @@ struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
                         }
                     }
                 }
+        } else if !attachSystemSearch {
+            #if compiler(>=6.4.1)
+            if #available(iOS 27.1, *) {
+                content.modifier(
+                    VerticalRailSearchFallbackModifier(
+                        text: $text,
+                        isSearchPresented: $isSearchPresented,
+                        prompt: prompt
+                    )
+                )
+            } else if isSearchPresented || !text.isEmpty {
+                content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+            } else {
+                content
+            }
+            #else
+            if isSearchPresented || !text.isEmpty {
+                content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+            } else {
+                content
+            }
+            #endif
         } else {
             if #available(iOS 26.0, *) {
                 content
                     .searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
-                    .searchToolbarBehavior(.minimize)
+                    .searchToolbarBehavior(minimizeSystemSearch ? .minimize : .automatic)
             } else {
                 content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
             }
         }
     }
 }
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct VerticalRailSearchFallbackModifier: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    @Binding var text: String
+    @Binding var isSearchPresented: Bool
+    let prompt: String
+
+    func body(content: Content) -> some View {
+        if toolbarVerticalEdge != nil {
+            content
+                .searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+                .searchToolbarBehavior(.minimize)
+        } else if isSearchPresented || !text.isEmpty {
+            content.searchable(text: $text, isPresented: $isSearchPresented, prompt: prompt)
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 /// 原样复刻电脑端 (status-task-running) 终端指令动效指示器
 /// - 视口: 16x16
@@ -2309,6 +2355,7 @@ struct QuickNewChatPickerOption: Identifiable, Equatable {
 final class QuickNewChatSlidePickerState {
     var isPresented: Bool = false
     var isInteractiveTapMode: Bool = false
+    var preferCenteredAnchor: Bool = false
     var anchorRect: CGRect = .zero
     var columnRect: CGRect = .zero
     var containerSize: CGSize = .zero
@@ -2398,7 +2445,9 @@ final class QuickNewChatSlidePickerState {
         let v = effectiveVerticalBounds
         let minAllowedX = h.minX + Layout.horizontalMargin
         let maxLeftX = max(minAllowedX, h.maxX - size.width - Layout.horizontalMargin)
-        let alignedX = onLeft ? anchorRect.minX : (anchorRect.maxX - size.width)
+        let alignedX: CGFloat = preferCenteredAnchor
+            ? (anchorRect.midX - size.width / 2)
+            : (onLeft ? anchorRect.minX : (anchorRect.maxX - size.width))
         let clampedAlignedX = min(max(minAllowedX, alignedX), maxLeftX)
 
         // 优先展开在按钮正上方（按住上滑直觉最强）
@@ -2504,7 +2553,7 @@ struct QuickNewChatSlidePickerOverlay: View {
                             insertion: .opacity.combined(
                                 with: .scale(
                                     scale: 0.94,
-                                    anchor: state.isAnchoredOnLeft ? .bottomLeading : .bottomTrailing
+                                    anchor: state.preferCenteredAnchor ? .bottom : (state.isAnchoredOnLeft ? .bottomLeading : .bottomTrailing)
                                 )
                             ),
                             removal: .opacity

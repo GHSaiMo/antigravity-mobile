@@ -677,10 +677,10 @@ public struct SettingsSheet: View {
                     }
                 }
                 
-                // MARK: - 5. 外观与界面
+                // MARK: - 5. 外观与样式
                 Section(
-                    header: Text("外观与界面"),
-                    footer: Text("调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。")
+                    header: Text("外观与样式"),
+                    footer: Text("调整深浅色主题与全局文字字号缩放。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -710,7 +710,13 @@ public struct SettingsSheet: View {
                                 .minimumScaleFactor(0.85)
                         }
                     }
+                }
 
+                // MARK: - 5b. 界面与布局
+                Section(
+                    header: Text("界面与布局"),
+                    footer: Text("分别自定义首页列表展示、首页底栏布局、对话界面样式与输入交互体验。")
+                ) {
                     NavigationLink {
                         HomeListSettingsView()
                     } label: {
@@ -724,6 +730,24 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
+                        }
+                    }
+
+                    if #available(iOS 26.0, *) {
+                        NavigationLink {
+                            HomeBottomBarSettingsView()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("首页底栏")
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                                Spacer(minLength: 8)
+                                Text(settings.homeBottomSummaryText())
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
                         }
                     }
 
@@ -1695,7 +1719,8 @@ extension SettingsSheet {
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
                 ("fontSize", String(localized: "字号缩放"), "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小"),
-                ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标"),
+                ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon archived 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标 已归档"),
+                ("homeBottomBar", String(localized: "首页底栏"), "home bottom bar dock toolbar search new chat plugin skill archived automation task mcp notification host custom entrypoint global 首页 底栏 底部菜单 搜索框 新建对话 插件 技能 已归档 定时 任务 通知中心 主机 自定义 入口"),
                 ("chatInterface", String(localized: "对话界面"), "chat interface bubble color style indigo gray blue iceblue sage teal warm task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
                 ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认"),
                 ("perm", String(localized: "Agent 权限模式"), "permission permission chip preset request review auto turbo sandbox 权限 权限胶囊 审批 沙箱 全自动"),
@@ -1755,6 +1780,12 @@ extension SettingsSheet {
                     case "homeList":
                         NavigationLink(item.title) {
                             HomeListSettingsView()
+                        }
+                    case "homeBottomBar":
+                        if #available(iOS 26.0, *) {
+                            NavigationLink(item.title) {
+                                HomeBottomBarSettingsView()
+                            }
                         }
                     case "chatInterface":
                         NavigationLink(item.title) {

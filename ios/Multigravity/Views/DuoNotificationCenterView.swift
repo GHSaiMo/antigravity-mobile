@@ -95,7 +95,7 @@ struct VerticalBarNotificationCenterToolbarContent: ToolbarContent {
 /// Isolated observer for `DuoNotificationStore.shared` so badge/unread updates only re-render
 /// the Duo vertical-bar button and never invalidate `ConversationListView` or its `NavigationStack`.
 @available(iOS 27.1, *)
-private struct VerticalBarNotificationQuickButton: View {
+struct VerticalBarNotificationQuickButton: View {
     private let store = DuoNotificationStore.shared
     let onOpenNotificationCenter: (DuoNotificationFilter) -> Void
     let onMarkAllRead: () -> Void

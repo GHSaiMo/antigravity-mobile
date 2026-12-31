@@ -386,6 +386,7 @@ extension ConversationListView {
         clearNavigationPathSafely()
         chatSessionStore.clearAll()
         AIAssistManager.shared.resetForGatewaySwitch()
+        PluginUIEntrypointStore.shared.resetForGatewaySwitch()
         versionGuard.resetForGatewaySwitch()
         viewModel.resetForGatewaySwitch()
         workbenchChromePinState.reset()
@@ -398,9 +399,10 @@ extension ConversationListView {
             async let workflows: Void = WorkflowTemplateStore.shared.refresh()
             async let launchpad: Void = LaunchpadShortcutsStore.shared.refresh()
             async let mcp: Void = CacheManager.shared.fetchAndCacheMcpAndSkills()
+            async let pluginEntrypoints: Void = PluginUIEntrypointStore.shared.forceRefresh()
             async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
             async let drafts: Void = RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
-            _ = await (projects, workflows, launchpad, mcp, aiAssist, drafts)
+            _ = await (projects, workflows, launchpad, mcp, pluginEntrypoints, aiAssist, drafts)
             guard !Task.isCancelled,
                   GatewayRuntimeState.shared.epoch == switchEpoch,
                   GatewayProfileStore.shared.activeProfileId == switchProfileId else {
@@ -948,11 +950,20 @@ extension ConversationListView {
                 pendingSplitSearchFocus = false
                 splitSearchFocusTask?.cancel()
                 splitSearchFocusTask = nil
+                isCompactSearchPresented = true
                 isSplitSearchFocused = true
             } else {
                 pendingSplitSearchFocus = true
                 withAnimation(.easeInOut(duration: 0.25)) {
                     showSidebar = true
+                }
+                splitSearchFocusTask?.cancel()
+                splitSearchFocusTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    guard !Task.isCancelled, usesSplitLayout, showSidebar, !isShortcutBlockedByModal else { return }
+                    pendingSplitSearchFocus = false
+                    isCompactSearchPresented = true
+                    isSplitSearchFocused = true
                 }
             }
         } else if navigationPath.isEmpty {
@@ -978,6 +989,7 @@ extension ConversationListView {
 
     func handleListAppear() {
         viewModel.reloadFromCache()
+        Task { await PluginUIEntrypointStore.shared.refreshIfNeeded() }
         let openCount = UserDefaults.standard.integer(forKey: "conversation_list_open_count") + 1
         UserDefaults.standard.set(openCount, forKey: "conversation_list_open_count")
         let hasSeenSwipe = UserDefaults.standard.bool(forKey: "has_seen_swipe_gesture_hint")

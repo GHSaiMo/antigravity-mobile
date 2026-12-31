@@ -697,15 +697,110 @@ public struct RevokePluginPermissionGrantResponse: Decodable, Sendable {
     public let ok: Bool?
 }
 
+public struct PluginUIEntrypointItem: Codable, Sendable, Identifiable, Equatable, Hashable {
+    public let id: String
+    public let kind: String // "mcp_app" | "sidecar_web_ui"
+    public let pluginId: String?
+    public let pluginName: String?
+    public let serverName: String?
+    public let toolName: String?
+    public let resourceUri: String?
+    public let sidecarId: String?
+    public let title: String
+    public let description: String?
+    public let hasGlobal: Bool
+    public let hasAuxPane: Bool
+    public let globalTitle: String?
+    public let auxPaneTitle: String?
+    public let hideFloatingComposer: Bool?
+
+    public init(
+        id: String,
+        kind: String,
+        pluginId: String? = nil,
+        pluginName: String? = nil,
+        serverName: String? = nil,
+        toolName: String? = nil,
+        resourceUri: String? = nil,
+        sidecarId: String? = nil,
+        title: String,
+        description: String? = nil,
+        hasGlobal: Bool,
+        hasAuxPane: Bool,
+        globalTitle: String? = nil,
+        auxPaneTitle: String? = nil,
+        hideFloatingComposer: Bool? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.pluginId = pluginId
+        self.pluginName = pluginName
+        self.serverName = serverName
+        self.toolName = toolName
+        self.resourceUri = resourceUri
+        self.sidecarId = sidecarId
+        self.title = title
+        self.description = description
+        self.hasGlobal = hasGlobal
+        self.hasAuxPane = hasAuxPane
+        self.globalTitle = globalTitle
+        self.auxPaneTitle = auxPaneTitle
+        self.hideFloatingComposer = hideFloatingComposer
+    }
+
+    public var isSidecarWebUI: Bool {
+        kind == "sidecar_web_ui"
+    }
+
+    public var resolvedGlobalTitle: String {
+        if let g = globalTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
+            return g
+        }
+        return title
+    }
+
+    public var resolvedSubtitle: String {
+        let base = (pluginName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? pluginName!
+            : (pluginId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? pluginId! : (serverName ?? ""))
+        let suffix = isSidecarWebUI ? "Web UI Sidecar" : "MCP App"
+        return base.isEmpty ? suffix : "\(base) · \(suffix)"
+    }
+
+    public func toHomeBottomTarget(preservingSymbol existingSymbol: String? = nil) -> HomeBottomPluginTarget? {
+        guard hasGlobal else { return nil }
+        let targetKind: HomeBottomPluginTarget.Kind = isSidecarWebUI ? .sidecarWebUI : .mcpAppGlobal
+        let sym = existingSymbol ?? HomeBottomPluginTarget.suggestedSymbol(
+            for: pluginId ?? serverName ?? "",
+            title: resolvedGlobalTitle,
+            kind: targetKind
+        )
+        return HomeBottomPluginTarget(
+            id: id,
+            kind: targetKind,
+            pluginId: pluginId ?? "",
+            serverName: serverName ?? "",
+            toolName: toolName ?? "",
+            resourceUri: resourceUri ?? "",
+            sidecarId: sidecarId ?? "",
+            title: resolvedGlobalTitle,
+            subtitle: resolvedSubtitle,
+            symbolName: sym,
+            hasAuxPaneEntrypoint: hasAuxPane
+        )
+    }
+}
+
 public struct CascadePluginsResponse: Codable, Sendable {
     public let plugins: [CascadePluginItem]
     public let providers: [PluginAuthProviderItem]
     public let permissionGrants: [PluginPermissionGrantItem]
     public let updates: [PluginUpdateItem]
+    public let uiEntrypoints: [PluginUIEntrypointItem]
     public let marketplaceDisabled: Bool
 
     enum CodingKeys: String, CodingKey {
-        case plugins, providers, permissionGrants, updates, marketplaceDisabled
+        case plugins, providers, permissionGrants, updates, uiEntrypoints, marketplaceDisabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -727,6 +822,7 @@ public struct CascadePluginsResponse: Codable, Sendable {
         }
         self.permissionGrants = try c.decodeIfPresent([PluginPermissionGrantItem].self, forKey: .permissionGrants) ?? []
         self.updates = try c.decodeIfPresent([PluginUpdateItem].self, forKey: .updates) ?? []
+        self.uiEntrypoints = try c.decodeIfPresent([PluginUIEntrypointItem].self, forKey: .uiEntrypoints) ?? []
         self.marketplaceDisabled = try c.decodeIfPresent(Bool.self, forKey: .marketplaceDisabled) ?? false
     }
 }

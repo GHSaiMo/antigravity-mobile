@@ -282,6 +282,24 @@ extension McpSkillsSheet {
                                 .buttonStyle(.borderedProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .layoutPriority(1)
+                            } else if plugin.enabled,
+                                      !plugin.blockedByOrgPolicy,
+                                      !plugin.needsReview,
+                                      let globalAppEp = PluginUIEntrypointStore.shared.globalEntrypoints.first(where: {
+                                          !$0.isSidecarWebUI && ($0.pluginId?.caseInsensitiveCompare(plugin.id) == .orderedSame || $0.pluginName?.caseInsensitiveCompare(plugin.name) == .orderedSame)
+                                      }),
+                                      let globalTarget = globalAppEp.toHomeBottomTarget() {
+                                Button(action: {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    activeGlobalMcpAppTarget = globalTarget
+                                }) {
+                                    Text("打开看板")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(1)
                             }
                         }
 
@@ -516,6 +534,7 @@ extension McpSkillsSheet {
         self.pluginUpdates = resp.updates
         self.pluginProviders = resp.providers
         self.pluginPermissionGrants = resp.permissionGrants
+        PluginUIEntrypointStore.shared.update(from: resp)
         if resp.marketplaceDisabled {
             self.marketplaceDisabledReason = String(localized: "管理员策略已禁用官方插件市场")
             self.marketplaceDisabledFromPlugins = true

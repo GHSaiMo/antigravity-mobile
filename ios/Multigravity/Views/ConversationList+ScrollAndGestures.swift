@@ -508,6 +508,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
     let symbolWeight: UIImage.SymbolWeight
     let accessibilityLabel: String
     let accessibilityHint: String
+    var minimumPressDuration: TimeInterval = 0.35
     let onTap: () -> Void
     let onLongPress: () -> Void
 
@@ -519,7 +520,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
         let button = ToolbarHitExpandedButton(type: .system)
         let config = UIImage.SymbolConfiguration(pointSize: 16, weight: symbolWeight)
         button.setImage(UIImage(systemName: systemImage, withConfiguration: config), for: .normal)
-        button.tintColor = .systemIndigo
+        button.tintColor = .label
         button.backgroundColor = .clear
         button.isOpaque = false
         button.accessibilityLabel = accessibilityLabel
@@ -528,7 +529,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
         button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
 
         let lp = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
-        lp.minimumPressDuration = 0.35
+        lp.minimumPressDuration = minimumPressDuration
         lp.cancelsTouchesInView = true
         button.addGestureRecognizer(lp)
         return button
@@ -537,8 +538,8 @@ struct ToolbarIconActionControl: UIViewRepresentable {
     func updateUIView(_ uiView: ToolbarHitExpandedButton, context: Context) {
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
-        if uiView.tintColor != .systemIndigo {
-            uiView.tintColor = .systemIndigo
+        if uiView.tintColor != .label {
+            uiView.tintColor = .label
         }
         if uiView.accessibilityLabel != accessibilityLabel {
             uiView.accessibilityLabel = accessibilityLabel
@@ -1472,13 +1473,13 @@ struct ListEdgeJumpFloatingButtonView: View {
             } label: {
                 Image(systemName: showingTop ? MgySymbol.jumpToTop : MgySymbol.jumpToBottom)
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color.accentColor)
+                    .foregroundStyle(.primary)
                     .frame(width: 40, height: 40)
                     .background(.regularMaterial)
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
+                            .stroke(Color.primary.opacity(0.18), lineWidth: 0.85)
                     )
                     .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
             }

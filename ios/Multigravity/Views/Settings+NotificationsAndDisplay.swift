@@ -1155,6 +1155,29 @@ struct HomeListSettingsView: View {
                     isOn: $settings.showFloatingQuickNewChatButton
                 )
             }
+
+            Section(
+                header: Text(String(localized: "归档会话")),
+                footer: Text(String(localized: "即使你在「首页底栏」中移除了左侧功能开关，仍可随时在此打开已归档会话。"))
+            ) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    NotificationCenter.default.post(name: .openArchivedConversationsFromSettings, object: nil)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "archivebox")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(String(localized: "查看已归档会话"))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .flipsForRightToLeftLayoutDirection(true)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
         }
         .navigationTitle("首页界面")
         .navigationBarTitleDisplayMode(.inline)

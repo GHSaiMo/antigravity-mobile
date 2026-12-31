@@ -1081,7 +1081,7 @@ extension ConversationListView {
             Label(String(localized: "列表展示"), systemImage: "slider.horizontal.3")
                 .labelStyle(.iconOnly)
         }
-        .tint(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+        .tint(.primary)
         .menuOrder(.fixed)
         .accessibilityLabel(String(localized: "列表展示"))
         .accessibilityIdentifier("mgy.homeQuickViewMenuButton")
@@ -1093,7 +1093,7 @@ extension ConversationListView {
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+                .foregroundStyle(.primary)
                 .frame(width: 48, height: 48)
                 .contentShape(Circle())
         }

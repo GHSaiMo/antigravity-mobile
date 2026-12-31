@@ -117,6 +117,27 @@ type PluginPermissionGrant struct {
 	ProjectName  string `json:"projectName,omitempty"`
 }
 
+// PluginUIEntrypoint represents a launchable UI plugin surface discovered from either
+// an MCP App tool's `_meta["com.google.antigravity/ui"].entrypoints` (`global` and/or
+// `aux_pane`) or an enabled Web UI sidecar plugin.
+type PluginUIEntrypoint struct {
+	ID                   string `json:"id"`
+	Kind                 string `json:"kind"` // "mcp_app" | "sidecar_web_ui"
+	PluginID             string `json:"pluginId,omitempty"`
+	PluginName           string `json:"pluginName,omitempty"`
+	ServerName           string `json:"serverName,omitempty"`
+	ToolName             string `json:"toolName,omitempty"`
+	ResourceURI          string `json:"resourceUri,omitempty"`
+	SidecarID            string `json:"sidecarId,omitempty"`
+	Title                string `json:"title"`
+	Description          string `json:"description,omitempty"`
+	HasGlobal            bool   `json:"hasGlobal"`
+	HasAuxPane           bool   `json:"hasAuxPane"`
+	GlobalTitle          string `json:"globalTitle,omitempty"`
+	AuxPaneTitle         string `json:"auxPaneTitle,omitempty"`
+	HideFloatingComposer bool   `json:"hideFloatingComposer,omitempty"`
+}
+
 // PluginListResponse is returned by GET /gateway/plugins.
 type PluginListResponse struct {
 	Plugins                 []PluginItem            `json:"plugins"`
@@ -124,6 +145,7 @@ type PluginListResponse struct {
 	PermissionGrants        []PluginPermissionGrant `json:"permissionGrants,omitempty"`
 	Updates                 []PluginUpdateItem      `json:"updates,omitempty"`
 	RecentAutoUpdates       []PluginAutoUpdateItem  `json:"recentAutoUpdates,omitempty"`
+	UIEntrypoints           []PluginUIEntrypoint    `json:"uiEntrypoints,omitempty"`
 	AdminControlsApplicable bool                    `json:"adminControlsApplicable,omitempty"`
 	MarketplaceDisabled     bool                    `json:"marketplaceDisabled,omitempty"`
 	PluginsDisabled         bool                    `json:"pluginsDisabled,omitempty"`
@@ -602,6 +624,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	if len(resp.Plugins) > 0 {
 		enrichPluginAuthStatus(resp.Plugins, pluginExtraKeys, resp.Providers, mcpStatesBody, okMcp)
 	}
+	resp.UIEntrypoints = collectPluginUIEntrypoints(resp.Plugins, pluginExtraKeys, mcpStatesBody, okMcp)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -1289,6 +1312,241 @@ func isSafeWebUISidecarID(id string) bool {
 		}
 	}
 	return true
+}
+
+func extractMcpToolUIResourceURI(meta map[string]interface{}) string {
+	if len(meta) == 0 {
+		return ""
+	}
+	if uiObj, ok := meta["ui"].(map[string]interface{}); ok {
+		for _, k := range []string{"resourceUri", "resource_uri"} {
+			if raw, ok := uiObj[k].(string); ok {
+				if trimmed := strings.TrimSpace(raw); strings.HasPrefix(strings.ToLower(trimmed), "ui://") {
+					return trimmed
+				}
+			}
+		}
+	}
+	for _, k := range []string{"ui/resourceUri", "ui/resource_uri"} {
+		if raw, ok := meta[k].(string); ok {
+			if trimmed := strings.TrimSpace(raw); strings.HasPrefix(strings.ToLower(trimmed), "ui://") {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func extractMcpToolUIEntrypoints(meta map[string]interface{}) (hasGlobal bool, globalTitle string, hasAuxPane bool, auxPaneTitle string, hideFloatingComposer bool) {
+	if len(meta) == 0 {
+		return
+	}
+	agyUI, ok := meta["com.google.antigravity/ui"].(map[string]interface{})
+	if !ok || len(agyUI) == 0 {
+		return
+	}
+	var rawList []interface{}
+	if list, ok := agyUI["entrypoints"].([]interface{}); ok {
+		rawList = list
+	} else if list, ok := agyUI["entryPoints"].([]interface{}); ok {
+		rawList = list
+	}
+	for _, item := range rawList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		rawType, _ := m["type"].(string)
+		rawTitle, _ := m["title"].(string)
+		epType := strings.ToLower(strings.TrimSpace(rawType))
+		epTitle := strings.TrimSpace(rawTitle)
+		switch epType {
+		case "global":
+			hasGlobal = true
+			if epTitle != "" && globalTitle == "" {
+				globalTitle = epTitle
+			}
+		case "aux_pane":
+			hasAuxPane = true
+			if epTitle != "" && auxPaneTitle == "" {
+				auxPaneTitle = epTitle
+			}
+			if v, ok := m["hideFloatingComposer"].(bool); ok && v {
+				hideFloatingComposer = true
+			} else if v, ok := m["hide_floating_composer"].(bool); ok && v {
+				hideFloatingComposer = true
+			}
+		}
+	}
+	return
+}
+
+// collectPluginUIEntrypoints aggregates launchable UI plugin entrypoints from:
+//  1. Active MCP server tools declaring a valid `ui://` resourceUri and
+//     `_meta["com.google.antigravity/ui"].entrypoints` (`global` and/or `aux_pane`);
+//  2. Enabled, non-blocked Web UI sidecar plugins (excluding built-in Swarm).
+//
+// Global-capable entrypoints are ordered ahead of `aux_pane`-only entrypoints.
+func collectPluginUIEntrypoints(plugins []PluginItem, keySets []map[string]bool, mcpBody []byte, okMcp bool) []PluginUIEntrypoint {
+	if len(keySets) != len(plugins) {
+		keySets = make([]map[string]bool, len(plugins))
+		for i, pl := range plugins {
+			keySets[i] = buildPluginKeySet(pl.ID, pl.CatalogID, pl.Name, pl.Name, "")
+		}
+	}
+
+	var globalList []PluginUIEntrypoint
+	var auxOnlyList []PluginUIEntrypoint
+	seenIDs := make(map[string]bool)
+
+	if okMcp && len(mcpBody) > 2 {
+		var rawMcp struct {
+			States []struct {
+				Spec struct {
+					ServerName string `json:"serverName"`
+					Disabled   bool   `json:"disabled"`
+					PluginName string `json:"pluginName"`
+				} `json:"spec"`
+				Status string `json:"status"`
+				Tools  []struct {
+					Name        string                 `json:"name"`
+					Title       string                 `json:"title"`
+					Description string                 `json:"description"`
+					Underscore  map[string]interface{} `json:"_meta"`
+					Meta        map[string]interface{} `json:"meta"`
+				} `json:"tools"`
+			} `json:"states"`
+		}
+		if json.Unmarshal(mcpBody, &rawMcp) == nil {
+			for _, st := range rawMcp.States {
+				upperStatus := strings.ToUpper(strings.TrimSpace(st.Status))
+				if st.Spec.Disabled || upperStatus == "MCP_SERVER_STATUS_DISABLED" || strings.Contains(upperStatus, "DISABLED_BY_ADMIN") {
+					continue
+				}
+				serverName := strings.TrimSpace(st.Spec.ServerName)
+				if serverName == "" || len(st.Tools) == 0 {
+					continue
+				}
+				pluginName := strings.TrimSpace(st.Spec.PluginName)
+				pluginLower := strings.ToLower(pluginName)
+				serverLower := strings.ToLower(serverName)
+
+				matchedIdx := -1
+				for i := range plugins {
+					if pluginLower != "" {
+						if keySets[i][pluginLower] {
+							matchedIdx = i
+							break
+						}
+					} else {
+						for k := range keySets[i] {
+							if serverLower == k+"_"+k || strings.HasPrefix(serverLower, k+"_") {
+								matchedIdx = i
+								break
+							}
+						}
+						if matchedIdx >= 0 {
+							break
+						}
+					}
+				}
+				var matchedPluginID, matchedPluginName string
+				if matchedIdx >= 0 {
+					pl := plugins[matchedIdx]
+					if !pl.Enabled || pl.BlockedByOrgPolicy || pl.NeedsReview {
+						continue
+					}
+					matchedPluginID = pl.ID
+					matchedPluginName = pl.Name
+				} else {
+					matchedPluginID = pluginName
+					matchedPluginName = pluginName
+				}
+
+				for _, tool := range st.Tools {
+					toolName := strings.TrimSpace(tool.Name)
+					if toolName == "" {
+						continue
+					}
+					meta := tool.Underscore
+					if len(meta) == 0 {
+						meta = tool.Meta
+					}
+					resourceURI := extractMcpToolUIResourceURI(meta)
+					if resourceURI == "" {
+						continue
+					}
+					hasGlobal, globalTitle, hasAuxPane, auxPaneTitle, hideComposer := extractMcpToolUIEntrypoints(meta)
+					if !hasGlobal && !hasAuxPane {
+						continue
+					}
+					epID := "mcp:" + serverName + ":" + toolName
+					if seenIDs[epID] {
+						continue
+					}
+					seenIDs[epID] = true
+					title := firstNonEmpty(globalTitle, auxPaneTitle, strings.TrimSpace(tool.Title), toolName)
+					ep := PluginUIEntrypoint{
+						ID:                   epID,
+						Kind:                 "mcp_app",
+						PluginID:             matchedPluginID,
+						PluginName:           matchedPluginName,
+						ServerName:           serverName,
+						ToolName:             toolName,
+						ResourceURI:          resourceURI,
+						Title:                title,
+						Description:          strings.TrimSpace(tool.Description),
+						HasGlobal:            hasGlobal,
+						HasAuxPane:           hasAuxPane,
+						GlobalTitle:          globalTitle,
+						AuxPaneTitle:         auxPaneTitle,
+						HideFloatingComposer: hideComposer,
+					}
+					if hasGlobal {
+						globalList = append(globalList, ep)
+					} else {
+						auxOnlyList = append(auxOnlyList, ep)
+					}
+				}
+			}
+		}
+	}
+
+	for _, pl := range plugins {
+		if !pl.Enabled || pl.BlockedByOrgPolicy || pl.NeedsReview {
+			continue
+		}
+		sid := strings.TrimSpace(pl.WebUISidecarID)
+		if sid == "" {
+			continue
+		}
+		epID := "sidecar:" + sid
+		if seenIDs[epID] {
+			continue
+		}
+		seenIDs[epID] = true
+		title := firstNonEmpty(strings.TrimSpace(pl.WebUILabel), strings.TrimSpace(pl.Name), sid)
+		globalList = append(globalList, PluginUIEntrypoint{
+			ID:          epID,
+			Kind:        "sidecar_web_ui",
+			PluginID:    pl.ID,
+			PluginName:  pl.Name,
+			SidecarID:   sid,
+			Title:       title,
+			Description: strings.TrimSpace(pl.Description),
+			HasGlobal:   true,
+			HasAuxPane:  true,
+			GlobalTitle: title,
+		})
+	}
+
+	if len(globalList) == 0 && len(auxOnlyList) == 0 {
+		return nil
+	}
+	out := make([]PluginUIEntrypoint, 0, len(globalList)+len(auxOnlyList))
+	out = append(out, globalList...)
+	out = append(out, auxOnlyList...)
+	return out
 }
 
 func isLiveWebUISidecar(

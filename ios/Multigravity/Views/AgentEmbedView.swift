@@ -485,6 +485,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
     public let embedSrc: String
     public let boundCascadeId: String
     public let mcpContext: AgentEmbedMcpContext?
+    public let isGlobalSurface: Bool
     public var onHeightChange: ((CGFloat) -> Void)? = nil
     public var onTitleDetected: ((String?) -> Void)? = nil
     public var onQuoteText: ((String) -> Void)? = nil
@@ -497,6 +498,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         embedSrc: String = "",
         boundCascadeId: String = "",
         mcpContext: AgentEmbedMcpContext? = nil,
+        isGlobalSurface: Bool = false,
         onHeightChange: ((CGFloat) -> Void)? = nil,
         onTitleDetected: ((String?) -> Void)? = nil,
         onQuoteText: ((String) -> Void)? = nil
@@ -508,6 +510,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
         self.embedSrc = embedSrc
         self.boundCascadeId = boundCascadeId
         self.mcpContext = mcpContext
+        self.isGlobalSurface = isGlobalSurface
         self.onHeightChange = onHeightChange
         self.onTitleDetected = onTitleDetected
         self.onQuoteText = onQuoteText
@@ -772,6 +775,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                         embedSrc: self.parent.embedSrc,
                         boundCascadeId: self.parent.boundCascadeId,
                         isDark: self.parent.isDark,
+                        isGlobalSurface: self.parent.isGlobalSurface,
                         mcpContext: self.parent.mcpContext,
                         onHeightChange: self.parent.onHeightChange
                     )
@@ -978,6 +982,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             embedSrc: String,
             boundCascadeId: String,
             isDark: Bool,
+            isGlobalSurface: Bool,
             mcpContext: AgentEmbedMcpContext?,
             onHeightChange: ((CGFloat) -> Void)?
         ) {
@@ -995,15 +1000,18 @@ public struct AgentEmbedWebView: UIViewRepresentable {
             case "ui/initialize":
                 let reqProto = (params["protocolVersion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+                var hostCapabilities: [String: Any] = [
+                    "openLinks": [String: Any](),
+                    "serverTools": [String: Any](),
+                    "serverResources": [String: Any]()
+                ]
+                if !isGlobalSurface {
+                    hostCapabilities["message"] = ["text": [String: Any]()]
+                }
                 let initResult: [String: Any] = [
                     "protocolVersion": (reqProto?.isEmpty == false ? reqProto! : "2026-01-26"),
                     "hostInfo": ["name": "Multigravity", "version": version],
-                    "hostCapabilities": [
-                        "openLinks": [String: Any](),
-                        "serverTools": [String: Any](),
-                        "serverResources": [String: Any](),
-                        "message": ["text": [String: Any]()]
-                    ],
+                    "hostCapabilities": hostCapabilities,
                     "hostContext": mcpHostContext(isDark: isDark)
                 ]
                 postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc ?? "2.0", ok: true, resultObject: initResult)

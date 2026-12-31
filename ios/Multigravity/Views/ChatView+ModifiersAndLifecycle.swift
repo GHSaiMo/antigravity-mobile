@@ -655,10 +655,8 @@ extension ChatView {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
-            .sheet(item: $activeSidecarLaunch) { launch in
+            .mgyPresentPluginBoard(item: $activeSidecarLaunch) { launch in
                 SidecarBrowserSheet(launch: launch)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
             }
             .sheet(item: $activeDevPreviewLaunch) { launch in
                 DevPreviewSheet(

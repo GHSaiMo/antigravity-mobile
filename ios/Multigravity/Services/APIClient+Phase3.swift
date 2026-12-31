@@ -495,6 +495,36 @@ extension APIClient {
         )
     }
 
+    public func launchMcpApp(
+        serverName: String,
+        toolName: String,
+        arguments: JSONValue? = nil,
+        cascadeId: String = "",
+        baseURL: URL
+    ) async throws -> String {
+        var payload: [String: JSONValue] = [
+            "serverName": .string(serverName),
+            "toolName": .string(toolName),
+            "arguments": arguments ?? .object([:])
+        ]
+        if !cascadeId.isEmpty {
+            payload["cascadeId"] = .string(cascadeId)
+        }
+        let endpoint = baseURL.appendingPathComponent("gateway/mcp/app/launch")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.sharedEncoder.encode(payload)
+        request.timeoutInterval = 20
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let text = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
+            throw APIError.serverError(statusCode: code, message: text)
+        }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
     public func callMcpAppTool(
         toolName: String,
         arguments: JSONValue?,

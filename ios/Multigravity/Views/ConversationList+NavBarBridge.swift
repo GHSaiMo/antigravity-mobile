@@ -578,6 +578,84 @@ final class NavigationBarHookView: UIView {
             lastReportedCollapsed = nextCollapsed
             coordinator?.onTitleCollapsedChanged(nextCollapsed)
         }
+        if let title = coordinator?.expectedLargeTitle {
+            applyAdaptiveLargeTitle(to: navBar, title: title)
+        }
+    }
+
+    private var lastAppliedLargeTitleKey: String = ""
+
+    func applyAdaptiveLargeTitleIfNeeded(title: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let navBar = self.agy_nearestNavigationController?.navigationBar else { return }
+            self.applyAdaptiveLargeTitle(to: navBar, title: title)
+        }
+    }
+
+    private static func adaptiveLargeTitleFontSize(for title: String, maxWidth: CGFloat) -> CGFloat {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, maxWidth > 120 else { return 34 }
+        let baseSize: CGFloat = 34
+        let baseWidth = (trimmed as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: baseSize, weight: .bold)]).width
+        if baseWidth <= maxWidth { return baseSize }
+        var size = max(20, floor(baseSize * (maxWidth / max(baseWidth, 1))))
+        while size > 20 {
+            let w = (trimmed as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .bold)]).width
+            if w <= maxWidth { break }
+            size -= 1
+        }
+        return max(20, min(baseSize, size))
+    }
+
+    private func applyAdaptiveLargeTitle(to navBar: UINavigationBar, title: String) {
+        let barW = navBar.bounds.width > 120 ? navBar.bounds.width : 390
+        let maxTextW = max(180, barW - 38)
+        let targetSize = Self.adaptiveLargeTitleFontSize(for: title, maxWidth: maxTextW)
+        let key = "\(title)|\(Int(barW))|\(Int(targetSize))"
+        if key != lastAppliedLargeTitleKey {
+            lastAppliedLargeTitleKey = key
+            let font = UIFont.systemFont(ofSize: targetSize, weight: .bold)
+            let applyToAppearance: (UINavigationBarAppearance) -> UINavigationBarAppearance = { base in
+                let copy = base.copy()
+                var attrs = copy.largeTitleTextAttributes
+                attrs[.font] = font
+                copy.largeTitleTextAttributes = attrs
+                return copy
+            }
+            navBar.standardAppearance = applyToAppearance(navBar.standardAppearance)
+            if let scrollEdge = navBar.scrollEdgeAppearance {
+                navBar.scrollEdgeAppearance = applyToAppearance(scrollEdge)
+            } else {
+                let fresh = UINavigationBarAppearance()
+                fresh.configureWithTransparentBackground()
+                fresh.largeTitleTextAttributes = [.font: font]
+                navBar.scrollEdgeAppearance = fresh
+            }
+            if let topItem = navBar.topItem {
+                if let itemStd = topItem.standardAppearance { topItem.standardAppearance = applyToAppearance(itemStd) }
+                if let itemScroll = topItem.scrollEdgeAppearance { topItem.scrollEdgeAppearance = applyToAppearance(itemScroll) }
+            }
+        }
+        Self.tuneLargeTitleLabels(in: navBar, targetTitle: title, targetSize: targetSize)
+    }
+
+    private static func tuneLargeTitleLabels(in view: UIView, targetTitle: String, targetSize: CGFloat, insideLarge: Bool = false) {
+        let cls = NSStringFromClass(type(of: view))
+        let inLarge = insideLarge || cls.contains("NavigationBarLargeTitleView")
+        if let label = view as? UILabel,
+           let txt = label.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !txt.isEmpty,
+           (inLarge || txt == targetTitle) {
+            if abs(label.font.pointSize - targetSize) > 0.5 {
+                label.font = UIFont.systemFont(ofSize: targetSize, weight: .bold)
+            }
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.62
+            label.allowsDefaultTighteningForTruncation = true
+        }
+        for sub in view.subviews {
+            tuneLargeTitleLabels(in: sub, targetTitle: targetTitle, targetSize: targetSize, insideLarge: inLarge)
+        }
     }
 
     private static func findPrimaryScrollView(in view: UIView) -> UIScrollView? {
@@ -655,6 +733,7 @@ struct NavigationBarTapHelper: UIViewRepresentable {
         context.coordinator.onTitleCollapsedChanged = onTitleCollapsedChanged
         uiView.coordinator = context.coordinator
         uiView.configure()
+        uiView.applyAdaptiveLargeTitleIfNeeded(title: expectedLargeTitle)
         uiView.scrollListToTopIfNeeded(token: scrollToTopToken, animated: false)
         uiView.scrollListToTopIfNeeded(token: scrollToTopAnimatedToken, animated: true)
         uiView.scrollListToBottomIfNeeded(token: scrollToBottomToken)

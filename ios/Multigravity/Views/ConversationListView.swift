@@ -44,6 +44,14 @@ public struct ConversationListView: View {
     @State var showAccountQuota = false
     @State var accountQuotaInitialTab = 0
     @State var showBackgroundTasksSheet = false
+    @State var backgroundTasksInitialTab: McpSkillsSheet.Tab = .tasks
+    @State var activeGlobalPluginTarget: HomeBottomPluginTarget? = nil
+    @State var activeHomeSidecarLaunch: SidecarPanelLaunch? = nil
+    @State var unavailablePluginPrompt: UnavailablePluginPrompt? = nil
+    @State var rebindPluginSlotContext: RebindPluginSlotContext? = nil
+    @State var isPressingBottomNewChat: Bool = false
+    @State var compactNewChatAnchorRect: CGRect = .zero
+    @State var splitDefaultDraftItem: ConversationItem? = nil
     @State var showArchivedModalSheet = false
     @State var showDuoNotificationCenter = false
     @State var duoNotificationInitialFilter: DuoNotificationFilter = .all
@@ -280,6 +288,12 @@ public struct ConversationListView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openAccountQuotaSheet)) { notif in
             let tab = (notif.userInfo?["tab"] as? Int) ?? 0
             openAccountQuotaSheet(initialTab: tab)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openArchivedConversationsFromSettings)) { _ in
+            showSettings = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                showArchivedModalSheet = true
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .projectArchiveStateChanged)) { _ in
             guard AppSettings.shared.isPaired else { return }
@@ -604,10 +618,25 @@ public struct ConversationListView: View {
                 // checked 从 false 改为 true（横幅仍隐藏）时触发整个 ConversationListView / NavigationStack 重建。
                 GatewayCompatBannerInset()
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if #available(iOS 26.0, *) {
+                    HomeMatchedWidthNewChatBarInset(
+                        isEnabled: !usesSplitLayout
+                            && settings.homeBottomCenter == .newChat
+                            && !isCompactSearchPresented
+                            && viewModel.searchQuery.isEmpty,
+                        bottomSafeArea: layoutGeometry.bottomSafeArea
+                    ) {
+                        matchedWidthNewChatBottomBarContent
+                    }
+                }
+            }
             .navigationTitle(resolvedHomeLargeTitle)
             .modifier(ConversationSearch(
                 text: $viewModel.searchQuery,
-                usesBottomCapsule: usesSplitLayout,
+                usesBottomCapsule: false,
+                minimizeSystemSearch: false,
+                attachSystemSearch: !usesSplitLayout && settings.homeBottomCenter == .searchBar,
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName,
                 isSearchFocused: $isSplitSearchFocused,
@@ -714,26 +743,78 @@ public struct ConversationListView: View {
                             )
                         }
                         #endif
-                        ToolbarItem(placement: .bottomBar) {
-                            homeQuickViewMenuToolbarButton
-                        }
-                        HomeBottomNewChatToolbarContent(
-                            targetSubtitle: homeBottomNewChatTargetSubtitle,
-                            accessibilityTargetName: settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()),
-                            onPrimaryTap: {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                handleFloatingQuickNewChatTapped()
+                        HomeBottomBarAwareToolbarContent(
+                            center: settings.homeBottomCenter,
+                            duoVerticalContent: {
+                                ToolbarItem(placement: .bottomBar) {
+                                    homeQuickViewMenuToolbarButton
+                                }
+                                HomeBottomNewChatToolbarContent(
+                                    targetSubtitle: homeBottomNewChatTargetSubtitle,
+                                    accessibilityTargetName: settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()),
+                                    onPrimaryTap: {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        handleFloatingQuickNewChatTapped()
+                                    },
+                                    menuContent: {
+                                        homeBottomNewChatMenuContent()
+                                    }
+                                )
+                                DefaultToolbarItem(kind: .search, placement: .bottomBar)
                             },
-                            menuContent: {
-                                homeBottomNewChatMenuContent()
+                            searchCenterContent: {
+                                homeBottomSearchBarToolbarContent
                             }
                         )
-                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                    } else {
+                        // iPad 分屏侧栏顶栏：保留视图菜单 + 同步 1 枚底栏快捷按钮 + 搜索 + 新建（底部彻底干净）
+                        ToolbarItem(placement: .topBarTrailing) {
+                            homeQuickViewMenuToolbarButton
+                        }
+                        if let mirrored = HomeBottomBarPolicy.splitSidebarMirrorShortcut(from: settings.homeBottomSlots) {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                homeBottomSideButtonView(for: mirrored.item, isRightSlot: mirrored.isRightSlot, inGlassCircle: false)
+                            }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                isCompactSearchPresented = true
+                            } label: {
+                                Label(String(localized: "搜索"), systemImage: "magnifyingglass")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .tint(.primary)
+                            .accessibilityLabel(String(localized: "搜索"))
+                        }
                     }
                 } else if !usesSplitLayout {
                     ToolbarItem(placement: .topBarTrailing) {
                         homeQuickViewMenuToolbarButton
                     }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        homeQuickViewMenuToolbarButton
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isCompactSearchPresented = true
+                        } label: {
+                            Label(String(localized: "搜索"), systemImage: "magnifyingglass")
+                                .labelStyle(.iconOnly)
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(String(localized: "搜索"))
+                    }
+                }
+                if #available(iOS 26.0, *), !usesSplitLayout, !settings.homeBottomHasAnySearch {
+                    HomeAutoTopRightSearchToolbarContent(
+                        onTapSearch: {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isCompactSearchPresented = true
+                        }
+                    )
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ToolbarNewChatControl(
@@ -892,7 +973,7 @@ public struct ConversationListView: View {
                 }
             }
             SplitDetailNavigationColumn(
-                selectedItem: navigationPath.last,
+                selectedItem: navigationPath.last ?? resolvedSplitReadyDraftItem,
                 isSidebarShown: showSidebar,
                 onToggleSidebar: {
                     toggleSidebar()
@@ -907,8 +988,580 @@ public struct ConversationListView: View {
                     chatDestination(for: pushedItem, forceNonSplitDetail: true)
                 }
             )
+            .onAppear {
+                ensureSplitDefaultDraftIfNeeded()
+            }
+            .onChange(of: navigationPath.isEmpty) { _, isEmpty in
+                if isEmpty {
+                    ensureSplitDefaultDraftIfNeeded()
+                }
+            }
         }
         .modifier(DisableVerticalToolbarIfAvailable())
+    }
+
+    var resolvedSplitReadyDraftItem: ConversationItem? {
+        guard settings.isPaired else { return nil }
+        return splitDefaultDraftItem
+    }
+
+    func ensureSplitDefaultDraftIfNeeded() {
+        guard usesSplitLayout, settings.isPaired else { return }
+        if splitDefaultDraftItem != nil { return }
+        let target = settings.resolveQuickNewChatProject(from: availableQuickNewChatProjects()) ?? .pureChat
+        splitDefaultDraftItem = LocalDraftSession(
+            id: "local_draft_split_ready_\(UUID().uuidString.prefix(8))",
+            project: target,
+            draftText: "",
+            updatedAt: Date()
+        ).toConversationItem()
+    }
+
+    // MARK: - 3-Slot Home Bottom Bar Engine
+
+    struct UnavailablePluginPrompt: Identifiable, Equatable {
+        let id = UUID()
+        let target: HomeBottomPluginTarget
+        let isRightSlot: Bool
+    }
+
+    struct RebindPluginSlotContext: Identifiable, Equatable {
+        let id = UUID()
+        let isRightSlot: Bool
+    }
+
+    func openHomePanelTab(_ tab: McpSkillsSheet.Tab) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        backgroundTasksInitialTab = tab
+        showBackgroundTasksSheet = true
+    }
+
+    func launchCustomPluginTarget(_ target: HomeBottomPluginTarget, isRightSlot: Bool) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let store = PluginUIEntrypointStore.shared
+        guard store.isTargetAvailable(target) else {
+            unavailablePluginPrompt = UnavailablePluginPrompt(target: target, isRightSlot: isRightSlot)
+            return
+        }
+        if target.kind == .sidecarWebUI {
+            let sid = target.sidecarId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sid.isEmpty,
+               let launch = SidecarURLBuilder.buildLaunch(
+                   sidecarId: sid,
+                   title: target.title,
+                   cascadeId: nil,
+                   isDraft: true,
+                   isLightTheme: SidecarURLBuilder.currentEffectiveLightTheme()
+               ) {
+                activeHomeSidecarLaunch = launch
+            } else {
+                unavailablePluginPrompt = UnavailablePluginPrompt(target: target, isRightSlot: isRightSlot)
+            }
+            return
+        }
+        activeGlobalPluginTarget = target
+    }
+
+    func openQuickNewChatSlidePicker(anchorRect: CGRect, centered: Bool) {
+        if layoutGeometry.width > 0 && layoutGeometry.height > 0 {
+            quickNewChatPickerState.containerSize = CGSize(
+                width: layoutGeometry.width,
+                height: layoutGeometry.height + layoutGeometry.topSafeArea + layoutGeometry.bottomSafeArea
+            )
+            quickNewChatPickerState.topSafeArea = layoutGeometry.topSafeArea
+            quickNewChatPickerState.bottomSafeArea = layoutGeometry.bottomSafeArea
+        }
+        if anchorRect.width > 0 && anchorRect.height > 0 {
+            quickNewChatPickerState.anchorRect = anchorRect
+        }
+        quickNewChatPickerState.preferCenteredAnchor = centered
+        quickNewChatPickerState.open(options: buildQuickNewChatPickerOptions())
+        quickNewChatPickerState.isInteractiveTapMode = true
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    var matchedWidthNewChatBottomBarContent: some View {
+        let left = settings.homeBottomLeft
+        let right = settings.effectiveHomeBottomRight
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                if left != .none {
+                    homeBottomSideButtonView(for: left, isRightSlot: false, inGlassCircle: true)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+
+                matchedWidthNewChatCapsule
+
+                if left != .none && right != .none {
+                    if right == .compactSearch {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isCompactSearchPresented = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel(String(localized: "搜索"))
+                    } else {
+                        homeBottomSideButtonView(for: right, isRightSlot: true, inGlassCircle: true)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    var matchedWidthNewChatCapsule: some View {
+        let subtitle = homeBottomNewChatTargetSubtitle
+        return HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 16.5, weight: .semibold))
+                .foregroundStyle(.primary)
+                .fixedSize()
+
+            if let subtitle, !subtitle.isEmpty {
+                // 优先同行单行居中显示；仅当项目名称在当前匹配宽度下无法同行放下时，自动切为双行
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(String(localized: "新对话"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                        Text("·")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                        Text(subtitle)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(String(localized: "新对话"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            } else {
+                Text(String(localized: "新对话"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
+        .frame(height: 48)
+        .contentShape(Capsule())
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .scaleEffect(isPressingBottomNewChat ? 0.97 : 1.0)
+        .animation(.spring(response: 0.18, dampingFraction: 0.78), value: isPressingBottomNewChat)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            let r = proxy.frame(in: .named("homeListRoot"))
+            return CGRect(
+                x: r.origin.x.rounded(),
+                y: r.origin.y.rounded(),
+                width: r.size.width.rounded(),
+                height: r.size.height.rounded()
+            )
+        } action: { newRect in
+            guard quickNewChatPickerState.anchorRect != newRect else { return }
+            DispatchQueue.main.async {
+                if quickNewChatPickerState.anchorRect != newRect {
+                    quickNewChatPickerState.anchorRect = newRect
+                }
+            }
+        }
+        .overlay {
+            // 复用悬浮快捷新建按钮的 0ms 上滑快选菜单（彻底替代缓慢的原生 Menu 毛玻璃气泡）
+            ChipLongPressSlideGestureOverlay(
+                isLongPressEnabled: true,
+                isPanEnabled: false,
+                minimumPressDuration: 0.22,
+                anchorRectProvider: { quickNewChatPickerState.anchorRect },
+                onPressingChanged: { pressing in
+                    isPressingBottomNewChat = pressing
+                },
+                onTap: {
+                    if quickNewChatPickerState.isPresented {
+                        quickNewChatPickerState.dismiss()
+                    } else {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        handleFloatingQuickNewChatTapped()
+                    }
+                },
+                onLongPressBegan: { point in
+                    if layoutGeometry.width > 0 && layoutGeometry.height > 0 {
+                        quickNewChatPickerState.containerSize = CGSize(
+                            width: layoutGeometry.width,
+                            height: layoutGeometry.height + layoutGeometry.topSafeArea + layoutGeometry.bottomSafeArea
+                        )
+                        quickNewChatPickerState.topSafeArea = layoutGeometry.topSafeArea
+                        quickNewChatPickerState.bottomSafeArea = layoutGeometry.bottomSafeArea
+                    }
+                    quickNewChatPickerState.preferCenteredAnchor = true
+                    if !quickNewChatPickerState.isPresented {
+                        quickNewChatPickerState.open(options: buildQuickNewChatPickerOptions())
+                    }
+                    quickNewChatPickerState.updateDrag(at: point)
+                },
+                onLongPressChanged: { point in
+                    quickNewChatPickerState.updateDrag(at: point)
+                },
+                onLongPressEnded: {
+                    quickNewChatPickerState.endDrag(onSelect: handleQuickNewChatPickerSelect)
+                },
+                onLongPressCancelled: {
+                    quickNewChatPickerState.dismiss()
+                },
+                onPanBegan: {},
+                onPanChanged: { _ in },
+                onPanEnded: { _ in },
+                onPanCancelled: {}
+            )
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(String(localized: "快捷新建会话（默认：\(settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()))）"))
+    }
+
+    @ViewBuilder
+    private func homeBottomCircleGlyph(
+        _ systemName: String,
+        inGlassCircle: Bool,
+        dimmed: Bool = false,
+        showWarningDot: Bool = false
+    ) -> some View {
+        if inGlassCircle {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: systemName)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(dimmed ? AnyShapeStyle(.primary.opacity(0.45)) : AnyShapeStyle(.primary))
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+                if showWarningDot {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 8, height: 8)
+                        .overlay(
+                            Circle().stroke(Color(uiColor: .systemBackground).opacity(0.85), lineWidth: 1.2)
+                        )
+                        .offset(x: -10, y: 10)
+                }
+            }
+        } else {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: systemName)
+                    .foregroundStyle(dimmed ? AnyShapeStyle(.primary.opacity(0.45)) : AnyShapeStyle(.primary))
+                if showWarningDot {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 7, height: 7)
+                        .offset(x: 3, y: -2)
+                }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    func homeBottomSideButtonView(
+        for item: HomeBottomSideItem,
+        isRightSlot: Bool,
+        inGlassCircle: Bool = false
+    ) -> some View {
+        switch item {
+        case .homeMenu:
+            if inGlassCircle {
+                Menu {
+                    homeQuickViewMenuContent()
+                } label: {
+                    homeBottomCircleGlyph("slider.horizontal.3", inGlassCircle: true)
+                }
+                .menuOrder(.fixed)
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "列表展示"))
+            } else {
+                homeQuickViewMenuToolbarButton
+            }
+        case .plugins:
+            let globalEps = PluginUIEntrypointStore.shared.globalEntrypoints
+            Menu {
+                Button { openHomePanelTab(.plugins) } label: {
+                    Label(String(localized: "全部插件"), systemImage: "puzzlepiece.extension")
+                }
+                if !globalEps.isEmpty {
+                    Divider()
+                    ForEach(globalEps) { ep in
+                        if let target = ep.toHomeBottomTarget() {
+                            Button {
+                                launchCustomPluginTarget(target, isRightSlot: isRightSlot)
+                            } label: {
+                                Label(target.title, systemImage: target.symbolName)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                homeBottomCircleGlyph("puzzlepiece.extension", inGlassCircle: inGlassCircle)
+            } primaryAction: {
+                openHomePanelTab(.plugins)
+            }
+            .tint(.primary)
+            .menuOrder(.fixed)
+            .accessibilityLabel(String(localized: "插件"))
+        case .skills:
+            Menu {
+                Button { openHomePanelTab(.skills) } label: {
+                    Label(String(localized: "技能"), systemImage: "sparkles")
+                }
+                Divider()
+                Button { openHomePanelTab(.mcp) } label: {
+                    Label("MCP", systemImage: "hammer")
+                }
+                Button { openHomePanelTab(.plugins) } label: {
+                    Label(String(localized: "插件"), systemImage: "puzzlepiece.extension")
+                }
+                Button { openHomePanelTab(.automations) } label: {
+                    Label(String(localized: "定时"), systemImage: "alarm")
+                }
+                Button { openHomePanelTab(.tasks) } label: {
+                    Label(String(localized: "任务"), systemImage: "terminal")
+                }
+            } label: {
+                homeBottomCircleGlyph("sparkles", inGlassCircle: inGlassCircle)
+            } primaryAction: {
+                openHomePanelTab(.skills)
+            }
+            .tint(.primary)
+            .menuOrder(.fixed)
+            .accessibilityLabel(String(localized: "技能"))
+        case .automations:
+            Button { openHomePanelTab(.automations) } label: {
+                homeBottomCircleGlyph("alarm", inGlassCircle: inGlassCircle)
+            }
+            .tint(.primary)
+            .accessibilityLabel(String(localized: "定时"))
+        case .tasks:
+            Button { openHomePanelTab(.tasks) } label: {
+                homeBottomCircleGlyph("terminal", inGlassCircle: inGlassCircle)
+            }
+            .tint(.primary)
+            .accessibilityLabel(String(localized: "任务"))
+        case .mcp:
+            Button { openHomePanelTab(.mcp) } label: {
+                homeBottomCircleGlyph("hammer", inGlassCircle: inGlassCircle)
+            }
+            .tint(.primary)
+            .accessibilityLabel("MCP")
+        case .archived:
+            let count = viewModel.archivedCount
+            let archivedLabel = count > 0
+                ? String(localized: "已归档会话 (\(count))", locale: AppUILanguage.westernDigitLocale)
+                : String(localized: "查看已归档会话")
+            Menu {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showArchivedModalSheet = true
+                } label: {
+                    Label(archivedLabel, systemImage: "archivebox")
+                }
+            } label: {
+                homeBottomCircleGlyph("archivebox", inGlassCircle: inGlassCircle)
+            } primaryAction: {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showArchivedModalSheet = true
+            }
+            .tint(.primary)
+            .menuOrder(.fixed)
+            .accessibilityLabel(String(localized: "已归档"))
+        case .customPlugin:
+            let boundTarget = isRightSlot ? settings.homeBottomRightPluginTarget : settings.homeBottomLeftPluginTarget
+            let isAvailable = boundTarget.map { PluginUIEntrypointStore.shared.isTargetAvailable($0) } ?? false
+            let showWarn = (boundTarget == nil) || !isAvailable
+            let glyph = boundTarget?.symbolName ?? "macwindow"
+            Menu {
+                if let target = boundTarget, isAvailable {
+                    Button {
+                        launchCustomPluginTarget(target, isRightSlot: isRightSlot)
+                    } label: {
+                        Label(String(localized: "打开 \(target.title)"), systemImage: target.symbolName)
+                    }
+                    Divider()
+                }
+                Button {
+                    rebindPluginSlotContext = RebindPluginSlotContext(isRightSlot: isRightSlot)
+                } label: {
+                    Label(String(localized: "更换此槽位插件…"), systemImage: "arrow.triangle.2.circlepath")
+                }
+                Button { openHomePanelTab(.plugins) } label: {
+                    Label(String(localized: "前往插件管理"), systemImage: "puzzlepiece.extension")
+                }
+            } label: {
+                homeBottomCircleGlyph(glyph, inGlassCircle: inGlassCircle, dimmed: showWarn, showWarningDot: showWarn)
+            } primaryAction: {
+                if let target = boundTarget {
+                    launchCustomPluginTarget(target, isRightSlot: isRightSlot)
+                } else {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    rebindPluginSlotContext = RebindPluginSlotContext(isRightSlot: isRightSlot)
+                }
+            }
+            .tint(.primary)
+            .menuOrder(.fixed)
+            .accessibilityLabel(boundTarget?.title ?? String(localized: "自定义插件入口"))
+        case .notificationCenter:
+            #if compiler(>=6.4.1)
+            if #available(iOS 27.1, *) {
+                VerticalBarNotificationQuickButton(
+                    onOpenNotificationCenter: { filter in
+                        openDuoNotificationCenter(filter: filter)
+                    },
+                    onMarkAllRead: {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        DuoNotificationStore.shared.markAllRead(syncWith: viewModel)
+                    },
+                    onOpenNotificationSettings: {
+                        dismissHomeDiscoveryTooltips()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        settingsInitialDestination = .notificationAlerts
+                        showSettings = true
+                    }
+                )
+            } else {
+                Button { openDuoNotificationCenter(filter: .all) } label: {
+                    homeBottomCircleGlyph("bell", inGlassCircle: inGlassCircle)
+                }
+                .tint(.primary)
+                .accessibilityLabel(String(localized: "通知中心"))
+            }
+            #else
+            Button { openDuoNotificationCenter(filter: .all) } label: {
+                homeBottomCircleGlyph("bell", inGlassCircle: inGlassCircle)
+            }
+            .tint(.primary)
+            .accessibilityLabel(String(localized: "通知中心"))
+            #endif
+        case .hostNetwork:
+            #if compiler(>=6.4.1)
+            if #available(iOS 27.1, *) {
+                VerticalBarHostNetworkQuickButton(
+                    isDemoMode: settings.isDemoMode,
+                    linkMonitor: viewModel.linkMonitor,
+                    onOpenSettingsRoot: {
+                        dismissHomeDiscoveryTooltips()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        settingsInitialDestination = nil
+                        showSettings = true
+                    },
+                    onOpenPairedHosts: {
+                        dismissHomeDiscoveryTooltips()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        settingsInitialDestination = .pairedHosts
+                        showSettings = true
+                    },
+                    onOpenNetworkDiagnostics: {
+                        dismissHomeDiscoveryTooltips()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        settingsInitialDestination = .networkDiagnostics
+                        showSettings = true
+                    },
+                    onSelectGatewayProfile: { profile in
+                        dismissHomeDiscoveryTooltips()
+                        resetEasterEggTapStreak()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        _ = GatewaySwitcher.shared.switchTo(
+                            profileId: profile.id,
+                            currentConversations: viewModel.conversations,
+                            showToast: true
+                        )
+                    }
+                )
+            } else {
+                Button {
+                    settingsInitialDestination = .pairedHosts
+                    showSettings = true
+                } label: {
+                    homeBottomCircleGlyph("network", inGlassCircle: inGlassCircle)
+                }
+                .tint(.primary)
+                .accessibilityLabel(String(localized: "主机与网络"))
+            }
+            #else
+            Button {
+                settingsInitialDestination = .pairedHosts
+                showSettings = true
+            } label: {
+                homeBottomCircleGlyph("network", inGlassCircle: inGlassCircle)
+            }
+            .tint(.primary)
+            .accessibilityLabel(String(localized: "主机与网络"))
+            #endif
+        case .compactNewChat:
+            ToolbarIconActionControl(
+                systemImage: "square.and.pencil",
+                symbolWeight: .medium,
+                accessibilityLabel: String(localized: "快捷新建会话（默认：\(settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()))）"),
+                accessibilityHint: String(localized: "轻点按默认目标新建，长按快选工作区"),
+                minimumPressDuration: 0.22,
+                onTap: {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    handleFloatingQuickNewChatTapped()
+                },
+                onLongPress: {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    openQuickNewChatSlidePicker(anchorRect: compactNewChatAnchorRect, centered: false)
+                }
+            )
+            .frame(width: 36, height: 36)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("homeListRoot"))
+            } action: { newRect in
+                if compactNewChatAnchorRect != newRect {
+                    compactNewChatAnchorRect = newRect
+                }
+            }
+        case .compactSearch, .none:
+            EmptyView()
+        }
+    }
+
+    @available(iOS 26.0, *)
+    @ToolbarContentBuilder
+    var homeBottomSearchBarToolbarContent: some ToolbarContent {
+        let left = settings.homeBottomLeft
+        let right = settings.effectiveHomeBottomRight
+        if left != .none {
+            ToolbarItem(placement: .bottomBar) {
+                homeBottomSideButtonView(for: left, isRightSlot: false, inGlassCircle: false)
+            }
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+        }
+        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        if left != .none && right != .none {
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                homeBottomSideButtonView(for: right, isRightSlot: true, inGlassCircle: false)
+            }
+        }
     }
     
     @ViewBuilder
@@ -1256,3 +1909,146 @@ private struct SplitDetailNavigationColumn<DetailContent: View, PushedContent: V
         }
     }
 }
+
+// MARK: - iPhone Duo Vertical-Rail Aware Home Bottom Bar Helpers
+
+@available(iOS 26.0, *)
+private struct HomeMatchedWidthNewChatBarInset<Content: View>: View {
+    let isEnabled: Bool
+    let bottomSafeArea: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if isEnabled {
+            #if compiler(>=6.4.1)
+            if #available(iOS 27.1, *) {
+                HomeMatchedWidthNewChatBarInsetV27(bottomSafeArea: bottomSafeArea, content: content)
+            } else {
+                content()
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, bottomSafeArea >= 20 ? -6 : 8)
+            }
+            #else
+            content()
+                .padding(.horizontal, 28)
+                .padding(.bottom, bottomSafeArea >= 20 ? -6 : 8)
+            #endif
+        }
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct HomeMatchedWidthNewChatBarInsetV27<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let bottomSafeArea: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if toolbarVerticalEdge == nil {
+            content()
+                .padding(.horizontal, 28)
+                .padding(.bottom, bottomSafeArea >= 20 ? -6 : 8)
+        }
+    }
+}
+#endif
+
+@available(iOS 26.0, *)
+private struct HomeBottomBarAwareToolbarContent<DuoContent: ToolbarContent, SearchContent: ToolbarContent>: ToolbarContent {
+    let center: HomeBottomCenterItem
+    @ToolbarContentBuilder let duoVerticalContent: () -> DuoContent
+    @ToolbarContentBuilder let searchCenterContent: () -> SearchContent
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            HomeBottomBarAwareToolbarContentV27(
+                center: center,
+                duoVerticalContent: duoVerticalContent,
+                searchCenterContent: searchCenterContent
+            )
+        } else if center == .searchBar {
+            searchCenterContent()
+        }
+        #else
+        if center == .searchBar {
+            searchCenterContent()
+        }
+        #endif
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct HomeBottomBarAwareToolbarContentV27<DuoContent: ToolbarContent, SearchContent: ToolbarContent>: ToolbarContent {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let center: HomeBottomCenterItem
+    @ToolbarContentBuilder let duoVerticalContent: () -> DuoContent
+    @ToolbarContentBuilder let searchCenterContent: () -> SearchContent
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        if toolbarVerticalEdge != nil {
+            duoVerticalContent()
+        } else if center == .searchBar {
+            searchCenterContent()
+        }
+    }
+}
+#endif
+
+@available(iOS 26.0, *)
+private struct HomeAutoTopRightSearchToolbarContent: ToolbarContent {
+    let onTapSearch: () -> Void
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            HomeAutoTopRightSearchToolbarContentV27(onTapSearch: onTapSearch)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onTapSearch) {
+                    Label(String(localized: "搜索"), systemImage: "magnifyingglass")
+                        .labelStyle(.iconOnly)
+                }
+                .tint(.primary)
+                .accessibilityLabel(String(localized: "搜索"))
+            }
+        }
+        #else
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(action: onTapSearch) {
+                Label(String(localized: "搜索"), systemImage: "magnifyingglass")
+                    .labelStyle(.iconOnly)
+            }
+            .tint(.primary)
+            .accessibilityLabel(String(localized: "搜索"))
+        }
+        #endif
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct HomeAutoTopRightSearchToolbarContentV27: ToolbarContent {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let onTapSearch: () -> Void
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        if toolbarVerticalEdge == nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onTapSearch) {
+                    Label(String(localized: "搜索"), systemImage: "magnifyingglass")
+                        .labelStyle(.iconOnly)
+                }
+                .tint(.primary)
+                .accessibilityLabel(String(localized: "搜索"))
+            }
+        }
+    }
+}
+#endif

@@ -27,6 +27,7 @@ public struct McpSkillsSheet: View {
     @State var expandedToolIds: Set<String> = []
     @State var viewingSkill: SkillInfo? = nil
     @State var activeSidecarLaunch: SidecarPanelLaunch? = nil
+    @State var activeGlobalMcpAppTarget: HomeBottomPluginTarget? = nil
     @State var activeDevPreviewLaunch: DevPreviewLaunch? = nil
     @State var devPreviewPorts: [DevPreviewPortInfo] = []
     @State var isLoadingDevPreviewPorts: Bool = false
@@ -365,10 +366,11 @@ public struct McpSkillsSheet: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .sheet(item: $activeSidecarLaunch) { launch in
+            .mgyPresentPluginBoard(item: $activeSidecarLaunch) { launch in
                 SidecarBrowserSheet(launch: launch)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+            }
+            .mgyPresentPluginBoard(item: $activeGlobalMcpAppTarget) { target in
+                GlobalMcpAppSheet(target: target)
             }
             .sheet(item: $activeDevPreviewLaunch) { launch in
                 DevPreviewSheet(
