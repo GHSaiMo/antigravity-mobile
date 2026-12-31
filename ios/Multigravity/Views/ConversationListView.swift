@@ -634,9 +634,9 @@ public struct ConversationListView: View {
             .navigationTitle(resolvedHomeLargeTitle)
             .modifier(ConversationSearch(
                 text: $viewModel.searchQuery,
-                usesBottomCapsule: false,
+                usesBottomCapsule: usesSplitLayout,
                 minimizeSystemSearch: false,
-                attachSystemSearch: !usesSplitLayout && settings.homeBottomCenter == .searchBar,
+                attachSystemSearch: usesSplitLayout || settings.homeBottomCenter == .searchBar,
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName,
                 isSearchFocused: $isSplitSearchFocused,
@@ -766,55 +766,11 @@ public struct ConversationListView: View {
                                 homeBottomSearchBarToolbarContent
                             }
                         )
-                    } else {
-                        // iPad 分屏侧栏顶栏：保留视图菜单 + 同步 1 枚底栏快捷按钮 + 搜索 + 新建（底部彻底干净）
-                        ToolbarItem(placement: .topBarTrailing) {
-                            homeQuickViewMenuToolbarButton
-                        }
-                        if let mirrored = HomeBottomBarPolicy.splitSidebarMirrorShortcut(from: settings.homeBottomSlots) {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                homeBottomSideButtonView(for: mirrored.item, isRightSlot: mirrored.isRightSlot, inGlassCircle: false)
-                            }
-                        }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                isCompactSearchPresented = true
-                            } label: {
-                                Label(String(localized: "搜索"), systemImage: "magnifyingglass")
-                                    .labelStyle(.iconOnly)
-                            }
-                            .tint(.primary)
-                            .accessibilityLabel(String(localized: "搜索"))
-                        }
                     }
                 } else if !usesSplitLayout {
                     ToolbarItem(placement: .topBarTrailing) {
                         homeQuickViewMenuToolbarButton
                     }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        homeQuickViewMenuToolbarButton
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            isCompactSearchPresented = true
-                        } label: {
-                            Label(String(localized: "搜索"), systemImage: "magnifyingglass")
-                                .labelStyle(.iconOnly)
-                        }
-                        .tint(.primary)
-                        .accessibilityLabel(String(localized: "搜索"))
-                    }
-                }
-                if #available(iOS 26.0, *), !usesSplitLayout, !settings.homeBottomHasAnySearch {
-                    HomeAutoTopRightSearchToolbarContent(
-                        onTapSearch: {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            isCompactSearchPresented = true
-                        }
-                    )
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ToolbarNewChatControl(
@@ -1994,60 +1950,6 @@ private struct HomeBottomBarAwareToolbarContentV27<DuoContent: ToolbarContent, S
             duoVerticalContent()
         } else if center == .searchBar {
             searchCenterContent()
-        }
-    }
-}
-#endif
-
-@available(iOS 26.0, *)
-private struct HomeAutoTopRightSearchToolbarContent: ToolbarContent {
-    let onTapSearch: () -> Void
-
-    @ToolbarContentBuilder
-    var body: some ToolbarContent {
-        #if compiler(>=6.4.1)
-        if #available(iOS 27.1, *) {
-            HomeAutoTopRightSearchToolbarContentV27(onTapSearch: onTapSearch)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: onTapSearch) {
-                    Label(String(localized: "搜索"), systemImage: "magnifyingglass")
-                        .labelStyle(.iconOnly)
-                }
-                .tint(.primary)
-                .accessibilityLabel(String(localized: "搜索"))
-            }
-        }
-        #else
-        ToolbarItem(placement: .topBarTrailing) {
-            Button(action: onTapSearch) {
-                Label(String(localized: "搜索"), systemImage: "magnifyingglass")
-                    .labelStyle(.iconOnly)
-            }
-            .tint(.primary)
-            .accessibilityLabel(String(localized: "搜索"))
-        }
-        #endif
-    }
-}
-
-#if compiler(>=6.4.1)
-@available(iOS 27.1, *)
-private struct HomeAutoTopRightSearchToolbarContentV27: ToolbarContent {
-    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-    let onTapSearch: () -> Void
-
-    @ToolbarContentBuilder
-    var body: some ToolbarContent {
-        if toolbarVerticalEdge == nil {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: onTapSearch) {
-                    Label(String(localized: "搜索"), systemImage: "magnifyingglass")
-                        .labelStyle(.iconOnly)
-                }
-                .tint(.primary)
-                .accessibilityLabel(String(localized: "搜索"))
-            }
         }
     }
 }

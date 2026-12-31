@@ -92,7 +92,7 @@ struct HomeBottomBarSettingsView: View {
 
     private var slotFooterText: String {
         if UIDevice.current.userInterfaceIdiom == .pad {
-            return String(localized: "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下，你配置的插件、技能或已归档快捷按钮会自动同步至侧栏顶部。")
+            return String(localized: "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下保持侧栏极简布局，全局插件可从插件管理直接全屏打开。")
         }
         if settings.homeBottomLeft == .none {
             return String(localized: "左侧已关闭：中间主按钮将全宽居中铺满，右侧槽位已锁定关闭。")
@@ -116,15 +116,6 @@ struct HomeBottomBarSettingsView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        if !settings.homeBottomHasAnySearch {
-                            HStack(spacing: 4) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(String(localized: "搜索已自动补至右上角"))
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .foregroundStyle(.secondary)
-                        }
                     }
 
                     HomeBottom3SlotMiniPreview(

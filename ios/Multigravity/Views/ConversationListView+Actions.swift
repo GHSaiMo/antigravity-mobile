@@ -950,23 +950,14 @@ extension ConversationListView {
                 pendingSplitSearchFocus = false
                 splitSearchFocusTask?.cancel()
                 splitSearchFocusTask = nil
-                isCompactSearchPresented = true
                 isSplitSearchFocused = true
             } else {
                 pendingSplitSearchFocus = true
                 withAnimation(.easeInOut(duration: 0.25)) {
                     showSidebar = true
                 }
-                splitSearchFocusTask?.cancel()
-                splitSearchFocusTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 120_000_000)
-                    guard !Task.isCancelled, usesSplitLayout, showSidebar, !isShortcutBlockedByModal else { return }
-                    pendingSplitSearchFocus = false
-                    isCompactSearchPresented = true
-                    isSplitSearchFocused = true
-                }
             }
-        } else if navigationPath.isEmpty {
+        } else if navigationPath.isEmpty && settings.homeBottomHasAnySearch {
             isCompactSearchPresented = true
         }
     }

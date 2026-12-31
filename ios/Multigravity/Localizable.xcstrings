@@ -526931,130 +526931,6 @@
         }
       }
     },
-    "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下，你配置的插件、技能或已归档快捷按钮会自动同步至侧栏顶部。": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ينطبق الشريط السفلي ذو 3 خانات على iPhone عموديًا. في وضع التقسيم على iPad، يتزامن اختصار الإضافة أو المهارة أو الأرشيف تلقائيًا أعلى الشريط الجانبي."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die 3-Slot-Leiste gilt für das iPhone im Hochformat. In der iPad-Split-Ansicht wird dein gewählter Plugin-, Skill- oder Archiv-Kurzbefehl oben in der Seitenleiste gespiegelt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The 3-slot bottom bar applies to iPhone portrait. In iPad split view, your configured plugin, skill, or archive shortcut mirrors to the top of the sidebar."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La barra inferior de 3 ranuras aplica al iPhone vertical. En vista dividida de iPad, el acceso directo de complemento, skill o archivo se refleja arriba en la barra lateral."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La barre inférieure à 3 emplacements s'applique à l'iPhone en portrait. En vue scindée sur iPad, le raccourci de plugin, skill ou archive est reflété en haut de la barre latérale."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הסרגל התחתון בעל 3 המשבצות חל על iPhone במצב אנכי. בתצוגה מפוצלת ב-iPad, קיצור התוסף, הכישור או הארכיון מסתנכרן אוטומטית לראש סרגל הצד."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilah bawah 3 slot berlaku untuk iPhone potret. Di tampilan terpisah iPad, pintasan plugin, skill, atau arsip yang dipilih otomatis disinkronkan ke bagian atas bilah sisi."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La barra inferiore a 3 slot si applica a iPhone verticale. In vista divisa su iPad, la scorciatoia di plugin, skill o archivio viene rispecchiata in cima alla barra laterale."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3 スロットのボトムバーは iPhone 縦画面向けです。iPad 分割表示では、設定したプラグイン・スキル・アーカイブのショートカットがサイドバー上部に自動同期されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3슬롯 하단 바는 iPhone 세로 화면에 적용됩니다. iPad 분할 화면에서는 설정한 플러그인, 스킬 또는 보관함 바로가기가 사이드바 상단에 자동 동기화됩니다."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bar bawah 3 slot terpakai untuk iPhone potret. Dalam paparan terpisah iPad, pintasan pemalam, kemahiran atau arkib anda disegerakkan automatik ke bahagian atas bar sisi."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dolny pasek z 3 slotami dotyczy iPhone'a w pionie. W widoku dzielonym na iPadzie wybrany skrót wtyczki, umiejętności lub archiwum pojawia się na górze paska bocznego."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A barra inferior de 3 slots se aplica ao iPhone na vertical. No modo dividido do iPad, seu atalho de plugin, skill ou arquivo é espelhado no topo da barra lateral."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нижняя панель из 3 слотов предназначена для iPhone. В разделённом экране iPad настроенный ярлык плагина, навыка или архива дублируется вверху боковой панели."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แถบด้านล่าง 3 ช่องใช้สำหรับ iPhone แนวตั้ง ในโหมดแบ่งหน้าจอของ iPad ปุ่มลัดปลั๊กอิน ทักษะ หรือที่เก็บถาวรจะซิงค์ไปที่ด้านบนของแถบด้านข้างโดยอัตโนมัติ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3 yuvalı alt çubuk dikey iPhone içindir. iPad bölünmüş görünümde yapılandırdığınız eklenti, yetenek veya arşiv kısayolu kenar çubuğunun üstüne yansıtılır."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нижня панель із 3 слотів діє на iPhone у портретному режимі. У розділеному екрані iPad налаштований ярлик плагіна, навички чи архіву дублюється вгорі бічної панелі."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thanh đáy 3 vị trí áp dụng cho iPhone dọc. Ở chế độ chia đôi iPad, lối tắt plugin, kỹ năng hoặc lưu trữ bạn chọn sẽ tự đồng bộ lên đầu thanh bên."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下，你配置的插件、技能或已归档快捷按钮会自动同步至侧栏顶部。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "三槽位底欄版面面向 iPhone 直向；在 iPad 分割畫面模式下，你設定的外掛程式、技能或已封存快捷按鈕會自動同步至側欄頂部。"
-          }
-        }
-      }
-    },
     "左侧已关闭：中间主按钮将全宽居中铺满，右侧槽位已锁定关闭。": {
       "localizations": {
         "ar": {
@@ -527547,130 +527423,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "底欄即時預覽"
-          }
-        }
-      }
-    },
-    "搜索已自动补至右上角": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أُضيف البحث تلقائيًا في الأعلى"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suche automatisch oben rechts"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search mirrored to top-right"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Búsqueda añadida arriba a la derecha"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherche ajoutée en haut à droite"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "החיפוש נוסף אוטומטית למעלה"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pencarian otomatis di kanan atas"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ricerca aggiunta in alto a destra"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "検索は右上に自動追加済み"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "검색이 우측 상단에 자동 추가됨"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carian ditambah automatik di kanan atas"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wyszukiwanie dodane w prawym górnym rogu"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Busca adicionada no topo direito"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поиск добавлен в правый верхний угол"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เพิ่มปุ่มค้นหาที่มุมขวาบนอัตโนมัติ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arama sağ üste otomatik eklendi"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пошук додано у правий верхній кут"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm kiếm đã tự thêm ở góc trên phải"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索已自动补至右上角"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋已自動補至右上角"
           }
         }
       }
@@ -533251,6 +533003,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的底欄綁定設定已保留，切回已啟用該外掛程式的主機後將自動恢復；也可以現在更換此槽位外掛程式。"
+          }
+        }
+      }
+    },
+    "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下保持侧栏极简布局，全局插件可从插件管理直接全屏打开。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下保持侧栏极简布局，全局插件可从插件管理直接全屏打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三槽位底欄版面面向 iPhone 直向；在 iPad 分割畫面模式下維持側欄極簡版面，全域外掛程式可從外掛程式管理直接全螢幕開啟。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The 3-slot bottom bar applies to iPhone portrait. In iPad split view, the sidebar stays minimal and global plugins open full-screen from Plugins."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 スロットのボトムバーは iPhone 縦画面向けです。iPad 分割表示ではサイドバーをシンプルに保ち、グローバルプラグインはプラグイン管理から全画面で開けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3슬롯 하단 바는 iPhone 세로 화면에 적용됩니다. iPad 분할 화면에서는 사이드바를 간결하게 유지하며 전역 플러그인은 플러그인 관리에서 전체 화면으로 열 수 있습니다."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 yuvalı alt çubuk dikey iPhone içindir. iPad bölünmüş görünümde kenar çubuğu sade kalır ve genel eklentiler Eklentiler'den tam ekran açılır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thanh đáy 3 vị trí áp dụng cho iPhone dọc. Ở chế độ chia đôi iPad, thanh bên giữ gọn gàng và plugin toàn cục mở toàn màn hình từ mục Plugin."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A barra inferior de 3 slots aplica-se ao iPhone vertical. No modo dividido do iPad, a barra lateral permanece limpa e plugins globais abrem em tela cheia em Plugins."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нижняя панель из 3 слотов предназначена для iPhone. На iPad боковая панель остаётся минималистичной, а глобальные плагины открываются на весь экран из раздела «Плагины»."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La barra inferior de 3 ranuras aplica al iPhone vertical. En vista dividida de iPad, la barra lateral se mantiene limpia y los complementos globales se abren a pantalla completa desde Complementos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die 3-Slot-Leiste gilt für das iPhone im Hochformat. In der iPad-Split-Ansicht bleibt die Seitenleiste schlicht und globale Plugins öffnen sich aus „Plugins“ im Vollbild."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La barre inférieure à 3 emplacements s'applique à l'iPhone en portrait. Sur iPad, la barre latérale reste épurée et les plugins globaux s'ouvrent en plein écran depuis Plugins."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilah bawah 3 slot berlaku untuk iPhone potret. Di tampilan terpisah iPad, bilah sisi tetap ringkas dan plugin global dibuka layar penuh dari Plugin."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แถบด้านล่าง 3 ช่องใช้สำหรับ iPhone แนวตั้ง ในโหมดแบ่งหน้าจอของ iPad แถบด้านข้างจะเรียบง่าย และปลั๊กอินส่วนกลางเปิดเต็มจอได้จากหน้าปลั๊กอิน"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La barra inferiore a 3 slot si applica a iPhone verticale. In vista divisa su iPad la barra laterale resta essenziale e i plugin globali si aprono a schermo intero da Plugin."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dolny pasek z 3 slotami dotyczy iPhone'a w pionie. Na iPadzie pasek boczny pozostaje minimalistyczny, a globalne wtyczki otwierają się pełnoekranowo w sekcji Wtyczki."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ينطبق الشريط السفلي ذو 3 خانات على iPhone عموديًا. في وضع التقسيم على iPad يبقى الشريط الجانبي بسيطًا وتُفتح الإضافات العامة بملء الشاشة من الإضافات."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нижня панель із 3 слотів діє на iPhone у портретному режимі. На iPad бічна панель залишається лаконічною, а глобальні плагіни відкриваються на весь екран із розділу «Плагіни»."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסרגל התחתון בעל 3 המשבצות חל על iPhone במצב אנכי. בתצוגה מפוצלת ב-iPad סרגל הצד נשאר נקי ותוספים גלובליים נפתחים במסך מלא מתוך תוספים."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bar bawah 3 slot terpakai untuk iPhone potret. Dalam paparan terpisah iPad, bar sisi kekal ringkas dan pemalam global dibuka skrin penuh dari Pemalam."
           }
         }
       }
