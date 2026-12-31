@@ -168,7 +168,20 @@ func switchAccountDirect(accountID string) (bool, error) {
 		}
 		return false, nil
 	}
-	if detail == nil || detail.Token.RefreshToken == "" {
+	if detail == nil {
+		slog.Warn("[Cockpit] Local account missing detail for direct switch; falling back to Cockpit Tools WS", "account_id", logx.MaskEmail(accountID))
+		return false, nil
+	}
+	if detail.Disabled {
+		return true, fmt.Errorf("%w: account %s is disabled in Cockpit Tools", ErrSwitchOAuthUnavailable, logx.MaskEmail(detail.Email))
+	}
+	if detail.NeedsReauth() {
+		return true, fmt.Errorf("%w: account %s requires OAuth authorization in Cockpit Tools", ErrSwitchOAuthUnavailable, logx.MaskEmail(detail.Email))
+	}
+	if sq := extractStoredAccountQuota(detail.Quota); sq != nil && sq.IsForbidden {
+		return true, fmt.Errorf("%w: account %s is marked forbidden in Cockpit Tools", ErrSwitchOAuthUnavailable, logx.MaskEmail(detail.Email))
+	}
+	if strings.TrimSpace(detail.Token.RefreshToken) == "" {
 		slog.Warn("[Cockpit] Local account missing refresh_token for direct switch; falling back to Cockpit Tools WS", "account_id", logx.MaskEmail(accountID))
 		return false, nil
 	}

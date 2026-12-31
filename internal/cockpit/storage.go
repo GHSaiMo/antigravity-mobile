@@ -113,14 +113,49 @@ type CockpitTokenData struct {
 
 // CockpitAccountDetail represents the full decrypted account document stored in ~/.antigravity_cockpit/accounts/<id>.json.
 type CockpitAccountDetail struct {
-	ID        string           `json:"id"`
-	Email     string           `json:"email"`
-	Name      *string          `json:"name"`
-	Disabled  bool             `json:"disabled"`
-	CreatedAt int64            `json:"created_at"`
-	LastUsed  int64            `json:"last_used"`
-	Token     CockpitTokenData `json:"token"`
-	Quota     any              `json:"quota,omitempty"`
+	ID           string           `json:"id"`
+	Email        string           `json:"email"`
+	Name         *string          `json:"name"`
+	PendingOAuth bool             `json:"pending_oauth,omitempty"`
+	Disabled     bool             `json:"disabled"`
+	CreatedAt    int64            `json:"created_at"`
+	LastUsed     int64            `json:"last_used"`
+	Token        CockpitTokenData `json:"token"`
+	Quota        any              `json:"quota,omitempty"`
+	// hasTokenField records whether the decrypted JSON explicitly included a non-null
+	// "token" object (always present in real Cockpit Tools account files), allowing us
+	// to distinguish unauthenticated cards ("token":{"refresh_token":""}) from minimal
+	// legacy/test fixtures that omit the "token" key altogether.
+	hasTokenField bool
+}
+
+// NeedsReauth reports whether this Cockpit Tools account has not completed OAuth
+// (pending_oauth) or explicitly stores an empty refresh_token in its token object.
+func (d *CockpitAccountDetail) NeedsReauth() bool {
+	if d == nil {
+		return false
+	}
+	if d.PendingOAuth {
+		return true
+	}
+	return d.hasTokenField && strings.TrimSpace(d.Token.RefreshToken) == ""
+}
+
+func unmarshalCockpitAccountDetail(data []byte) (*CockpitAccountDetail, error) {
+	var detail CockpitAccountDetail
+	if err := json.Unmarshal(data, &detail); err != nil {
+		return nil, err
+	}
+	var probe struct {
+		Token json.RawMessage `json:"token"`
+	}
+	if json.Unmarshal(data, &probe) == nil {
+		trimmed := bytes.TrimSpace(probe.Token)
+		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+			detail.hasTokenField = true
+		}
+	}
+	return &detail, nil
 }
 
 var (
@@ -327,19 +362,19 @@ func DecryptAccountByExactID(accountID string) (*CockpitAccountDetail, error) {
 			return nil, fmt.Errorf("decrypt account envelope: %w", dErr)
 		}
 
-		var detail CockpitAccountDetail
-		if err := json.Unmarshal(plaintext, &detail); err != nil {
-			return nil, fmt.Errorf("unmarshal decrypted account detail: %w", err)
+		detail, uErr := unmarshalCockpitAccountDetail(plaintext)
+		if uErr != nil {
+			return nil, fmt.Errorf("unmarshal decrypted account detail: %w", uErr)
 		}
-		return &detail, nil
+		return detail, nil
 	}
 
 	// Fallback to plain JSON
-	var detail CockpitAccountDetail
-	if err := json.Unmarshal(docBytes, &detail); err != nil {
-		return nil, fmt.Errorf("unmarshal plaintext account detail: %w", err)
+	detail, uErr := unmarshalCockpitAccountDetail(docBytes)
+	if uErr != nil {
+		return nil, fmt.Errorf("unmarshal plaintext account detail: %w", uErr)
 	}
-	return &detail, nil
+	return detail, nil
 }
 
 func decryptRawAccountMap(targetPath string, key []byte) (map[string]any, bool) {
@@ -414,6 +449,9 @@ func SaveAccountDetail(acc *CockpitAccountDetail) error {
 			existingDoc["name"] = *acc.Name
 		}
 		existingDoc["disabled"] = acc.Disabled
+		if _, had := existingDoc["pending_oauth"]; had || acc.PendingOAuth {
+			existingDoc["pending_oauth"] = acc.PendingOAuth
+		}
 		if acc.CreatedAt > 0 {
 			existingDoc["created_at"] = acc.CreatedAt
 		}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -803,6 +804,95 @@ func TestRefreshBackupAccountsViaWSImpl_TimeoutContinuesRemainingBackups(t *test
 	seenMu.Unlock()
 	if len(gotIDs) != 3 || gotIDs[0] != "backup-1" || gotIDs[1] != "backup-hang" || gotIDs[2] != "backup-2" {
 		t.Fatalf("unexpected seen account IDs: %v", gotIDs)
+	}
+}
+
+func TestRefreshBackupQuotas_SkipsPendingOAuthAndPreservesCooldown(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_LAZY_REFRESH_COOLDOWN_SEC", "600")
+	t.Setenv("MGY_ACCOUNT_BACKEND", "cockpit")
+	InvalidateQuotaCache()
+	ResetRefreshStateForTest()
+
+	origWS := refreshBackupAccountsViaWS
+	origNow := cockpitNowFunc
+	origManualDebounce := manualRefreshDebounce
+	t.Cleanup(func() {
+		refreshBackupAccountsViaWS = origWS
+		cockpitNowFunc = origNow
+		manualRefreshDebounce = origManualDebounce
+		ResetRefreshStateForTest()
+		InvalidateQuotaCache()
+	})
+	manualRefreshDebounce = 0
+
+	accountsJSON := `{
+		"current_account_id": "acc-main",
+		"accounts": [
+			{"id": "acc-main", "email": "main@example.com", "name": "Main"},
+			{"id": "acc-b1", "email": "b1@example.com", "name": "Healthy Backup"},
+			{"id": "acc-pending", "email": "hef@example.com", "name": "Pending OAuth"},
+			{"id": "acc-empty-tok", "email": "empty@example.com", "name": "Empty Refresh"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	baseNow := time.Date(2026, 12, 31, 10, 30, 0, 0, time.UTC)
+	cockpitNowFunc = func() time.Time { return baseNow }
+
+	// acc-b1 was refreshed 2 minutes ago (well inside 10-minute lazy cooldown).
+	freshSec := baseNow.Add(-2 * time.Minute).Unix()
+	_ = os.WriteFile(filepath.Join(accDir, "acc-main.json"), []byte(`{"id":"acc-main","email":"main@example.com","token":{"refresh_token":"1//main"}}`), 0o600)
+	_ = os.WriteFile(filepath.Join(accDir, "acc-b1.json"), []byte(fmt.Sprintf(`{
+		"id":"acc-b1",
+		"email":"b1@example.com",
+		"pending_oauth":false,
+		"disabled":false,
+		"token":{"access_token":"ya29.b1","refresh_token":"1//b1"},
+		"quota":{
+			"subscription_tier":"g1-pro-tier",
+			"last_updated":%d,
+			"quota_summary_updated_at":%d,
+			"quota_summary_groups":[
+				{"id":"gemini","windows":[{"id":"gemini-5h","period":"5h","percentage":80,"reset_time":"2026-12-31T15:00:00Z"}]}
+			]
+		}
+	}`, freshSec, freshSec)), 0o600)
+	// Unauthenticated cards have zero quota data and must NOT zero out oldestCacheAt or be sent to WS.
+	_ = os.WriteFile(filepath.Join(accDir, "acc-pending.json"), []byte(`{"id":"acc-pending","email":"hef@example.com","pending_oauth":true,"disabled":false,"token":{"access_token":"","refresh_token":""},"quota":null}`), 0o600)
+	_ = os.WriteFile(filepath.Join(accDir, "acc-empty-tok.json"), []byte(`{"id":"acc-empty-tok","email":"empty@example.com","pending_oauth":false,"disabled":false,"token":{"access_token":"expired","refresh_token":"   "},"quota":null}`), 0o600)
+
+	var wsCalls int32
+	var seenIDs []string
+	refreshBackupAccountsViaWS = func(ids []string) (int, bool, error) {
+		atomic.AddInt32(&wsCalls, 1)
+		seenIDs = append([]string(nil), ids...)
+		return len(ids), true, nil
+	}
+
+	// 1. Lazy refresh must hit cooldown (acc-b1 is fresh; unauth backups must not poison oldestCacheAt).
+	_, lazyOut := RefreshBackupQuotas(RefreshModeLazy, "main@example.com")
+	if lazyOut.Status != RefreshStatusCooldown {
+		t.Fatalf("lazy refresh status = %q, want %q (unauth backup poisoned cooldown)", lazyOut.Status, RefreshStatusCooldown)
+	}
+	if atomic.LoadInt32(&wsCalls) != 0 {
+		t.Fatalf("expected 0 WS refresh calls during cooldown, got %d (ids=%v)", wsCalls, seenIDs)
+	}
+
+	// 2. Manual refresh must target ONLY acc-b1, excluding pending_oauth and empty refresh_token cards.
+	_, manualOut := RefreshBackupQuotas(RefreshModeManual, "main@example.com")
+	if manualOut.Status != RefreshStatusRefreshed {
+		t.Fatalf("manual refresh status = %q, want %q", manualOut.Status, RefreshStatusRefreshed)
+	}
+	if atomic.LoadInt32(&wsCalls) != 1 || len(seenIDs) != 1 || seenIDs[0] != "acc-b1" {
+		t.Fatalf("manual refresh WS calls=%d ids=%v, want 1 call with [acc-b1]", wsCalls, seenIDs)
 	}
 }
 
