@@ -121,7 +121,7 @@ https://github.com/user-attachments/assets/7d1760cd-dd2e-4908-b21f-6d0c1e35b1e7
 
 </details>
 
-## 📊 iOS & Android 할당량 추적 위젯 (5시간 롤링 및 주간 한도)
+## 📊 Multigravity iOS & Android Google Antigravity 할당량 추적 위젯 (5시간·주간 한도)
 
 Multigravity는 **iOS**(`WidgetKit`: 잠금 화면, 홈 화면 Small–ExtraLarge, 스탠바이, iPad, CarPlay, Apple Watch 컴플리케이션)와 **Android** 홈 화면용 네이티브 **5시간·주간 할당량 위젯**을 제공합니다:
 
@@ -129,7 +129,7 @@ Multigravity는 **iOS**(`WidgetKit`: 잠금 화면, 홈 화면 Small–ExtraLarg
 - **선제적 푸시 알림:** 기본 `≤20%` 주의 / `≤5%` 위험 알림과 조기 보너스 리셋 알림을 한국어로 받아보세요.
 - **로컬 우선 신뢰 구조:** 기본 사용 시 `mgy` 게이트웨이가 LAN, Tailscale, IPv6 또는 `mgy-e2ee-v1` 종단간 암호화 중계를 통해 본인 컴퓨터의 Antigravity에 직접 연결되며 휴대폰에 Google 로그인을 요구하지 않습니다. [할당량 위젯 가이드](https://multigravity.app/ko-quota-widget.html) · [보안 및 E2EE](https://multigravity.app/ko-security.html)
 
-## 🔔 잠금 화면·Dynamic Island 원탭 명령 승인 및 iPhone/iPad `/swarm` 모니터링
+## 🔔 Multigravity 잠금 화면·Dynamic Island 명령 승인 및 Google Antigravity `/swarm` 모니터링
 
 원격 데스크톱(VNC/RDP)이나 모바일 SSH/tmux 없이 **iPhone, iPad, Apple Watch, Android**에서 Google Antigravity `/swarm` 멀티 에이전트 작업을 추적하고 터미널 명령을 승인할 수 있습니다:
 
@@ -161,7 +161,7 @@ Multigravity는 **iOS**(`WidgetKit`: 잠금 화면, 홈 화면 Small–ExtraLarg
 - **Android** · Google Play 버전은 스토어 업데이트, 시스템 사진 선택기, 표준 FCM 알림을 사용합니다. Direct는 앱 내 업데이트, 내장 선택기, dataSync 포그라운드 서비스를 제공합니다. Beta APK는 Direct에 속합니다. 별개 패키지이므로 같은 채널에서 서명과 버전 코드 조건이 맞아야 덮어쓸 수 있습니다. Direct v1.2.6 이하는 서명이 다릅니다. 먼저 백업한 후 한 번 삭제하고 다시 설치하세요.
 - **Beta** · 선택 사항인 5시간 한도 예열은 기본적으로 꺼져 있습니다. 켜면 요청을 보내 한도를 소모할 수 있습니다.
 
-## 어떤 모바일 앱이 나에게 맞을까요?
+## 공식 Google Antigravity Mobile · Remote Control vs Multigravity (iPhone · Android)
 
 네이티브 앱을 기준으로 비교합니다. 네트워크, 스토어 지역, 조직 정책에 따라 이용 가능 여부가 달라집니다. · 2026-12-26
 

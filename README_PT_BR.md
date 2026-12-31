@@ -121,7 +121,7 @@ Construído sob medida para o **iPhone Duo** e iOS 27.1+: a tela externa compact
 
 </details>
 
-## 📊 Widgets de Cota para iOS e Android (Limite de 5 Horas e Semanal)
+## 📊 Multigravity: Widgets de Cota Google Antigravity para iOS e Android (5 Horas e Semanal)
 
 O Multigravity oferece **widgets nativos de tela inicial e tela de bloqueio** para **iOS** (`WidgetKit`: tela de bloqueio, StandBy, iPad, CarPlay e mostradores do Apple Watch) e **Android**:
 
@@ -129,7 +129,7 @@ O Multigravity oferece **widgets nativos de tela inicial e tela de bloqueio** pa
 - **Alertas proativos:** Receba notificações push em português para cota baixa (`≤20%` / `≤5%`) e resets antecipados.
 - **Modelo local-first:** No uso padrão, o gateway `mgy` fala diretamente com o Antigravity já autenticado no seu computador via LAN, Tailscale, IPv6 ou relay com criptografia ponta a ponta (`mgy-e2ee-v1`), sem pedir login do Google no celular. [Guia de Widgets de Cota](https://multigravity.app/pt-br-quota-widget.html) · [Segurança e E2EE](https://multigravity.app/pt-br-security.html)
 
-## 🔔 Aprovações na Tela de Bloqueio e Dynamic Island + Monitoramento `/swarm` no iPhone e iPad
+## 🔔 Multigravity: Aprovações na Tela de Bloqueio e Dynamic Island + Google Antigravity `/swarm`
 
 Acompanhe tarefas multiagente `/swarm` do Google Antigravity e aprove comandos de terminal no **iPhone, iPad, Apple Watch e Android** sem depender de VNC/RDP ou SSH/tmux no celular:
 
@@ -161,7 +161,7 @@ Prefira a versão estável no dia a dia. Confira os arquivos de cada teste na p�
 - **Android** · O Google Play gerencia atualizações, com seletor do sistema e notificações FCM padrão. O Direct inclui atualização no app, seletor integrado e serviço dataSync em primeiro plano. O APK Beta é Direct. Os pacotes são separados. Atualizações exigem o mesmo canal, assinatura compatível e código de versão permitido. A assinatura do Direct v1.2.6 e anteriores é diferente. Faça backup antes de desinstalar e reinstalar uma vez.
 - **Beta** · O aquecimento opcional da janela de cinco horas vem desativado. Ativá-lo envia uma solicitação que pode consumir cota.
 
-## Qual app atende melhor ao meu uso?
+## Google Antigravity Mobile e Remote Control Oficial vs Multigravity
 
 Comparação dos apps nativos. O acesso depende também da rede, da região da loja e das políticas da organização. · 2026-12-26
 

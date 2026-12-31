@@ -121,7 +121,7 @@ https://github.com/user-attachments/assets/8fb24af5-3260-4ddb-83d0-80b25ef2a307
 
 </details>
 
-## 📊 iOS ve Android Kota Takip Widget’ları (5 Saatlik ve Haftalık Limit)
+## 📊 Multigravity iOS ve Android Google Antigravity Kota Takip Widget’ları (5 Saatlik ve Haftalık Limit)
 
 Multigravity, hem **iOS** (`WidgetKit`: Kilit Ekranı, Ana Ekran, StandBy, iPad, CarPlay ve Apple Watch komplikasyonları) hem de **Android** için yerel **5 saatlik ve haftalık kota takip widget’ları** sunar:
 
@@ -129,7 +129,7 @@ Multigravity, hem **iOS** (`WidgetKit`: Kilit Ekranı, Ana Ekran, StandBy, iPad,
 - **Akıllı düşük kota uyarıları:** Varsayılan `≤20%` uyarı / `≤5%` kritik bildirimleri ve erken sıfırlama uyarılarını Türkçe alın.
 - **Yerel öncelikli güvenlik:** Varsayılan kullanımda `mgy` ağ geçidi doğrudan bilgisayarınızdaki Antigravity örneğine LAN, Tailscale, IPv6 veya `mgy-e2ee-v1` uçtan uca şifreli aktarım ile bağlanır; telefonda Google şifresi gerekmez. [Kota Widget Rehberi](https://multigravity.app/tr-quota-widget.html) · [Güvenlik ve E2EE](https://multigravity.app/tr-security.html)
 
-## 🔔 Kilit Ekranı ve Dynamic Island Tek Dokunuşla Onay + `/swarm` İzleme (iPhone ve iPad)
+## 🔔 Multigravity Kilit Ekranı ve Dynamic Island Onayları + Google Antigravity `/swarm` İzleme
 
 Bilgisayar başından ayrıldığınızda uzak masaüstü (VNC/RDP) veya SSH/tmux açmadan **iPhone, iPad, Apple Watch ve Android** üzerinden `/swarm` çoklu ajan görevlerini izleyin ve terminal komutlarını onaylayın:
 
@@ -161,7 +161,7 @@ Günlük kullanım için kararlı sürümü seçin. Test dosyalarını Beta sayf
 - **Android** · Google Play sürümü mağazadan güncellenir, sistem seçicisini ve standart FCM bildirimlerini kullanır. Direct uygulama içi güncelleme, yerleşik seçici ve dataSync ön plan hizmeti sunar. Beta APK, Direct kanalındadır. Paketler ayrıdır. Mevcut kurulumun güncellenmesi aynı kanalı, uyumlu imzayı ve geçerli sürüm kodunu gerektirir. Direct v1.2.6 ve önceki sürümlerin imzası farklıdır. Önce yedek alın, sonra bir kez kaldırıp yeniden kurun.
 - **Beta** · Beş saatlik kota için ön ısıtma varsayılan olarak kapalıdır. Açılması kota tüketebilecek bir istek gönderir.
 
-## Hangi mobil uygulamayı seçmeliyim?
+## Resmî Google Antigravity Mobile ve Remote Control vs Multigravity
 
 Yerel mobil uygulamalar karşılaştırılıyor. Erişim ağınıza, mağaza bölgesine ve kuruluşunuzun kurallarına da bağlıdır. · 2026-12-26
 

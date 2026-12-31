@@ -121,7 +121,7 @@ Gezielt für das **iPhone Duo** und iOS 27.1+ entwickelt: Das kompakte Außendis
 
 </details>
 
-## 📊 iOS- & Android-Kontingent-Widgets (5-Stunden- & Wochenlimit)
+## 📊 Multigravity: iOS- & Android-Kontingent-Widgets für Google Antigravity (5h- & Wochenlimit)
 
 Multigravity bietet native **Widgets für Start- und Sperrbildschirm** unter **iOS** (`WidgetKit`: Sperrbildschirm, StandBy, iPad, CarPlay und Apple-Watch-Komplikationen) sowie **Android**:
 
@@ -129,7 +129,7 @@ Multigravity bietet native **Widgets für Start- und Sperrbildschirm** unter **i
 - **Proaktive Push-Warnungen:** Erhalte deutschsprachige Warnungen bei niedrigem Kontingent (`≤20%` / `≤5%`) und vorzeitigen Resets.
 - **Local-First-Architektur:** Im Standardbetrieb verbindet sich das `mgy`-Gateway direkt über LAN, Tailscale, IPv6 oder Ende-zu-Ende-verschlüsseltes Relay (`mgy-e2ee-v1`) mit deiner lokalen Antigravity-Instanz — ohne Google-Login auf dem Smartphone. [Leitfaden Kontingent-Widgets](https://multigravity.app/de-quota-widget.html) · [Sicherheit & E2EE](https://multigravity.app/de-security.html)
 
-## 🔔 Sperrbildschirm- & Dynamic-Island-Freigaben + `/swarm`-Monitoring auf iPhone & iPad
+## 🔔 Multigravity: Sperrbildschirm- & Dynamic-Island-Freigaben + Google Antigravity `/swarm`
 
 Überwache laufende Google-Antigravity-`/swarm`-Multi-Agent-Aufgaben und bestätige Terminal-Befehle auf **iPhone, iPad, Apple Watch und Android** ohne VNC/RDP oder mobiles SSH/tmux:
 
@@ -161,7 +161,7 @@ Verwenden Sie im Alltag die stabile Version. Die verfügbaren Testdateien finden
 - **Android** · Google Play übernimmt Updates und nutzt die Systemauswahl und reguläre FCM-Mitteilungen. Direct bietet interne Updates, eine integrierte Auswahl und einen dataSync-Vordergrunddienst. Die Beta-APK gehört zu Direct. Getrennte Pakete erfordern für ein Update denselben Kanal, eine passende Signatur und einen zulässigen Versionscode. Direct v1.2.6 und älter haben eine andere Signatur. Sichern Sie die Daten vor der einmaligen Deinstallation und Neuinstallation.
 - **Beta** · Das Vorwärmen des Fünf-Stunden-Fensters ist standardmäßig aus. Die dabei gesendete Anfrage kann Kontingent verbrauchen.
 
-## Welche mobile App passt zu mir?
+## Offizielles Google Antigravity Mobile & Remote Control vs. Multigravity
 
 Vergleich der nativen Apps. Der Zugang hängt auch von Netzwerk, Store-Region und Organisationsrichtlinien ab. · 2026-12-26
 

@@ -121,7 +121,7 @@ Dibina khusus untuk **iPhone Duo** dan iOS 27.1+: skrin luaran yang padat memanf
 
 </details>
 
-## 📊 Widget Penjejak Kuota iOS & Android (Had 5 Jam & Mingguan)
+## 📊 Multigravity: Widget Penjejak Kuota Google Antigravity iOS & Android (5 Jam & Mingguan)
 
 Multigravity menyediakan **widget skrin utama dan skrin kunci natif** untuk **iOS** (`WidgetKit`: Skrin Kunci, Skrin Utama, StandBy, iPad, CarPlay dan Apple Watch) serta **Android**:
 
@@ -129,7 +129,7 @@ Multigravity menyediakan **widget skrin utama dan skrin kunci natif** untuk **iO
 - **Makluman proaktif:** Terima pemberitahuan tolak dalam Bahasa Melayu apabila kuota rendah (`≤20%` / `≤5%`) dan apabila tetapan semula awal tersedia.
 - **Seni bina utamakan setempat:** Dalam penggunaan lalai, get laluan `mgy` berhubung terus ke Antigravity pada komputer anda melalui LAN, Tailscale, IPv6 atau geganti tersulit hujung-ke-hujung (`mgy-e2ee-v1`) tanpa log masuk Google pada telefon. [Panduan Widget Kuota](https://multigravity.app/ms-quota-widget.html) · [Keselamatan & E2EE](https://multigravity.app/ms-security.html)
 
-## 🔔 Kelulusan Skrin Kunci & Dynamic Island + Pemantauan `/swarm` pada iPhone & iPad
+## 🔔 Multigravity: Kelulusan Skrin Kunci & Dynamic Island + Google Antigravity `/swarm`
 
 Pantau tugas berbilang ejen `/swarm` Google Antigravity dan luluskan arahan terminal daripada **iPhone, iPad, Apple Watch dan Android** tanpa desktop jauh (VNC/RDP) atau SSH/tmux mudah alih:
 
@@ -161,7 +161,7 @@ Pilih versi stabil untuk kegunaan harian. Semak fail ujian di halaman Beta. Untu
 - **Android** · Google Play mengurus kemas kini, menggunakan pemilih sistem dan pemberitahuan FCM standard. Direct menawarkan kemas kini dalam aplikasi, pemilih terbina dalam dan perkhidmatan dataSync di latar depan. APK Beta tergolong dalam Direct. Pakej berasingan. Kemas kini di tempat memerlukan saluran sama, tandatangan sepadan dan kod versi yang dibenarkan. Direct v1.2.6 dan versi lama mempunyai tandatangan berbeza. Buat sandaran sebelum menyahpasang dan memasang semula sekali.
 - **Beta** · Pemanasan awal tetingkap lima jam dimatikan secara lalai. Apabila diaktifkan, permintaan yang dihantar mungkin menggunakan kuota.
 
-## Aplikasi mudah alih mana yang sesuai?
+## Google Antigravity Mobile & Remote Control Rasmi vs Multigravity
 
 Perbandingan aplikasi asli. Akses turut bergantung pada rangkaian, rantau kedai dan dasar organisasi. · 2026-12-26
 

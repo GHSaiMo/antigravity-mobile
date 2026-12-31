@@ -121,7 +121,7 @@ Progettato su misura per **iPhone Duo** e iOS 27.1+: lo schermo esterno compatto
 
 </details>
 
-## 📊 Widget di Monitoraggio Quote iOS e Android (Limite 5 Ore e Settimanale)
+## 📊 Multigravity: Widget Quote Google Antigravity per iOS e Android (5 Ore e Settimanale)
 
 Multigravity include **widget nativi per schermata Home e schermata di blocco** su **iOS** (`WidgetKit`: schermata di blocco, StandBy, iPad, CarPlay e complicazioni Apple Watch) e **Android**:
 
@@ -129,7 +129,7 @@ Multigravity include **widget nativi per schermata Home e schermata di blocco** 
 - **Avvisi proattivi:** Ricevi notifiche push in italiano per quota bassa (`≤20%` / `≤5%`) e ripristini anticipati.
 - **Architettura local-first:** Nell’uso predefinito, il gateway `mgy` comunica direttamente con l’istanza Antigravity sul tuo computer tramite LAN, Tailscale, IPv6 o relay crittografato end-to-end (`mgy-e2ee-v1`), senza accesso Google sul telefono. [Guida Widget Quote](https://multigravity.app/it-quota-widget.html) · [Sicurezza & E2EE](https://multigravity.app/it-security.html)
 
-## 🔔 Approvazioni da Schermata di Blocco e Dynamic Island + Monitoraggio `/swarm` su iPhone e iPad
+## 🔔 Multigravity: Approvazioni Schermata di Blocco e Dynamic Island + Google Antigravity `/swarm`
 
 Monitora le attività multi-agente `/swarm` di Google Antigravity e approva comandi da terminale su **iPhone, iPad, Apple Watch e Android** senza desktop remoto (VNC/RDP) né SSH/tmux mobile:
 
@@ -161,7 +161,7 @@ Per l’uso quotidiano scegli la stabile. Controlla i file disponibili sulla pag
 - **Android** · Google Play gestisce gli aggiornamenti, con selettore di sistema e notifiche FCM standard. Direct offre aggiornamenti interni, selettore integrato e servizio dataSync in primo piano. L’APK Beta è Direct. I pacchetti sono distinti. Per aggiornare servono lo stesso canale, firma compatibile e codice versione consentito. Direct v1.2.6 e precedenti hanno una firma diversa. Esegui un backup prima di disinstallare e reinstallare una volta.
 - **Beta** · Il preriscaldamento della finestra di cinque ore è disattivato per impostazione predefinita. Se attivo invia una richiesta che può consumare quota.
 
-## Quale app fa per me?
+## Google Antigravity Mobile e Remote Control Ufficiale vs Multigravity
 
 Confronto tra app native. L’accesso dipende anche da rete, regione dello store e regole aziendali. · 2026-12-26
 

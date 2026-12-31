@@ -132,7 +132,7 @@ https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 
 </details>
 
-## 📊 أدوات تتبع الحصص لنظامي iOS و Android (حد 5 ساعات والحد الأسبوعي)
+## 📊 Multigravity: أدوات تتبع حصص Google Antigravity لنظامي iOS و Android (5 ساعات وأسبوعيًا)
 
 يوفر Multigravity **أدوات أصلية للشاشة الرئيسية وشاشة القفل** على **iOS** (`WidgetKit`: شاشة القفل و StandBy و iPad و CarPlay وواجهات Apple Watch) و **Android**:
 
@@ -140,7 +140,7 @@ https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 - **تنبيهات استباقية:** استلم إشعارات فورية باللغة العربية عند انخفاض الحصة (`≤20%` / `≤5%`) أو عند إعادة التعيين المبكر.
 - **بنية محلية أولاً:** في الاستخدام الافتراضي تتصل بوابة `mgy` مباشرة بنسخة Antigravity على جهازك عبر LAN أو Tailscale أو IPv6 أو مرحّل مشفّر طرفاً لطرف (`mgy-e2ee-v1`) دون الحاجة لتسجيل الدخول إلى Google على الهاتف. [دليل أدوات الحصص](https://multigravity.app/ar-quota-widget.html) · [الأمان والتشفير E2EE](https://multigravity.app/ar-security.html)
 
-## 🔔 الموافقة الفورية من شاشة القفل و Dynamic Island ومراقبة `/swarm` على iPhone و iPad
+## 🔔 Multigravity: موافقات شاشة القفل و Dynamic Island ومراقبة Google Antigravity `/swarm`
 
 راقب مهام الوكلاء المتعددين `/swarm` في Google Antigravity ووافق على أوامر الطرفية من **iPhone و iPad و Apple Watch و Android** دون الحاجة لسطح مكتب بعيد (VNC/RDP) أو SSH/tmux:
 
@@ -172,7 +172,7 @@ https://github.com/user-attachments/assets/8d38aa78-db70-48a4-b91d-fa2391a11a34
 - **Android** · تتحدث نسخة Google Play من المتجر وتستخدم منتقي النظام وإشعارات FCM القياسية. توفّر Direct تحديثات ومنتقي صور داخل التطبيق وخدمة dataSync في المقدمة. ينتمي ملف Beta APK إلى Direct. الحزمتان منفصلتان ويتطلب التحديث القناة نفسها وتوقيعًا متوافقًا ورمز إصدار مسموحًا. يختلف توقيع Direct v1.2.6 والإصدارات الأقدم. انسخ بياناتك احتياطيًا قبل إزالة التطبيق وإعادة تثبيته مرة واحدة.
 - **Beta** · التهيئة المسبقة لنافذة الساعات الخمس معطلة افتراضيًا. تفعيلها يرسل طلبًا قد يستهلك جزءًا من الحصة.
 
-## أي تطبيق يناسب عملي؟
+## مقارنة Google Antigravity Mobile و Remote Control الرسمي مقابل Multigravity
 
 تقارن هذه المعلومات التطبيقات الأصلية. يعتمد الوصول أيضًا على الشبكة ومنطقة المتجر وسياسة المؤسسة. · 2026-12-26
 

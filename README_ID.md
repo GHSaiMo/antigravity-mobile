@@ -121,7 +121,7 @@ Dirancang khusus untuk **iPhone Duo** dan iOS 27.1+: layar luar yang ringkas mem
 
 </details>
 
-## 📊 Widget Pelacak Kuota iOS & Android (Batas 5 Jam & Mingguan)
+## 📊 Multigravity: Widget Pelacak Kuota Google Antigravity iOS & Android (5 Jam & Mingguan)
 
 Multigravity menyediakan **widget layar utama dan layar kunci asli** untuk **iOS** (`WidgetKit`: Layar Kunci, Layar Utama, StandBy, iPad, CarPlay, Apple Watch) dan **Android**:
 
@@ -129,7 +129,7 @@ Multigravity menyediakan **widget layar utama dan layar kunci asli** untuk **iOS
 - **Notifikasi proaktif:** Terima peringatan push saat kuota menipis (`≤20%` / `≤5%`) dan saat reset lebih awal tersedia.
 - **Arsitektur local-first:** Dalam pemakaian standar, gateway `mgy` terhubung langsung ke Antigravity di komputer Anda lewat LAN, Tailscale, IPv6, atau relay terenkripsi ujung-ke-ujung (`mgy-e2ee-v1`) tanpa perlu login Google di ponsel. [Panduan Widget Kuota](https://multigravity.app/id-quota-widget.html) · [Keamanan & E2EE](https://multigravity.app/id-security.html)
 
-## 🔔 Persetujuan Layar Kunci & Dynamic Island + Pemantauan `/swarm` di iPhone & iPad
+## 🔔 Multigravity: Persetujuan Layar Kunci & Dynamic Island + Google Antigravity `/swarm`
 
 Pantau tugas multi-agen `/swarm` Google Antigravity dan setujui perintah terminal dari **iPhone, iPad, Apple Watch, dan Android** tanpa remote desktop (VNC/RDP) atau SSH/tmux:
 
@@ -161,7 +161,7 @@ Pilih versi stabil untuk penggunaan sehari-hari. Lihat berkas pengujian yang ter
 - **Android** · Google Play mengelola pembaruan, memakai pemilih sistem dan notifikasi FCM standar. Direct menyediakan pembaruan dalam aplikasi, pemilih bawaan dan layanan latar depan dataSync. APK Beta termasuk Direct. Paket terpisah. Pembaruan di tempat memerlukan kanal sama, tanda tangan yang cocok, dan kode versi yang diizinkan. Direct v1.2.6 dan versi sebelumnya memiliki tanda tangan berbeda. Cadangkan sebelum mencopot dan memasang ulang satu kali.
 - **Beta** · Pemanasan jendela lima jam secara bawaan nonaktif. Jika diaktifkan, fitur ini mengirim permintaan yang dapat menghabiskan kuota.
 
-## Aplikasi seluler mana yang cocok?
+## Google Antigravity Mobile & Remote Control Resmi vs Multigravity
 
 Perbandingan aplikasi asli. Akses juga bergantung pada jaringan, wilayah toko dan kebijakan organisasi. · 2026-12-26
 
