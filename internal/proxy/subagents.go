@@ -69,6 +69,54 @@ func subagentsOfStep(s TrajectoryStep, idx int) []SubagentItem {
 
 const maxStepRenderInfoAgentDepth = 8
 
+// isStatusOnlySubagentSubtitle reports whether a StepRenderInfo agent subtitle is merely a
+// synthesized status/type tag (such as "Running · research", "Done · self", or "Waiting")
+// rather than an actual initial prompt. Keeping these out of SubagentItem.Prompt prevents
+// mobile detail sheets from rendering raw English status lines inside the Initial Prompt card.
+func isStatusOnlySubagentSubtitle(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	lower := strings.ToLower(s)
+	head := lower
+	tail := ""
+	for _, sep := range []string{"·", "•", "|", "—", " - "} {
+		if idx := strings.Index(lower, sep); idx >= 0 {
+			head = strings.TrimSpace(lower[:idx])
+			tail = strings.TrimSpace(lower[idx+len(sep):])
+			break
+		}
+	}
+	switch head {
+	case "running", "done", "completed", "complete", "idle", "waiting", "pending",
+		"failed", "error", "stopped", "cancelled", "canceled", "gone", "finished", "queued":
+	default:
+		return false
+	}
+	if tail == "" {
+		return true
+	}
+	// Allow a short single-token agent type/role tag (e.g. "research", "self", "browser_subagent")
+	// or a compact "N steps" counter, while preserving real multi-word prompt sentences.
+	if len(tail) > 32 || strings.ContainsAny(tail, ".:;!?()[]{}") {
+		return false
+	}
+	fields := strings.Fields(tail)
+	if len(fields) == 1 {
+		return true
+	}
+	if len(fields) == 2 && (fields[1] == "step" || fields[1] == "steps") {
+		for _, r := range fields[0] {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // collectStepRenderInfoAgents recursively extracts subagent references embedded in upstream
 // StepRenderInfo (used by run_workflow and other generic multi-agent tools).
 func collectStepRenderInfoAgents(ri *TrajectoryStepRenderInfo, stepIdx int, seen map[string]struct{}, out *[]SubagentItem, depth int) {
@@ -89,11 +137,15 @@ func collectStepRenderInfoAgents(ri *TrajectoryStepRenderInfo, stepIdx int, seen
 		seen[id] = struct{}{}
 		title := strings.TrimSpace(ref.Title)
 		subtitle := strings.TrimSpace(ref.Subtitle)
+		prompt := ""
+		if !isStatusOnlySubagentSubtitle(subtitle) {
+			prompt = truncateRunes(subtitle, subagentPromptMaxRunes)
+		}
 		*out = append(*out, SubagentItem{
 			ConversationID: id,
 			Role:           title,
 			Title:          title,
-			Prompt:         truncateRunes(subtitle, subagentPromptMaxRunes),
+			Prompt:         prompt,
 			StepIndex:      stepIdx,
 		})
 	}

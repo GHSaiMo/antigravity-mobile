@@ -3962,5 +3962,11 @@
   "队列发送": "Enviar para a fila",
   "运行中可用": "Em execução",
   "长按上滑选择发送方式": "Mantenha pressionado e deslize para escolher o modo de envio",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Atalho: Mantenha pressionado e deslize para cima no botão Enviar para escolher Enviar agora, Enviar para a fila ou Envio agendado sem alterar esta configuração"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Atalho: Mantenha pressionado e deslize para cima no botão Enviar para escolher Enviar agora, Enviar para a fila ou Envio agendado sem alterar esta configuração",
+  "并发子智能体": "Sub-Agents paralelos",
+  "分配指令": "Prompt inicial",
+  "向子智能体发送指示": "Enviar instrução ao Subagente",
+  "指示已送达子智能体": "Instrução entregue ao subagente",
+  "终止该子智能体": "Parar Subagente",
+  "关停子智能体？": "Parar subagente?"
 }

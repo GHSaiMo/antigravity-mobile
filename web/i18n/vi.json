@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Phím tắt: Nhấn giữ hoặc nhấp chuột phải nút Gửi để chọn Gửi ngay, Gửi vào hàng đợi hoặc Gửi theo lịch; nhấn Ctrl/⌘+Shift+Enter để chuyển nhanh",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Gửi ngay (nhấn giữ vuốt lên hoặc nhấp chuột phải để chọn cách gửi, Ctrl/⌘+Shift+Enter để vào hàng đợi)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Thêm vào hàng đợi (nhấn giữ vuốt lên hoặc nhấp chuột phải để chọn cách gửi, Ctrl/⌘+Shift+Enter để gửi ngay)",
-    "发送（长按上滑或右键选择发送方式）": "Gửi (nhấn giữ vuốt lên hoặc nhấp chuột phải để chọn cách gửi)"
+    "发送（长按上滑或右键选择发送方式）": "Gửi (nhấn giữ vuốt lên hoặc nhấp chuột phải để chọn cách gửi)",
+    "并发子智能体": "Sub-Agent song song",
+    "分配指令": "Prompt ban đầu",
+    "子智能体详情": "Chi tiết Subagent",
+    "阶段": "Giai đoạn"
   },
   "rules": [
     [

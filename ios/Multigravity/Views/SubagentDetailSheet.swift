@@ -21,6 +21,17 @@ public struct SubagentDetailSheet: View {
     @State private var showBrowserViewer: Bool = false
     @State private var didCopySessionId: Bool = false
     @State private var copyResetTask: Task<Void, Never>? = nil
+    @State private var translatedTexts: [String: String] = [:]
+
+    private func resolvedSubagentText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, AIAssistManager.shared.isSubagentTranslateActive else { return raw }
+        if let tr = translatedTexts[trimmed] { return tr }
+        if let cached = AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: trimmed) {
+            return cached
+        }
+        return raw
+    }
 
     private var isBrowserSubagent: Bool {
         let roleLower = (subagent.role ?? "").lowercased()
@@ -56,7 +67,7 @@ public struct SubagentDetailSheet: View {
                         }
                         
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(subagent.displayName)
+                            Text(resolvedSubagentText(subagent.displayName))
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundColor(.primary)
                             
@@ -119,7 +130,7 @@ public struct SubagentDetailSheet: View {
                                 }
                             }
                             
-                            Text(prompt)
+                            Text(resolvedSubagentText(prompt))
                                 .font(.system(size: 13))
                                 .foregroundColor(.primary)
                                 .textSelection(.enabled)
@@ -205,7 +216,7 @@ public struct SubagentDetailSheet: View {
                     // Mid-run Guidance Input
                     if subagent.isRunning && !subagent.conversationId.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("向子代理发送指令")
+                            Text("向子智能体发送指令")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(.secondary)
 
@@ -345,7 +356,7 @@ public struct SubagentDetailSheet: View {
                                         .scaleEffect(0.8)
                                 }
                                 Image(systemName: "stop.circle.fill")
-                                Text("终止该子代理")
+                                Text("终止该子智能体")
                             }
                             .font(.system(size: 13, weight: .bold))
                             .frame(maxWidth: .infinity)
@@ -361,12 +372,12 @@ public struct SubagentDetailSheet: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("子代理详情")
+            .navigationTitle("子智能体详情")
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .alert("关停子代理？", isPresented: $showStopConfirm) {
+        .alert("关停子智能体？", isPresented: $showStopConfirm) {
             Button("取消", role: .cancel) {}
             Button("确认停止", role: .destructive) {
                 Task {
@@ -378,6 +389,39 @@ public struct SubagentDetailSheet: View {
             }
         } message: {
             Text("它正在进行的工作会被中断，已完成的内容会保留。")
+        }
+        .task(id: "\(subagent.conversationId)|\(subagent.displayName)|\(subagent.prompt ?? "")|\(AIAssistManager.shared.isSubagentTranslateActive)") {
+            let assist = AIAssistManager.shared
+            guard assist.isSubagentTranslateActive else { return }
+            var candidates: [(id: String, text: String)] = []
+            let rawName = subagent.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawName.isEmpty { candidates.append(("name", rawName)) }
+            if let p = subagent.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
+                candidates.append(("prompt", p))
+            }
+            let reqItems = candidates.compactMap { entry -> (id: String, kind: String, text: String)? in
+                guard AIAssistManager.needsStepDetailTranslation(entry.text),
+                      translatedTexts[entry.text] == nil,
+                      assist.cachedStepDetailTranslation(kind: "subagent", text: entry.text) == nil else {
+                    return nil
+                }
+                return (id: entry.id, kind: "subagent", text: entry.text)
+            }
+            guard !reqItems.isEmpty else { return }
+            let res = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.subagent_detail",
+                cascadeId: rootConversationId,
+                allowAnyContentGate: true
+            )
+            guard !res.isEmpty else { return }
+            var next = translatedTexts
+            for item in reqItems {
+                if let tr = res[item.id], !tr.isEmpty {
+                    next[item.text] = tr
+                }
+            }
+            translatedTexts = next
         }
         .task {
             if isBrowserSubagent && !subagent.conversationId.isEmpty {
@@ -431,7 +475,7 @@ public struct SubagentDetailSheet: View {
                     baseURL: gwUrl
                 )
                 guidanceText = ""
-                guidanceFeedback = String(localized: "指令已发送给子代理")
+                guidanceFeedback = String(localized: "指令已发送给子智能体")
             } catch {
                 guidanceFeedback = String(localized: "发送失败: \(error.localizedDescription)")
             }

@@ -304,4 +304,27 @@ class AIAssistMachineTranslationTest {
             AIAssistCache.savedMaskedKey(activeYoudao, "youdao", "", isTranslationTarget = true)
         )
     }
+
+    @Test
+    fun `detailCacheKey shares normalized text bucket between title and subagent`() {
+        val sample = "R2 Verify: R2 Android Core, Backup, Security & API"
+        assertEquals("text", AIAssistCache.normalizeStepDetailCacheKind("title"))
+        assertEquals("text", AIAssistCache.normalizeStepDetailCacheKind("subagent"))
+        assertEquals("text", AIAssistCache.normalizeStepDetailCacheKind("focus"))
+        assertEquals("text", AIAssistCache.normalizeStepDetailCacheKind("task"))
+        assertEquals("step_plan", AIAssistCache.normalizeStepDetailCacheKind("step_plan"))
+        assertEquals("swarm_board", AIAssistCache.normalizeStepDetailCacheKind("swarm_board"))
+        assertEquals(
+            AIAssistCache.detailCacheKey("title", sample),
+            AIAssistCache.detailCacheKey("subagent", sample)
+        )
+        assertEquals(
+            AIAssistCache.detailCacheKey("title", "  $sample  "),
+            AIAssistCache.detailCacheKey("subagent", sample)
+        )
+        assertFalse(
+            AIAssistCache.detailCacheKey("subagent", sample) ==
+                AIAssistCache.detailCacheKey("swarm_board", sample)
+        )
+    }
 }

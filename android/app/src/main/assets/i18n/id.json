@@ -3962,5 +3962,11 @@
   "队列发送": "Kirim ke Antrean",
   "运行中可用": "Saat berjalan",
   "长按上滑选择发送方式": "Tekan lama dan geser ke atas untuk memilih mode kirim",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Pintasan: Tekan lama dan geser ke atas pada tombol Kirim untuk memilih Kirim Sekarang, Kirim ke Antrean, atau Kirim Terjadwal tanpa mengubah pengaturan ini"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Pintasan: Tekan lama dan geser ke atas pada tombol Kirim untuk memilih Kirim Sekarang, Kirim ke Antrean, atau Kirim Terjadwal tanpa mengubah pengaturan ini",
+  "并发子智能体": "Subagen Paralel",
+  "分配指令": "Prompt Awal",
+  "向子智能体发送指示": "Kirim Instruksi ke Subagen",
+  "指示已送达子智能体": "Instruksi terkirim ke subagen",
+  "终止该子智能体": "Hentikan Subagen",
+  "关停子智能体？": "Hentikan Subagen?"
 }

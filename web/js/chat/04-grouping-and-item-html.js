@@ -629,6 +629,12 @@ function formatToolName(name) {
 
 function buildWorkflowCardHtml(workflow) {
   if (!workflow) return "";
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const resolveDyn = (raw) => {
+    const clean = String(raw || "").trim();
+    if (!clean) return "";
+    return window.AIAssist?.getCachedSubagentText?.(clean) || clean;
+  };
   const phases = workflow.phases || [];
   const status = (workflow.status || "running").toLowerCase();
   const isRunning = status === "running";
@@ -636,7 +642,7 @@ function buildWorkflowCardHtml(workflow) {
   const isError = status === "error" || status === "failed";
 
   const badgeColor = isRunning ? "#6366f1" : (isDone ? "#22c55e" : (isError ? "#ef4444" : "var(--text-secondary)"));
-  const badgeText = isRunning ? "运行中" : (isDone ? "已完成" : (isError ? "执行异常" : "等待中"));
+  const badgeText = isRunning ? tr("运行中") : (isDone ? tr("已完成") : (isError ? tr("执行异常") : tr("等待中")));
 
   let stepperHtml = "";
   if (phases.length > 0) {
@@ -647,10 +653,13 @@ function buildWorkflowCardHtml(workflow) {
           const phActive = phStatus === "running";
           const phDone = phStatus === "done" || phStatus === "completed";
           const icon = phDone ? "✓" : (phActive ? "●" : String(idx + 1));
+          const rawPhaseName = String(ph.name || "").trim();
+          const phaseLabel = rawPhaseName ? resolveDyn(rawPhaseName) : `${tr("阶段")} ${idx + 1}`;
+          const phaseAttrs = rawPhaseName ? ` class="workflow-translatable" data-raw-text="${escapeHtml(rawPhaseName)}" data-i18n-skip="1"` : "";
           return `
             <div class="workflow-step-item ${phActive ? 'active' : ''} ${phDone ? 'done' : ''}">
               <span style="font-weight: 700;">${icon}</span>
-              <span>${escapeHtml(ph.name || `阶段 ${idx + 1}`)}</span>
+              <span${phaseAttrs}>${escapeHtml(phaseLabel)}</span>
               ${ph.duration ? `<span style="font-size: 10px; opacity: 0.7;">(${escapeHtml(ph.duration)})</span>` : ''}
             </div>
           `;
@@ -663,18 +672,23 @@ function buildWorkflowCardHtml(workflow) {
   const allSubagents = phases.flatMap(p => p.subagents || []);
   if (allSubagents.length > 0) {
     subagentsHtml = `
-      <div style="font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-top: 4px;">并发智能体矩阵 (${allSubagents.length})</div>
+      <div style="font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-top: 4px;">${escapeHtml(tr("并发子智能体"))} (${allSubagents.length})</div>
       <div class="workflow-subagent-grid">
         ${allSubagents.map(sa => {
-          const saName = sa.displayName || sa.role || sa.typeName || "智能体";
-          const saStatus = sa.statusText || (sa.isRunning ? "执行中" : "完成");
+          const rawName = String(sa.displayName || sa.role || sa.typeName || "").trim();
+          const saName = rawName ? resolveDyn(rawName) : tr("子智能体");
+          const saNameAttrs = rawName ? ` class="workflow-translatable" data-raw-text="${escapeHtml(rawName)}" data-i18n-skip="1"` : "";
+          const saRunning = sa.isRunning || String(sa.status || "").toLowerCase() === "running";
+          const saStatus = sa.statusText || (saRunning ? tr("运行中") : tr("已完成"));
+          const rawPrompt = String(sa.prompt || "").trim();
+          const saPrompt = rawPrompt ? resolveDyn(rawPrompt) : "";
           return `
             <div class="workflow-subagent-mini-card">
               <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: 600; color: var(--text-primary);">${escapeHtml(saName)}</span>
-                <span style="font-size: 10px; color: ${sa.isRunning ? '#6366f1' : '#22c55e'};">${escapeHtml(saStatus)}</span>
+                <span${saNameAttrs} style="font-weight: 600; color: var(--text-primary);">${escapeHtml(saName)}</span>
+                <span style="font-size: 10px; color: ${saRunning ? '#6366f1' : '#22c55e'};">${escapeHtml(saStatus)}</span>
               </div>
-              ${sa.prompt ? `<div style="font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(sa.prompt)}</div>` : ''}
+              ${rawPrompt ? `<div class="workflow-translatable" data-raw-text="${escapeHtml(rawPrompt)}" data-i18n-skip="1" style="font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(saPrompt)}</div>` : ''}
             </div>
           `;
         }).join('')}
@@ -697,12 +711,18 @@ function buildWorkflowCardHtml(workflow) {
 
   let errorHtml = "";
   if (workflow.error) {
+    const rawErr = String(workflow.error).trim();
+    const errDisp = resolveDyn(rawErr);
     errorHtml = `
       <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #ef4444;">
-        ⚠️ ${escapeHtml(workflow.error)}
+        ⚠️ <span class="workflow-translatable" data-raw-text="${escapeHtml(rawErr)}" data-i18n-skip="1">${escapeHtml(errDisp)}</span>
       </div>
     `;
   }
+
+  const rawDesc = String(workflow.description || "").trim();
+  const titleText = rawDesc ? resolveDyn(rawDesc) : tr("动态多智能体工作流");
+  const titleAttrs = rawDesc ? ` data-raw-text="${escapeHtml(rawDesc)}" data-i18n-skip="1"` : "";
 
   return `
     <div class="workflow-stage-card">
@@ -712,14 +732,14 @@ function buildWorkflowCardHtml(workflow) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
           </div>
           <div>
-            <div class="workflow-stage-title">${escapeHtml(workflow.description || "Workflow")}</div>
+            <div class="workflow-stage-title${rawDesc ? " workflow-translatable" : ""}"${titleAttrs}>${escapeHtml(titleText)}</div>
             ${workflow.duration ? `<span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(workflow.duration)}</span>` : ''}
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
           <span class="badge" style="font-size: 11px; background: ${badgeColor}22; color: ${badgeColor}; border: 1px solid ${badgeColor}44;">${escapeHtml(badgeText)}</span>
           ${isRunning ? `
-            <button type="button" class="btn-cancel-task" data-action="cancel-current-task" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">终止</button>
+            <button type="button" class="btn-cancel-task" data-action="cancel-current-task" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">${escapeHtml(tr("终止"))}</button>
           ` : ''}
         </div>
       </div>

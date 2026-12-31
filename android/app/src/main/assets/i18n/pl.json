@@ -3962,5 +3962,11 @@
   "队列发送": "Wyślij do kolejki",
   "运行中可用": "W trakcie",
   "长按上滑选择发送方式": "Przytrzymaj i przesuń w górę, aby wybrać tryb wysyłania",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Skrót: Przytrzymaj i przesuń w górę przycisk Wyślij, aby wybrać Wyślij teraz, Wyślij do kolejki lub Zaplanowane wysyłanie bez zmiany tego ustawienia"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Skrót: Przytrzymaj i przesuń w górę przycisk Wyślij, aby wybrać Wyślij teraz, Wyślij do kolejki lub Zaplanowane wysyłanie bez zmiany tego ustawienia",
+  "并发子智能体": "Równolegli subagenci",
+  "分配指令": "Prompt początkowy",
+  "向子智能体发送指示": "Wyślij instrukcję do subagenta",
+  "指示已送达子智能体": "Instrukcja dostarczona do subagenta",
+  "终止该子智能体": "Zatrzymaj subagenta",
+  "关停子智能体？": "Zatrzymać subagenta?"
 }

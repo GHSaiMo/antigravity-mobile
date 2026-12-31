@@ -2168,8 +2168,31 @@
       const openSeq = (this._subagentDetailSeq = (this._subagentDetailSeq || 0) + 1);
       const cid = sub.conversationId;
       const isBrowser = (sub.typeName || "").toLowerCase().includes("browser");
-      if (ttl) ttl.textContent = subagentDisplayName?.(sub) || "子代理协作";
+      const rawTitle = (subagentDisplayName?.(sub) || "").trim();
+      const cachedTitle = rawTitle ? window.AIAssist?.getCachedSubagentText?.(rawTitle) : null;
+      if (ttl) ttl.textContent = cachedTitle || rawTitle || (typeof t === "function" ? t("子智能体详情") : "子智能体详情");
       sd.classList.remove("hidden");
+
+      const rawPrompt = String(sub.prompt || "").trim();
+      const cachedPrompt = rawPrompt ? window.AIAssist?.getCachedSubagentText?.(rawPrompt) : null;
+
+      if (window.AIAssist?.isSubagentTranslateActive?.()) {
+        const pendingItems = [];
+        if (rawTitle && !cachedTitle && window.AIAssist?.needsStepDetailTranslation?.(rawTitle)) {
+          pendingItems.push({ id: "title", kind: "subagent", text: rawTitle });
+        }
+        if (rawPrompt && !cachedPrompt && window.AIAssist?.needsStepDetailTranslation?.(rawPrompt)) {
+          pendingItems.push({ id: "prompt", kind: "subagent", text: rawPrompt });
+        }
+        if (pendingItems.length > 0 && typeof window.AIAssist?.translateSubagentTexts === "function") {
+          window.AIAssist.translateSubagentTexts(pendingItems, activeCascadeId || cid).then((trMap) => {
+            if (this._subagentDetailSeq !== openSeq || sd.classList.contains("hidden") || !trMap) return;
+            if (trMap.title && ttl) ttl.textContent = trMap.title;
+            const promptEl = document.getElementById("p3-sa-prompt-text");
+            if (trMap.prompt && promptEl) promptEl.textContent = trMap.prompt;
+          }).catch(() => {});
+        }
+      }
 
       let browserHtml = "";
       let browserUrlForLive = "";
@@ -2212,8 +2235,13 @@
         ? ` · 实际模型: <span class="monospaced">${escapeHtml(rtModel)}</span>${reqTier ? ` (请求: ${escapeHtml(reqTier)})` : ""}`
         : (reqTier ? ` · 模型档位: <span class="monospaced">${escapeHtml(reqTier)}</span>` : "");
 
+      const promptCardHtml = rawPrompt
+        ? `<div class="p3-form-card"><div class="p3-row-title">${escapeHtml(typeof t === "function" ? t("分配指令") : "分配指令")}</div><div id="p3-sa-prompt-text" class="p3-row-sub" data-i18n-skip="1" style="white-space:pre-wrap;word-break:break-word;margin-top:4px;">${escapeHtml(cachedPrompt || rawPrompt)}</div></div>`
+        : "";
+
       body.innerHTML = `
         <div class="p3-row-sub">会话 ID: <span class="monospaced">${escapeHtml(cid)}</span> · 状态: ${escapeHtml(sub.status || "")}${modelMetaHtml}</div>
+        ${promptCardHtml}
         ${browserHtml}
         <div class="p3-form-card">
           <div class="p3-row-title">向子代理中途插话 / 指示</div>

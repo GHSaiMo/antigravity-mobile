@@ -1324,6 +1324,25 @@
     needsStepDetailTranslation(raw) {
       return needsStepDetailTranslationWeb(raw);
     },
+    isSubagentTranslateActive() {
+      return isSubagentTranslateActiveWeb();
+    },
+    getCachedSubagentText(rawText) {
+      if (!isSubagentTranslateActiveWeb()) return null;
+      const clean = String(rawText || "").trim();
+      if (!clean) return null;
+      return stepDetailCacheGet("subagent", resolveWebTitleTargetLanguage().bcp47, clean);
+    },
+    translateSubagentTexts(items, cascadeId = "") {
+      return translateStepDetailsOnDemandWeb(items, false, {
+        allowSubagentGate: true,
+        sourceModule: "web.subagent_detail",
+        cascadeId: cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : ""),
+      });
+    },
+    hydrateSubagentElements(rootEl, forceVisualRefresh = false) {
+      hydrateWorkflowAndSubagentTextsWeb(rootEl, forceVisualRefresh);
+    },
     getCachedStepDetail(kind, rawText) {
       if (!isStepDetailTranslateActiveWeb()) return null;
       return stepDetailCacheGet(kind, resolveWebTitleTargetLanguage().bcp47, rawText);

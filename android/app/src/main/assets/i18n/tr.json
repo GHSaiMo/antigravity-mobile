@@ -3962,5 +3962,11 @@
   "队列发送": "Sıraya Ekle",
   "运行中可用": "Çalışırken",
   "长按上滑选择发送方式": "Gönderim modunu seçmek için basılı tutup yukarı kaydırın",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Kısayol: Bu ayarı değiştirmeden Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutup yukarı kaydırın"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Kısayol: Bu ayarı değiştirmeden Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutup yukarı kaydırın",
+  "并发子智能体": "Paralel Subagent'lar",
+  "分配指令": "Başlangıç Prompt'u",
+  "向子智能体发送指示": "Subagent'a Talimat Gönder",
+  "指示已送达子智能体": "Talimat subagent'a iletildi",
+  "终止该子智能体": "Subagent'ı Durdur",
+  "关停子智能体？": "Subagent Durdurulsun mu?"
 }

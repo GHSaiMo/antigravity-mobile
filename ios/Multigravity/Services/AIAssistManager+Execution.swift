@@ -170,11 +170,22 @@ extension AIAssistManager {
         }
     }
 
+    public static func normalizeStepDetailCacheKind(_ kind: String) -> String {
+        let clean = kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch clean {
+        case "", "detail", "prose", "manual_reply", "tool_title", "thought", "artifact",
+             "focus", "subagent", "task", "title", "side_question_title":
+            return "text"
+        default:
+            return clean
+        }
+    }
+
     func detailCacheKey(kind: String, text: String) -> String {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let digest = SHA256.hash(data: Data(clean.utf8))
         let hex = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
-        return "\(kind)|\(deviceLanguage.bcp47Tag)|\(hex)"
+        return "\(Self.normalizeStepDetailCacheKind(kind))|\(deviceLanguage.bcp47Tag)|\(hex)"
     }
 
     func storeStepDetailCache(key: String, value: String) {

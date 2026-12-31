@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.SubagentItem
 import com.antigravity.mobile.data.model.WorkflowItem
+import com.antigravity.mobile.data.service.AIAssistCache
+import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
 
@@ -66,6 +68,61 @@ fun WorkflowStageCard(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val clipboardManager = LocalClipboardManager.current
+
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isSubagentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedTexts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    val translatableTexts = remember(workflow.description, workflow.phases, workflow.error) {
+        val seen = LinkedHashSet<String>()
+        workflow.description?.trim()?.takeIf { it.isNotEmpty() }?.let { seen.add(it) }
+        workflow.phases.forEach { phase ->
+            phase.name.trim().takeIf { it.isNotEmpty() }?.let { seen.add(it) }
+            phase.subagents.forEach { sa ->
+                sa.displayName.trim().takeIf { it.isNotEmpty() }?.let { seen.add(it) }
+            }
+        }
+        workflow.error?.trim()?.takeIf { it.isNotEmpty() }?.let { seen.add(it) }
+        seen.toList()
+    }
+    val translationSignature = remember(translatableTexts) {
+        translatableTexts.joinToString("\u001F")
+    }
+
+    LaunchedEffect(translationSignature, contentTranslateActive, currentCascadeId) {
+        if (!contentTranslateActive || translatableTexts.isEmpty()) return@LaunchedEffect
+        val uncached = translatableTexts.filter { raw ->
+            AIAssistCache.needsStepDetailTranslation(raw) &&
+                translatedTexts[raw] == null &&
+                AIAssistCache.cachedStepDetailTranslation("subagent", raw) == null
+        }
+        if (uncached.isEmpty()) return@LaunchedEffect
+        val reqItems = uncached.mapIndexed { idx, text ->
+            AIAssistTranslateItem(id = "wf_$idx", kind = "subagent", text = text)
+        }
+        val res = AIAssistCache.translateStepDetailsOnDemand(
+            items = reqItems,
+            sourceModule = "android.workflow_stage_card",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        if (res.isNotEmpty()) {
+            val next = translatedTexts.toMutableMap()
+            uncached.forEachIndexed { idx, src ->
+                res["wf_$idx"]?.takeIf { it.isNotBlank() }?.let { next[src] = it }
+            }
+            translatedTexts = next
+        }
+    }
+
+    fun resolvedWorkflowText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || !contentTranslateActive) return raw
+        return translatedTexts[trimmed]
+            ?: AIAssistCache.cachedStepDetailTranslation("subagent", trimmed)
+            ?: raw
+    }
 
     val isRunning = workflow.status.equals("running", ignoreCase = true)
     val isError = workflow.status.equals("error", ignoreCase = true) || workflow.status.equals("failed", ignoreCase = true)
@@ -133,7 +190,7 @@ fun WorkflowStageCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = workflow.description?.takeIf { it.isNotBlank() } ?: "动态多智能体工作流".loc,
+                            text = workflow.description?.takeIf { it.isNotBlank() }?.let { resolvedWorkflowText(it) } ?: "动态多智能体工作流".loc,
                             color = colors.textPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -281,7 +338,7 @@ fun WorkflowStageCard(
                                         }
 
                                         Text(
-                                            text = "P${pIdx + 1}: ${phase.name}",
+                                            text = "P${pIdx + 1}: ${resolvedWorkflowText(phase.name)}",
                                             color = if (isSelected) colors.textPrimary else colors.textSecondary,
                                             fontSize = 11.5.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -310,7 +367,7 @@ fun WorkflowStageCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "并发子代理 (Sub-Agents)".loc,
+                                    text = "并发子智能体".loc,
                                     color = colors.textMuted,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
@@ -360,7 +417,7 @@ fun WorkflowStageCard(
 
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = sa.displayName,
+                                                        text = resolvedWorkflowText(sa.displayName),
                                                         color = colors.textPrimary,
                                                         fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
@@ -490,7 +547,7 @@ fun WorkflowStageCard(
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Text(
-                                        text = "结构化产物 (Schema Output)".loc,
+                                        text = "结构化产物".loc,
                                         color = colors.accentOrange,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold
@@ -543,7 +600,7 @@ fun WorkflowStageCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = workflow.error?.ifBlank { null } ?: "工作流在执行中遇到未捕获异常或单节点失败".loc,
+                                    text = workflow.error?.ifBlank { null }?.let { resolvedWorkflowText(it) } ?: "工作流在执行中遇到未捕获异常或单节点失败".loc,
                                     color = colors.accentRed,
                                     fontSize = 11.sp
                                 )

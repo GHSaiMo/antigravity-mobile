@@ -36,6 +36,8 @@ import android.util.Base64
 import androidx.compose.foundation.Image
 import com.antigravity.mobile.data.model.BrowserSubagentResponse
 import com.antigravity.mobile.data.model.SubagentItem
+import com.antigravity.mobile.data.service.AIAssistCache
+import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.fetchBrowserSubagent
 import com.antigravity.mobile.data.service.sendSubagentMessage
@@ -75,6 +77,62 @@ fun SubagentDetailBottomSheet(
     var actionNotice by remember { mutableStateOf<String?>(null) }
     var browserState by remember { mutableStateOf<BrowserSubagentResponse?>(null) }
     var showBrowserViewer by remember { mutableStateOf(false) }
+
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isSubagentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedTexts by remember(subagent.conversationId, subagent.displayName, subagent.prompt) {
+        mutableStateOf<Map<String, String>>(emptyMap())
+    }
+
+    LaunchedEffect(
+        subagent.conversationId,
+        subagent.displayName,
+        subagent.prompt,
+        contentTranslateActive,
+        rootConversationId,
+        currentCascadeId
+    ) {
+        if (!contentTranslateActive) return@LaunchedEffect
+        val candidates = buildList {
+            subagent.displayName.trim().takeIf { it.isNotEmpty() }?.let { add("name" to it) }
+            subagent.prompt?.trim()?.takeIf { it.isNotEmpty() }?.let { add("prompt" to it) }
+        }
+        val reqItems = candidates.mapNotNull { (id, raw) ->
+            if (AIAssistCache.needsStepDetailTranslation(raw) &&
+                translatedTexts[raw] == null &&
+                AIAssistCache.cachedStepDetailTranslation("subagent", raw) == null
+            ) {
+                AIAssistTranslateItem(id = id, kind = "subagent", text = raw)
+            } else {
+                null
+            }
+        }
+        if (reqItems.isEmpty()) return@LaunchedEffect
+        val res = AIAssistCache.translateStepDetailsOnDemand(
+            items = reqItems,
+            sourceModule = "android.subagent_detail",
+            cascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentCascadeId,
+            allowAnyContentGate = true
+        )
+        if (res.isNotEmpty()) {
+            val next = translatedTexts.toMutableMap()
+            reqItems.forEach { item ->
+                res[item.id]?.takeIf { it.isNotBlank() }?.let { next[item.text] = it }
+            }
+            translatedTexts = next
+        }
+    }
+
+    fun resolvedSubagentText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || !contentTranslateActive) return raw
+        return translatedTexts[trimmed]
+            ?: AIAssistCache.cachedStepDetailTranslation("subagent", trimmed)
+            ?: raw
+    }
+
+    val resolvedDisplayName = resolvedSubagentText(subagent.displayName)
 
     LaunchedEffect(subagent.conversationId, isBrowser) {
         if (isBrowser && subagent.conversationId.isNotBlank()) {
@@ -121,7 +179,7 @@ fun SubagentDetailBottomSheet(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subagent.displayName,
+                        text = resolvedDisplayName,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary
                     )
@@ -194,7 +252,7 @@ fun SubagentDetailBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "分配指令 (Initial Prompt)".loc,
+                            text = "分配指令".loc,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = colors.textSecondary,
                             maxLines = 1,
@@ -227,7 +285,7 @@ fun SubagentDetailBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = prompt,
+                            text = resolvedSubagentText(prompt),
                             modifier = Modifier.padding(10.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textPrimary
@@ -448,7 +506,7 @@ fun SubagentDetailBottomSheet(
             if (subagent.conversationId.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "向子代理发送指示".loc,
+                        text = "向子智能体发送指示".loc,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = colors.textSecondary
                     )
@@ -470,7 +528,7 @@ fun SubagentDetailBottomSheet(
                                     messageInput = ""
                                     scope.launch {
                                         ApiClient.defaultInstance?.sendSubagentMessage(subagent.conversationId, txt)
-                                            ?.onSuccess { actionNotice = "指示已送达子代理".loc }
+                                            ?.onSuccess { actionNotice = "指示已送达子智能体".loc }
                                             ?.onFailure { actionNotice = "发送失败: %s".loc(it.message.orEmpty()) }
                                     }
                                 }
@@ -523,7 +581,7 @@ fun SubagentDetailBottomSheet(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("终止该子代理".loc, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                    Text("终止该子智能体".loc, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -533,10 +591,10 @@ fun SubagentDetailBottomSheet(
         AlertDialog(
             onDismissRequest = { showStopConfirm = false },
             containerColor = colors.surface,
-            title = { Text("关停子代理？".loc, fontWeight = FontWeight.Bold) },
+            title = { Text("关停子智能体？".loc, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "「%s」正在进行的工作会被中断，已完成的内容会保留。".loc(subagent.displayName),
+                    "「%s」正在进行的工作会被中断，已完成的内容会保留。".loc(resolvedDisplayName),
                     fontSize = 13.5.sp,
                     color = colors.textSecondary
                 )

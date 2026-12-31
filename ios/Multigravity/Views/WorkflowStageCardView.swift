@@ -12,6 +12,7 @@ public struct WorkflowStageCardView: View {
     @State private var isLogsExpanded: Bool = false
     @State private var isStopping: Bool = false
     @State private var isResultCopied: Bool = false
+    @State private var translatedTexts: [String: String] = [:]
 
     public init(
         workflow: WorkflowItem,
@@ -59,6 +60,38 @@ public struct WorkflowStageCardView: View {
         return workflow.phases.flatMap { $0.subagents }
     }
 
+    private var translatableTexts: [String] {
+        var seen = Set<String>()
+        var list: [String] = []
+        func add(_ raw: String?) {
+            guard let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
+            if seen.insert(t).inserted { list.append(t) }
+        }
+        add(workflow.description)
+        for phase in workflow.phases {
+            add(phase.name)
+            for sa in phase.subagents {
+                add(sa.displayName)
+            }
+        }
+        add(workflow.error)
+        return list
+    }
+
+    private var translationTaskKey: String {
+        "\(AIAssistManager.shared.isSubagentTranslateActive)|\(translatableTexts.joined(separator: "\u{1F}"))"
+    }
+
+    private func resolvedWorkflowText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, AIAssistManager.shared.isSubagentTranslateActive else { return raw }
+        if let tr = translatedTexts[trimmed] { return tr }
+        if let cached = AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: trimmed) {
+            return cached
+        }
+        return raw
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Header Row
@@ -79,7 +112,7 @@ public struct WorkflowStageCardView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(workflow.description?.isEmpty == false ? workflow.description! : String(localized: "动态多智能体工作流"))
+                            Text(workflow.description?.isEmpty == false ? resolvedWorkflowText(workflow.description!) : String(localized: "动态多智能体工作流"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)
@@ -188,7 +221,7 @@ public struct WorkflowStageCardView: View {
                                             }
                                             .frame(width: 16, height: 16)
 
-                                            Text("P\(idx + 1): \(phase.name)")
+                                            Text("P\(idx + 1): \(resolvedWorkflowText(phase.name))")
                                                 .font(.system(size: 12, weight: selectedPhaseIndex == idx ? .bold : .medium))
                                                 .foregroundColor(selectedPhaseIndex == idx ? .primary : .secondary)
 
@@ -217,7 +250,7 @@ public struct WorkflowStageCardView: View {
                     if !allSubagents.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("并发子代理 (Sub-Agents)")
+                                Text("并发子智能体")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(.secondary)
                                 Spacer()
@@ -242,7 +275,7 @@ public struct WorkflowStageCardView: View {
                                             }
 
                                             VStack(alignment: .leading, spacing: 1) {
-                                                Text(sa.displayName)
+                                                Text(resolvedWorkflowText(sa.displayName))
                                                     .font(.system(size: 11.5, weight: .semibold))
                                                     .foregroundColor(.primary)
                                                     .lineLimit(1)
@@ -370,7 +403,7 @@ public struct WorkflowStageCardView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.red)
                                 .font(.system(size: 12))
-                            Text(workflow.error?.isEmpty == false ? workflow.error! : String(localized: "工作流在执行中遇到未捕获异常或单节点失败"))
+                            Text(workflow.error?.isEmpty == false ? resolvedWorkflowText(workflow.error!) : String(localized: "工作流在执行中遇到未捕获异常或单节点失败"))
                                 .font(.system(size: 11))
                                 .foregroundColor(.red)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -391,5 +424,31 @@ public struct WorkflowStageCardView: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(isError ? Color.red.opacity(0.4) : (isRunning ? Color.indigo.opacity(0.35) : Color(uiColor: .separator).opacity(0.4)), lineWidth: 0.8)
         )
+        .task(id: translationTaskKey) {
+            let assist = AIAssistManager.shared
+            guard assist.isSubagentTranslateActive else { return }
+            let uncached = translatableTexts.filter { raw in
+                AIAssistManager.needsStepDetailTranslation(raw)
+                    && translatedTexts[raw] == nil
+                    && assist.cachedStepDetailTranslation(kind: "subagent", text: raw) == nil
+            }
+            guard !uncached.isEmpty else { return }
+            let reqItems = uncached.enumerated().map { (idx, text) in
+                (id: "wf_\(idx)", kind: "subagent", text: text)
+            }
+            let res = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.workflow_stage_card",
+                allowAnyContentGate: true
+            )
+            guard !res.isEmpty else { return }
+            var next = translatedTexts
+            for (idx, src) in uncached.enumerated() {
+                if let tr = res["wf_\(idx)"], !tr.isEmpty {
+                    next[src] = tr
+                }
+            }
+            translatedTexts = next
+        }
     }
 }

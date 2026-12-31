@@ -578,6 +578,56 @@ func TestBuildSubagents_ExtractsStepRenderInfoAgentsAndWorkflowPhases(t *testing
 	}
 }
 
+func TestCollectStepRenderInfoAgents_FiltersStatusOnlySubtitlesFromPrompt(t *testing.T) {
+	p := &Proxy{}
+	wfStep := parseStep(t, `{
+	  "type": "CORTEX_STEP_TYPE_GENERIC",
+	  "status": "CORTEX_STEP_STATUS_RUNNING",
+	  "metadata": {
+	    "sourceTrajectoryStepInfo": {"stepIndex": 12},
+	    "toolCall": {
+	      "name": "run_workflow",
+	      "argumentsJson": "{\"Description\":\"Round-2 4-way parallel re-verification\",\"Script\":\"phase('P1')\"}"
+	    }
+	  },
+	  "generic": {
+	    "result": {
+	      "stepRenderInfo": {
+	        "title": "Round-2 4-way parallel re-verification",
+	        "contentBlocks": [
+	          {"agent": {"conversationId": "sa-status-1", "title": "R2 Verify: Android Core", "subtitle": "Running · research"}},
+	          {"agent": {"conversationId": "sa-status-2", "title": "R2 Verify: Rust Core", "subtitle": "Done · self"}},
+	          {"agent": {"conversationId": "sa-status-3", "title": "R2 Verify: Browser", "subtitle": "Waiting"}},
+	          {"agent": {"conversationId": "sa-status-4", "title": "R2 Verify: Steps", "subtitle": "Running · 12 steps"}},
+	          {"agent": {"conversationId": "sa-real-prompt", "title": "R2 Verify: Real Prompt", "subtitle": "Running full regression checks across backup and security APIs"}},
+	          {"agent": {"conversationId": "sa-zh-sub", "title": "R2 Verify: ZH", "subtitle": "复核安全模块"}}
+	        ]
+	      }
+	    }
+	  }
+	}`)
+
+	items := p.buildSubagents([]TrajectoryStep{wfStep})
+	if len(items) != 6 {
+		t.Fatalf("want 6 subagents, got %d: %+v", len(items), items)
+	}
+	byID := make(map[string]SubagentItem, len(items))
+	for _, it := range items {
+		byID[it.ConversationID] = it
+	}
+	for _, id := range []string{"sa-status-1", "sa-status-2", "sa-status-3", "sa-status-4"} {
+		if got := byID[id].Prompt; got != "" {
+			t.Fatalf("expected status-only subtitle to be excluded from Prompt for %s, got %q", id, got)
+		}
+	}
+	if got := byID["sa-real-prompt"].Prompt; got != "Running full regression checks across backup and security APIs" {
+		t.Fatalf("expected real prompt preserved, got %q", got)
+	}
+	if got := byID["sa-zh-sub"].Prompt; got != "复核安全模块" {
+		t.Fatalf("expected localized non-status subtitle preserved, got %q", got)
+	}
+}
+
 func TestEnrichSubagentsForCascade_MergesParentLinkedAndExcludesNonSubagents(t *testing.T) {
 	origResolve := resolveSubagentRuntimeModel
 	resolveSubagentRuntimeModel = func(string) string { return "" }

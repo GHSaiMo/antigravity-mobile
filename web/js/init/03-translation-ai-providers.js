@@ -322,9 +322,92 @@
     });
   }
 
+  let subagentTrDebounceTimer = 0;
+
+  function hydrateWorkflowAndSubagentTextsWeb(rootEl, forceVisualRefresh = false) {
+    if (!rootEl) return;
+    const active = isSubagentTranslateActiveWeb();
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const selector = ".workflow-translatable, .subagent-card .subagent-name[data-raw-text], .subagents-row .subagents-name[data-raw-text]";
+    const targets = rootEl.querySelectorAll(selector);
+    if (!targets || targets.length === 0) return;
+
+    if (!active) {
+      if (forceVisualRefresh) {
+        targets.forEach((el) => {
+          const raw = el.dataset.rawText;
+          if (raw !== undefined && el.textContent !== raw) {
+            el.textContent = raw;
+          }
+        });
+      }
+      return;
+    }
+
+    const uncached = [];
+    const seen = new Set();
+    targets.forEach((el) => {
+      const raw = (el.dataset.rawText !== undefined ? el.dataset.rawText : (el.textContent || "")).trim();
+      if (!raw) return;
+      if (el.dataset.rawText === undefined) el.dataset.rawText = raw;
+      const cached = stepDetailCacheGet("subagent", lang, raw);
+      if (cached) {
+        if (el.textContent !== cached) el.textContent = cached;
+        return;
+      }
+      if (!needsStepDetailTranslationWeb(raw) || seen.has(raw)) return;
+      seen.add(raw);
+      uncached.push(raw);
+    });
+    if (uncached.length === 0) return;
+
+    clearTimeout(subagentTrDebounceTimer);
+    subagentTrDebounceTimer = setTimeout(async () => {
+      if (!isSubagentTranslateActiveWeb()) return;
+      const curLang = resolveWebTitleTargetLanguage().bcp47;
+      const batch = [];
+      const dedup = new Set();
+      rootEl.querySelectorAll(selector).forEach((el) => {
+        const raw = (el.dataset.rawText ?? "").trim();
+        if (!raw || dedup.has(raw)) return;
+        const cached = stepDetailCacheGet("subagent", curLang, raw);
+        if (cached) {
+          if (el.textContent !== cached) el.textContent = cached;
+          return;
+        }
+        if (!needsStepDetailTranslationWeb(raw)) return;
+        dedup.add(raw);
+        batch.push({ id: `sa_${batch.length}`, kind: "subagent", text: raw });
+      });
+      if (batch.length === 0) return;
+      const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      const res = await translateStepDetailsOnDemandWeb(batch, false, {
+        allowSubagentGate: true,
+        sourceModule: "web.subagent_workflow",
+        cascadeId: cid,
+      });
+      if (!isSubagentTranslateActiveWeb() || Object.keys(res).length === 0) return;
+      const applyToRoot = (scope) => {
+        if (!scope) return;
+        scope.querySelectorAll(selector).forEach((el) => {
+          const raw = (el.dataset.rawText ?? "").trim();
+          if (!raw) return;
+          const tr = stepDetailCacheGet("subagent", curLang, raw);
+          if (tr && el.textContent !== tr) el.textContent = tr;
+        });
+      };
+      applyToRoot(rootEl);
+      applyToRoot(document.getElementById("subagents-card"));
+    }, 120);
+  }
+
   function hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh = false) {
     if (!rootEl) return;
     hydrateOpenVoiceSummariesWeb(rootEl, forceVisualRefresh);
+    hydrateWorkflowAndSubagentTextsWeb(rootEl, forceVisualRefresh);
+    if (forceVisualRefresh) {
+      hydrateWorkflowAndSubagentTextsWeb(document.getElementById("subagents-card"), true);
+    }
     const active = isStepDetailTranslateActiveWeb();
     const lang = resolveWebTitleTargetLanguage().bcp47;
 
