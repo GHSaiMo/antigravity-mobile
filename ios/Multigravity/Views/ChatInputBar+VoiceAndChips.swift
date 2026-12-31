@@ -1222,7 +1222,7 @@ struct DictationActiveBarHost: View {
 
 /// Telegram-style always-visible microphone button backed by a native UIKit touch catcher.
 /// Keeps touch tracking alive smoothly across the in-composer morph without SwiftUI gesture drops:
-/// - Quick tap (< 140ms): fires `onShortTapHint` ("Hold microphone to speak") without accidental send.
+/// - Single tap (< 140ms, or <= 260ms without drag/recognized speech): starts or promotes into hands-free locked dictation.
 /// - Hold & release in place: commits and auto-sends via `onFinishAutoSend`.
 /// - Slide up (>= 56pt): locks hands-free recording (`dictationManager.lockHoldDictation()`).
 /// - Slide inward (>= 96pt fixed physical distance on both iPhone and iPad, RTL-mirrored): cancels and restores draft.
@@ -1232,8 +1232,7 @@ struct AlwaysVisibleMicHoldButton: View {
     let onStartDictation: () -> Void
     let onFinishAutoSend: () -> Void
     let onCancelDictation: () -> Void
-    let onShortTapHint: () -> Void
-    let onAccessibilityStartLocked: () -> Void
+    let onStartLockedDictation: () -> Void
 
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -1245,15 +1244,15 @@ struct AlwaysVisibleMicHoldButton: View {
             onStartDictation: onStartDictation,
             onFinishAutoSend: onFinishAutoSend,
             onCancelDictation: onCancelDictation,
-            onShortTapHint: onShortTapHint
+            onStartLockedDictation: onStartLockedDictation
         )
         .frame(width: diameter, height: diameter)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(String(localized: "按住说话"))
-        .accessibilityHint(String(localized: "按住麦克风开始听写，原地松手即发，上滑锁定，左滑删除"))
+        .accessibilityHint(String(localized: "轻点锁定听写，或按住说话松手即发、上滑锁定、左滑删除"))
         .accessibilityAction {
-            onAccessibilityStartLocked()
+            onStartLockedDictation()
         }
     }
 }
@@ -1265,7 +1264,7 @@ private struct AlwaysVisibleMicTouchRepresentable: UIViewRepresentable {
     let onStartDictation: () -> Void
     let onFinishAutoSend: () -> Void
     let onCancelDictation: () -> Void
-    let onShortTapHint: () -> Void
+    let onStartLockedDictation: () -> Void
 
     func makeUIView(context: Context) -> AlwaysVisibleMicTouchView {
         let view = AlwaysVisibleMicTouchView()
@@ -1288,7 +1287,7 @@ private struct AlwaysVisibleMicTouchRepresentable: UIViewRepresentable {
         view.onStartDictation = onStartDictation
         view.onFinishAutoSend = onFinishAutoSend
         view.onCancelDictation = onCancelDictation
-        view.onShortTapHint = onShortTapHint
+        view.onStartLockedDictation = onStartLockedDictation
         view.applyAppearance()
     }
 }
@@ -1305,10 +1304,11 @@ private final class AlwaysVisibleMicTouchView: UIView {
     var onStartDictation: (() -> Void)?
     var onFinishAutoSend: (() -> Void)?
     var onCancelDictation: (() -> Void)?
-    var onShortTapHint: (() -> Void)?
+    var onStartLockedDictation: (() -> Void)?
 
     private weak var activeTouch: UITouch?
     private var startGlobalPoint: CGPoint = .zero
+    private var pressStartUptime: TimeInterval = 0
     private var hasTriggeredHold = false
     private var didLockInPress = false
     private var cancelledBeforeTrigger = false
@@ -1417,6 +1417,7 @@ private final class AlwaysVisibleMicTouchView: UIView {
         }
         activeTouch = touch
         startGlobalPoint = touch.location(in: nil)
+        pressStartUptime = ProcessInfo.processInfo.systemUptime
         hasTriggeredHold = false
         didLockInPress = false
         cancelledBeforeTrigger = false
@@ -1533,6 +1534,7 @@ private final class AlwaysVisibleMicTouchView: UIView {
 
     private func resetTouchState() {
         activeTouch = nil
+        pressStartUptime = 0
         hasTriggeredHold = false
         didLockInPress = false
         cancelledBeforeTrigger = false
@@ -1547,9 +1549,13 @@ private final class AlwaysVisibleMicTouchView: UIView {
         let wasLocked = didLockInPress || (dictationManager?.isHoldLocked == true)
         let wasHolding = hasTriggeredHold
         let wasMovedBeforeTrigger = cancelledBeforeTrigger
+        let holdDuration = pressStartUptime > 0
+            ? max(0, ProcessInfo.processInfo.systemUptime - pressStartUptime)
+            : 0
         let current = touch.location(in: nil)
         let dx = Double(current.x - startGlobalPoint.x)
         let dy = Double(current.y - startGlobalPoint.y)
+        let travelDistance = hypot(dx, dy)
         let finalEval = VoiceDictationGesturePolicy.evaluateDrag(
             dx: dx,
             dy: dy,
@@ -1557,32 +1563,46 @@ private final class AlwaysVisibleMicTouchView: UIView {
             isCurrentlyDeleting: dictationManager?.isCancellingHold == true,
             isRTL: isRTLLayout
         )
+        let isDeleting = (dictationManager?.isCancellingHold == true) || finalEval.shouldDelete
+        let didRecognizeSpeech = dictationManager?.didReceiveTranscriptInSession == true
+
+        let action = VoiceDictationGesturePolicy.resolveReleaseAction(
+            wasLocked: wasLocked,
+            wasHolding: wasHolding,
+            wasMovedBeforeTrigger: wasMovedBeforeTrigger,
+            cancelledBySystem: cancelledBySystem,
+            isDeleting: isDeleting,
+            dragAxis: finalEval.axis,
+            holdDuration: holdDuration,
+            travelDistance: travelDistance,
+            didRecognizeSpeech: didRecognizeSpeech
+        )
 
         resetTouchState()
 
-        if wasLocked {
-            // Recording is locked hands-free; lifting the finger intentionally keeps recording active.
+        switch action {
+        case .keepLocked, .ignore:
             return
-        }
-
-        if wasHolding {
+        case .startLocked:
+            mediumHaptic.impactOccurred()
+            onStartLockedDictation?()
+        case .promoteToLocked:
+            if let manager = dictationManager, manager.isDictating {
+                mediumHaptic.impactOccurred()
+                manager.lockHoldDictation()
+            }
+        case .cancel:
             dictationManager?.holdDragOffsetX = 0
             dictationManager?.holdDragOffsetY = 0
-            let shouldCancel = cancelledBySystem
-                || (dictationManager?.isCancellingHold == true)
-                || finalEval.shouldDelete
-            if shouldCancel {
-                if !cancelledBySystem {
-                    lightHaptic.impactOccurred()
-                }
-                onCancelDictation?()
-            } else {
-                mediumHaptic.impactOccurred()
-                onFinishAutoSend?()
+            if !cancelledBySystem {
+                lightHaptic.impactOccurred()
             }
-        } else if !cancelledBySystem && !wasMovedBeforeTrigger {
-            lightHaptic.impactOccurred()
-            onShortTapHint?()
+            onCancelDictation?()
+        case .autoSend:
+            dictationManager?.holdDragOffsetX = 0
+            dictationManager?.holdDragOffsetY = 0
+            mediumHaptic.impactOccurred()
+            onFinishAutoSend?()
         }
     }
 }
@@ -1600,6 +1620,11 @@ struct AlwaysVisibleMicGestureCard: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var transcriptContentHeight: CGFloat = 0
+
+    private var maxTranscriptHeight: CGFloat {
+        isWidePad ? 156 : 128
+    }
 
     private var isDeleting: Bool {
         !dictationManager.isHoldLocked && dictationManager.isCancellingHold
@@ -1694,37 +1719,134 @@ struct AlwaysVisibleMicGestureCard: View {
 
     @ViewBuilder
     private var transcriptPreviewRow: some View {
+        let base = dictationManager.sessionInitialText
         let committed = dictationManager.liveCommittedText
         let interim = dictationManager.liveInterimText
-        let hasText = !committed.isEmpty || !interim.isEmpty
+        let hasLiveSpeech = !committed.isEmpty || !interim.isEmpty
+        let hasExistingDraft = !base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let maxHeight = maxTranscriptHeight
+        let isOverflowing = transcriptContentHeight > maxHeight + 1
+        let scrollKey = "\(base.count)|\(committed)|\(interim)|\(isDeleting)|\(isLocked)"
 
         Group {
-            if hasText {
-                if isDeleting {
-                    (Text(committed).foregroundColor(.primary.opacity(0.38))
-                        + Text(interim).foregroundColor(.secondary.opacity(0.38)))
-                } else {
-                    (Text(committed).foregroundColor(.primary)
-                        + Text(interim).foregroundColor(.secondary.opacity(0.82)))
+            if isOverflowing {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: isLocked) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            measuredTranscriptPreview(
+                                base: base,
+                                committed: committed,
+                                interim: interim,
+                                hasLiveSpeech: hasLiveSpeech,
+                                hasExistingDraft: hasExistingDraft
+                            )
+                            Color.clear
+                                .frame(height: 1)
+                                .id("always-mic-transcript-bottom")
+                        }
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .frame(height: maxHeight)
+                    .onAppear {
+                        proxy.scrollTo("always-mic-transcript-bottom", anchor: .bottom)
+                    }
+                    .onChange(of: scrollKey) { _, _ in
+                        proxy.scrollTo("always-mic-transcript-bottom", anchor: .bottom)
+                    }
+                    .onChange(of: transcriptContentHeight) { _, _ in
+                        proxy.scrollTo("always-mic-transcript-bottom", anchor: .bottom)
+                    }
                 }
             } else {
-                Text(
-                    isDeleting
-                        ? String(localized: "松开手指即可丢弃本次录音")
-                        : (isLocked
-                            ? String(localized: "已锁定录音，正在聆听...")
-                            : String(localized: "正在聆听，请说话..."))
+                measuredTranscriptPreview(
+                    base: base,
+                    committed: committed,
+                    interim: interim,
+                    hasLiveSpeech: hasLiveSpeech,
+                    hasExistingDraft: hasExistingDraft
                 )
-                .foregroundColor(isDeleting ? Color.red.opacity(0.70) : Color.secondary)
             }
         }
-        .font(.system(size: 15.5, weight: .regular))
-        .lineSpacing(3)
-        .lineLimit(3)
-        .fixedSize(horizontal: false, vertical: true)
-        .multilineTextAlignment(.leading)
         .padding(.trailing, isHoldingActive ? 48 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func measuredTranscriptPreview(
+        base: String,
+        committed: String,
+        interim: String,
+        hasLiveSpeech: Bool,
+        hasExistingDraft: Bool
+    ) -> some View {
+        transcriptPreviewContent(
+            base: base,
+            committed: committed,
+            interim: interim,
+            hasLiveSpeech: hasLiveSpeech,
+            hasExistingDraft: hasExistingDraft
+        )
+        .font(.system(size: 15.5, weight: .regular))
+        .lineSpacing(3)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            ceil(proxy.size.height)
+        } action: { newHeight in
+            if newHeight > 0, abs(transcriptContentHeight - newHeight) > 0.5 {
+                transcriptContentHeight = newHeight
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func transcriptPreviewContent(
+        base: String,
+        committed: String,
+        interim: String,
+        hasLiveSpeech: Bool,
+        hasExistingDraft: Bool
+    ) -> some View {
+        if hasLiveSpeech {
+            if isDeleting {
+                let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
+                let matchedPrefix: String? = hasExistingDraft
+                    ? (committed.hasPrefix(base) ? base : (committed.hasPrefix(trimmedBase) ? trimmedBase : nil))
+                    : nil
+                if let prefix = matchedPrefix {
+                    let addedCommitted = String(committed.dropFirst(prefix.count))
+                    (Text(prefix).foregroundColor(.primary.opacity(0.76))
+                        + Text(addedCommitted).foregroundColor(.red.opacity(0.42))
+                        + Text(interim).foregroundColor(.red.opacity(0.36)))
+                } else {
+                    (Text(committed).foregroundColor(.primary.opacity(0.38))
+                        + Text(interim).foregroundColor(.secondary.opacity(0.38)))
+                }
+            } else {
+                (Text(committed).foregroundColor(.primary)
+                    + Text(interim).foregroundColor(.secondary.opacity(0.82)))
+            }
+        } else if hasExistingDraft {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(base)
+                    .foregroundColor(isDeleting ? .primary.opacity(0.76) : .primary)
+                Text(listeningStatusText)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundColor(isDeleting ? Color.red.opacity(0.75) : Color.secondary.opacity(0.78))
+            }
+        } else {
+            Text(listeningStatusText)
+                .foregroundColor(isDeleting ? Color.red.opacity(0.70) : Color.secondary)
+        }
+    }
+
+    private var listeningStatusText: String {
+        if isDeleting {
+            return String(localized: "松开手指即可丢弃本次录音")
+        }
+        return isLocked
+            ? String(localized: "已锁定录音，正在聆听...")
+            : String(localized: "正在聆听，请说话...")
     }
 
     private var slideUpLockCue: some View {

@@ -1856,7 +1856,7 @@ struct InputInteractionSettingsView: View {
         case .holdBar:
             return String(localized: "在输入框左侧显示语音/键盘切换键，按住长条零延迟说话并记住上次状态。")
         case .alwaysMic:
-            return String(localized: "输入框仅用于打字；右侧常驻麦克风支持按住即发、上滑锁定免按编辑、左滑删除。")
+            return String(localized: "输入框仅用于打字；右侧常驻麦克风支持轻点锁定、按住即发、上滑锁定、左滑删除。")
         }
     }
 

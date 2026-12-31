@@ -46,11 +46,32 @@ public nonisolated struct AlwaysMicGestureEvaluation: Equatable, Sendable {
     }
 }
 
+/// Outcome resolved when a touch on the always-visible microphone button ends or is cancelled.
+public nonisolated enum AlwaysMicReleaseAction: Equatable, Sendable {
+    /// Recording is already locked hands-free; lifting the finger keeps recording active.
+    case keepLocked
+    /// Quick tap released before hold started; start hands-free locked dictation immediately.
+    case startLocked
+    /// Slightly slower tap released right after hold started (without sliding or recognized speech);
+    /// smoothly promote the live session into locked hands-free dictation instead of flashing/sending.
+    case promoteToLocked
+    /// Normal hold-to-talk released in place; finalize and auto-send.
+    case autoSend
+    /// Slide-to-delete triggered or system interruption cancelled an unlocked hold.
+    case cancel
+    /// Touch moved away before starting or was cancelled before recording began.
+    case ignore
+}
+
 /// Pure, UIKit-free policy governing voice dictation settings migration and Telegram-style 2D gesture thresholds.
 public nonisolated enum VoiceDictationGesturePolicy {
-    /// Minimum hold duration before starting recording; shorter taps show a gentle "Hold to record" hint
-    /// so accidental taps never trigger or auto-send an empty dictation.
+    /// Hold duration before live capture begins (fast enough to avoid clipping the first syllable).
+    /// Taps released before this threshold start hands-free locked dictation directly.
     public static let shortTapGuardSeconds: TimeInterval = 0.14
+
+    /// Upper bound for a single tap without drag or recognized speech to smoothly promote a just-started
+    /// hold session into locked hands-free dictation rather than cancelling or flashing.
+    public static let tapToLockMaxDuration: TimeInterval = 0.26
 
     /// Movement threshold before locking onto either the vertical-lock or horizontal-delete axis.
     public static let axisCommitThreshold: Double = 14.0
@@ -148,5 +169,38 @@ public nonisolated enum VoiceDictationGesturePolicy {
                 shouldDelete: false
             )
         }
+    }
+
+    /// Resolves what should happen when a touch on the always-visible microphone ends or is cancelled.
+    public static func resolveReleaseAction(
+        wasLocked: Bool,
+        wasHolding: Bool,
+        wasMovedBeforeTrigger: Bool,
+        cancelledBySystem: Bool,
+        isDeleting: Bool,
+        dragAxis: AlwaysMicDragAxis,
+        holdDuration: TimeInterval,
+        travelDistance: Double,
+        didRecognizeSpeech: Bool
+    ) -> AlwaysMicReleaseAction {
+        if wasLocked {
+            return .keepLocked
+        }
+        if cancelledBySystem {
+            return wasHolding ? .cancel : .ignore
+        }
+        if !wasHolding {
+            return wasMovedBeforeTrigger ? .ignore : .startLocked
+        }
+        if isDeleting {
+            return .cancel
+        }
+        if dragAxis == .none
+            && holdDuration <= tapToLockMaxDuration
+            && travelDistance <= axisCommitThreshold
+            && !didRecognizeSpeech {
+            return .promoteToLocked
+        }
+        return .autoSend
     }
 }

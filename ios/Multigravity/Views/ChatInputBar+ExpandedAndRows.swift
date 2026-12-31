@@ -875,7 +875,6 @@ struct ChatComposerBottomTrailingCluster: View {
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
     var onFinishAlwaysMicAutoSend: (() -> Void)? = nil
     var onCancelAlwaysMic: (() -> Void)? = nil
-    var onShortTapAlwaysMicHint: (() -> Void)? = nil
     var onStartLockedAlwaysMic: (() -> Void)? = nil
 
     private var hasSendableDraft: Bool {
@@ -917,8 +916,7 @@ struct ChatComposerBottomTrailingCluster: View {
                     onStartDictation: { onStartDictation(.alwaysMic, true) },
                     onFinishAutoSend: { onFinishAlwaysMicAutoSend?() },
                     onCancelDictation: { onCancelAlwaysMic?() },
-                    onShortTapHint: { onShortTapAlwaysMicHint?() },
-                    onAccessibilityStartLocked: { onStartLockedAlwaysMic?() }
+                    onStartLockedDictation: { onStartLockedAlwaysMic?() }
                 )
             } else if showInlineMicButton {
                 InlineMicDictationButton(
@@ -1045,7 +1043,6 @@ struct ChatClassicInputTextAndSendRow: View {
     let onStartDictation: (DictationTriggerSource, Bool) -> Void
     var onFinishAlwaysMicAutoSend: (() -> Void)? = nil
     var onCancelAlwaysMic: (() -> Void)? = nil
-    var onShortTapAlwaysMicHint: (() -> Void)? = nil
     var onStartLockedAlwaysMic: (() -> Void)? = nil
 
     @State private var isHoldingInputBoxLocal = false
@@ -1270,8 +1267,7 @@ struct ChatClassicInputTextAndSendRow: View {
                                 },
                                 onFinishAutoSend: { onFinishAlwaysMicAutoSend?() },
                                 onCancelDictation: { onCancelAlwaysMic?() },
-                                onShortTapHint: { onShortTapAlwaysMicHint?() },
-                                onAccessibilityStartLocked: { onStartLockedAlwaysMic?() }
+                                onStartLockedDictation: { onStartLockedAlwaysMic?() }
                             )
                             .padding(.bottom, 7)
                             .padding(.trailing, 7)

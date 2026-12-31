@@ -25,6 +25,7 @@ enum VoiceDictationGesturePolicyTests {
         testHorizontalDeleteFixedThresholdAndHysteresis()
         testDiagonalAxisIsolation()
         testRTLHorizontalMirroring()
+        testTapToLockAndHoldReleaseResolution()
         print("VoiceDictationGesturePolicyTests passed")
     }
 
@@ -148,5 +149,159 @@ enum VoiceDictationGesturePolicyTests {
         assertEqual(rtlRight.axis, .horizontalDelete, "rightward inward drag in RTL should commit horizontalDelete")
         assertTrue(rtlRight.shouldDelete, "96pt rightward inward drag in RTL should trigger delete")
         assertTrue(rtlRight.dragOffsetX > 0, "RTL visual horizontal drag offset should be positive")
+    }
+
+    private static func testTapToLockAndHoldReleaseResolution() {
+        // 1. Quick single tap (< 140ms) starts locked recording directly without auto-sending.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: false,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.08,
+                travelDistance: 2,
+                didRecognizeSpeech: false
+            ),
+            .startLocked,
+            "quick single tap without drag must start locked hands-free recording"
+        )
+
+        // 2. Slightly slower tap (140ms..260ms) that already started hold capture but has no drag or speech
+        //    smoothly promotes to locked hands-free recording instead of flashing/cancelling.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.20,
+                travelDistance: 4,
+                didRecognizeSpeech: false
+            ),
+            .promoteToLocked,
+            "slow tap (<= 260ms) without movement or recognized speech must promote into locked recording"
+        )
+
+        // 3. Even inside 260ms, if speech was already recognized, release in place still auto-sends.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.22,
+                travelDistance: 2,
+                didRecognizeSpeech: true
+            ),
+            .autoSend,
+            "hold release after speech is already recognized should auto-send"
+        )
+
+        // 4. Normal hold (> 260ms) released in place auto-sends.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 1.1,
+                travelDistance: 3,
+                didRecognizeSpeech: false
+            ),
+            .autoSend,
+            "normal hold released in place must auto-send"
+        )
+
+        // 5. Already locked stays locked on finger lift.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: true,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .verticalLock,
+                holdDuration: 0.35,
+                travelDistance: 64,
+                didRecognizeSpeech: false
+            ),
+            .keepLocked,
+            "locked session must remain active when finger lifts"
+        )
+
+        // 6. Slide-to-delete cancels regardless of short duration.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: false,
+                isDeleting: true,
+                dragAxis: .horizontalDelete,
+                holdDuration: 0.20,
+                travelDistance: 100,
+                didRecognizeSpeech: false
+            ),
+            .cancel,
+            "delete zone release must always cancel"
+        )
+
+        // 7. Moving away before hold triggers ignores accidental touch-off.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: false,
+                wasMovedBeforeTrigger: true,
+                cancelledBySystem: false,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.09,
+                travelDistance: 28,
+                didRecognizeSpeech: false
+            ),
+            .ignore,
+            "sliding off before hold triggers must be ignored rather than starting locked dictation"
+        )
+
+        // 8. System interruption cancels active unlocked hold and ignores uncommitted touch.
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: true,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: true,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.18,
+                travelDistance: 0,
+                didRecognizeSpeech: false
+            ),
+            .cancel,
+            "system cancellation during unlocked hold must cancel"
+        )
+        assertEqual(
+            VoiceDictationGesturePolicy.resolveReleaseAction(
+                wasLocked: false,
+                wasHolding: false,
+                wasMovedBeforeTrigger: false,
+                cancelledBySystem: true,
+                isDeleting: false,
+                dragAxis: .none,
+                holdDuration: 0.05,
+                travelDistance: 0,
+                didRecognizeSpeech: false
+            ),
+            .ignore,
+            "system cancellation before hold triggers must be ignored"
+        )
     }
 }

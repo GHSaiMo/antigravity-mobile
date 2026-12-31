@@ -520470,131 +520470,6 @@
         }
       }
     },
-    "输入框仅用于打字；右侧常驻麦克风支持按住即发、上滑锁定免按编辑、左滑删除。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يبقى حقل النص للكتابة فقط. اضغط مطولًا على الميكروفون للإرسال عند الإفلات، واسحب لأعلى للقفل، واسحب للداخل للحذف."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Textfeld nur zum Tippen. Dauer-Mikrofon halten und loslassen zum Senden, nach oben wischen zum Sperren, nach links zum Löschen."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text box stays for typing only. Hold the always-visible mic to send on release, slide up to lock hands-free, or slide left to delete."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El campo queda solo para escribir. Mantén el micrófono fijo para enviar al soltar, desliza arriba para bloquear o a la izquierda para borrar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le champ sert uniquement à écrire. Maintenez le micro fixe pour envoyer au relâchement, glissez vers le haut pour verrouiller ou à gauche pour supprimer."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "תיבת הטקסט להקלדה בלבד. לחץ לחיצה ארוכה על המיקרופון לשליחה בשחרור, החלק מעלה לנעילה או פנימה למחיקה."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kolom teks khusus mengetik. Tahan mikrofon tetap lalu lepas untuk kirim, geser ke atas untuk kunci, atau geser kiri untuk hapus."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il campo resta solo per scrivere. Tieni premuto il microfono fisso per inviare al rilascio, scorri in alto per bloccare o a sinistra per eliminare."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "入力欄はタイピング専用。右側の常駐マイクを長押しして離すと送信、上スワイプでロック録音、左スワイプで削除できます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "입력창은 타이핑 전용으로 유지됩니다. 상시 마이크를 길게 눌러 놓으면 전송, 위로 밀면 잠금, 왼쪽으로 밀면 삭제됩니다."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Medan teks hanya untuk menaip. Tahan mikrofon tetap untuk hantar apabila dilepas, leret ke atas untuk kunci, atau leret ke kiri untuk padam."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pole służy tylko do pisania. Przytrzymaj mikrofon i puść, aby wysłać, przesuń w górę, aby zablokować, lub w lewo, aby usunąć."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O campo fica só para digitar. Segure o microfone fixo para enviar ao soltar, deslize para cima para travar ou para a esquerda para apagar."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поле ввода только для текста. Удерживайте микрофон: отпустите для отправки, свайп вверх — фиксация, свайп влево — удаление."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ช่องข้อความใช้พิมพ์เท่านั้น กดค้างที่ไมค์แล้วปล่อยเพื่อส่ง เลื่อนขึ้นเพื่อล็อกบันทึกต่อเนื่อง หรือเลื่อนซ้ายเพื่อลบ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Metin alanı yalnızca yazma içindir. Sabit mikrofona basılı tutup bırakarak gönderin, kilitlemek için yukarı, silmek için sola kaydırın."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поле вводу лише для тексту. Утримуйте мікрофон: відпустіть для надсилання, свайп угору — фіксація, свайп ліворуч — видалення."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ô nhập chỉ để gõ chữ. Nhấn giữ micro cố định để thả ra là gửi, vuốt lên để khóa rảnh tay, vuốt trái để xóa."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入框仅用于打字；右侧常驻麦克风支持按住即发、上滑锁定免按编辑、左滑删除。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入框僅用於打字；右側常駐麥克風支援按住即發、上滑鎖定免按編輯、左滑刪除。"
-          }
-        }
-      }
-    },
     "开启后，输入框为空且空闲时右侧按钮支持实时双工语音通话（与语音输入独立）。": {
       "extractionState": "manual",
       "localizations": {
@@ -520841,256 +520716,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "按住說話"
-          }
-        }
-      }
-    },
-    "按住麦克风开始听写，原地松手即发，上滑锁定，左滑删除": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اضغط مطولًا على الميكروفون للإملاء، اترك للإرسال، اسحب لأعلى للقفل، أو للداخل للحذف"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mikrofon zum Diktieren halten, zum Senden loslassen, nach oben zum Sperren, nach links zum Löschen wischen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold the microphone to dictate, release to send, slide up to lock, or slide left to delete"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén el micrófono para dictar, suelta para enviar, desliza arriba para bloquear o a la izquierda para borrar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maintenez le micro pour dicter, relâchez pour envoyer, glissez vers le haut pour verrouiller ou à gauche pour supprimer"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לחץ לחיצה ארוכה על המיקרופון להכתבה, שחרר לשליחה, החלק מעלה לנעילה או פנימה למחיקה"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tahan mikrofon untuk dikte, lepas untuk kirim, geser atas untuk kunci, geser kiri untuk hapus"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tieni premuto il microfono per dettare, rilascia per inviare, scorri in alto per bloccare o a sinistra per eliminare"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクを長押しして音声入力、離すと送信、上スワイプでロック、左スワイプで削除"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마이크를 길게 눌러 받아쓰기, 놓으면 전송, 위로 밀면 잠금, 왼쪽으로 밀면 삭제"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tahan mikrofon untuk imlak, lepas untuk hantar, leret atas untuk kunci, leret kiri untuk padam"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Przytrzymaj mikrofon, aby dyktować, puść, aby wysłać, przesuń w górę, aby zablokować, lub w lewo, aby usunąć"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segure o microfone para ditar, solte para enviar, deslize para cima para travar ou para a esquerda para apagar"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Удерживайте микрофон для диктовки, отпустите для отправки, свайп вверх — фиксация, влево — удаление"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "กดไมค์ค้างเพื่อพูด ปล่อยเพื่อส่ง เลื่อนขึ้นเพื่อล็อก เลื่อนซ้ายเพื่อลบ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dikte için mikrofona basılı tutun, göndermek için bırakın, kilitlemek için yukarı, silmek için sola kaydırın"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Утримуйте мікрофон для диктування, відпустіть для надсилання, свайп угору — фіксація, ліворуч — видалення"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn giữ micro để đọc, thả ra để gửi, vuốt lên để khóa, vuốt trái để xóa"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按住麦克风开始听写，原地松手即发，上滑锁定，左滑删除"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按住麥克風開始聽寫，原地放手即發，上滑鎖定，左滑刪除"
-          }
-        }
-      }
-    },
-    "按住麦克风开始说话": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اضغط مطولًا على الميكروفون للتسجيل"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mikrofon zum Aufnehmen gedrückt halten"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold the microphone to record"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén pulsado el micrófono para grabar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Maintenez le micro pour enregistrer"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לחץ לחיצה ארוכה על המיקרופון להקלטה"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tahan mikrofon untuk merekam"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tieni premuto il microfono per registrare"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "マイクを長押しして話してください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마이크를 길게 눌러 말하세요"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tahan mikrofon untuk merakam"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Przytrzymaj mikrofon, aby nagrywać"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segure o microfone para gravar"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Удерживайте микрофон для записи"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "กดไมโครโฟนค้างไว้เพื่อเริ่มพูด"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kaydetmek için mikrofona basılı tutun"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Утримуйте мікрофон для запису"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn giữ micro để bắt đầu nói"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按住麦克风开始说话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "按住麥克風開始說話"
           }
         }
       }
@@ -522216,6 +521841,256 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟後直接開始聽寫"
+          }
+        }
+      }
+    },
+    "输入框仅用于打字；右侧常驻麦克风支持轻点锁定、按住即发、上滑锁定、左滑删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبقى مربع النص للكتابة فقط. انقر على الميكروفون الدائم لقفل التسجيل، أو اضغط مطولًا للإرسال عند الإفلات، أو اسحب لأعلى للقفل، أو اسحب للداخل للحذف."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Textfeld bleibt nur zum Tippen. Tippe auf das dauerhafte Mikrofon zum Sperren, halte es gedrückt zum Senden beim Loslassen, wische hoch zum Sperren oder nach links zum Löschen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text box stays for typing only. Tap the always-visible mic to lock recording, or hold to send on release, slide up to lock, or slide left to delete."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cuadro de texto queda solo para escribir. Toca el micrófono siempre visible para bloquear la grabación, o mantenlo pulsado para enviar al soltar, desliza hacia arriba para bloquear o a la izquierda para eliminar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le champ de texte reste dédié à la saisie. Touchez le micro toujours visible pour verrouiller l'enregistrement, ou maintenez pour envoyer au relâchement, glissez vers le haut pour verrouiller ou vers la gauche pour supprimer."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תיבת הטקסט נשארת להקלדה בלבד. הקש על המיקרופון הקבוע לנעילת הקלטה, או החזק לשליחה בשחרור, החלק למעלה לנעילה או פנימה למחיקה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kotak teks hanya untuk mengetik. Ketuk mikrofon yang selalu tampil untuk mengunci rekaman, atau tahan untuk kirim saat dilepas, geser ke atas untuk mengunci, atau geser ke kiri untuk menghapus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La casella di testo resta solo per digitare. Tocca il microfono sempre visibile per bloccare la registrazione, oppure tieni premuto per inviare al rilascio, scorri in alto per bloccare o a sinistra per eliminare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力欄はタイピング専用。右側の常駐マイクはタップでロック録音、長押しして離すと送信、上スワイプでロック、左スワイプで削除できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "입력창은 타이핑 전용으로 유지됩니다. 상시 마이크를 탭하면 잠금 녹음이 시작되고, 길게 누르다 떼면 전송, 위로 밀면 잠금, 왼쪽으로 밀면 삭제됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kotak teks kekal untuk menaip sahaja. Ketik mikrofon sentiasa kelihatan untuk mengunci rakaman, atau tahan untuk hantar apabila dilepaskan, leret ke atas untuk kunci, atau leret ke kiri untuk padam."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pole tekstowe służy wyłącznie do pisania. Stuknij stale widoczny mikrofon, aby zablokować nagrywanie, lub przytrzymaj, aby wysłać po puszczeniu, przesuń w górę, aby zablokować, albo w lewo, aby usunąć."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A caixa de texto fica só para digitar. Toque no microfone sempre visível para travar a gravação, ou segure para enviar ao soltar, deslize para cima para travar ou para a esquerda para apagar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поле ввода остаётся только для текста. Нажмите на постоянный микрофон, чтобы закрепить запись, или удерживайте для отправки при отпускании, смахните вверх для закрепления или влево для удаления."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่องข้อความใช้สำหรับพิมพ์เท่านั้น แตะไมโครโฟนที่แสดงตลอดเวลาเพื่อล็อกการบันทึก หรือกดค้างเพื่อส่งเมื่อปล่อย เลื่อนขึ้นเพื่อล็อก หรือเลื่อนซ้ายเพื่อลบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metin kutusu yalnızca yazma içindir. Kaydı kilitlemek için her zaman görünür mikrofona dokunun; bırakınca göndermek için basılı tutun, kilitlemek için yukarı, silmek için sola kaydırın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поле введення залишається лише для тексту. Торкніться постійного мікрофона, щоб закріпити запис, або утримуйте для надсилання після відпускання, проведіть угору для закріплення чи ліворуч для видалення."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ô văn bản chỉ dùng để gõ. Chạm vào micro luôn hiển thị để khóa ghi âm, hoặc nhấn giữ để gửi khi thả, trượt lên để khóa hay trượt trái để xóa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入框仅用于打字；右侧常驻麦克风支持轻点锁定、按住即发、上滑锁定、左滑删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入框僅用於打字；右側常駐麥克風支援輕點鎖定、按住即發、上滑鎖定、左滑刪除。"
+          }
+        }
+      }
+    },
+    "轻点锁定听写，或按住说话松手即发、上滑锁定、左滑删除": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انقر لقفل الإملاء، أو اضغط مطولًا للتحدث والإرسال عند الإفلات، أو اسحب لأعلى للقفل، أو للداخل للحذف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippen für gesperrtes Diktieren, oder gedrückt halten zum Senden beim Loslassen, hochwischen zum Sperren, nach links zum Löschen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to start locked dictation, or hold to send on release, slide up to lock, or slide left to delete"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca para iniciar dictado bloqueado, o mantén pulsado para enviar al soltar, desliza hacia arriba para bloquear o a la izquierda para eliminar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour démarrer la dictée verrouillée, ou maintenez pour envoyer au relâchement, glissez vers le haut pour verrouiller ou vers la gauche pour supprimer"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקש להתחלת הכתבה נעולה, או החזק לשליחה בשחרור, החלק למעלה לנעילה או פנימה למחיקה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk untuk mulai dikte terkunci, atau tahan untuk kirim saat dilepas, geser ke atas untuk mengunci, atau ke kiri untuk menghapus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca per avviare la dettatura bloccata, oppure tieni premuto per inviare al rilascio, scorri in alto per bloccare o a sinistra per eliminare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでロック録音を開始、または長押しして離すと送信、上スワイプでロック、左スワイプで削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "탭하여 잠금 받아쓰기를 시작하거나, 길게 누르다 떼면 전송, 위로 밀면 잠금, 왼쪽으로 밀면 삭제"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk mula imlak terkunci, atau tahan untuk hantar apabila dilepaskan, leret ke atas untuk kunci atau ke kiri untuk padam"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stuknij, aby rozpocząć zablokowane dyktowanie, lub przytrzymaj, aby wysłać po puszczeniu, przesuń w górę, aby zablokować, albo w lewo, aby usunąć"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para iniciar o ditado travado, ou segure para enviar ao soltar, deslize para cima para travar ou para a esquerda para apagar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите для закреплённой диктовки или удерживайте для отправки при отпускании, смахните вверх для закрепления или влево для удаления"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเพื่อเริ่มการพิมพ์ด้วยเสียงแบบล็อก หรือกดค้างเพื่อส่งเมื่อปล่อย เลื่อนขึ้นเพื่อล็อก หรือเลื่อนซ้ายเพื่อลบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilitli dikteyi başlatmak için dokunun; bırakınca göndermek için basılı tutun, kilitlemek için yukarı, silmek için sola kaydırın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться для закріпленого диктування або утримуйте для надсилання після відпускання, проведіть угору для закріплення чи ліворуч для видалення"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để bắt đầu đọc chính tả khóa rảnh tay, hoặc nhấn giữ để gửi khi thả, trượt lên để khóa hay trượt trái để xóa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点锁定听写，或按住说话松手即发、上滑锁定、左滑删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點鎖定聽寫，或按住說話放手即發、上滑鎖定、左滑刪除"
           }
         }
       }

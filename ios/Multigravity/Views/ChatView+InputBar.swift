@@ -275,6 +275,9 @@ extension ChatView {
             viewModel.errorMessage = String(localized: "无法构建语音识别连接")
             return
         }
+        if source == .alwaysMic {
+            isInputFocused = false
+        }
         let beginCapture = {
             dictationManager.start(
                 cascadeId: viewModel.cascadeId,
@@ -327,22 +330,6 @@ extension ChatView {
             } else if !trimmed.isEmpty {
                 viewModel.inputText = trimmed
                 isInputFocused = true
-            }
-        }
-    }
-
-    func handleShortTapAlwaysMicHint() {
-        copyToastTask?.cancel()
-        withAnimation {
-            copyToastMessage = String(localized: "按住麦克风开始说话")
-        }
-        copyToastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                withAnimation {
-                    copyToastMessage = nil
-                }
             }
         }
     }
@@ -770,7 +757,6 @@ extension ChatView {
                 },
                 onFinishAlwaysMicAutoSend: handleFinishAlwaysMicAutoSend,
                 onCancelAlwaysMic: { dictationManager.cancel() },
-                onShortTapAlwaysMicHint: handleShortTapAlwaysMicHint,
                 onStartLockedAlwaysMic: {
                     isInputFocused = false
                     handleStartDictation(source: .alwaysMic, isHoldToTalk: false, startLocked: true)
@@ -1168,7 +1154,6 @@ extension ChatView {
                         },
                         onFinishAlwaysMicAutoSend: handleFinishAlwaysMicAutoSend,
                         onCancelAlwaysMic: { dictationManager.cancel() },
-                        onShortTapAlwaysMicHint: handleShortTapAlwaysMicHint,
                         onStartLockedAlwaysMic: {
                             isInputFocused = false
                             handleStartDictation(source: .alwaysMic, isHoldToTalk: false, startLocked: true)

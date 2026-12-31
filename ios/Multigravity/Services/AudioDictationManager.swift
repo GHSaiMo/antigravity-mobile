@@ -715,6 +715,7 @@ public final class AudioDictationManager {
     public private(set) var isDictating = false
     public private(set) var isFinalizing = false
     public private(set) var soundLevels: [CGFloat] = Array(repeating: idleSoundLevel, count: waveformBarCount)
+    public private(set) var sessionInitialText: String = ""
     public private(set) var liveCommittedText: String = ""
     public private(set) var liveInterimText: String = ""
     public var triggerSource: DictationTriggerSource = .none
@@ -845,7 +846,9 @@ public final class AudioDictationManager {
         sessionGeneration &+= 1
         let activeGen = sessionGeneration
 
-        transcriptAssembler.beginSession(initialText: initialText)
+        let effectiveInitialText = readCurrentText?() ?? initialText
+        transcriptAssembler.beginSession(initialText: effectiveInitialText)
+        self.sessionInitialText = effectiveInitialText
         syncLivePreviewState(clear: true)
         self.activeCascadeId = cascadeId
         self.activeBaseURL = baseURL
@@ -856,7 +859,7 @@ public final class AudioDictationManager {
         self.receivedServerComplete = false
         self.hadTransportDisconnectInSession = false
         self.readCurrentText = readCurrentText
-        self.lastWrittenText = initialText
+        self.lastWrittenText = effectiveInitialText
         self.userEditedManuallyInSession = false
 
         self.onTranscriptUpdate = onTranscriptUpdate
@@ -1029,6 +1032,7 @@ public final class AudioDictationManager {
     /// 取消本次听写并丢弃本次识别文本，将输入框回滚至听写前的原始草稿。
     public func cancel() {
         let restoreText = transcriptAssembler.cancelSession()
+        sessionInitialText = ""
         syncLivePreviewState(clear: true)
         let callback = onTranscriptUpdate
         failedInSession = false
@@ -1229,6 +1233,7 @@ public final class AudioDictationManager {
         if hadActive, let committed = transcriptAssembler.commitPendingInterim(keepTrailingPunctuation: keepTrailingPunctuation) {
             emitTranscriptUpdate(committed)
         }
+        sessionInitialText = ""
         syncLivePreviewState(clear: true)
         if !finalizeWaiters.isEmpty {
             let waiters = finalizeWaiters
