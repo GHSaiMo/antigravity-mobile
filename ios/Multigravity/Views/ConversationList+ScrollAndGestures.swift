@@ -506,6 +506,7 @@ final class ToolbarHitExpandedButton: UIButton {
 struct ToolbarIconActionControl: UIViewRepresentable {
     let systemImage: String
     let symbolWeight: UIImage.SymbolWeight
+    var pointSize: CGFloat = 16
     let accessibilityLabel: String
     let accessibilityHint: String
     var minimumPressDuration: TimeInterval = 0.35
@@ -518,7 +519,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ToolbarHitExpandedButton {
         let button = ToolbarHitExpandedButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: symbolWeight)
+        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: symbolWeight)
         button.setImage(UIImage(systemName: systemImage, withConfiguration: config), for: .normal)
         button.tintColor = .label
         button.backgroundColor = .clear

@@ -852,10 +852,10 @@ function renderNewProjectsList(projects) {
       </div>
       <div class="project-card-info">
         <div class="project-card-title-row">
-          <span class="project-card-title">Chat</span>
+          <span class="project-card-title">独立对话</span>
           <span class="project-card-badge indigo">新对话</span>
         </div>
-        <span class="project-card-subtitle">新对话 · 不关联任何工作区</span>
+        <span class="project-card-subtitle">不关联任何工作区</span>
       </div>
       <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="9 18 15 12 9 6"></polyline>

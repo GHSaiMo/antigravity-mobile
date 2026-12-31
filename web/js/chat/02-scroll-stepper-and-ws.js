@@ -413,7 +413,7 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
       const wsSig = `pure|${activeLang}|${pureTitle}`;
       if (!wsText.dataset || wsText.dataset.wsRenderSig !== wsSig) {
         if (wsText.dataset) wsText.dataset.wsRenderSig = wsSig;
-        wsText.textContent = "Chat";
+        wsText.textContent = typeof t === "function" ? t("独立对话") : "独立对话";
         wsText.title = pureTitle;
       }
     }

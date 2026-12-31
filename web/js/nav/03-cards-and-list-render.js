@@ -111,7 +111,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const wsUri = item.workspaceUris?.[0] || item.workspaces?.[0]?.workspaceFolderAbsoluteUri || "";
   const rawWsName = item.workspaceName || wsUri.split("/").filter(Boolean).pop() || "";
   const isChatWs = !rawWsName || rawWsName === "Chat";
-  const wsName = isChatWs ? (typeof t === "function" ? t("对话") : "对话") : rawWsName;
+  const wsName = isChatWs ? (typeof t === "function" ? t("独立对话") : "独立对话") : rawWsName;
   const timeStr = formatRelativeTime(item.lastModifiedTime);
   const stepCount = item.stepCount || 0;
   const stepLabel = (window.I18n && window.I18n.isZhHant && window.I18n.isZhHant())
@@ -954,7 +954,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       if (!folderMap.has(key)) {
         folderMap.set(key, {
           key,
-          name: isChat ? (typeof t === "function" ? t("独立会话") : "独立会话") : wsName,
+          name: isChat ? (typeof t === "function" ? t("独立对话") : "独立对话") : wsName,
           isChat,
           isPinnedSection: false,
           groups: [],
@@ -1132,7 +1132,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
           }).join("");
       const nameAttr = f.isPinnedSection
         ? ' data-i18n="已固定"'
-        : (f.isChat ? ' data-i18n="独立会话"' : ' data-i18n-skip="1"');
+        : (f.isChat ? ' data-i18n="独立对话"' : ' data-i18n-skip="1"');
       const pinFolderBtnHtml = f.isPinnedSection
         ? ""
         : `<button type="button" class="conv-ws-folder-pin${isPinned ? " active" : ""}" data-ws-folder-pin="${keyEsc}" title="${escapeHtml(typeof t === "function" ? t(isPinned ? "取消置顶文件夹" : "置顶文件夹") : (isPinned ? "取消置顶文件夹" : "置顶文件夹"))}" aria-label="${escapeHtml(typeof t === "function" ? t(isPinned ? "取消置顶文件夹" : "置顶文件夹") : (isPinned ? "取消置顶文件夹" : "置顶文件夹"))}">

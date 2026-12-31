@@ -1193,7 +1193,7 @@ test("Web PWA i18n QA regression: missing error toasts, workflows aria-labels, a
   // Commit 3 RTL, i18n, and version formatting guards
   const esPack = readPackJson("es");
   assert.equal(esPack.dict["桌面端:"], "Escritorio:", "es.json 桌面端: must match Escritorio:");
-  assert.ok(navSrc.includes('data-i18n="独立会话"'), "nav.js standalone folder header must remain translatable");
+  assert.ok(navSrc.includes('data-i18n="独立对话"'), "nav.js standalone folder header must remain translatable");
   assert.ok(!navSrc.includes('conv-pin-icon" title=' ) || navSrc.includes('conv-pin-icon') && !navSrc.includes('margin-right: 4px; flex-shrink: 0;"><path d="M16 12V4'), "conv-pin-icon must use logical margin-inline-end");
   const rtlCss = readBundledAsset(path.join(__dirname, "style.css"));
   for (const sel of [

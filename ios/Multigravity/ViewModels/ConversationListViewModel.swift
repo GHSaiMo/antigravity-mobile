@@ -16,7 +16,7 @@ public final class ConversationListViewModel {
         public var displayName: String {
             switch self {
             case .chat:
-                return String(localized: "独立会话")
+                return String(localized: "独立对话")
             case .starred:
                 return String(localized: "已星标")
             case .workspace(let name):

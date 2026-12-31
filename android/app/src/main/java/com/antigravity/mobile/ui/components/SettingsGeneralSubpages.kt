@@ -519,7 +519,7 @@ internal fun QuickNewChatTargetSubpageContent(prefs: PreferencesManager) {
                     ),
                     Triple(
                         com.antigravity.mobile.data.service.QuickNewChatTargetMode.PURE_CHAT,
-                        "纯对话".loc to "跳过工作区，直接发起无项目关联的自由对话".loc,
+                        "独立对话".loc to "跳过工作区，直接发起无项目关联的独立对话".loc,
                         Icons.Default.Forum to colors.accentIndigo
                     ),
                     Triple(

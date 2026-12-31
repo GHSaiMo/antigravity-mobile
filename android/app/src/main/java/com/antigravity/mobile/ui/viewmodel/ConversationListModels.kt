@@ -61,7 +61,7 @@ sealed interface WorkspaceFilter {
 
     val displayName: String
         get() = when (this) {
-            is Chat -> "Chat"
+            is Chat -> "独立对话".loc
             is Starred -> "已星标".loc
             is Workspace -> name
             is Archived -> "已归档".loc
@@ -417,7 +417,7 @@ object WorkbenchGroupingEngine {
                 com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT -> {
                     folderId = root.manualFolderId
                     isChat = folderId == ConversationItem.MANUAL_CHAT_FOLDER_ID || root.isPureChat
-                    title = if (isChat) "独立会话".loc else root.workspaceName.trim().ifEmpty { "工作区".loc }
+                    title = if (isChat) "独立对话".loc else root.workspaceName.trim().ifEmpty { "工作区".loc }
                     wsName = if (isChat) "Chat" else root.workspaceName
                     sortRank = if (isChat) 1 else 0
                 }

@@ -444,7 +444,9 @@ extension ConversationListView {
 
     @ViewBuilder
     func applyLifecycleAndRoutingModifiers<Content: View>(_ content: Content) -> some View {
-        applyShareAndRoutingModifiers(applyLifecycleModifiers(content))
+        applyHomeStateObserverModifiers(
+            applyShareAndRoutingModifiers(applyLifecycleModifiers(content))
+        )
     }
 
     @ViewBuilder
@@ -670,6 +672,11 @@ extension ConversationListView {
                 handleDeepLink(url)
             }
         }
+    }
+
+    @ViewBuilder
+    func applyHomeStateObserverModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .onChange(of: settings.conversationListOrder) { _, _ in
             conversationDragState.reset()
             viewModel.refreshConversationOrder()
@@ -712,6 +719,14 @@ extension ConversationListView {
         .onChange(of: isSplitSearchFocused) { _, focused in
             if focused && quickNewChatPickerState.isPresented {
                 quickNewChatPickerState.dismiss()
+            }
+        }
+        .onChange(of: settings.homeBottomCenter) { _, newCenter in
+            if quickNewChatPickerState.isPresented {
+                quickNewChatPickerState.dismiss()
+            }
+            if newCenter == .searchBar && isCompactSearchPresented {
+                isCompactSearchPresented = false
             }
         }
         .onChange(of: scenePhase) { _, phase in

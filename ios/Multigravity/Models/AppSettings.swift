@@ -300,7 +300,7 @@ public final class AppSettings {
             switch self {
             case .workspace: return String(localized: "指定默认工作区")
             case .lastUsed: return String(localized: "记住上次使用的工作区")
-            case .pureChat: return String(localized: "纯对话")
+            case .pureChat: return String(localized: "独立对话")
             case .picker: return String(localized: "每次弹出工作区列表")
             }
         }
@@ -515,7 +515,7 @@ public final class AppSettings {
         )
         return QuickNewChatTargetPolicy.bottomButtonSubtitle(
             resolved: resolved,
-            pureChatLabel: String(localized: "纯对话")
+            pureChatLabel: String(localized: "独立对话")
         )
     }
 
@@ -531,12 +531,12 @@ public final class AppSettings {
             return String(localized: "未指定工作区")
         case .lastUsed:
             if let resolved = resolveQuickNewChatProject(from: workspaceOnly) {
-                let targetLabel = resolved.isPureChat ? String(localized: "纯对话") : resolved.displayName
+                let targetLabel = resolved.isPureChat ? String(localized: "独立对话") : resolved.displayName
                 return "\(String(localized: "上次")) · \(targetLabel)"
             }
             return String(localized: "记住上次工作区")
         case .pureChat:
-            return String(localized: "纯对话")
+            return String(localized: "独立对话")
         case .picker:
             return String(localized: "每次弹出工作区列表")
         }

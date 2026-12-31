@@ -750,7 +750,7 @@ extension ConversationListView {
         options.append(
             QuickNewChatPickerOption(
                 id: "action:pure-chat",
-                title: String(localized: "纯对话"),
+                title: String(localized: "独立对话"),
                 subtitle: isPureChatDefault ? String(localized: "默认") : nil,
                 iconName: "bubble.left.and.bubble.right.fill",
                 accentColor: .indigo,
@@ -924,10 +924,24 @@ extension ConversationListView {
             splitSearchFocusTask?.cancel()
             splitSearchFocusTask = nil
             isSplitSearchFocused = false
+            if viewModel.searchQuery.isEmpty {
+                isCompactSearchPresented = false
+            }
         }
         withAnimation(.easeInOut(duration: 0.25)) {
             showSidebar = willShow
         }
+    }
+
+    func dismissSplitCompactSearch() {
+        splitSearchFocusTask?.cancel()
+        splitSearchFocusTask = nil
+        pendingSplitSearchFocus = false
+        isSplitSearchFocused = false
+        if !viewModel.searchQuery.isEmpty {
+            viewModel.searchQuery = ""
+        }
+        isCompactSearchPresented = false
     }
 
     func handleOpenSettingsShortcut() {
@@ -946,13 +960,22 @@ extension ConversationListView {
         guard !isShortcutBlockedByModal else { return }
         dismissHomeOverlaysForShortcut()
         if usesSplitLayout {
+            let needsCompactPresent = showsSplitCustomNewChatBottomBar
             if showSidebar {
-                pendingSplitSearchFocus = false
-                splitSearchFocusTask?.cancel()
-                splitSearchFocusTask = nil
-                isSplitSearchFocused = true
+                if needsCompactPresent {
+                    pendingSplitSearchFocus = true
+                    isCompactSearchPresented = true
+                } else {
+                    pendingSplitSearchFocus = false
+                    splitSearchFocusTask?.cancel()
+                    splitSearchFocusTask = nil
+                    isSplitSearchFocused = true
+                }
             } else {
                 pendingSplitSearchFocus = true
+                if needsCompactPresent {
+                    isCompactSearchPresented = true
+                }
                 withAnimation(.easeInOut(duration: 0.25)) {
                     showSidebar = true
                 }

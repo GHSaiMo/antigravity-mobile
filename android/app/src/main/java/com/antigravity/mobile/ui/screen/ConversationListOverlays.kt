@@ -717,7 +717,7 @@ private fun SwipeableArchivedConversationRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 val meta = buildString {
-                    append(if (item.isPureChat) "独立会话".loc else item.workspaceName)
+                    append(if (item.isPureChat) "独立对话".loc else item.workspaceName)
                     val rel = item.relativeTimeString
                     if (rel.isNotBlank()) append(" · $rel")
                 }

@@ -955,7 +955,7 @@ internal fun ConversationListModalHost.ConversationListModals() {
                             Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("移出项目".loc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                                Text("转为不关联项目的独立会话".loc, fontSize = 11.5.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("转为不关联项目的独立对话".loc, fontSize = 11.5.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

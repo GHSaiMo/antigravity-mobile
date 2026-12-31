@@ -1755,7 +1755,7 @@
               <div class="p3-row">
                 <div class="p3-row-main">
                   <div class="p3-row-title">${_esc(_t("移动到云端项目"))}</div>
-                  <div class="p3-row-sub">${_esc(_t("将当前远程会话移入其他项目、新建项目或退回独立会话"))}</div>
+                  <div class="p3-row-sub">${_esc(_t("将当前远程会话移入其他项目、新建项目或退回独立对话"))}</div>
                 </div>
                 <button type="button" class="p3-mini-btn primary" id="p4-btn-move-remote-proj">${_esc(_t("移动"))}</button>
               </div>
@@ -1922,7 +1922,7 @@
     // --- 5b. Antigravity 2.39.0 Remote Conversation Tools (Move to Project, Remote Skills, Default Remote Plugin) ---
     async openMoveRemoteProjectDialog(cascadeId, onDone) {
       if (!cascadeId) return;
-      const target = await window.MgyDialog.prompt(_t("输入目标云端项目 ID（留空则移回独立会话，输入 new:<项目名> 可新建项目）："), "", { title: _t("移动到项目") });
+      const target = await window.MgyDialog.prompt(_t("输入目标云端项目 ID（留空则移回独立对话，输入 new:<项目名> 可新建项目）："), "", { title: _t("移动到项目") });
       if (target === null) return;
       const trimmed = target.trim();
       const payload = { cascadeId };
@@ -1945,7 +1945,7 @@
           return;
         }
         if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
-        showToast?.(payload.standalone ? _t("已移回独立会话") : _t("已移动到目标项目"), 2400);
+        showToast?.(payload.standalone ? _t("已移回独立对话") : _t("已移动到目标项目"), 2400);
         onDone?.();
       } catch (err) {
         showToast?.(_t("移动到项目失败: ") + (err.message || err), 3000);

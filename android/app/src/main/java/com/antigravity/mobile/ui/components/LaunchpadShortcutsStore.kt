@@ -554,7 +554,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                 .map { spec ->
                     val title = t20(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa, spec.titleTr, spec.titleVi, spec.titleKo, spec.titlePtBR, spec.titleRu, spec.titleEs, spec.titleDe, spec.titleFr, spec.titleId, spec.titleTh, spec.titleIt, spec.titlePl, spec.titleAr, spec.titleUk, spec.titleHe, spec.titleMs)
                     val sub = t20(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa, spec.subTr, spec.subVi, spec.subKo, spec.subPtBR, spec.subRu, spec.subEs, spec.subDe, spec.subFr, spec.subId, spec.subTh, spec.subIt, spec.subPl, spec.subAr, spec.subUk, spec.subHe, spec.subMs)
-                    val groupBadge = if (spec.id.startsWith("pure_")) t20("纯对话", "純對話", "Chat", "チャット", "Sohbet", "Trò chuyện", "채팅", "Chat", "Чат", "Chat", "Chat", "Chat", "Obrolan", "แชท", "Chat", "Czat", "محادثة", "Чат", "צ'אט", "Sembang") else t20("代码区", "程式碼區", "Code", "コード", "Kod", "Mã nguồn", "코드", "Código", "Код", "Código", "Code", "Code", "Kode", "โค้ด", "Codice", "Kod", "كود", "Код", "קוד", "Kod")
+                    val groupBadge = if (spec.id.startsWith("pure_")) t20("独立对话", "獨立對話", "Chat", "チャット", "Sohbet", "Trò chuyện", "채팅", "Chat", "Чат", "Chat", "Chat", "Chat", "Obrolan", "แชท", "Chat", "Czat", "محادثة", "Чат", "צ'אט", "Sembang") else t20("代码区", "程式碼區", "Code", "コード", "Kod", "Mã nguồn", "코드", "Código", "Код", "Código", "Code", "Code", "Kode", "โค้ด", "Codice", "Kod", "كود", "Код", "קוד", "Kod")
                     CandidateEntry(
                         shortcut = LaunchpadShortcutItem("prompt", spec.id, title, sub, spec.svgKey, spec.tintName),
                         svgKey = spec.svgKey,

@@ -38,7 +38,7 @@ func TestLocalizeAPITextForLang_All20LocalesNoCJKLeak(t *testing.T) {
 		"git commit 超时（30s）",
 		"git push 失败: rejected",
 		"非法路径: ../etc/passwd",
-		"查询会话工作区失败: 该会话没有关联的工作区（纯对话）",
+		"查询会话工作区失败: 该会话没有关联的工作区（独立对话）",
 		"browserUrlAllowlist 已达上限 (200)",
 		"已成功安装插件 github，请继续执行。",
 		"正在拉取仓库数据 (65%)…",

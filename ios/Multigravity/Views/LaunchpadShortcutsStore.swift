@@ -784,7 +784,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 let pureFiltered = LaunchpadCatalog.pureChatPromptPool.filter { $0.matchesSearch(q) }
                 if !pureFiltered.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(t20("纯对话场景模板", "純對話場景範本", "Pure Chat Templates", "チャット専用テンプレート", "Serbest Sohbet Şablonları", "Mẫu trò chuyện thuần", "일반 채팅 템플릿", "Modelos de Chat Livre", "Шаблоны для чата", "Plantillas de chat libre", "Chat-Vorlagen", "Modèles de chat libre", "Templat Obrolan Bebas", "เทมเพลตแชททั่วไป", "Modelli chat libera", "Szablony czystego czatu", "قوالب المحادثة الحرة", "Шаблони звичайного чату", "תבניות צ'אט חופשי", "Templat Sembang Bebas"))
+                        Text(t20("独立对话场景模板", "獨立對話場景範本", "Standalone Chat Templates", "単独チャットテンプレート", "Bağımsız Sohbet Şablonları", "Mẫu trò chuyện độc lập", "독립 대화 템플릿", "Modelos de Conversa Independente", "Шаблоны отдельных чатов", "Plantillas de chat independiente", "Einzelchat-Vorlagen", "Modèles de chat autonome", "Templat Obrolan Mandiri", "เทมเพลตแชทอิสระ", "Modelli chat autonoma", "Szablony niezależnego czatu", "قوالب المحادثة المستقلة", "Шаблони окремого чату", "תבניות שיחה עצמאית", "Templat Sembang Kendiri"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
                             .padding(.leading, 4)

@@ -292,7 +292,7 @@ fun NewConversationSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "会话".loc,
+                                    text = "独立对话".loc,
                                     modifier = Modifier.weight(1f, fill = false),
                                     fontSize = 15.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -318,7 +318,7 @@ fun NewConversationSheet(
                             }
 
                             Text(
-                                text = "新对话 · 不关联任何工作区".loc,
+                                text = "不关联任何工作区".loc,
                                 fontSize = 11.5.sp,
                                 color = colors.textSecondary,
                                 maxLines = 1,

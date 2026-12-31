@@ -261,7 +261,7 @@
       langSelect.value = window.I18n.getPreference();
     }
     if (btnNewEl) {
-      btnNewEl.title = typeof t === "function" ? t("轻点新建会话，长按或右键直达纯对话") : "轻点新建会话，长按或右键直达纯对话";
+      btnNewEl.title = typeof t === "function" ? t("轻点新建会话，长按或右键直达独立对话") : "轻点新建会话，长按或右键直达独立对话";
     }
     if (typeof syncAlertPrefsUI === "function") {
       syncAlertPrefsUI();

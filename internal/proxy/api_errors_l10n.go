@@ -314,12 +314,12 @@ var apiExactL10n = map[string]l10n19{
 		"อยู่ในสถานะ detached HEAD ไม่สามารถพุชได้", "Stato HEAD scollegato: impossibile eseguire il push", "Stan odłączonego HEAD — nie można wypchnąć", "حالة HEAD منفصلة — تعذر الدفع",
 		"Стан від'єднаного HEAD — неможливо виконати push", "מצב HEAD מנותק — לא ניתן לבצע push", "Keadaan HEAD terpisah — tidak dapat push",
 	},
-	"该会话没有关联的工作区（纯对话）": {
-		"此工作階段沒有關聯的工作區（純對話）", "This session has no linked workspace (pure chat)", "このセッションには関連ワークスペースがありません（純粋チャット）", "Bu oturumun bağlı çalışma alanı yok (yalnızca sohbet)",
-		"Phiên này không gắn với không gian làm việc nào (trò chuyện thuần)", "이 세션에는 연결된 작업 영역이 없습니다 (일반 대화)", "Esta sessão não tem espaço de trabalho vinculado (chat puro)", "Эта сессия не связана с рабочей областью (простой чат)",
-		"Esta sesión no tiene un espacio de trabajo vinculado (solo chat)", "Diese Sitzung hat keinen verknüpften Arbeitsbereich (reiner Chat)", "Cette session n'a aucun espace de travail lié (chat seul)", "Sesi ini tidak memiliki ruang kerja tertaut (obrolan murni)",
-		"เซสชันนี้ไม่ได้เชื่อมโยงกับพื้นที่ทำงาน (แชทอย่างเดียว)", "Questa sessione non ha un'area di lavoro collegata (solo chat)", "Ta sesja nie ma powiązanego obszaru roboczego (sam czat)", "هذه الجلسة غير مرتبطة بمساحة عمل (دردشة فقط)",
-		"Ця сесія не пов'язана з робочою областю (лише чат)", "לשיחה זו אין סביבת עבודה מקושרת (צ'אט בלבד)", "Sesi ini tiada ruang kerja dipautkan (sembang sahaja)",
+	"该会话没有关联的工作区（独立对话）": {
+		"此工作階段沒有關聯的工作區（獨立對話）", "This session has no linked workspace (standalone chat)", "このセッションには関連ワークスペースがありません（単独チャット）", "Bu oturumun bağlı çalışma alanı yok (bağımsız sohbet)",
+		"Phiên này không gắn với không gian làm việc nào (trò chuyện độc lập)", "이 세션에는 연결된 작업 영역이 없습니다 (독립 대화)", "Esta sessão não tem espaço de trabalho vinculado (conversa independente)", "Эта сессия не связана с рабочей областью (отдельный чат)",
+		"Esta sesión no tiene un espacio de trabajo vinculado (chat independiente)", "Diese Sitzung hat keinen verknüpften Arbeitsbereich (Einzelchat)", "Cette session n'a aucun espace de travail lié (chat autonome)", "Sesi ini tidak memiliki ruang kerja tertaut (obrolan mandiri)",
+		"เซสชันนี้ไม่ได้เชื่อมโยงกับพื้นที่ทำงาน (แชทอิสระ)", "Questa sessione non ha un'area di lavoro collegata (chat autonoma)", "Ta sesja nie ma powiązanego obszaru roboczego (niezależny czat)", "هذه الجلسة غير مرتبطة بمساحة عمل (محادثة مستقلة)",
+		"Ця сесія не пов'язана з робочою областю (окремий чат)", "לשיחה זו אין סביבת עבודה מקושרת (שיחה עצמאית)", "Sesi ini tiada ruang kerja dipautkan (sembang kendiri)",
 	},
 
 	// Image validation

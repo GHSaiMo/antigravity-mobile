@@ -535,10 +535,12 @@ struct SidebarToggleToolbarItem: ToolbarContent {
 
 
 /// iPhone: the system search field (a Liquid Glass capsule at the bottom). On iPad the system moves it into
-/// the top toolbar, so the same bottom capsule is drawn by hand with the native glass effect.
-struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
+/// the top toolbar, so the same bottom bar (search capsule or custom 3-slot New Chat bar) is drawn in-place
+/// with the native glass effect so switching modes never recreates the sidebar List.
+struct ConversationSearch<LeadingAccessory: View, TrailingAccessory: View, CustomBottomBar: View>: ViewModifier {
     @Binding var text: String
     let usesBottomCapsule: Bool
+    var showCustomBottomBar: Bool = false
     var minimizeSystemSearch: Bool = true
     var attachSystemSearch: Bool = true
     let bottomSafeArea: CGFloat
@@ -546,7 +548,10 @@ struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
     var isSearchFocused: FocusState<Bool>.Binding
     @Binding var isSearchPresented: Bool
     var onBottomCapsuleAppear: (() -> Void)? = nil
+    var onDismissBottomCapsuleSearch: (() -> Void)? = nil
     @ViewBuilder var leadingAccessory: () -> LeadingAccessory
+    @ViewBuilder var trailingAccessory: () -> TrailingAccessory
+    @ViewBuilder var customBottomBar: () -> CustomBottomBar
     @State private var isDockedKeyboardVisible: Bool = false
     @State private var keyboardStateCoalescer = NextFrameCoalescer()
 
@@ -568,32 +573,58 @@ struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
         if usesBottomCapsule {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    GlassEffectContainerCompat(spacing: 10) {
-                        HStack(spacing: 10) {
-                            leadingAccessory()
+                    Group {
+                        if showCustomBottomBar {
+                            customBottomBar()
+                        } else {
+                            GlassEffectContainerCompat(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    if onDismissBottomCapsuleSearch == nil {
+                                        leadingAccessory()
+                                    }
 
-                            HStack(spacing: 8) {
-                                Image(systemName: "magnifyingglass")
-                                    .foregroundStyle(.secondary)
-                                TextField(prompt, text: $text)
-                                    .textFieldStyle(.plain)
-                                    .focused(isSearchFocused)
-                                    .submitLabel(.search)
-                                    .autocorrectionDisabled()
-                                    .onAppear {
-                                        onBottomCapsuleAppear?()
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "magnifyingglass")
+                                            .foregroundStyle(.secondary)
+                                        TextField(prompt, text: $text)
+                                            .textFieldStyle(.plain)
+                                            .focused(isSearchFocused)
+                                            .submitLabel(.search)
+                                            .autocorrectionDisabled()
+                                            .onAppear {
+                                                onBottomCapsuleAppear?()
+                                            }
+                                        if !text.isEmpty {
+                                            Button { text = "" } label: {
+                                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
                                     }
-                                if !text.isEmpty {
-                                    Button { text = "" } label: {
-                                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 48)
+                                    .frame(maxWidth: .infinity)
+                                    .mgyGlassCapsule()
+
+                                    if let onDismiss = onDismissBottomCapsuleSearch {
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            onDismiss()
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                                .frame(width: 48, height: 48)
+                                                .contentShape(Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .mgyGlassCircle()
+                                        .accessibilityLabel(String(localized: "关闭搜索"))
+                                    } else {
+                                        trailingAccessory()
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .frame(height: 48)
-                            .frame(maxWidth: .infinity)
-                            .mgyGlassCapsule()
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1412,7 +1443,7 @@ private struct ArchivedConversationSwipeRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    let wsArchived = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                    let wsArchived = item.isPureChat ? String(localized: "独立对话") : item.workspaceName
                     Text(wsArchived)
                         .font(.system(size: 12, design: workspaceDisplayFontDesign(for: wsArchived, preferDefault: item.isPureChat)))
                         .foregroundStyle(.secondary)
@@ -2044,7 +2075,7 @@ struct ToolbarNewChatControl: View {
             systemImage: "plus",
             symbolWeight: .semibold,
             accessibilityLabel: accessibilityLabel,
-            accessibilityHint: String(localized: "轻点新建会话，长按直接发起纯对话"),
+            accessibilityHint: String(localized: "轻点新建会话，长按直接发起独立对话"),
             onTap: onTap,
             onLongPress: onLongPress
         )
@@ -2236,7 +2267,7 @@ struct MoveConversationToProjectSheet: View {
                                     Text(String(localized: "移出项目"))
                                         .font(.system(size: 15, weight: .medium))
                                         .foregroundStyle(.primary)
-                                    Text(String(localized: "转为不关联项目的独立会话"))
+                                    Text(String(localized: "转为不关联项目的独立对话"))
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                 }

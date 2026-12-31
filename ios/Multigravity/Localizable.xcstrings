@@ -146111,130 +146111,6 @@
         }
       }
     },
-    "在 %@ 新建会话（长按直接发起纯对话）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New chat in %@ (long-press for pure chat)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ で新規チャット（長押しでチャット専用を開始）"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ içinde yeni sohbet (yalnızca sohbet için basılı tutun)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 %@ 新建会话（长按直接发起纯对话）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 %@ 新增對話（長按直接發起純對話）"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trò chuyện mới trong %@ (nhấn giữ để mở trò chuyện thuần)"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@에서 새 대화 (길게 눌러 일반 대화)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nova conversa em %@ (pressione e segure para conversa pura)"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новый чат в %@ (долгое нажатие — простой чат)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuevo chat en %@ (mantén presionado para chat directo)"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer Chat in %@ (gedrückt halten für reinen Chat)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveau chat dans %@ (appui long pour chat simple)"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obrolan baru di %@ (tekan lama untuk obrolan murni)"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แชทใหม่ใน %@ (กดค้างเพื่อแชททั่วไป)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuova chat in %@ (tieni premuto per chat semplice)"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nowy czat w %@ (przytrzymaj dla zwykłego czatu)"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "محادثة جديدة في %@ (اضغط مطوّلًا لمحادثة خالصة)"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новий чат у %@ (утримуйте для звичайного чату)"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "צ'אט חדש ב-%@ (לחיצה ארוכה לצ'אט ישיר)"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sembang baharu dalam %@ (tekan lama untuk sembang terus)"
-          }
-        }
-      }
-    },
     "在 App Store 评分": {
       "extractionState": "manual",
       "localizations": {
@@ -265891,130 +265767,6 @@
         }
       }
     },
-    "新建会话（长按直接发起纯对话）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New chat (long-press for pure chat)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新規チャット（長押しでチャット専用を開始）"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni sohbet (saf sohbet için basılı tutun)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新建会话（长按直接发起纯对话）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新增對話（長按直接發起純對話）"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trò chuyện mới (nhấn giữ để chat thuần)"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "새 대화(길게 눌러 일반 대화 시작)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nova conversa (segure para chat puro)"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новый чат (удерживайте — чат без области)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuevo chat (mantén para chat puro)"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuer Chat (lang drücken für reinen Chat)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveau chat (appui long : chat seul)"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obrolan baru (tekan lama untuk obrolan murni)"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แชทใหม่ (กดค้างเพื่อเริ่มแชทเปล่า)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuova chat (tieni premuto per chat pura)"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nowy czat (przytrzymaj dla czystego czatu)"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "محادثة جديدة (اضغط مطولًا لمحادثة مباشرة)"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новий чат (утримуйте для чистого чату)"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "צ'אט חדש (לחיצה ארוכה לצ'אט נקי)"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sembang baharu (tekan lama untuk sembang terus)"
-          }
-        }
-      }
-    },
     "新建分支...": {
       "localizations": {
         "en": {
@@ -334258,130 +334010,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已固定"
-          }
-        }
-      }
-    },
-    "独立会话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standalone Chats"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "単独の会話"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "独立会话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "獨立會話"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bağımsız Sohbetler"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trò chuyện độc lập"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "독립 대화"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conversas avulsas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отдельные чаты"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chats independientes"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einzelne Chats"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chats autonomes"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obrolan Mandiri"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แชทแยกอิสระ"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat autonome"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Niezależne czaty"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "محادثات مستقلة"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Окремі чати"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "שיחות עצמאיות"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sembang Kendiri"
           }
         }
       }
@@ -406225,130 +405853,6 @@
         }
       }
     },
-    "转为不关联项目的独立会话": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "转为不关联项目的独立会话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轉為不關聯專案的獨立會話"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Convert to a standalone conversation without a project"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プロジェクトに紐づかない単独セッションにする"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Projeye bağlı olmayan bağımsız sohbete dönüştür"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chuyển thành cuộc trò chuyện độc lập không gắn dự án"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "프로젝트와 연결되지 않은 독립 대화로 전환"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Converter em conversa avulsa sem projeto"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сделать отдельным диалогом без привязки к проекту"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Convertir en conversación independiente sin proyecto"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In eigenständige Konversation ohne Projekt umwandeln"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Convertir en conversation autonome sans projet"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ubah menjadi percakapan mandiri tanpa proyek"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เปลี่ยนเป็นบทสนทนาอิสระที่ไม่ผูกกับโปรเจกต์"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Converti in conversazione autonoma senza progetto"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zamień w samodzielną rozmowę bez projektu"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تحويل إلى محادثة مستقلة غير مرتبطة بمشروع"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перетворити на окрему розмову без прив'язки до проєкту"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפוך לשיחה עצמאית ללא שיוך לפרויקט"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tukar kepada perbualan kendiri tanpa projek"
-          }
-        }
-      }
-    },
     "转为独立对话": {
       "localizations": {
         "zh-Hans": {
@@ -408954,130 +408458,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點提示詞直接傳送"
-          }
-        }
-      }
-    },
-    "轻点新建会话，长按直接发起纯对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap for new chat, long-press for pure chat"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タップで新規チャット、長押しでチャット専用を開始"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yeni sohbet için dokunun, saf sohbet için basılı tutun"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轻点新建会话，长按直接发起纯对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輕點新增對話，長按直接發起純對話"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn để tạo trò chuyện mới, nhấn giữ để trò chuyện thuần"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "짧게 누르면 새 대화, 길게 누르면 일반 대화를 시작해요"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toque para novo chat, pressione e segure para chat direto"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите для нового чата, удерживайте для чистого чата"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca para nuevo chat; mantén para chat sin proyecto"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tippen für neuen Chat, lang drücken für reinen Chat"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez pour un nouveau chat ; appui long pour un chat libre"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ketuk untuk obrolan baru, tekan lama untuk obrolan murni"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แตะเพื่อสร้างแชทใหม่ กดค้างเพื่อเริ่มแชททั่วไป"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tocca per nuova chat, tieni premuto per chat pura"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dotknij dla nowego czatu, przytrzymaj dla czystego czatu"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اضغط لمحادثة جديدة، واضغط مطولاً لمحادثة سريعة مباشرة"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Торкніться для нового чату, утримуйте для простого чату"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הקשה לצ'אט חדש, לחיצה ארוכה לצ'אט נקי"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ketik untuk sembang baharu, tekan lama untuk sembang tulen"
           }
         }
       }
@@ -449217,130 +448597,6 @@
         }
       }
     },
-    "可在「设置 → 首页界面」开启首页悬浮「+」：轻点直达默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或全部工作区；直接拖动可自由调整高度与左右吸边位置并自动记住。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enable the floating '+' button in Settings → Home View: tap to start a chat in your default workspace, hold and slide to pick frequent workspaces, Pure Chat, or All Workspaces, or drag directly to reposition and snap to either edge."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「設定 → ホーム画面」でフローティング「+」を有効化できます。タップでデフォルトのワークスペースに新規作成、長押しスライドでよく使うワークスペース・純粋チャット・すべてを選択、ドラッグで高さと左右端の位置を記憶します。"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ayarlar → Ana Ekran Görünümü'nden yüzen '+' düğmesini açabilirsiniz: dokunarak varsayılan çalışma alanında sohbet başlatın, basılı tutup kaydırarak sık kullanılanları, Saf Sohbet'i veya Tüm Çalışma Alanları'nı seçin ya da sürükleyerek kenara yaslayın."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可在「设置 → 首页界面」开启首页悬浮「+」：轻点直达默认工作区新建会话；原地按住不动可滑选常用工作区、纯对话或全部工作区；直接拖动可自由调整高度与左右吸边位置并自动记住。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可在「設定 → 首頁介面」開啟首頁懸浮「+」：輕點直達預設工作區新建對話；原地按住不動可滑選常用工作區、純對話或全部工作區；直接拖曳可自由調整高度與左右吸邊位置並自動記住。"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bật nút nổi '+' tại Cài đặt → Giao diện trang chủ: chạm để tạo hội thoại trong không gian mặc định, nhấn giữ và trượt để chọn không gian thường dùng, Trò chuyện thuần hoặc Tất cả không gian làm việc, hoặc kéo để chỉnh vị trí bám mép."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "'설정 → 홈 화면'에서 플로팅 '+' 버튼을 켤 수 있습니다. 탭하면 기본 워크스페이스에서 바로 새 대화를 시작하고, 길게 눌러 슬라이드하면 자주 쓰는 워크스페이스·순수 대화·모든 워크스페이스를 선택하며, 드래그해 높이와 좌우 가장자리 위치를 기억합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ative o botão flutuante '+' em Ajustes → Tela Inicial: toque para abrir um chat no workspace padrão, segure e deslize para escolher workspaces frequentes, Chat Puro ou Todos os workspaces, ou arraste para ajustar a altura e fixar nas bordas."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включите плавающую кнопку «+» в «Настройки → Главный экран»: касание открывает чат в рабочей области по умолчанию, удержание и сдвиг выбирают частые области, Чистый чат или Все рабочие области, а перетаскивание закрепляет кнопку у края."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activa el botón flotante '+' en Ajustes → Pantalla de inicio: toca para abrir un chat en el espacio predeterminado, mantén pulsado y desliza para elegir espacios frecuentes, Chat puro o Todos los espacios, o arrástralo para ajustar su altura y borde."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktiviere die schwebende '+'-Taste unter Einstellungen → Startansicht: Tippen startet im Standard-Arbeitsbereich, Gedrückthalten & Ziehen wählt häufige Bereiche, Reinen Chat oder Alle Arbeitsbereiche, Ziehen verschiebt und rastet am Rand ein."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activez le bouton flottant « + » dans Réglages → Écran d'accueil : touchez pour démarrer dans l'espace par défaut, maintenez et glissez pour choisir un espace fréquent, Chat pur ou Tous les espaces, ou faites glisser pour l'aimanter sur un bord."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktifkan tombol melayang '+' di Pengaturan → Tampilan Beranda: ketuk untuk memulai chat di workspace default, tahan dan geser untuk memilih workspace favorit, Chat Murni, atau Semua Workspace, atau seret untuk mengatur posisi tepi."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เปิดปุ่มลอย '+' ได้ที่ ตั้งค่า → หน้าหลัก: แตะเพื่อเริ่มแชทในเวิร์กสเปซเริ่มต้น กดค้างแล้วลากเพื่อเลือกเวิร์กสเปซที่ใช้บ่อย แชทล้วน หรือเวิร์กสเปซทั้งหมด หรือลากโดยตรงเพื่อปรับความสูงและดูดติดขอบซ้ายขวา"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attiva il pulsante flottante '+' in Impostazioni → Schermata Home: tocca per iniziare nello spazio predefinito, tieni premuto e scorri per scegliere gli spazi frequenti, Chat pura o Tutti gli spazi, oppure trascina per fissarlo ai bordi."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Włącz pływający przycisk '+' w Ustawienia → Ekran główny: stuknij, aby rozpocząć w domyślnym obszarze, przytrzymaj i przesuń, aby wybrać częste obszary, Czysty czat lub Wszystkie obszary, albo przeciągnij, aby dopasować pozycję przy krawędzi."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "فعّل زر '+' العائم من الإعدادات ← واجهة الرئيسية: انقر للبدء في مساحة العمل الافتراضية، اضغط مطولًا واسحب لاختيار المساحات المتكررة أو الدردشة الصرفة أو كل مساحات العمل، أو اسحب الزر لتغيير ارتفاعه وإلصاقه بالحافة."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Увімкніть плаваючу кнопку «+» у «Налаштування → Головний екран»: дотик відкриває чат у типовій області, утримання і ковзання обирає часті області, Чистий чат або Усі області, а перетягування закріплює кнопку біля краю."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפעל את כפתור ה-'+' הצף בהגדרות ← מסך הבית: הקש כדי לפתוח צ'אט בסביבת ברירת המחדל, לחץ והחלק לבחירת סביבות תכופות, צ'אט טהור או כל סביבות העבודה, או גרור כדי לשנות גובה ולהצמיד לשוליים."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktifkan butang terapung '+' dalam Tetapan → Paparan Utama: ketik untuk mula dalam ruang kerja lalai, tekan lama dan leret untuk pilih ruang kerja kerap, Sembang Tulen, atau Semua Ruang Kerja, atau seret untuk laras kedudukan tepi."
-          }
-        }
-      }
-    },
     "在此工作区新开会话": {
       "localizations": {
         "en": {
@@ -450829,130 +450085,6 @@
         }
       }
     },
-    "纯对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pure Chat"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "純粋チャット"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saf Sohbet"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "纯对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "純對話"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trò chuyện thuần"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "순수 대화"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat Puro"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чистый чат"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat puro"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reiner Chat"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat pur"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat Murni"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แชทล้วน"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat pura"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Czysty czat"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "دردشة صرفة"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чистий чат"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "צ'אט טהור"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sembang Tulen"
-          }
-        }
-      }
-    },
     "自动跟随你最近一次新建会话所用的工作区": {
       "localizations": {
         "en": {
@@ -451321,130 +450453,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ruang kerja terakhir"
-          }
-        }
-      }
-    },
-    "跳过工作区，直接发起无项目关联的自由对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip workspaces and start a standalone chat directly"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークスペースをスキップしてプロジェクトなしのチャットを開始"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çalışma alanlarını atlayıp doğrudan bağımsız sohbet başlatın"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过工作区，直接发起无项目关联的自由对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳過工作區，直接發起無專案關聯的自由對話"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bỏ qua không gian làm việc và bắt đầu trò chuyện độc lập"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "워크스페이스를 건너뛰고 프로젝트 없는 자유 대화를 바로 시작합니다"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pule os workspaces e inicie um chat livre sem projeto vinculado"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пропустить рабочие области и сразу начать свободный чат"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omite los espacios de trabajo e inicia un chat libre directamente"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arbeitsbereiche überspringen und direkt einen freien Chat starten"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ignorer les espaces de travail et lancer directement un chat libre"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lewati workspace dan langsung mulai chat bebas tanpa proyek"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ข้ามเวิร์กสเปซและเริ่มแชทอิสระโดยไม่ผูกโปรเจกต์ทันที"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salta gli spazi di lavoro e avvia subito una chat libera"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pomiń obszary robocze i od razu rozpocznij samodzielny czat"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تخطَّ مساحات العمل وابدأ محادثة حرة مباشرة"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пропустити робочі області та одразу почати вільний чат"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "דלג על סביבות עבודה ופתח ישירות צ'אט עצמאי ללא פרויקט"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Langkau ruang kerja dan terus mulakan sembang bebas tanpa projek"
           }
         }
       }
@@ -519473,254 +518481,6 @@
         }
       }
     },
-    "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عند عدم تحديد مساحة عمل يدويًا، يتم اتباع آخر مساحة عمل أو دردشة صرفة استخدمتها لإنشاء محادثة؛ وفي أول استخدام يتم الرجوع تلقائيًا إلى أول مساحة عمل متاحة."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn kein Workspace manuell festgelegt ist, folgt die Auswahl dem zuletzt verwendeten Workspace oder Reinen Chat; beim ersten Mal wird automatisch der erste verfügbare Workspace verwendet."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When no workspace is pinned, follows the workspace or Pure Chat you most recently used to start a chat; falls back to the first available workspace on first use."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si no fijas un espacio de trabajo, sigue el espacio de trabajo o Chat puro usado más recientemente; en el primer uso vuelve al primer espacio de trabajo disponible."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si aucun espace de travail n'est fixé, suit le dernier espace de travail ou Chat pur utilisé ; revient au premier espace de travail disponible lors de la première utilisation."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כאשר לא הוגדרה סביבת עבודה ידנית, מתבצע מעקב אחר סביבת העבודה או הצ'אט הטהור האחרונים שבהם פתחת שיחה; בשימוש ראשון חוזר אוטומטית לסביבת העבודה הזמינה הראשונה."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saat ruang kerja tidak ditentukan secara manual, otomatis mengikuti ruang kerja atau Chat Murni terakhir yang Anda pakai; pada penggunaan pertama kembali ke ruang kerja pertama yang tersedia."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quando non è fissato alcun workspace, segue il workspace o la Chat pura usata più di recente; al primo utilizzo ricade sul primo workspace disponibile."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークスペースを手動指定していない場合、直前に新規チャットを作成したワークスペースまたは純粋チャットを自動で引き継ぎます。初回は利用可能な最初のワークスペースを使用します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "워크스페이스를 직접 지정하지 않으면 가장 최근에 새 대화를 시작한 워크스페이스 또는 순수 대화를 따릅니다. 처음 사용 시 사용 가능한 첫 번째 워크스페이스로 자동 대체됩니다."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apabila ruang kerja tidak ditetapkan secara manual, ia mengikuti ruang kerja atau Sembang Tulen terakhir yang anda gunakan; pada penggunaan pertama ia kembali kepada ruang kerja pertama yang tersedia."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gdy żaden obszar roboczy nie jest przypięty, używany jest ostatnio wybrany obszar roboczy lub Czysty czat; przy pierwszym użyciu wybierany jest pierwszy dostępny obszar roboczy."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quando nenhum workspace é fixado, segue o workspace ou Chat Puro usado mais recentemente; no primeiro uso, usa o primeiro workspace disponível."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если рабочее пространство не закреплено, используется последнее выбранное пространство или Чистый чат; при первом запуске — первое доступное пространство."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เมื่อไม่ได้ระบุพื้นที่ทำงานไว้ จะใช้พื้นที่ทำงานหรือแชทล้วนที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ หากใช้ครั้งแรกจะเลือกพื้นที่ทำงานแรกที่พร้อมใช้งาน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bir çalışma alanı sabitlenmediğinde en son sohbet başlattığınız çalışma alanını veya Saf Sohbet'i takip eder; ilk kullanımda mevcut ilk çalışma alanına döner."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Якщо робочий простір не закріплено, використовується останній вибраний простір або Чистий чат; під час першого використання — перший доступний простір."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khi không ghim không gian làm việc, mặc định dùng không gian làm việc hoặc Trò chuyện thuần bạn vừa dùng gần nhất; lần đầu sẽ tự động chọn không gian làm việc khả dụng đầu tiên."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未手動指定工作區時，預設跟隨你最近一次新建會話所用的工作區或純對話；首次使用自動回退至首個可用工作區。"
-          }
-        }
-      }
-    },
-    "自动跟随你最近一次新建会话所用的工作区或纯对话": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يتبع تلقائيًا آخر مساحة عمل أو دردشة صرفة استخدمتها لإنشاء محادثة"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Folgt automatisch dem zuletzt für einen neuen Chat genutzten Workspace oder Reinen Chat"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatically follows the workspace or Pure Chat you most recently used"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sigue automáticamente el espacio de trabajo o Chat puro usado más recientemente"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suit automatiquement le dernier espace de travail ou Chat pur utilisé"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "עוקב אוטומטית אחר סביבת העבודה או הצ'אט הטהור האחרונים שבהם השתמשת"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Otomatis mengikuti ruang kerja atau Chat Murni yang terakhir Anda gunakan"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segue automaticamente il workspace o la Chat pura usata più di recente"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "直前に新規チャットを作成したワークスペースまたは純粋チャットを自動記憶"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "가장 최근에 새 대화를 시작한 워크스페이스 또는 순수 대화를 자동으로 따름"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mengikuti secara automatik ruang kerja atau Sembang Tulen yang terakhir anda gunakan"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatycznie pamięta ostatnio użyty obszar roboczy lub Czysty czat"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Segue automaticamente o workspace ou Chat Puro usado mais recentemente"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Автоматически запоминает последнее рабочее пространство или Чистый чат"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ติดตามพื้นที่ทำงานหรือแชทล้วนที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En son sohbet başlattığınız çalışma alanını veya Saf Sohbet'i otomatik olarak hatırlar"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Автоматично запам'ятовує останній робочий простір або Чистий чат"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tự động ghi nhớ không gian làm việc hoặc Trò chuyện thuần bạn dùng gần nhất"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动跟随你最近一次新建会话所用的工作区或纯对话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動跟隨你最近一次新建會話所用的工作區或純對話"
-          }
-        }
-      }
-    },
     "轻点任意工作区即锁定为默认目标；之后在首页轻点底栏「新对话」（或悬浮「+」）会直接进入该工作区新开会话。": {
       "localizations": {
         "ar": {
@@ -533007,126 +531767,994 @@
         }
       }
     },
-    "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下保持侧栏极简布局，全局插件可从插件管理直接全屏打开。": {
+    "独立对话": {
       "localizations": {
-        "zh-Hans": {
+        "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "三槽位底栏布局面向 iPhone 竖屏；在 iPad 分屏模式下保持侧栏极简布局，全局插件可从插件管理直接全屏打开。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "三槽位底欄版面面向 iPhone 直向；在 iPad 分割畫面模式下維持側欄極簡版面，全域外掛程式可從外掛程式管理直接全螢幕開啟。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The 3-slot bottom bar applies to iPhone portrait. In iPad split view, the sidebar stays minimal and global plugins open full-screen from Plugins."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3 スロットのボトムバーは iPhone 縦画面向けです。iPad 分割表示ではサイドバーをシンプルに保ち、グローバルプラグインはプラグイン管理から全画面で開けます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3슬롯 하단 바는 iPhone 세로 화면에 적용됩니다. iPad 분할 화면에서는 사이드바를 간결하게 유지하며 전역 플러그인은 플러그인 관리에서 전체 화면으로 열 수 있습니다."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "3 yuvalı alt çubuk dikey iPhone içindir. iPad bölünmüş görünümde kenar çubuğu sade kalır ve genel eklentiler Eklentiler'den tam ekran açılır."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thanh đáy 3 vị trí áp dụng cho iPhone dọc. Ở chế độ chia đôi iPad, thanh bên giữ gọn gàng và plugin toàn cục mở toàn màn hình từ mục Plugin."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A barra inferior de 3 slots aplica-se ao iPhone vertical. No modo dividido do iPad, a barra lateral permanece limpa e plugins globais abrem em tela cheia em Plugins."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нижняя панель из 3 слотов предназначена для iPhone. На iPad боковая панель остаётся минималистичной, а глобальные плагины открываются на весь экран из раздела «Плагины»."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La barra inferior de 3 ranuras aplica al iPhone vertical. En vista dividida de iPad, la barra lateral se mantiene limpia y los complementos globales se abren a pantalla completa desde Complementos."
+            "value": "محادثة مستقلة"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die 3-Slot-Leiste gilt für das iPhone im Hochformat. In der iPad-Split-Ansicht bleibt die Seitenleiste schlicht und globale Plugins öffnen sich aus „Plugins“ im Vollbild."
+            "value": "Einzelchat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standalone Chat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat independiente"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La barre inférieure à 3 emplacements s'applique à l'iPhone en portrait. Sur iPad, la barre latérale reste épurée et les plugins globaux s'ouvrent en plein écran depuis Plugins."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilah bawah 3 slot berlaku untuk iPhone potret. Di tampilan terpisah iPad, bilah sisi tetap ringkas dan plugin global dibuka layar penuh dari Plugin."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แถบด้านล่าง 3 ช่องใช้สำหรับ iPhone แนวตั้ง ในโหมดแบ่งหน้าจอของ iPad แถบด้านข้างจะเรียบง่าย และปลั๊กอินส่วนกลางเปิดเต็มจอได้จากหน้าปลั๊กอิน"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La barra inferiore a 3 slot si applica a iPhone verticale. In vista divisa su iPad la barra laterale resta essenziale e i plugin globali si aprono a schermo intero da Plugin."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dolny pasek z 3 slotami dotyczy iPhone'a w pionie. Na iPadzie pasek boczny pozostaje minimalistyczny, a globalne wtyczki otwierają się pełnoekranowo w sekcji Wtyczki."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ينطبق الشريط السفلي ذو 3 خانات على iPhone عموديًا. في وضع التقسيم على iPad يبقى الشريط الجانبي بسيطًا وتُفتح الإضافات العامة بملء الشاشة من الإضافات."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нижня панель із 3 слотів діє на iPhone у портретному режимі. На iPad бічна панель залишається лаконічною, а глобальні плагіни відкриваються на весь екран із розділу «Плагіни»."
+            "value": "Chat autonome"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הסרגל התחתון בעל 3 המשבצות חל על iPhone במצב אנכי. בתצוגה מפוצלת ב-iPad סרגל הצד נשאר נקי ותוספים גלובליים נפתחים במסך מלא מתוך תוספים."
+            "value": "שיחה עצמאית"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan Mandiri"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat autonoma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単独チャット"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "독립 대화"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bar bawah 3 slot terpakai untuk iPhone potret. Dalam paparan terpisah iPad, bar sisi kekal ringkas dan pemalam global dibuka skrin penuh dari Pemalam."
+            "value": "Sembang Kendiri"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niezależny czat"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversa independente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отдельный чат"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทอิสระ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağımsız Sohbet"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Окремий чат"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện độc lập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独立对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "獨立對話"
+          }
+        }
+      }
+    },
+    "在 %@ 新建会话（长按直接发起独立对话）": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة في %@ (اضغط مطولًا لمحادثة مستقلة)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Chat in %@ (gedrückt halten für Einzelchat)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat in %@ (long-press for standalone chat)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat en %@ (mantén presionado para chat independiente)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat dans %@ (appui long pour chat autonome)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש ב-%@ (לחיצה ארוכה לשיחה עצמאית)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan baru di %@ (tekan lama untuk obrolan mandiri)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat in %@ (tieni premuto per chat autonoma)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ で新規チャット（長押しで単独チャットを開始）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에서 새 대화 (길게 눌러 독립 대화 시작)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang baharu dalam %@ (tekan lama untuk sembang kendiri)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowy czat w %@ (przytrzymaj dla niezależnego czatu)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa em %@ (pressione e segure para conversa independente)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат в %@ (долгое нажатие — отдельный чат)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทใหม่ใน %@ (กดค้างเพื่อเริ่มแชทอิสระ)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ içinde yeni sohbet (bağımsız sohbet için basılı tutun)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новий чат у %@ (утримуйте для окремого чату)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện mới trong %@ (nhấn giữ để mở trò chuyện độc lập)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 新建会话（长按直接发起独立对话）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 新增對話（長按直接發起獨立對話）"
+          }
+        }
+      }
+    },
+    "新建会话（长按直接发起独立对话）": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة (اضغط مطولًا لمحادثة مستقلة)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Chat (lang drücken für Einzelchat)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat (long-press for standalone chat)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevo chat (mantén presionado para chat independiente)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau chat (appui long pour chat autonome)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אט חדש (לחיצה ארוכה לשיחה עצמאית)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan baru (tekan lama untuk obrolan mandiri)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat (tieni premuto per chat autonoma)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規チャット（長押しで単独チャットを開始）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 대화(길게 눌러 독립 대화 시작)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang baharu (tekan lama untuk sembang kendiri)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowy czat (przytrzymaj dla niezależnego czatu)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa (segure para conversa independente)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат (удерживайте для отдельного чата)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทใหม่ (กดค้างเพื่อเริ่มแชทอิสระ)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sohbet (bağımsız sohbet için basılı tutun)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новий чат (утримуйте для окремого чату)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trò chuyện mới (nhấn giữ để mở trò chuyện độc lập)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建会话（长按直接发起独立对话）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增對話（長按直接發起獨立對話）"
+          }
+        }
+      }
+    },
+    "轻点新建会话，长按直接发起独立对话": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط لمحادثة جديدة، واضغط مطولًا لمحادثة مستقلة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippen für neuen Chat, lang drücken für Einzelchat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap for new chat, long-press for standalone chat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca para nuevo chat; mantén para chat independiente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour un nouveau chat ; appui long pour un chat autonome"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקשה לצ'אט חדש, לחיצה ארוכה לשיחה עצמאית"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketuk untuk obrolan baru, tekan lama untuk obrolan mandiri"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca per nuova chat, tieni premuto per chat autonoma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで新規チャット、長押しで単独チャットを開始"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "짧게 누르면 새 대화, 길게 누르면 독립 대화를 시작해요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk sembang baharu, tekan lama untuk sembang kendiri"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotknij dla nowego czatu, przytrzymaj dla niezależnego czatu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque para nova conversa, pressione e segure para conversa independente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите для нового чата, удерживайте для отдельного чата"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แตะเพื่อสร้างแชทใหม่ กดค้างเพื่อเริ่มแชทอิสระ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sohbet için dokunun, bağımsız sohbet için basılı tutun"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться для нового чату, утримуйте для окремого чату"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn để tạo trò chuyện mới, nhấn giữ để mở trò chuyện độc lập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点新建会话，长按直接发起独立对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點新增對話，長按直接發起獨立對話"
+          }
+        }
+      }
+    },
+    "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或独立对话；首次使用自动回退至首个可用工作区。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند عدم تحديد مساحة عمل يدويًا، يتم اتباع آخر مساحة عمل أو محادثة مستقلة استخدمتها لإنشاء محادثة؛ وفي أول استخدام يتم الرجوع تلقائيًا إلى أول مساحة عمل متاحة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn kein Workspace manuell festgelegt ist, folgt die Auswahl dem zuletzt verwendeten Workspace oder Einzelchat; beim ersten Mal wird automatisch der erste verfügbare Workspace verwendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When no workspace is pinned, follows the workspace or Standalone Chat you most recently used to start a chat; falls back to the first available workspace on first use."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no fijas un espacio de trabajo, sigue el espacio de trabajo o Chat independiente usado más recientemente; en el primer uso vuelve al primer espacio de trabajo disponible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si aucun espace de travail n'est fixé, suit le dernier espace de travail ou Chat autonome utilisé ; revient au premier espace de travail disponible lors de la première utilisation."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כאשר לא הוגדרה סביבת עבודה ידנית, מתבצע מעקב אחר סביבת העבודה או השיחה העצמאית האחרונות שבהן פתחת שיחה; בשימוש ראשון חוזר אוטומטית לסביבת העבודה הזמינה הראשונה."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat ruang kerja tidak ditentukan secara manual, otomatis mengikuti ruang kerja atau Obrolan Mandiri terakhir yang Anda pakai; pada penggunaan pertama kembali ke ruang kerja pertama yang tersedia."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando non è fissato alcun workspace, segue il workspace o la Chat autonoma usata più di recente; al primo utilizzo ricade sul primo workspace disponibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを手動指定していない場合、直前に新規チャットを作成したワークスペースまたは単独チャットを自動で引き継ぎます。初回は利用可能な最初のワークスペースを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크스페이스를 직접 지정하지 않으면 가장 최근에 새 대화를 시작한 워크스페이스 또는 독립 대화를 따릅니다. 처음 사용 시 사용 가능한 첫 번째 워크스페이스로 자동 대체됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apabila ruang kerja tidak ditetapkan secara manual, ia mengikuti ruang kerja atau Sembang Kendiri terakhir yang anda gunakan; pada penggunaan pertama ia kembali kepada ruang kerja pertama yang tersedia."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy żaden obszar roboczy nie jest przypięty, używany jest ostatnio wybrany obszar roboczy lub Niezależny czat; przy pierwszym użyciu wybierany jest pierwszy dostępny obszar roboczy."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando nenhum workspace é fixado, segue o workspace ou a Conversa independente usada mais recentemente; no primeiro uso, usa o primeiro workspace disponível."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если рабочее пространство не закреплено, используется последнее выбранное пространство или Отдельный чат; при первом запуске — первое доступное пространство."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อไม่ได้ระบุพื้นที่ทำงานไว้ จะใช้พื้นที่ทำงานหรือแชทอิสระที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ หากใช้ครั้งแรกจะเลือกพื้นที่ทำงานแรกที่พร้อมใช้งาน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir çalışma alanı sabitlenmediğinde en son sohbet başlattığınız çalışma alanını veya Bağımsız Sohbet'i takip eder; ilk kullanımda mevcut ilk çalışma alanına döner."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо робочий простір не закріплено, використовується останній вибраний простір або Окремий чат; під час першого використання — перший доступний простір."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi không ghim không gian làm việc, mặc định dùng không gian làm việc hoặc Trò chuyện độc lập bạn vừa dùng gần nhất; lần đầu sẽ tự động chọn không gian làm việc khả dụng đầu tiên."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或独立对话；首次使用自动回退至首个可用工作区。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未手動指定工作區時，預設跟隨你最近一次新建會話所用的工作區或獨立對話；首次使用自動回退至首個可用工作區。"
+          }
+        }
+      }
+    },
+    "自动跟随你最近一次新建会话所用的工作区或独立对话": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتبع تلقائيًا آخر مساحة عمل أو محادثة مستقلة استخدمتها لإنشاء محادثة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folgt automatisch dem zuletzt für einen neuen Chat genutzten Workspace oder Einzelchat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically follows the workspace or Standalone Chat you most recently used"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue automáticamente el espacio de trabajo o Chat independiente usado más recientemente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit automatiquement le dernier espace de travail ou Chat autonome utilisé"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוקב אוטומטית אחר סביבת העבודה או השיחה העצמאית האחרונות שבהן השתמשת"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatis mengikuti ruang kerja atau Obrolan Mandiri yang terakhir Anda gunakan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente il workspace o la Chat autonoma usata più di recente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直前に新規チャットを作成したワークスペースまたは単独チャットを自動記憶"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가장 최근에 새 대화를 시작한 워크스페이스 또는 독립 대화를 자동으로 따름"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengikuti secara automatik ruang kerja atau Sembang Kendiri yang terakhir anda gunakan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie pamięta ostatnio użyty obszar roboczy lub Niezależny czat"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue automaticamente o workspace ou a Conversa independente usada mais recentemente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически запоминает последнее рабочее пространство или Отдельный чат"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ติดตามพื้นที่ทำงานหรือแชทอิสระที่คุณใช้สร้างแชทล่าสุดโดยอัตโนมัติ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En son sohbet başlattığınız çalışma alanını veya Bağımsız Sohbet'i otomatik olarak hatırlar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматично запам'ятовує останній робочий простір або Окремий чат"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động ghi nhớ không gian làm việc hoặc Trò chuyện độc lập bạn vừa dùng gần nhất"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动跟随你最近一次新建会话所用的工作区或独立对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動跟隨你最近一次新建會話所用的工作區或獨立對話"
+          }
+        }
+      }
+    },
+    "跳过工作区，直接发起无项目关联的独立对话": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطَّ مساحات العمل وابدأ محادثة مستقلة مباشرة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbeitsbereiche überspringen und direkt einen Einzelchat starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip workspaces and start a standalone chat directly"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omite los espacios de trabajo e inicia un chat independiente directamente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer les espaces de travail et lancer directement un chat autonome"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דלג על סביבות עבודה ופתח ישירות שיחה עצמאית ללא פרויקט"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lewati workspace dan langsung mulai obrolan mandiri tanpa proyek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salta gli spazi di lavoro e avvia subito una chat autonoma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースをスキップしてプロジェクトなしの単独チャットを開始"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크스페이스를 건너뛰고 프로젝트 없는 독립 대화를 바로 시작합니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkau ruang kerja dan terus mulakan sembang kendiri tanpa projek"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomiń obszary robocze i od razu rozpocznij niezależny czat"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pule os workspaces e inicie uma conversa independente sem projeto vinculado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустить рабочие области и сразу начать отдельный чат"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้ามเวิร์กสเปซและเริ่มแชทอิสระโดยไม่ผูกโปรเจกต์ทันที"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanlarını atlayıp doğrudan bağımsız sohbet başlatın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустити робочі області та одразу почати окремий чат"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ qua không gian làm việc và bắt đầu trò chuyện độc lập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过工作区，直接发起无项目关联的独立对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳過工作區，直接發起無專案關聯的獨立對話"
+          }
+        }
+      }
+    },
+    "转为不关联项目的独立对话": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحويل إلى محادثة مستقلة غير مرتبطة بمشروع"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einen Einzelchat ohne Projekt umwandeln"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert to a standalone chat without a project"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertir en un chat independiente sin proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertir en chat autonome sans projet"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המר לשיחה עצמאית ללא פרויקט"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah menjadi obrolan mandiri tanpa proyek"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converti in una chat autonoma senza progetto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトに紐づかない単独チャットに変換"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프로젝트와 연결되지 않은 독립 대화로 전환"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tukar kepada sembang kendiri tanpa projek"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamień na niezależny czat bez projektu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converter em uma conversa independente sem projeto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Преобразовать в отдельный чат без проекта"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แปลงเป็นแชทอิสระที่ไม่ผูกโปรเจกต์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proje bağlantısı olmayan bağımsız sohbete dönüştür"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетворити на окремий чат без проєкту"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển thành trò chuyện độc lập không gắn dự án"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转为不关联项目的独立对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轉為不關聯專案的獨立對話"
           }
         }
       }

@@ -1406,7 +1406,7 @@ extension ConversationListView {
                     .lineLimit(3)
             }
             let isSide = hit.result.isSideQuestion == true || hit.item.isSideQuestion
-            let displayWs = hit.item.isPureChat ? String(localized: "独立会话") : hit.item.workspaceName
+            let displayWs = hit.item.isPureChat ? String(localized: "独立对话") : hit.item.workspaceName
             let metaText: String = {
                 if isSide && !displayWs.isEmpty {
                     return "↳ /btw · \(displayWs)"

@@ -183,7 +183,7 @@ struct ShareTargetSheet: View {
     private var newConversationList: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
-                targetRow(icon: "bubble.left", title: String(localized: "新对话"), subtitle: String(localized: "不关联任何工作区"), tint: .indigo) {
+                targetRow(icon: "bubble.left", title: String(localized: "独立对话"), subtitle: String(localized: "不关联任何工作区"), tint: .indigo) {
                     onSelectProject(ProjectItem.pureChat)
                 }
                 ForEach(projects.filter { !$0.isPureChat }) { p in
@@ -219,7 +219,7 @@ struct ShareTargetSheet: View {
                         targetRow(
                             icon: "bubble.left",
                             title: c.title,
-                            subtitle: [c.isPureChat ? String(localized: "独立会话") : c.workspaceName, c.status == .running ? String(localized: "运行中") : nil]
+                            subtitle: [c.isPureChat ? String(localized: "独立对话") : c.workspaceName, c.status == .running ? String(localized: "运行中") : nil]
                                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
                             tint: .indigo
                         ) { onSelectConversation(c) }

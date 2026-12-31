@@ -706,7 +706,7 @@ internal fun buildQuickNewChatPickerOptions(
     options.add(
         QuickNewChatPickerOption(
             id = "action:pure-chat",
-            title = "纯对话".loc,
+            title = "独立对话".loc,
             subtitle = if (pureDefault) "默认".loc else null,
             icon = Icons.Default.Forum,
             accentColor = colors.accentIndigo,

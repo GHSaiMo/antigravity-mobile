@@ -947,7 +947,7 @@ func (p *Proxy) resolveCascadeRepo(ctx context.Context, cascadeID string, port i
 
 	uris := workspaceURIsFromSummaries(body, cascadeID)
 	if len(uris) == 0 {
-		return "", errors.New("该会话没有关联的工作区（纯对话）")
+		return "", errors.New("该会话没有关联的工作区（独立对话）")
 	}
 	for _, raw := range uris {
 		dir, err := fileURIToLocalPath(raw)

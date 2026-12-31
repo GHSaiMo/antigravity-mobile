@@ -1917,7 +1917,7 @@ public struct NewChatLaunchpadView: View {
             // 3. 下半 2×2（4 张）：任务表达提示词池（纯对话 vs 代码工作区自动切换）
             VStack(alignment: .leading, spacing: 10) {
                 Text(viewModel.isPureChat
-                     ? t20("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat", "Идеи для чата", "Ideas para chat", "Chat-Prompt-Ideen", "Idées de prompts chat", "Ide Prompt Obrolan", "ไอเดีย Prompt แชท", "Idee prompt chat", "Pomysły na prompt", "أفكار لمحادثة سريعة", "Ідеї для чату", "רעיונות לפרומפט צ'אט", "Idea Prom Sembang")
+                     ? t20("独立对话任务表达", "獨立對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat", "Идеи для чата", "Ideas para chat", "Chat-Prompt-Ideen", "Idées de prompts chat", "Ide Prompt Obrolan", "ไอเดีย Prompt แชท", "Idee prompt chat", "Pomysły na prompt", "أفكار لمحادثة سريعة", "Ідеї для чату", "רעיונות לפרומפט צ'אט", "Idea Prom Sembang")
                      : t20("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace", "Идеи для проекта", "Ideas para el espacio", "Workspace-Prompt-Ideen", "Idées pour l'espace", "Ide Prompt Workspace", "ไอเดีย Prompt โค้ด", "Idee prompt Workspace", "Pomysły dla Workspace", "أفكار لمساحة العمل", "Ідеї для робочого простору", "רעיונות לסביבת עבודה", "Idea Prom Ruang Kerja"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
@@ -1966,7 +1966,7 @@ public struct NewChatLaunchpadView: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 13))
                     .foregroundColor(.indigo)
-                Text(t20("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado", "Обычный чат · Без проекта", "Chat libre · Sin espacio", "Reiner Chat · Kein Workspace", "Chat libre · Sans espace", "Obrolan bebas · Tanpa workspace", "แชททั่วไป · ไม่ผูก Workspace", "Chat libera · Nessun Workspace collegato", "Czysty czat · Bez Workspace", "محادثة حرة · بلا مساحة عمل", "Звичайний чат · Без робочого простору", "צ'אט חופשי · ללא סביבת עבודה", "Sembang bebas · Tanpa ruang kerja"))
+                Text(t20("独立对话 · 不关联代码工作区", "獨立對話 · 不關聯程式碼工作區", "Standalone chat · No workspace linked", "単独チャット · ワークスペース未連携", "Bağımsız sohbet · Çalışma alanı bağlı değil", "Trò chuyện độc lập · Không gắn dự án", "독립 대화 · 워크스페이스 미연결", "Conversa independente · Sem workspace vinculado", "Отдельный чат · Без рабочей области", "Chat independiente · Sin espacio vinculado", "Einzelchat · Kein Workspace verknüpft", "Chat autonome · Aucun workspace lié", "Obrolan mandiri · Tanpa workspace", "แชทอิสระ · ไม่ผูก Workspace", "Chat autonoma · Nessun workspace collegato", "Niezależny czat · Bez powiązanego obszaru", "محادثة مستقلة · بدون مساحة عمل مرتبطة", "Окремий чат · Без робочого простору", "שיחה עצמאית · ללא סביבת עבודה מקושרת", "Sembang kendiri · Tiada ruang kerja dipautkan"))
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
                     .lineLimit(1)

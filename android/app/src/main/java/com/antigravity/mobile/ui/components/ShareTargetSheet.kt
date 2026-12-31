@@ -199,7 +199,7 @@ fun ShareTargetSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item(key = "chat_pure") {
-                        TargetRow(Icons.Default.ChatBubbleOutline, "新对话".loc, "不关联任何工作区".loc, colors.accentIndigo) {
+                        TargetRow(Icons.Default.ChatBubbleOutline, "独立对话".loc, "不关联任何工作区".loc, colors.accentIndigo) {
                             onSelectProject(ProjectItem.PURE_CHAT)
                         }
                     }
@@ -236,7 +236,7 @@ fun ShareTargetSheet(
                             Icons.Default.ChatBubbleOutline,
                             c.displayTitle,
                             listOfNotNull(
-                                c.workspaceName.takeIf { it.isNotBlank() },
+                                (if (c.isPureChat) "独立对话".loc else c.workspaceName).takeIf { it.isNotBlank() },
                                 if (c.status.isRunning) "运行中".loc else c.relativeTimeString.takeIf { it.isNotBlank() }
                             ).joinToString(" · "),
                             colors.accentIndigo

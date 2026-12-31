@@ -833,7 +833,7 @@ extension ConversationListView {
                     }
                 } else {
                     HStack(spacing: 4) {
-                        let wsLabel = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                        let wsLabel = item.isPureChat ? String(localized: "独立对话") : item.workspaceName
                         Text(wsLabel)
                             .font(.system(size: 11.5, design: workspaceDisplayFontDesign(for: wsLabel, preferDefault: item.isPureChat)))
                             .foregroundColor(.secondary)
@@ -1129,7 +1129,7 @@ extension ConversationListView {
                             }
                         }
                     } else {
-                        let displayWs = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                        let displayWs = item.isPureChat ? String(localized: "独立对话") : item.workspaceName
                         if settings.cardIconWorkspaceFilterEnabled {
                             Button {
                                 toggleWorkspaceFilter(for: item)

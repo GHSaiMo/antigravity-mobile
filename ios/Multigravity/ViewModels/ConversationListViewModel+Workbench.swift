@@ -451,7 +451,7 @@ extension ConversationListViewModel {
                 bucketID = root.manualFolderID
                 isChat = bucketID == ConversationItem.manualChatFolderID || root.isPureChat
                 resolvedTitle = isChat
-                    ? String(localized: "独立会话")
+                    ? String(localized: "独立对话")
                     : (root.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? String(localized: "工作区")
                         : root.workspaceName)

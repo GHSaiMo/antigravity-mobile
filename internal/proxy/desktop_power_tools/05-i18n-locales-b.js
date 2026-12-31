@@ -1351,7 +1351,7 @@
     sbEmptyWaiting: "当前没有待处理或未读的会话",
     sbEmptyDrafts: "暂无异常会话",
     sbEmptyDone: "暂无已完成的会话",
-    sbStandaloneWs: "独立会话",
+    sbStandaloneWs: "独立对话",
     sbUntitled: "未命名会话",
     sbNewDraftTag: "新建草稿",
     sbAttCount: (n) => `${n} 个附件`,

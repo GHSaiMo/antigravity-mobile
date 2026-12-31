@@ -59,7 +59,7 @@ enum class QuickNewChatTargetMode(val key: String) {
         get() = when (this) {
             WORKSPACE -> "指定默认工作区".loc
             LAST_USED -> "记住上次使用的工作区".loc
-            PURE_CHAT -> "纯对话".loc
+            PURE_CHAT -> "独立对话".loc
             PICKER -> "每次弹出工作区列表".loc
         }
 
@@ -546,7 +546,7 @@ class PreferencesManager internal constructor(
                     "记住上次工作区".loc
                 }
             }
-            QuickNewChatTargetMode.PURE_CHAT -> "纯对话".loc
+            QuickNewChatTargetMode.PURE_CHAT -> "独立对话".loc
             QuickNewChatTargetMode.PICKER -> "每次弹出工作区列表".loc
         }
     }

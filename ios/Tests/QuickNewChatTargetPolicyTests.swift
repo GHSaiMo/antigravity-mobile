@@ -35,7 +35,7 @@ struct QuickNewChatTargetPolicyTests {
             id: "pure-chat",
             uri: "",
             name: "Chat",
-            displayName: "纯对话",
+            displayName: "独立对话",
             isPureChat: true
         )
         let cloud = QuickNewChatTargetPolicy.Candidate(
@@ -71,8 +71,8 @@ struct QuickNewChatTargetPolicyTests {
         )
         assertEqual(resolvedLastUsedPure, .pureChat, ".lastUsed must resolve to .pureChat when sentinel is recorded")
         assertEqual(
-            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedLastUsedPure, pureChatLabel: "纯对话"),
-            "纯对话",
+            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedLastUsedPure, pureChatLabel: "独立对话"),
+            "独立对话",
             "Bottom capsule subtitle should display localized Pure Chat label"
         )
 
@@ -97,7 +97,7 @@ struct QuickNewChatTargetPolicyTests {
             ".lastUsed must resolve back to the last used workspace"
         )
         assertEqual(
-            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedLastUsedB, pureChatLabel: "纯对话"),
+            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedLastUsedB, pureChatLabel: "独立对话"),
             "风控引擎",
             "Bottom capsule subtitle should display workspace displayName"
         )
@@ -132,7 +132,7 @@ struct QuickNewChatTargetPolicyTests {
         )
         assertEqual(resolvedPicker, .picker, ".picker must return .picker")
         assertTrue(
-            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedPicker, pureChatLabel: "纯对话") == nil,
+            QuickNewChatTargetPolicy.bottomButtonSubtitle(resolved: resolvedPicker, pureChatLabel: "独立对话") == nil,
             ".picker mode must return nil subtitle so bottom capsule renders centered single-line"
         )
 

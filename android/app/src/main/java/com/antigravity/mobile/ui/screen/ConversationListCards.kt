@@ -1139,6 +1139,8 @@ fun ConversationCard(
                 ) {
                     val subLabel = if (!conversation.branchParentTitle.isNullOrBlank()) {
                         "来自「%s」".loc(conversation.branchParentTitle)
+                    } else if (conversation.isPureChat) {
+                        "独立对话".loc
                     } else {
                         conversation.workspaceName
                     }
@@ -1449,12 +1451,12 @@ fun ConversationCard(
                                     )
                                 }
                                 Text(
-                                    text = conversation.workspaceName,
+                                    text = if (conversation.isPureChat) "独立对话".loc else conversation.workspaceName,
                                     color = colors.textSecondary,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
                                     style = ConversationCardCompactTextStyle,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = if (conversation.isPureChat) FontFamily.Default else FontFamily.Monospace,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)

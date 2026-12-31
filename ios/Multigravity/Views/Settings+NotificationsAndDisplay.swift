@@ -1201,19 +1201,19 @@ struct QuickNewChatTargetSettingsView: View {
         Form {
             Section(
                 header: Text("快捷新建方式"),
-                footer: Text("未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或纯对话；首次使用自动回退至首个可用工作区。")
+                footer: Text("未手动指定工作区时，默认跟随你最近一次新建会话所用的工作区或独立对话；首次使用自动回退至首个可用工作区。")
             ) {
                 modeRow(
                     mode: .lastUsed,
                     title: "记住上次使用的工作区",
-                    subtitle: "自动跟随你最近一次新建会话所用的工作区或纯对话",
+                    subtitle: "自动跟随你最近一次新建会话所用的工作区或独立对话",
                     icon: "clock.arrow.circlepath",
                     color: .blue
                 )
                 modeRow(
                     mode: .pureChat,
-                    title: "纯对话",
-                    subtitle: "跳过工作区，直接发起无项目关联的自由对话",
+                    title: "独立对话",
+                    subtitle: "跳过工作区，直接发起无项目关联的独立对话",
                     icon: "bubble.left.and.bubble.right.fill",
                     color: .indigo
                 )

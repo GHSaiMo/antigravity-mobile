@@ -610,6 +610,31 @@ public struct ConversationListView: View {
         .accessibilityHidden(true)
     }
 
+    var isSplitCompactSearchActive: Bool {
+        if #available(iOS 26.0, *) {
+            return usesSplitLayout
+                && settings.homeBottomCenter == .newChat
+                && (isCompactSearchPresented || !viewModel.searchQuery.isEmpty)
+        }
+        return false
+    }
+
+    var showsSplitCustomNewChatBottomBar: Bool {
+        if #available(iOS 26.0, *) {
+            return usesSplitLayout
+                && settings.homeBottomCenter == .newChat
+                && !isSplitCompactSearchActive
+        }
+        return false
+    }
+
+    var shouldAttachSystemSearch: Bool {
+        if #available(iOS 26.0, *) {
+            return !usesSplitLayout && settings.homeBottomCenter == .searchBar
+        }
+        return !usesSplitLayout
+    }
+
     /// The conversation list with its navigation chrome (title, search, toolbar).
     var listWithChrome: some View {
         pairedContentView
@@ -635,16 +660,29 @@ public struct ConversationListView: View {
             .modifier(ConversationSearch(
                 text: $viewModel.searchQuery,
                 usesBottomCapsule: usesSplitLayout,
+                showCustomBottomBar: showsSplitCustomNewChatBottomBar,
                 minimizeSystemSearch: false,
-                attachSystemSearch: usesSplitLayout || settings.homeBottomCenter == .searchBar,
+                attachSystemSearch: shouldAttachSystemSearch,
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName,
                 isSearchFocused: $isSplitSearchFocused,
                 isSearchPresented: $isCompactSearchPresented,
-                onBottomCapsuleAppear: handleSplitSearchFieldAppeared
-            ) {
-                homeQuickViewMenuSplitCircleButton
-            })
+                onBottomCapsuleAppear: handleSplitSearchFieldAppeared,
+                onDismissBottomCapsuleSearch: isSplitCompactSearchActive ? {
+                    dismissSplitCompactSearch()
+                } : nil,
+                leadingAccessory: {
+                    splitBottomSearchLeadingAccessory
+                },
+                trailingAccessory: {
+                    splitBottomSearchTrailingAccessory
+                },
+                customBottomBar: {
+                    if #available(iOS 26.0, *) {
+                        matchedWidthNewChatBottomBarContent
+                    }
+                }
+            ))
             .onChange(of: viewModel.searchQuery) { _, newQuery in
                 // Defer side effects onto the next VSync so `.searchable` Liquid Glass `glassEffect()`
                 // never updates twice within a single SwiftUI frame during rapid typing or clear.
@@ -779,7 +817,7 @@ public struct ConversationListView: View {
                         onLongPress: handleDirectPureChatLongPress
                     )
                     .frame(width: 36, height: 36)
-                    .help(viewModel.selectedWorkspaceFilter.map { String(localized: "在 \($0.displayName) 新建会话（长按直接发起纯对话）") } ?? String(localized: "新建会话（长按直接发起纯对话）"))
+                    .help(viewModel.selectedWorkspaceFilter.map { String(localized: "在 \($0.displayName) 新建会话（长按直接发起独立对话）") } ?? String(localized: "新建会话（长按直接发起独立对话）"))
                 }
             }
             .background(
@@ -862,6 +900,27 @@ public struct ConversationListView: View {
             )
             .overlay {
                 floatingQuickNewChatOverlay
+            }
+            .background {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .ignoresSafeArea(.keyboard)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        let r = proxy.frame(in: .named("homeListRoot"))
+                        return CGRect(
+                            x: r.origin.x.rounded(),
+                            y: r.origin.y.rounded(),
+                            width: r.size.width.rounded(),
+                            height: r.size.height.rounded()
+                        )
+                    } action: { newColumnRect in
+                        guard quickNewChatPickerState.columnRect != newColumnRect else { return }
+                        DispatchQueue.main.async {
+                            if quickNewChatPickerState.columnRect != newColumnRect {
+                                quickNewChatPickerState.columnRect = newColumnRect
+                            }
+                        }
+                    }
             }
     }
 
@@ -1035,13 +1094,40 @@ public struct ConversationListView: View {
         quickNewChatPickerState.isInteractiveTapMode = true
     }
 
+    @ViewBuilder
+    var splitBottomSearchLeadingAccessory: some View {
+        if #available(iOS 26.0, *) {
+            if settings.homeBottomLeft != .none {
+                homeBottomSideButtonView(for: settings.homeBottomLeft, isRightSlot: false, inGlassCircle: true)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+        } else {
+            homeQuickViewMenuSplitCircleButton
+        }
+    }
+
+    @ViewBuilder
+    var splitBottomSearchTrailingAccessory: some View {
+        if #available(iOS 26.0, *) {
+            if settings.homeBottomLeft != .none && settings.effectiveHomeBottomRight != .none {
+                homeBottomSideButtonView(for: settings.effectiveHomeBottomRight, isRightSlot: true, inGlassCircle: true)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+        }
+    }
+
     @available(iOS 26.0, *)
     @ViewBuilder
     var matchedWidthNewChatBottomBarContent: some View {
         let left = settings.homeBottomLeft
         let right = settings.effectiveHomeBottomRight
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
+        let itemSpacing: CGFloat = usesSplitLayout ? 10 : 12
+        GlassEffectContainer(spacing: itemSpacing) {
+            HStack(spacing: itemSpacing) {
                 if left != .none {
                     homeBottomSideButtonView(for: left, isRightSlot: false, inGlassCircle: true)
                         .frame(width: 48, height: 48)
@@ -1055,6 +1141,9 @@ public struct ConversationListView: View {
                     if right == .compactSearch {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            if usesSplitLayout {
+                                pendingSplitSearchFocus = true
+                            }
                             isCompactSearchPresented = true
                         } label: {
                             Image(systemName: "magnifyingglass")
@@ -1472,9 +1561,11 @@ public struct ConversationListView: View {
             .accessibilityLabel(String(localized: "主机与网络"))
             #endif
         case .compactNewChat:
+            let controlSize: CGFloat = inGlassCircle ? 48 : 36
             ToolbarIconActionControl(
                 systemImage: "square.and.pencil",
                 symbolWeight: .medium,
+                pointSize: inGlassCircle ? 18 : 16,
                 accessibilityLabel: String(localized: "快捷新建会话（默认：\(settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()))）"),
                 accessibilityHint: String(localized: "轻点按默认目标新建，长按快选工作区"),
                 minimumPressDuration: 0.22,
@@ -1487,9 +1578,15 @@ public struct ConversationListView: View {
                     openQuickNewChatSlidePicker(anchorRect: compactNewChatAnchorRect, centered: false)
                 }
             )
-            .frame(width: 36, height: 36)
+            .frame(width: controlSize, height: controlSize)
             .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .named("homeListRoot"))
+                let r = proxy.frame(in: .named("homeListRoot"))
+                return CGRect(
+                    x: r.origin.x.rounded(),
+                    y: r.origin.y.rounded(),
+                    width: r.size.width.rounded(),
+                    height: r.size.height.rounded()
+                )
             } action: { newRect in
                 if compactNewChatAnchorRect != newRect {
                     compactNewChatAnchorRect = newRect
