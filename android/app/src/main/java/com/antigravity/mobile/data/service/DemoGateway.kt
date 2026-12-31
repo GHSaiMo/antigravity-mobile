@@ -1290,18 +1290,31 @@ object DemoGateway {
             path.endsWith("/GetMcpServerStates") -> jsonOk(buildJsonObject {
                 put("states", buildJsonArray {
                     add(buildJsonObject {
-                        put("serverName", "github-mcp")
+                        put("spec", buildJsonObject {
+                            put("serverName", "github-mcp")
+                        })
                         put("status", "MCP_SERVER_STATUS_CONNECTED")
                         put("tools", buildJsonArray {
-                            add(buildJsonObject { put("name", "search_issues") })
-                            add(buildJsonObject { put("name", "create_pull_request") })
+                            add(buildJsonObject {
+                                put("name", "search_issues")
+                                put("serverName", "github-mcp")
+                            })
+                            add(buildJsonObject {
+                                put("name", "create_pull_request")
+                                put("serverName", "github-mcp")
+                            })
                         })
                     })
                     add(buildJsonObject {
-                        put("serverName", "postgres-readonly")
+                        put("spec", buildJsonObject {
+                            put("serverName", "postgres-readonly")
+                        })
                         put("status", "MCP_SERVER_STATUS_CONNECTED")
                         put("tools", buildJsonArray {
-                            add(buildJsonObject { put("name", "explain_query") })
+                            add(buildJsonObject {
+                                put("name", "explain_query")
+                                put("serverName", "postgres-readonly")
+                            })
                         })
                     })
                 })

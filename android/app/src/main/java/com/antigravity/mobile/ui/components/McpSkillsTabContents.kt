@@ -284,7 +284,10 @@ internal fun BoxScope.McpSkillsMcpTabContent(host: McpSkillsSheetHost) = with(ho
                     }
                 }
             }
-            items(filteredServers, key = { it.spec.serverName }) { server ->
+            itemsIndexed(
+                filteredServers,
+                key = { index, server -> "mcp_${index}_${server.spec.serverName}" }
+            ) { _, server ->
                 McpServerCard(
                     server = server,
                     isExpanded = expandedServers.contains(server.spec.serverName) || query.isNotEmpty(),
@@ -471,7 +474,10 @@ internal fun BoxScope.McpSkillsSkillsTabContent(host: McpSkillsSheetHost) = with
                 }
             }
         } else {
-            items(filteredSkills, key = { it.name }) { skill ->
+            itemsIndexed(
+                filteredSkills,
+                key = { index, skill -> "skill_${index}_${skill.name}" }
+            ) { _, skill ->
                 SkillCard(
                     skill = skill,
                     onClick = {
@@ -1387,7 +1393,10 @@ internal fun BoxScope.McpSkillsAutomationsTabContent(host: McpSkillsSheetHost) =
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp)
                     )
                 }
-                items(scheduledAutomations, key = { "sched_${it.targetSidecarId}" }) { sidecar ->
+                itemsIndexed(
+                    scheduledAutomations,
+                    key = { index, sidecar -> "sched_${index}_${sidecar.targetSidecarId}" }
+                ) { _, sidecar ->
                     val sid = sidecar.targetSidecarId
                     AutomationCard(
                         sidecar = sidecar,
@@ -1439,7 +1448,10 @@ internal fun BoxScope.McpSkillsAutomationsTabContent(host: McpSkillsSheetHost) =
                         modifier = Modifier.padding(top = if (scheduledAutomations.isNotEmpty()) 10.dp else 4.dp, start = 2.dp)
                     )
                 }
-                items(pausedAutomations, key = { "paused_${it.targetSidecarId}" }) { sidecar ->
+                itemsIndexed(
+                    pausedAutomations,
+                    key = { index, sidecar -> "paused_${index}_${sidecar.targetSidecarId}" }
+                ) { _, sidecar ->
                     val sid = sidecar.targetSidecarId
                     AutomationCard(
                         sidecar = sidecar,
@@ -1915,7 +1927,10 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                     )
                 }
-                items(currentTasks, key = { it.uniqueId }) { task ->
+                itemsIndexed(
+                    currentTasks,
+                    key = { index, task -> "cur_task_${index}_${task.uniqueId}" }
+                ) { _, task ->
                     GlobalBackgroundTaskCard(
                         task = task,
                         isCurrentSession = true,
@@ -1966,7 +1981,10 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                     )
                 }
-                items(otherTasks, key = { it.uniqueId }) { task ->
+                itemsIndexed(
+                    otherTasks,
+                    key = { index, task -> "other_task_${index}_${task.uniqueId}" }
+                ) { _, task ->
                     GlobalBackgroundTaskCard(
                         task = task,
                         isCurrentSession = false,
