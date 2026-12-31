@@ -598,8 +598,20 @@ internal fun MainActivity.handleDeepLink(intent: Intent) {
                 val target = com.antigravity.mobile.data.service.ControlNewChatTarget.parse(
                     uri.getQueryParameter("target")
                 )
-                if (target != null) {
-                    handleTargetedNewChatDeepLink(target)
+                val launchAction = com.antigravity.mobile.data.service.ControlDeepLinkPolicy
+                    .parseNewChatAction(uri)
+                    ?.toChatLaunchAction()
+                if (target != null || launchAction != null) {
+                    if (activeNavController == null) {
+                        pendingTargetedNewChat = target to launchAction
+                    } else if (target != null) {
+                        handleTargetedNewChatDeepLink(target, launchAction = launchAction)
+                    } else if (!prefs.isPaired()) {
+                        dismissAllModals()
+                        showQuickActionUnpairedAlertFlow.value = true
+                    } else {
+                        openQuickActionPureChat(launchAction = launchAction)
+                    }
                     return
                 }
             }
@@ -965,7 +977,8 @@ internal fun MainActivity.handleControlDeepLinkRoute(
 }
 
 internal fun MainActivity.handleTargetedNewChatDeepLink(
-    target: com.antigravity.mobile.data.service.ControlNewChatTarget
+    target: com.antigravity.mobile.data.service.ControlNewChatTarget,
+    launchAction: HomeScreenQuickAction.ChatLaunchAction? = null
 ) {
     if (!prefs.isPaired()) {
         dismissAllModals()
@@ -974,7 +987,7 @@ internal fun MainActivity.handleTargetedNewChatDeepLink(
     }
     when (target) {
         com.antigravity.mobile.data.service.ControlNewChatTarget.PURE_CHAT ->
-            openQuickActionPureChat(launchAction = null)
+            openQuickActionPureChat(launchAction = launchAction)
         com.antigravity.mobile.data.service.ControlNewChatTarget.PICKER ->
             navigateToNewWorkspace()
         com.antigravity.mobile.data.service.ControlNewChatTarget.DEFAULT_WORKSPACE -> {
@@ -989,7 +1002,7 @@ internal fun MainActivity.handleTargetedNewChatDeepLink(
             if (resolved == null) {
                 navigateToNewWorkspace()
             } else if (resolved.isPureChat) {
-                openQuickActionPureChat(launchAction = null)
+                openQuickActionPureChat(launchAction = launchAction)
             } else {
                 prefs.recordLastUsedQuickNewWorkspace(resolved)
                 val navController = activeNavController ?: return
@@ -1002,6 +1015,9 @@ internal fun MainActivity.handleTargetedNewChatDeepLink(
                 }
                 val draft = conversationListViewModel.createLocalDraftSession(resolved)
                 val draftTitle = resolved.displayName
+                if (launchAction != null) {
+                    pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value + (draft.id to launchAction)
+                }
                 if (isSplitLayoutActive) {
                     openSplitRootConversation(
                         cascadeId = draft.id,
@@ -1034,6 +1050,10 @@ internal fun MainActivity.handleTargetedNewChatDeepLink(
                                 statusName = ConversationStatus.IDLE.name
                             )
                         )
+                    }.onFailure {
+                        if (launchAction != null) {
+                            pendingChatLaunchActionsFlow.value = pendingChatLaunchActionsFlow.value - draft.id
+                        }
                     }
                 }
             }

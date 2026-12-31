@@ -119,6 +119,8 @@ object DemoGateway {
         val branch: String,
         var pinned: Boolean,
         var needsInput: Boolean,
+        var markedAsUnread: Boolean = false,
+        var lastUserViewTime: String? = null,
         val hasSwarm: Boolean = false,
         val swarmWorkingCount: Int = 0,
         val swarmTotalMembers: Int = 0,
@@ -1033,14 +1035,28 @@ object DemoGateway {
 
             path.endsWith("/UpdateConversationAnnotations") -> {
                 val obj = parseBody(requestBody)
-                val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
-                    ?: (obj?.get("cascadeIds") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+                val targetIds = buildList {
+                    obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { add(it) }
+                    (obj?.get("cascadeIds") as? JsonArray)?.forEach { el ->
+                        el.jsonPrimitive.contentOrNull
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let { add(it) }
+                    }
+                }.distinct()
                 val ann = obj?.get("annotations")?.jsonObject
-                if (!cid.isNullOrBlank() && ann != null) {
+                if (targetIds.isNotEmpty() && ann != null) {
+                    var mutated = false
                     synchronized(lock) {
-                        val conv = conversations[cid]
-                        if (conv != null) {
+                        for (cid in targetIds) {
+                            val conv = conversations[cid] ?: continue
+                            mutated = true
                             ann["pinned"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { conv.pinned = it }
+                            ann["markedAsUnread"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { conv.markedAsUnread = it }
+                            ann["lastUserViewTime"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { conv.lastUserViewTime = it }
                             ann["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { conv.title = it }
                             ann["projectId"]?.jsonPrimitive?.contentOrNull?.trim()?.let { pid ->
                                 if (pid == "outside-of-project" || pid.isEmpty()) {
@@ -1058,7 +1074,9 @@ object DemoGateway {
                             }
                         }
                     }
-                    notifyListMutated()
+                    if (mutated) {
+                        notifyListMutated()
+                    }
                 }
                 jsonOk(buildJsonObject { put("ok", true) })
             }
@@ -1360,7 +1378,58 @@ object DemoGateway {
                 })
             }
 
-            path == "/gateway/plugins" -> jsonOk(buildJsonObject { put("plugins", buildJsonArray {}) })
+            path == "/gateway/plugins" -> jsonOk(buildJsonObject {
+                put("plugins", buildJsonArray {})
+                put(
+                    "uiEntrypoints",
+                    buildJsonArray {
+                        for (ep in PluginUIEntrypointStore.demoEntrypoints()) {
+                            add(
+                                buildJsonObject {
+                                    put("id", ep.id)
+                                    put("kind", ep.kind)
+                                    put("pluginId", ep.pluginId)
+                                    put("pluginName", ep.pluginName)
+                                    put("serverName", ep.serverName)
+                                    put("toolName", ep.toolName)
+                                    put("resourceUri", ep.resourceUri)
+                                    put("sidecarId", ep.sidecarId)
+                                    put("title", ep.title)
+                                    put("description", ep.description)
+                                    put("hasGlobal", ep.hasGlobal)
+                                    put("hasAuxPane", ep.hasAuxPane)
+                                    put("globalTitle", ep.globalTitle)
+                                    put("auxPaneTitle", ep.auxPaneTitle)
+                                    put("hideFloatingComposer", ep.hideFloatingComposer)
+                                }
+                            )
+                        }
+                    }
+                )
+            })
+            path == "/gateway/mcp/app/launch" -> {
+                val obj = parseBody(requestBody)
+                val server = obj?.get("serverName")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val tool = obj?.get("toolName")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val resultJson = buildJsonObject {
+                    put("content", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", "Demo MCP App launched ($server:$tool)")
+                        })
+                    })
+                }.toString()
+                jsonOk(buildJsonObject {
+                    put("ok", true)
+                    put("serverName", server)
+                    put("toolName", tool)
+                    put("callToolResultJson", resultJson)
+                })
+            }
+            path == "/gateway/mcp/app/resource" -> jsonOk(buildJsonObject {
+                put("ok", true)
+                put("html", "<!doctype html><html><body>Demo MCP App</body></html>")
+            })
             path == "/gateway/memories" -> jsonOk(buildJsonObject { put("memories", buildJsonArray {}) })
             path == "/gateway/terminals" -> jsonOk(buildJsonObject { put("terminals", buildJsonArray {}) })
             path == "/api/v1/auth/ws-ticket" -> jsonOk(buildJsonObject {
@@ -1436,6 +1505,8 @@ object DemoGateway {
                                 }
                                 put("annotations", buildJsonObject {
                                     put("pinned", c.pinned)
+                                    put("markedAsUnread", c.markedAsUnread)
+                                    c.lastUserViewTime?.takeIf { it.isNotBlank() }?.let { put("lastUserViewTime", it) }
                                     c.projectId?.takeIf { it.isNotBlank() }?.let { put("projectId", it) }
                                 })
                                 put("needsInput", c.needsInput)

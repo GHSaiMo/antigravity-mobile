@@ -145,7 +145,16 @@ internal class ConversationListModalHost(
     val startNewConversationInSection: (WorkspaceSection) -> Unit,
     val showQuotaSheetState: MutableState<Boolean>,
     val showBackgroundTasksSheetState: MutableState<Boolean>,
+    val mcpSkillsInitialTabState: MutableState<McpSkillsTab>,
     val showNewConvSheetState: MutableState<Boolean>,
+    val pendingMarkAllReadItemsState: MutableState<List<ConversationItem>>,
+    val showMarkAllReadConfirmationState: MutableState<Boolean>,
+    val onConfirmMarkAllRead: (List<ConversationItem>) -> Unit,
+    val activeGlobalPluginEntrypointState: MutableState<com.antigravity.mobile.data.model.PluginUIEntrypointItem?>,
+    val unavailablePluginPromptState: MutableState<Pair<com.antigravity.mobile.data.service.HomeBottomPluginTarget, Boolean>?>,
+    val rebindPluginSlotIsRightState: MutableState<Boolean?>,
+    val onOpenHomePanelTab: (McpSkillsTab) -> Unit,
+    val hasMultipleGateways: Boolean,
     val longPressedFolderSectionState: MutableState<WorkspaceSection?>,
     val showEasterEggState: MutableState<Boolean>,
     val renamingItemState: MutableState<ConversationItem?>,
@@ -167,7 +176,13 @@ internal class ConversationListModalHost(
 ) {
     var showQuotaSheet by showQuotaSheetState
     var showBackgroundTasksSheet by showBackgroundTasksSheetState
+    var mcpSkillsInitialTab by mcpSkillsInitialTabState
     var showNewConvSheet by showNewConvSheetState
+    var pendingMarkAllReadItems by pendingMarkAllReadItemsState
+    var showMarkAllReadConfirmation by showMarkAllReadConfirmationState
+    var activeGlobalPluginEntrypoint by activeGlobalPluginEntrypointState
+    var unavailablePluginPrompt by unavailablePluginPromptState
+    var rebindPluginSlotIsRight by rebindPluginSlotIsRightState
     var longPressedFolderSection by longPressedFolderSectionState
     var showEasterEgg by showEasterEggState
     var renamingItem by renamingItemState
@@ -318,7 +333,8 @@ internal fun ConversationListModalHost.ConversationListModals() {
 
     if (showBackgroundTasksSheet) {
         McpSkillsSheet(
-            initialTab = McpSkillsTab.TASKS,
+            initialTab = mcpSkillsInitialTab,
+            entrypointStore = viewModel.pluginUIEntrypointStore,
             onSelectConversation = { cascadeId, title ->
                 val known = viewModel.getConversation(cascadeId)
                 onSelectConversation(
@@ -1204,6 +1220,145 @@ internal fun ConversationListModalHost.ConversationListModals() {
                 }
             },
             containerColor = colors.surface
+        )
+    }
+
+    // M2: Confirmation dialog when marking >= 5 pending unread conversations as read
+    if (showMarkAllReadConfirmation && pendingMarkAllReadItems.isNotEmpty()) {
+        val count = pendingMarkAllReadItems.size
+        AlertDialog(
+            onDismissRequest = {
+                showMarkAllReadConfirmation = false
+                pendingMarkAllReadItems = emptyList()
+            },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "将 %d 条未读会话全部标为已读？".loc(count),
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "仅清理空闲未读提醒，不会影响待确认审批项。".loc,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val targets = pendingMarkAllReadItems
+                        showMarkAllReadConfirmation = false
+                        pendingMarkAllReadItems = emptyList()
+                        onConfirmMarkAllRead(targets)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
+                ) {
+                    Text("全部标为已读 (%d)".loc(count))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showMarkAllReadConfirmation = false
+                        pendingMarkAllReadItems = emptyList()
+                    }
+                ) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // M4: Standalone Global MCP App / Sidecar Web UI Sheet
+    activeGlobalPluginEntrypoint?.let { ep ->
+        GlobalMcpAppSheet(
+            entrypoint = ep,
+            apiClient = viewModel.apiClient,
+            isDemoMode = viewModel.prefs.isDemoMode,
+            onDismiss = { activeGlobalPluginEntrypoint = null }
+        )
+    }
+
+    // M3/M4: Unavailable custom plugin prompt when switching hosts or plugin disabled
+    unavailablePluginPrompt?.let { (target, isRightSlot) ->
+        AlertDialog(
+            onDismissRequest = { unavailablePluginPrompt = null },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "当前主机未启用「%s」".loc(target.title),
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "你的底栏绑定配置已保留，切回已启用该插件的主机后将自动恢复；也可以现在更换此槽位插件。".loc,
+                        color = colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(
+                            onClick = {
+                                unavailablePluginPrompt = null
+                                rebindPluginSlotIsRight = isRightSlot
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
+                        ) {
+                            Text("更换此槽位插件".loc, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(
+                            onClick = {
+                                unavailablePluginPrompt = null
+                                onOpenHomePanelTab(McpSkillsTab.PLUGINS)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("前往插件管理".loc, color = colors.accentIndigo, fontWeight = FontWeight.Medium)
+                        }
+                        if (hasMultipleGateways) {
+                            TextButton(
+                                onClick = {
+                                    unavailablePluginPrompt = null
+                                    openSettings(false, null)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("切换主机".loc, color = colors.textPrimary, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { unavailablePluginPrompt = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // M3/M4: Direct plugin rebind picker sheet from Home bottom bar
+    rebindPluginSlotIsRight?.let { isRight ->
+        HomeBottomPluginEntrypointPickerSheet(
+            isRightSlot = isRight,
+            prefs = viewModel.prefs,
+            apiClient = viewModel.apiClient,
+            pluginUIEntrypointStore = viewModel.pluginUIEntrypointStore,
+            onOpenPluginsManagement = {
+                rebindPluginSlotIsRight = null
+                onOpenHomePanelTab(McpSkillsTab.PLUGINS)
+            },
+            onDismiss = { rebindPluginSlotIsRight = null }
         )
     }
 

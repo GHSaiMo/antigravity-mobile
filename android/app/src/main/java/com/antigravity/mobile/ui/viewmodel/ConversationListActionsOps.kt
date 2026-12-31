@@ -19,10 +19,13 @@ import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConditionalConversationsResult
 import com.antigravity.mobile.data.service.ConnectionManager
+import com.antigravity.mobile.data.service.ConversationBatchReadPolicy
 import com.antigravity.mobile.data.service.ConversationEventsClient
+import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.SummariesDeltaEvent
 import com.antigravity.mobile.data.service.fetchConversationOrder
+import com.antigravity.mobile.data.service.markConversationsAsRead
 import com.antigravity.mobile.data.service.setCascadeMuted
 import com.antigravity.mobile.data.service.setCascadeStarred
 import com.antigravity.mobile.data.service.updateConversationOrder
@@ -115,6 +118,112 @@ internal fun ConversationListViewModel.markConversationAsReadImpl(cascadeId: Str
 
     viewModelScope.launch {
         apiClient.markConversationAsRead(cascadeId, viewTime)
+    }
+}
+
+internal fun ConversationListViewModel.currentScopedConversations(): List<ConversationItem> {
+    val activeFilter = _selectedWorkspaceFilter.value
+    return when {
+        activeFilter == null -> rawConversations.filter { !it.isArchived }
+        activeFilter == WorkspaceFilter.Archived && serverArchivedCount != null -> archivedPageItems
+        else -> rawConversations.filter { activeFilter.matches(it) }
+    }
+}
+
+internal fun ConversationListViewModel.markablePendingUnreadConversationsImpl(
+    items: List<ConversationItem>
+): List<ConversationItem> = items.filter { ConversationBatchReadPolicy.isMarkableUnread(it) }
+
+internal suspend fun ConversationListViewModel.markAllPendingUnreadAsReadImpl(
+    items: List<ConversationItem>
+): Int {
+    if (_isMarkingAllRead.value) return 0
+    val targets = markablePendingUnreadConversationsImpl(items)
+    if (targets.isEmpty()) return 0
+
+    val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    _isMarkingAllRead.value = true
+    try {
+        val nowMs = System.currentTimeMillis()
+        val deletedSnapshot = HashSet<String>(deletedCascadeIds.size + 4).apply {
+            addAll(deletedCascadeIds)
+            for (item in targets) {
+                if (prefs.isDeletedConversation(item.id)) {
+                    add(item.id)
+                }
+            }
+        }
+        val chunks = ConversationBatchReadPolicy.makeBatchPlan(
+            items = targets,
+            nowMs = nowMs,
+            deletedIds = deletedSnapshot
+        )
+        if (chunks.isEmpty()) return 0
+
+        val targetById = targets.associateBy { it.id }
+        val targetIdSet = HashSet<String>(targets.size)
+        for (chunk in chunks) {
+            val chunkIsoMs = ConversationItem.parseIsoDate(chunk.viewDateIso)
+            for (cid in chunk.cascadeIds) {
+                targetIdSet.add(cid)
+                val item = targetById[cid]
+                val localViewMs = if (item != null) {
+                    ConversationBatchReadPolicy.effectiveViewTimeMs(item, nowMs)
+                } else if (chunkIsoMs > 0L) {
+                    chunkIsoMs
+                } else {
+                    nowMs
+                }
+                prefs.setLastViewTime(cid, localViewMs)
+            }
+        }
+
+        // Batch optimistic update in a single write so Compose refreshes once.
+        var changed = false
+        val updated = rawConversations.map { item ->
+            if (item.id in targetIdSet && item.isUnread) {
+                changed = true
+                item.copy(isUnread = false)
+            } else {
+                item
+            }
+        }
+        if (changed) {
+            rawConversations = updated
+            persistConversationsToCache(rawConversations)
+            applyFilter()
+        }
+        for (cid in targetIdSet) {
+            liveActivityManager?.dismissAlert(cid)
+        }
+        liveActivityManager?.syncWithConversations(rawConversations)
+
+        if (!prefs.isPaired() && !prefs.isDemoMode && !DemoGateway.isEnabled) {
+            return 0
+        }
+
+        var failedCount = 0
+        for (chunk in chunks) {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                return 0
+            }
+            val res = apiClient.markConversationsAsRead(
+                cascadeIds = chunk.cascadeIds,
+                viewDateIso = chunk.viewDateIso
+            )
+            if (res.isFailure) {
+                failedCount += chunk.cascadeIds.size
+            }
+        }
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+            return 0
+        }
+        conversationsListETag = null
+        return failedCount
+    } finally {
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+            _isMarkingAllRead.value = false
+        }
     }
 }
 

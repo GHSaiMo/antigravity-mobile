@@ -50,7 +50,8 @@ enum class DictationTriggerSource {
     NONE,
     VOICE_BUTTON,
     INPUT_BOX,
-    INLINE_MIC
+    INLINE_MIC,
+    ALWAYS_MIC
 }
 
 data class DictationFlushResult(
@@ -162,16 +163,82 @@ class AudioDictationManager(
     private val _isCancellingHold = MutableStateFlow(false)
     val isCancellingHold: StateFlow<Boolean> = _isCancellingHold.asStateFlow()
 
+    private val _isHoldLocked = MutableStateFlow(false)
+    val isHoldLocked: StateFlow<Boolean> = _isHoldLocked.asStateFlow()
+
+    private val _holdDragOffsetX = MutableStateFlow(0f)
+    val holdDragOffsetX: StateFlow<Float> = _holdDragOffsetX.asStateFlow()
+
+    private val _holdDragOffsetY = MutableStateFlow(0f)
+    val holdDragOffsetY: StateFlow<Float> = _holdDragOffsetY.asStateFlow()
+
+    private val _isAutoSendingHoldResult = MutableStateFlow(false)
+    val isAutoSendingHoldResult: StateFlow<Boolean> = _isAutoSendingHoldResult.asStateFlow()
+
+    private val _sessionInitialText = MutableStateFlow("")
+    val sessionInitialText: StateFlow<String> = _sessionInitialText.asStateFlow()
+
     private val _liveCommittedText = MutableStateFlow("")
     val liveCommittedText: StateFlow<String> = _liveCommittedText.asStateFlow()
 
     private val _liveInterimText = MutableStateFlow("")
     val liveInterimText: StateFlow<String> = _liveInterimText.asStateFlow()
 
+    private val _isAlwaysMicCardActive = MutableStateFlow(false)
+    val isAlwaysMicCardActiveFlow: StateFlow<Boolean> = _isAlwaysMicCardActive.asStateFlow()
+
+    val isAlwaysMicCardActive: Boolean
+        get() = _isAlwaysMicCardActive.value
+
+    private fun refreshAlwaysMicCardActive() {
+        val active = _triggerSource.value == DictationTriggerSource.ALWAYS_MIC &&
+            (_isDictating.value || _isAutoSendingHoldResult.value || (_isHoldLocked.value && _isFinalizing.value))
+        if (_isAlwaysMicCardActive.value != active) {
+            _isAlwaysMicCardActive.value = active
+        }
+    }
+
     fun setCancellingHold(cancelling: Boolean) {
         if (_isCancellingHold.value != cancelling) {
             _isCancellingHold.value = cancelling
         }
+    }
+
+    fun setHoldLocked(locked: Boolean) {
+        if (_isHoldLocked.value != locked) {
+            _isHoldLocked.value = locked
+            refreshAlwaysMicCardActive()
+        }
+    }
+
+    fun setHoldDragOffset(xDp: Float, yDp: Float) {
+        if (_holdDragOffsetX.value != xDp) _holdDragOffsetX.value = xDp
+        if (_holdDragOffsetY.value != yDp) _holdDragOffsetY.value = yDp
+    }
+
+    fun setHoldDragOffsetX(xDp: Float) {
+        if (_holdDragOffsetX.value != xDp) _holdDragOffsetX.value = xDp
+    }
+
+    fun setHoldDragOffsetY(yDp: Float) {
+        if (_holdDragOffsetY.value != yDp) _holdDragOffsetY.value = yDp
+    }
+
+    fun setAutoSendingHoldResult(autoSending: Boolean) {
+        if (_isAutoSendingHoldResult.value != autoSending) {
+            _isAutoSendingHoldResult.value = autoSending
+            refreshAlwaysMicCardActive()
+        }
+    }
+
+    fun lockHoldDictation() {
+        if (!_isDictating.value) return
+        _isHoldLocked.value = true
+        _isHoldToTalkActive.value = false
+        _isCancellingHold.value = false
+        _holdDragOffsetX.value = 0f
+        _holdDragOffsetY.value = 0f
+        refreshAlwaysMicCardActive()
     }
 
     private val transcriptAssembler = DictationTranscriptAssembler()
@@ -204,6 +271,7 @@ class AudioDictationManager(
         initialText: String = "",
         triggerSource: DictationTriggerSource = DictationTriggerSource.VOICE_BUTTON,
         isHoldToTalk: Boolean = false,
+        startLocked: Boolean = false,
         readCurrentText: (() -> String)? = null,
         onTranscriptUpdate: (String) -> Unit,
         onError: (String) -> Unit
@@ -213,9 +281,10 @@ class AudioDictationManager(
         if (_isFinalizing.value) {
             forceCleanup(flushInterim = true)
         }
+        val effectiveInitialText = runCatching { readCurrentText?.invoke() }.getOrNull() ?: initialText
         val gen = synchronized(stateLock) {
             sessionGeneration += 1L
-            transcriptAssembler.beginSession(initialText)
+            transcriptAssembler.beginSession(effectiveInitialText)
             receivedServerComplete = false
             hadTransportDisconnectInSession = false
             failedInSession = false
@@ -223,15 +292,17 @@ class AudioDictationManager(
             finalizationDeferred = null
             sessionGeneration
         }
+        _sessionInitialText.value = effectiveInitialText
         runOnMain {
             if (gen == sessionGeneration) {
                 mainReadCurrentText = readCurrentText
-                mainLastWrittenText = initialText
+                mainLastWrittenText = effectiveInitialText
                 mainUserEditedManually = false
             }
         }
         clearLivePreview()
         val base = apiClient.currentBaseUrl ?: run {
+            _sessionInitialText.value = ""
             onError("未配置网关地址".loc)
             return
         }
@@ -254,12 +325,14 @@ class AudioDictationManager(
                 minBuf * 2
             )
         } catch (e: Exception) {
+            _sessionInitialText.value = ""
             onError("无法访问麦克风: %s".loc(e.message.orEmpty()))
             return
         }
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
+            _sessionInitialText.value = ""
             onError("麦克风初始化失败".loc)
             return
         }
@@ -270,10 +343,15 @@ class AudioDictationManager(
             audioRecordReleased = releasedFlag
         }
         _triggerSource.value = triggerSource
-        _isHoldToTalkActive.value = isHoldToTalk
+        _isHoldToTalkActive.value = !startLocked && isHoldToTalk
         _isCancellingHold.value = false
+        _isHoldLocked.value = startLocked
+        _holdDragOffsetX.value = 0f
+        _holdDragOffsetY.value = 0f
+        _isAutoSendingHoldResult.value = false
         _isDictating.value = true
         _isFinalizing.value = false
+        refreshAlwaysMicCardActive()
 
         val req = try {
             apiClient.buildAuthorizedRequest(wsUrl).build()
@@ -444,6 +522,9 @@ class AudioDictationManager(
         _isDictating.value = false
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        _holdDragOffsetX.value = 0f
+        _holdDragOffsetY.value = 0f
+        refreshAlwaysMicCardActive()
         resetSoundLevels()
         val rec: AudioRecord?
         val releasedFlag: AtomicBoolean
@@ -519,7 +600,13 @@ class AudioDictationManager(
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        _isHoldLocked.value = false
+        _holdDragOffsetX.value = 0f
+        _holdDragOffsetY.value = 0f
+        _isAutoSendingHoldResult.value = false
+        _sessionInitialText.value = ""
         clearLivePreview()
+        refreshAlwaysMicCardActive()
         try {
             wsToClose?.close(1000, "done")
         } catch (_: Exception) {}
@@ -577,7 +664,13 @@ class AudioDictationManager(
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        _isHoldLocked.value = false
+        _holdDragOffsetX.value = 0f
+        _holdDragOffsetY.value = 0f
+        _isAutoSendingHoldResult.value = false
+        _sessionInitialText.value = ""
         clearLivePreview()
+        refreshAlwaysMicCardActive()
         try {
             wsToClose?.close(1000, "cancelled")
         } catch (_: Exception) {}
@@ -611,6 +704,7 @@ class AudioDictationManager(
             return
         }
         _isFinalizing.value = true
+        refreshAlwaysMicCardActive()
         synchronized(stateLock) {
             if (finalizationDeferred == null || finalizationDeferred?.isCompleted == true) {
                 finalizationDeferred = CompletableDeferred()

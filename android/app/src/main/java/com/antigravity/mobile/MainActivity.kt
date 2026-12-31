@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
     internal var pendingCascadeId: String? = null
     internal var pendingOpenQuota: Boolean = false
     internal var pendingQuickAction: HomeScreenQuickAction? = null
+    internal var pendingTargetedNewChat: Pair<com.antigravity.mobile.data.service.ControlNewChatTarget?, HomeScreenQuickAction.ChatLaunchAction?>? = null
     internal val dismissModalsTriggerFlow = MutableStateFlow(0)
     internal val openQuotaRequestedFlow = MutableStateFlow(false)
     internal val openNewWorkspaceRequestedFlow = MutableStateFlow(false)
@@ -428,6 +429,17 @@ class MainActivity : ComponentActivity() {
                         pendingQuickAction = null
                         handleQuickAction(action)
                     }
+                    pendingTargetedNewChat?.let { (target, launchAction) ->
+                        pendingTargetedNewChat = null
+                        if (target != null) {
+                            handleTargetedNewChatDeepLink(target, launchAction = launchAction)
+                        } else if (!prefs.isPaired()) {
+                            dismissAllModals()
+                            showQuickActionUnpairedAlertFlow.value = true
+                        } else {
+                            openQuickActionPureChat(launchAction = launchAction)
+                        }
+                    }
                 }
 
                 // Keep startDestination stable across theme/language recompositions; explicit
@@ -436,6 +448,7 @@ class MainActivity : ComponentActivity() {
                 var chatQuotaSheetTab by remember { mutableStateOf<Int?>(null) }
                 var showChatWorkspaceSwitcher by remember { mutableStateOf(false) }
                 var showGlobalSettingsSheet by remember { mutableStateOf(false) }
+                var openArchivedRequested by remember { mutableStateOf(false) }
                 var globalSettingsOpenHostUpdates by remember { mutableStateOf(false) }
                 var globalSettingsHostUpdatesProfileId by remember { mutableStateOf<String?>(null) }
                 val openGlobalSettings: (Boolean, String?) -> Unit = { openHostUpdates, profileId ->
@@ -781,6 +794,8 @@ class MainActivity : ComponentActivity() {
                                 onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
                                 openNewWorkspaceRequested = openNewWorkspaceRequested,
                                 onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
+                                openArchivedRequested = openArchivedRequested,
+                                onConsumeOpenArchived = { openArchivedRequested = false },
                                 onSelectSideQuestionFromSearch = handleSelectSideQuestion,
                                 externalListState = splitSidebarListState,
                                 onOpenSettingsExternal = openGlobalSettings,
@@ -821,6 +836,8 @@ class MainActivity : ComponentActivity() {
                                                 onConsumeOpenQuota = { openQuotaRequestedFlow.value = false },
                                                 openNewWorkspaceRequested = openNewWorkspaceRequested,
                                                 onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
+                                                openArchivedRequested = openArchivedRequested,
+                                                onConsumeOpenArchived = { openArchivedRequested = false },
                                                 onSelectSideQuestionFromSearch = handleSelectSideQuestion,
                                                 isInSplitLayout = true,
                                                 selectedConversationId = selectedSidebarId,
@@ -1413,7 +1430,11 @@ class MainActivity : ComponentActivity() {
                             },
                             onLoadModels = { conversationListViewModel.loadModelCatalog(force = true) },
                             onSaveFavoriteModels = { f1, f2 -> conversationListViewModel.saveFavoriteModels(f1, f2) },
-                            onSaveOrchestratorExecutorModel = { id -> conversationListViewModel.saveOrchestratorExecutorModel(id) }
+                            onSaveOrchestratorExecutorModel = { id -> conversationListViewModel.saveOrchestratorExecutorModel(id) },
+                            pluginUIEntrypointStore = conversationListViewModel.pluginUIEntrypointStore,
+                            onOpenArchivedConversations = {
+                                openArchivedRequested = true
+                            }
                         )
                     }
                 }

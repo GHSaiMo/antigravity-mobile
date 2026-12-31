@@ -22,8 +22,12 @@ data class CockpitQuotaBucket(
     @SerialName("est_cycle_used_tokens") val estCycleUsedTokens: Long = 0L,
     @SerialName("est_remaining_tokens") val estRemainingTokens: Long = 0L,
     @SerialName("est_total_tokens") val estTotalTokens: Long = 0L,
-    @SerialName("est_reliable") val estReliable: Boolean = false
+    @SerialName("est_reliable") val estReliable: Boolean = false,
+    @SerialName("is_placeholder") val isPlaceholder: Boolean? = null
 ) {
+    val isSyntheticPlaceholder: Boolean
+        get() = isPlaceholder == true
+
     val resetEpochMs: Long?
         get() = parseResetInstantUtc(resetTime)?.toEpochMilli()
 
@@ -405,6 +409,12 @@ data class CockpitAccountQuota(
             return "$prefix***$domain"
         }
 
+    /** True when the account has at least one non-placeholder quota bucket across Gemini or Claude. */
+    val hasNonPlaceholderQuota: Boolean
+        get() = listOf(gemini5h, geminiWeekly, claude5h, claudeWeekly).any { bucket ->
+            bucket != null && !bucket.isSyntheticPlaceholder
+        }
+
     val isFreeTier: Boolean
         get() = subscriptionTier?.trim()?.equals("FREE", ignoreCase = true) == true ||
             (gemini5h == null && claude5h == null)
@@ -548,6 +558,56 @@ data class CockpitQuotaResponse(
     val hasDisplayableCurrentAccountQuota: Boolean
         get() = currentAccount?.hasDisplayableQuota == true
 
+    fun tierQuotaSummaries(family: QuotaSummaryFamily): List<TierQuotaSummary> =
+        TierQuotaSummary.summarize(accounts = allAccountsForSummary, family = family)
+
+    /**
+     * Deduplicates [currentAccount] and [accounts], preferring [currentAccount] when the same
+     * id or email appears in both so live readings always take precedence over cached snapshots.
+     */
+    val allAccountsForSummary: List<CockpitAccountQuota>
+        get() {
+            val result = ArrayList<CockpitAccountQuota>(accounts.size + 1)
+            val seenIds = HashSet<String>()
+            val seenEmails = HashSet<String>()
+
+            fun appendUnique(acc: CockpitAccountQuota) {
+                val emailKey = acc.email.trim().lowercase(Locale.ROOT)
+                if (acc.id in seenIds || (emailKey.isNotEmpty() && emailKey in seenEmails)) {
+                    return
+                }
+                seenIds.add(acc.id)
+                if (emailKey.isNotEmpty()) {
+                    seenEmails.add(emailKey)
+                }
+                result.add(acc)
+            }
+
+            currentAccount?.let(::appendUnique)
+            for (acc in accounts) {
+                appendUnique(acc)
+            }
+            return result
+        }
+
+    /**
+     * Progressive multi-account gate: single-account users (or 1 paid + FREE setups where only
+     * a single paid account would be summarized) remain 100% untouched with zero UI intrusion.
+     */
+    val hasMultiAccountTierSummary: Boolean
+        get() {
+            val all = allAccountsForSummary
+            if (all.size < 2) return false
+            val paidCount = all.count { acc ->
+                acc.hasNonPlaceholderQuota &&
+                    TierQuotaSummary.TierGroup.classify(acc.subscriptionTier) != null
+            }
+            return paidCount >= 2
+        }
+
+    val excludedFreeAccountCount: Int
+        get() = allAccountsForSummary.count { it.isFreeTier }
+
     data class MergeOutcome(
         val response: CockpitQuotaResponse,
         val accepted: Boolean,
@@ -613,6 +673,150 @@ data class CockpitQuotaResponse(
                 accepted = true,
                 preservedExistingCurrentAccount = false
             )
+        }
+    }
+}
+
+enum class QuotaSummaryFamily(val rawValue: String) {
+    GEMINI("Gemini"),
+    CLAUDE("Claude");
+
+    companion object {
+        fun fromRawValue(raw: String?): QuotaSummaryFamily = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+            "claude" -> CLAUDE
+            "gemini" -> GEMINI
+            else -> GEMINI
+        }
+    }
+}
+
+enum class TierQuotaSummaryDisplayMode(val rawValue: String) {
+    OFF("off"),
+    COMPACT("compact"),
+    EXPANDED("expanded");
+
+    val shortTitle: String
+        get() = when (this) {
+            OFF -> "关闭".loc
+            COMPACT -> "摘要条".loc
+            EXPANDED -> "展开卡片".loc
+        }
+
+    companion object {
+        fun fromRawValue(raw: String?): TierQuotaSummaryDisplayMode = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+            OFF.rawValue -> OFF
+            COMPACT.rawValue -> COMPACT
+            EXPANDED.rawValue -> EXPANDED
+            else -> COMPACT
+        }
+    }
+}
+
+/** Aggregated remaining-quota summary grouped by canonical gateway subscription tier. */
+data class TierQuotaSummary(
+    val tier: TierGroup,
+    val accountCount: Int,
+    val shortValues: List<Double>,
+    val weekValues: List<Double>
+) {
+    enum class TierGroup(val rawValue: String) {
+        ULTRA("ULTRA"),
+        PRO("PRO");
+
+        val displayName: String get() = rawValue
+
+        companion object {
+            fun classify(subscriptionTier: String?): TierGroup? {
+                val upper = subscriptionTier?.trim()?.uppercase(Locale.ROOT).orEmpty()
+                if (upper.isEmpty()) return null
+                if (upper.contains("ULTRA")) return ULTRA
+                if (upper == "PRO" || upper.contains(" PRO") || upper.startsWith("PRO ")) return PRO
+                return null
+            }
+        }
+    }
+
+    val id: String get() = tier.rawValue
+    val shortCount: Int get() = shortValues.size
+    val weekCount: Int get() = weekValues.size
+    val shortTotal: Double get() = shortValues.sum()
+    val weekTotal: Double get() = weekValues.sum()
+
+    val shortAverage: Double?
+        get() = if (shortCount > 0) shortTotal / shortCount.toDouble() else null
+
+    val weekAverage: Double?
+        get() = if (weekCount > 0) weekTotal / weekCount.toDouble() else null
+
+    val shortText: String
+        get() = formatTotal(shortTotal, shortCount)
+
+    val weekText: String
+        get() = formatTotal(weekTotal, weekCount)
+
+    val shortCompactText: String
+        get() = formatCompactTotal(shortTotal, shortCount)
+
+    companion object {
+        internal fun roundHalfAwayFromZero(value: Double): Double {
+            if (!value.isFinite()) return 0.0
+            return if (value >= 0.0) kotlin.math.floor(value + 0.5) else kotlin.math.ceil(value - 0.5)
+        }
+
+        fun formatTotal(value: Double, count: Int): String {
+            if (count <= 0) return "--"
+            val rounded = roundHalfAwayFromZero(value * 10.0) / 10.0
+            val nearestInt = roundHalfAwayFromZero(rounded)
+            return if (kotlin.math.abs(nearestInt - rounded) < 0.001) {
+                L10n.formatPercent(nearestInt, decimals = 0)
+            } else {
+                L10n.formatPercent(rounded, decimals = 1)
+            }
+        }
+
+        fun formatCompactTotal(value: Double, count: Int): String {
+            if (count <= 0) return "--"
+            return L10n.formatPercent(roundHalfAwayFromZero(value), decimals = 0)
+        }
+
+        fun summarize(
+            accounts: List<CockpitAccountQuota>,
+            family: QuotaSummaryFamily
+        ): List<TierQuotaSummary> {
+            class Accumulator {
+                var accountCount = 0
+                val shortValues = ArrayList<Double>()
+                val weekValues = ArrayList<Double>()
+            }
+
+            val bucketsByTier = EnumMap<TierGroup, Accumulator>(TierGroup::class.java)
+            for (acc in accounts) {
+                if (!acc.hasNonPlaceholderQuota) continue
+                val group = TierGroup.classify(acc.subscriptionTier) ?: continue
+                val accTotals = bucketsByTier.getOrPut(group) { Accumulator() }
+                accTotals.accountCount += 1
+
+                val shortBucket = if (family == QuotaSummaryFamily.GEMINI) acc.gemini5h else acc.claude5h
+                if (shortBucket != null && !shortBucket.isSyntheticPlaceholder) {
+                    accTotals.shortValues.add(shortBucket.remainingPercent)
+                }
+
+                val weekBucket = if (family == QuotaSummaryFamily.GEMINI) acc.geminiWeekly else acc.claudeWeekly
+                if (weekBucket != null && !weekBucket.isSyntheticPlaceholder) {
+                    accTotals.weekValues.add(weekBucket.remainingPercent)
+                }
+            }
+
+            return TierGroup.entries.mapNotNull { group ->
+                val acc = bucketsByTier[group] ?: return@mapNotNull null
+                if (acc.accountCount <= 0) return@mapNotNull null
+                TierQuotaSummary(
+                    tier = group,
+                    accountCount = acc.accountCount,
+                    shortValues = acc.shortValues.toList(),
+                    weekValues = acc.weekValues.toList()
+                )
+            }
         }
     }
 }

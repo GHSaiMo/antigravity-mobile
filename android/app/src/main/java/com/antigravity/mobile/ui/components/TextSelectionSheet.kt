@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -40,14 +41,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.TextSelectionSheetMode
+import com.antigravity.mobile.data.service.textSelectionSheetMode
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class TextSelectionMode {
-    BIG_BANG,
-    FREE
+private enum class TextSelectionMode(val storageMode: TextSelectionSheetMode) {
+    BIG_BANG(TextSelectionSheetMode.TOKENS),
+    FREE(TextSelectionSheetMode.FREE);
+
+    companion object {
+        fun fromStorage(storageMode: TextSelectionSheetMode): TextSelectionMode = when (storageMode) {
+            TextSelectionSheetMode.TOKENS -> BIG_BANG
+            TextSelectionSheetMode.FREE -> FREE
+        }
+    }
 }
+
+internal fun shouldBuildBigBangDocument(
+    mode: TextSelectionSheetMode,
+    cachedDocument: BigBangDocument?
+): Boolean = mode == TextSelectionSheetMode.TOKENS && cachedDocument == null
 
 /**
  * Dual-mode text selection bottom sheet aligned 1:1 with iOS TextSelectionSheet:
@@ -71,21 +87,40 @@ fun TextSelectionSheet(
     val isDark = colors.isDark
     val sheetAccent = if (isDark) colors.accentIndigo else BigBangPalette.LightAccent
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val prefs = remember(context) { PreferencesManager.shared(context) }
     var copiedHintVisible by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(TextSelectionMode.BIG_BANG) }
+    var mode by remember(prefs) {
+        mutableStateOf(TextSelectionMode.fromStorage(prefs.textSelectionSheetMode))
+    }
     var selectedRange by remember(content, markdownContent) { mutableStateOf<IntRange?>(null) }
+    var document by remember(content, markdownContent) { mutableStateOf<BigBangDocument?>(null) }
 
-    val document by produceState<BigBangDocument?>(initialValue = null, content, markdownContent) {
-        value = withContext(Dispatchers.Default) {
-            BigBangTokenizer.build(plainText = content, markdownContent = markdownContent)
+    LaunchedEffect(mode, content, markdownContent) {
+        if (shouldBuildBigBangDocument(mode.storageMode, document)) {
+            document = withContext(Dispatchers.Default) {
+                BigBangTokenizer.build(plainText = content, markdownContent = markdownContent)
+            }
         }
     }
 
-    val selectedText = remember(document, selectedRange) {
-        val doc = document
-        val range = selectedRange
-        if (doc != null && range != null) doc.extractText(range).trim() else ""
+    val switchMode: (TextSelectionMode) -> Unit = { newMode ->
+        if (newMode != mode) {
+            selectedRange = null
+            mode = newMode
+            prefs.textSelectionSheetMode = newMode.storageMode
+        }
+    }
+
+    val selectedText = remember(mode, document, selectedRange) {
+        if (mode != TextSelectionMode.BIG_BANG) {
+            ""
+        } else {
+            val doc = document
+            val range = selectedRange
+            if (doc != null && range != null) doc.extractText(range).trim() else ""
+        }
     }
 
     val sheetSurfaceColor = if (isDark) colors.background else colors.surface
@@ -183,7 +218,7 @@ fun TextSelectionSheet(
                         textPrimary = colors.textPrimary,
                         textSecondary = colors.textSecondary,
                         surfaceColor = colors.surface,
-                        onClick = { mode = TextSelectionMode.BIG_BANG }
+                        onClick = { switchMode(TextSelectionMode.BIG_BANG) }
                     )
                     ModeSegmentButton(
                         label = "自由".loc,
@@ -192,7 +227,7 @@ fun TextSelectionSheet(
                         textPrimary = colors.textPrimary,
                         textSecondary = colors.textSecondary,
                         surfaceColor = colors.surface,
-                        onClick = { mode = TextSelectionMode.FREE }
+                        onClick = { switchMode(TextSelectionMode.FREE) }
                     )
                 }
 

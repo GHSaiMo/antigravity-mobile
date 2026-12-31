@@ -1586,7 +1586,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                             }
                         }
 
-                        if (enableVoiceMode && !isInVoiceCall) {
+                        if ((voiceDictationMode != com.antigravity.mobile.data.service.VoiceDictationMode.OFF || enableVoiceMode) && !isInVoiceCall) {
                             val expandedMicActive = isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INLINE_MIC
                             Box(
                                 modifier = Modifier

@@ -33,6 +33,24 @@ enum class ControlNewChatTarget(val rawValue: String) {
     }
 }
 
+enum class ControlNewChatAction(val rawValue: String) {
+    DICTATE("dictate");
+
+    fun toChatLaunchAction(): HomeScreenQuickAction.ChatLaunchAction = when (this) {
+        DICTATE -> HomeScreenQuickAction.ChatLaunchAction.DICTATE
+    }
+
+    companion object {
+        fun parse(raw: String?): ControlNewChatAction? {
+            val norm = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return when (norm) {
+                "dictate", "dictation", "voice" -> DICTATE
+                else -> null
+            }
+        }
+    }
+}
+
 sealed class ParsedControlRoute {
     abstract val gatewayId: String?
 
@@ -75,7 +93,8 @@ object ControlDeepLinkPolicy {
     fun deepLinkUri(
         action: ControlRouteAction,
         gatewayId: String? = null,
-        newChatTarget: ControlNewChatTarget? = null
+        newChatTarget: ControlNewChatTarget? = null,
+        newChatAction: ControlNewChatAction? = null
     ): Uri {
         val builder = Uri.Builder()
             .scheme("multigravity")
@@ -83,10 +102,70 @@ object ControlDeepLinkPolicy {
         if (action == ControlRouteAction.NEW_CHAT && newChatTarget != null) {
             builder.appendQueryParameter("target", newChatTarget.rawValue)
         }
+        if (action == ControlRouteAction.NEW_CHAT && newChatAction != null) {
+            builder.appendQueryParameter("action", newChatAction.rawValue)
+        }
         normalizeGatewayId(gatewayId)?.let { gw ->
             builder.appendQueryParameter("gw", gw)
         }
         return builder.build()
+    }
+
+    /** Pure-JVM canonical deep-link URL builder matching [deepLinkUri] (also usable in unit tests). */
+    fun deepLinkUrlString(
+        action: ControlRouteAction,
+        gatewayId: String? = null,
+        newChatTarget: ControlNewChatTarget? = null,
+        newChatAction: ControlNewChatAction? = null
+    ): String {
+        val params = mutableListOf<String>()
+        if (action == ControlRouteAction.NEW_CHAT && newChatTarget != null) {
+            params.add("target=${java.net.URLEncoder.encode(newChatTarget.rawValue, "UTF-8")}")
+        }
+        if (action == ControlRouteAction.NEW_CHAT && newChatAction != null) {
+            params.add("action=${java.net.URLEncoder.encode(newChatAction.rawValue, "UTF-8")}")
+        }
+        normalizeGatewayId(gatewayId)?.let { gw ->
+            params.add("gw=${java.net.URLEncoder.encode(gw, "UTF-8")}")
+        }
+        return if (params.isEmpty()) {
+            "multigravity://${action.host}"
+        } else {
+            "multigravity://${action.host}?${params.joinToString("&")}"
+        }
+    }
+
+    fun parseNewChatAction(rawAction: String?): ControlNewChatAction? =
+        ControlNewChatAction.parse(rawAction)
+
+    fun parseNewChatAction(uri: Uri?): ControlNewChatAction? =
+        ControlNewChatAction.parse(uri?.getQueryParameter("action"))
+
+    /** Pure-JVM parser for `multigravity://new-chat?action=dictate|dictation|voice` links. */
+    fun parseNewChatActionFromUrlString(rawUrl: String?): ControlNewChatAction? {
+        val url = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val schemeIdx = url.indexOf("://")
+        if (schemeIdx <= 0) return null
+        val scheme = url.substring(0, schemeIdx).lowercase()
+        if (scheme !in supportedSchemes) return null
+        val afterScheme = url.substring(schemeIdx + 3)
+        val queryIdx = afterScheme.indexOf('?')
+        if (queryIdx < 0) return null
+        val hostPart = afterScheme.substring(0, queryIdx).substringBefore('/').trim().lowercase()
+        if (hostPart != "new-chat" && hostPart != "newchat" && hostPart != "chat") return null
+        val queryPart = afterScheme.substring(queryIdx + 1).substringBefore('#')
+        for (pair in queryPart.split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val key = pair.substring(0, eq).trim().lowercase()
+            if (key == "action") {
+                val decoded = runCatching {
+                    java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+                }.getOrDefault(pair.substring(eq + 1))
+                return ControlNewChatAction.parse(decoded)
+            }
+        }
+        return null
     }
 
     fun parseControlRoute(scheme: String?, host: String?, gatewayId: String?): ParsedControlRoute? {

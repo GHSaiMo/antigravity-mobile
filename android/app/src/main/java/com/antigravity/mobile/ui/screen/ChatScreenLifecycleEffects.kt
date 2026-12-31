@@ -148,6 +148,7 @@ import com.antigravity.mobile.ui.viewmodel.addEditedImage
 import com.antigravity.mobile.ui.viewmodel.addImagesFromUris
 import com.antigravity.mobile.ui.viewmodel.replaceDraftImage
 import com.antigravity.mobile.ui.viewmodel.cancelExecution
+import com.antigravity.mobile.ui.viewmodel.cancelStaleFetchOnRoutePopIfEmpty
 import com.antigravity.mobile.ui.viewmodel.clearSlashCommands
 import com.antigravity.mobile.ui.viewmodel.removeSlashCommand
 import com.antigravity.mobile.ui.viewmodel.stripTrailingSlashQuery
@@ -337,6 +338,10 @@ internal class ChatScreenEffectsHost(
     val cameraPermissionLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>,
     val isDocumentScannerSupported: Boolean,
     val launchDocumentScanner: () -> Unit,
+    val isAlwaysMicCardActive: Boolean,
+    val isDictationHoldLocked: Boolean,
+    val requestStartLockedDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource) -> Boolean,
+    val onStopLockedDictationToEdit: () -> Unit,
     val useGlassAttachmentPopover: Boolean,
     isOverviewHubExpandedState: MutableState<Boolean>,
     showSharedBranchContextState: MutableState<Boolean>,
@@ -403,6 +408,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
     }
     BackHandler(enabled = showAttachmentSheet && useGlassAttachmentPopover && !hasNavigatedBack) {
         showAttachmentSheet = false
+    }
+    BackHandler(enabled = isAlwaysMicCardActive && isDictationHoldLocked && !hasNavigatedBack) {
+        onStopLockedDictationToEdit()
     }
 
     fun saveCurrentScrollBookmarkAndReadState() {
@@ -503,6 +511,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
                 runCatching { textToolbar.hide() }
                 if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
                     viewModel.saveDraft(flushRemote = true)
+                    if (!latestIsLeavingToChild) {
+                        viewModel.cancelStaleFetchOnRoutePopIfEmpty(latestEffectiveCascadeId)
+                    }
                 }
             }
         }
@@ -772,6 +783,10 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
                     focusInputAfterCaptureDismiss = true
                     scheduleFocusAfterCaptureDismiss()
                 }
+            }
+            com.antigravity.mobile.data.service.HomeScreenQuickAction.ChatLaunchAction.DICTATE -> {
+                dismissKeyboard()
+                requestStartLockedDictation(com.antigravity.mobile.ui.util.DictationTriggerSource.ALWAYS_MIC)
             }
         }
         latestOnConsumeInitialLaunchAction()

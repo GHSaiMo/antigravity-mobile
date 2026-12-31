@@ -329,18 +329,54 @@ internal fun ChatViewModel.clearBackgroundStateWithoutReconnect() {
     foregroundResumeJob = null
 }
 
-internal fun ChatViewModel.detachActiveStreamForRouteExit(expectedCascadeId: String? = null) {
-    if (!expectedCascadeId.isNullOrBlank() && _uiState.value.cascadeId != expectedCascadeId) {
+internal fun ChatViewModel.cancelActiveLoadMessages(expectedCascadeId: String? = null) {
+    val state = _uiState.value
+    if (!expectedCascadeId.isNullOrBlank() && state.cascadeId != expectedCascadeId) {
         return
     }
     sessionGeneration++
-    isStreamDetached = true
-    clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
     refreshJob?.cancel()
     refreshJob = null
+    coldSessionLoadJob?.cancel()
+    coldSessionLoadJob = null
     _isRefreshing.value = false
+    if (state.isLoading || state.isSyncingLive || state.isRetryingSync) {
+        _uiState.update { cur ->
+            if (!expectedCascadeId.isNullOrBlank() && cur.cascadeId != expectedCascadeId) {
+                cur
+            } else if (cur.isLoading || cur.isSyncingLive || cur.isRetryingSync) {
+                cur.copy(isLoading = false, isSyncingLive = false, isRetryingSync = false)
+            } else {
+                cur
+            }
+        }
+    }
+}
+
+/**
+ * P3: When popping back / unmounting a chat whose initial messages have not arrived yet
+ * and no optimistic/queued send is active, cancel the in-flight fetch immediately so
+ * re-entering the same or another chat does not hang behind stale network work.
+ */
+internal fun ChatViewModel.cancelStaleFetchOnRoutePopIfEmpty(expectedCascadeId: String? = null) {
+    val state = _uiState.value
+    if (!expectedCascadeId.isNullOrBlank() && state.cascadeId != expectedCascadeId) {
+        return
+    }
+    if (state.messages.isEmpty() && !state.hasActiveSendDelivery) {
+        cancelActiveLoadMessages(expectedCascadeId = expectedCascadeId)
+    }
+}
+
+internal fun ChatViewModel.detachActiveStreamForRouteExit(expectedCascadeId: String? = null) {
+    if (!expectedCascadeId.isNullOrBlank() && _uiState.value.cascadeId != expectedCascadeId) {
+        return
+    }
+    isStreamDetached = true
+    clearBackgroundStateWithoutReconnect()
+    cancelActiveLoadMessages(expectedCascadeId = expectedCascadeId)
     stopRunningFallbackPolling()
     wsJob?.cancel()
     wsJob = null
@@ -1018,7 +1054,8 @@ internal fun ChatViewModel.initSession(
             lastMessageId = deltaLastMessageId
         )
             .onSuccess { payload ->
-                if (fetchJob === selfJob &&
+                if (isActive &&
+                    fetchJob === selfJob &&
                     sessionGeneration == expectedGeneration &&
                     !isStreamDetached &&
                     _uiState.value.cascadeId == cascadeId
@@ -1241,7 +1278,8 @@ internal fun ChatViewModel.initSession(
                 }
             }
             .onFailure { error ->
-                if (fetchJob === selfJob &&
+                if (isActive &&
+                    fetchJob === selfJob &&
                     sessionGeneration == expectedGeneration &&
                     !isStreamDetached &&
                     _uiState.value.cascadeId == cascadeId

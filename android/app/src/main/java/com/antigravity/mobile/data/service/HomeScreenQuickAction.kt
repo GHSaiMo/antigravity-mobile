@@ -65,10 +65,11 @@ enum class HomeScreenQuickAction(
 
     fun localizedLabel(): String = labelKey.loc
 
-    /** One-shot capture action triggered immediately after `ChatScreen` mounts. */
+    /** One-shot capture/input action triggered immediately after `ChatScreen` mounts. */
     enum class ChatLaunchAction {
         CAMERA,
         DOCUMENT_SCANNER,
+        DICTATE,
     }
 
     companion object {

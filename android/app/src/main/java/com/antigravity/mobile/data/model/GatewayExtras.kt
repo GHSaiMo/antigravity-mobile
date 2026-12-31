@@ -2152,11 +2152,35 @@ data class RevokePluginPermissionGrantRequest(
 )
 
 @Serializable
+data class PluginUIEntrypointItem(
+    val id: String = "",
+    val kind: String = "",
+    val pluginId: String = "",
+    val pluginName: String = "",
+    val serverName: String = "",
+    val toolName: String = "",
+    val resourceUri: String = "",
+    val sidecarId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val hasGlobal: Boolean = false,
+    val hasAuxPane: Boolean = false,
+    val globalTitle: String = "",
+    val auxPaneTitle: String = "",
+    val hideFloatingComposer: Boolean = false,
+) {
+    val displayTitle: String get() = globalTitle.ifBlank { title }.ifBlank { pluginName }.ifBlank { id }
+    val isMcpApp: Boolean get() = kind == "mcp_app"
+    val isSidecarWebUi: Boolean get() = kind == "sidecar_web_ui"
+}
+
+@Serializable
 data class CascadePluginsResponse(
     val plugins: List<CascadePluginItem> = emptyList(),
     val providers: List<PluginAuthProviderItem> = emptyList(),
     val permissionGrants: List<PluginPermissionGrantItem> = emptyList(),
     val updates: List<PluginUpdateItem> = emptyList(),
+    val uiEntrypoints: List<PluginUIEntrypointItem> = emptyList(),
     val adminControlsApplicable: Boolean = false,
     val marketplaceDisabled: Boolean = false,
     val pluginsDisabled: Boolean = false

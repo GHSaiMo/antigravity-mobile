@@ -87,8 +87,13 @@ import com.antigravity.mobile.data.model.QuotaBucketKind
 import com.antigravity.mobile.data.model.CockpitQuotaBucket
 import com.antigravity.mobile.data.model.CockpitQuotaResponse
 import com.antigravity.mobile.data.model.DailyTokenRecord
+import com.antigravity.mobile.data.model.TierQuotaSummaryDisplayMode
 import com.antigravity.mobile.data.model.TokenHistoryResponse
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.quotaSummaryFamily
+import com.antigravity.mobile.data.service.quotaSummaryFamilyFlow
+import com.antigravity.mobile.data.service.tierQuotaSummaryDisplayMode
+import com.antigravity.mobile.data.service.tierQuotaSummaryDisplayModeFlow
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.ShareImageUtils
@@ -145,6 +150,9 @@ fun AccountQuotaSheet(
     val currentOnLazyRefresh by rememberUpdatedState(onLazyRefresh)
     val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager.shared(context) }
     val displayCurrency by prefs.displayCurrencyFlow.collectAsState()
+    val tierSummaryDisplayMode by prefs.tierQuotaSummaryDisplayModeFlow.collectAsState()
+    val summaryFamily by prefs.quotaSummaryFamilyFlow.collectAsState()
+    val contentScrollState = rememberScrollState()
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 0) {
@@ -204,6 +212,15 @@ fun AccountQuotaSheet(
         } else {
             all
         }
+    }
+    val tierQuotaSummaries = remember(quotaData, summaryFamily) {
+        quotaData?.tierQuotaSummaries(summaryFamily).orEmpty()
+    }
+    val hasMultiAccountTierSummary = remember(quotaData, tierQuotaSummaries) {
+        quotaData?.hasMultiAccountTierSummary == true && tierQuotaSummaries.isNotEmpty()
+    }
+    val excludedFreeAccountCount = remember(quotaData) {
+        quotaData?.excludedFreeAccountCount ?: 0
     }
     val selectedRecord = remember(tokenHistory?.dailyMatrix, selectedHeatmapDate) {
         val matrix = tokenHistory?.dailyMatrix ?: emptyList()
@@ -404,7 +421,7 @@ fun AccountQuotaSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(contentScrollState)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -428,6 +445,33 @@ fun AccountQuotaSheet(
                         }
                     )
                 } else {
+                // Multi-account tier quota summary (progressive gate: hidden for single-account / <2 paid accounts)
+                if (hasMultiAccountTierSummary) {
+                    when (tierSummaryDisplayMode) {
+                        TierQuotaSummaryDisplayMode.COMPACT -> {
+                            TierSummaryCompactStrip(
+                                summaries = tierQuotaSummaries,
+                                family = summaryFamily,
+                                displayMode = tierSummaryDisplayMode,
+                                excludedFreeAccountCount = excludedFreeAccountCount,
+                                onSelectFamily = { prefs.quotaSummaryFamily = it },
+                                onSelectDisplayMode = { prefs.tierQuotaSummaryDisplayMode = it }
+                            )
+                        }
+                        TierQuotaSummaryDisplayMode.EXPANDED -> {
+                            TierQuotaSummaryCard(
+                                summaries = tierQuotaSummaries,
+                                family = summaryFamily,
+                                displayMode = tierSummaryDisplayMode,
+                                excludedFreeAccountCount = excludedFreeAccountCount,
+                                onSelectFamily = { prefs.quotaSummaryFamily = it },
+                                onSelectDisplayMode = { prefs.tierQuotaSummaryDisplayMode = it }
+                            )
+                        }
+                        TierQuotaSummaryDisplayMode.OFF -> Unit
+                    }
+                }
+
                 // Section 1: 当前使用账号
                 if (current != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -771,16 +815,36 @@ fun AccountQuotaSheet(
                                 )
                             }
                         }
-
-                        AutoSwitchCollapsibleCard()
                     }
                 }
 
-                // Section 3: 5h 额度自动预热（面板最底部 · 默认关闭 · 渐进式展开）
-                QuotaWarmupCollapsibleCard(
-                    isFreeTier = current?.isFreeTier == true,
-                    onWarmupTriggered = onLazyRefresh
-                )
+                // Bottom collapsible settings cluster (Auto-switch + 5h Warmup + Multi-account Tier Summary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (quotaData?.needsCockpitInstall != true && otherAccounts.isNotEmpty()) {
+                        AutoSwitchCollapsibleCard()
+                    }
+
+                    // 5h 额度自动预热（面板最底部 · 默认关闭 · 渐进式展开）
+                    QuotaWarmupCollapsibleCard(
+                        isFreeTier = current?.isFreeTier == true,
+                        onWarmupTriggered = onLazyRefresh
+                    )
+
+                    if (hasMultiAccountTierSummary) {
+                        TierSummaryBottomSettingCard(
+                            displayMode = tierSummaryDisplayMode,
+                            onSelectDisplayMode = { prefs.tierQuotaSummaryDisplayMode = it },
+                            onExpandedChange = { expanded ->
+                                if (expanded) {
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(120L)
+                                        contentScrollState.animateScrollTo(contentScrollState.maxValue)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
 
                 // Footer: Updated at time
                 quotaData?.updatedAt?.takeIf { it > 0 }?.let { timestamp ->

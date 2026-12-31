@@ -150,6 +150,7 @@ fun AgentEmbedView(
     src: String,
     colors: AppColors = AntigravityTheme.colors,
     urlResolver: ((String) -> String)? = null,
+    isGlobalSurface: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var htmlContent by remember { mutableStateOf<String?>(null) }
@@ -451,9 +452,10 @@ fun AgentEmbedView(
                         htmlContent = htmlContent!!,
                         isDark = isDark,
                         embedSrc = src,
-                        boundCascadeId = hostCascadeId,
+                        boundCascadeId = if (isGlobalSurface) "" else hostCascadeId,
                         mcpContext = mcpContext,
                         reloadKey = reloadTrigger,
+                        isGlobalSurface = isGlobalSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(embedHeightDp),
@@ -588,9 +590,10 @@ fun AgentEmbedView(
                         htmlContent = htmlContent!!,
                         isDark = isDark,
                         embedSrc = src,
-                        boundCascadeId = hostCascadeId,
+                        boundCascadeId = if (isGlobalSurface) "" else hostCascadeId,
                         mcpContext = mcpContext,
                         reloadKey = reloadTrigger,
+                        isGlobalSurface = isGlobalSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
@@ -618,7 +621,8 @@ private data class LoadedHtmlState(
     val boundCascadeId: String,
     val mcpContext: AgentEmbedMcpContext?,
     val reloadKey: Int,
-    val quoteLabel: String? = null
+    val quoteLabel: String? = null,
+    val isGlobalSurface: Boolean = false
 )
 
 private data class PendingEmbedMessageConfirmation(
@@ -757,6 +761,28 @@ internal object AgentEmbedSecurityPolicy {
     }
 
     /**
+     * Capability names advertised by `ui/initialize`. Global surfaces (`isGlobalSurface == true`)
+     * have no bound conversation context, so `message` is omitted and only `openLinks`,
+     * `serverTools`, and `serverResources` are exposed.
+     */
+    fun hostCapabilityNames(isGlobalSurface: Boolean): Set<String> =
+        if (isGlobalSurface) {
+            setOf("openLinks", "serverTools", "serverResources")
+        } else {
+            setOf("openLinks", "serverTools", "serverResources", "message")
+        }
+
+    fun buildHostCapabilities(isGlobalSurface: Boolean): JSONObject =
+        JSONObject().apply {
+            put("openLinks", JSONObject())
+            put("serverTools", JSONObject())
+            put("serverResources", JSONObject())
+            if (!isGlobalSurface) {
+                put("message", JSONObject().put("text", JSONObject()))
+            }
+        }
+
+    /**
      * Per-embed sliding-window rate limiter + concurrent in-flight cap for MCP App
      * `tools/call` and `resources/read` bridge requests.
      */
@@ -795,13 +821,15 @@ internal object AgentEmbedSecurityPolicy {
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AgentEmbedWebViewContainer(
+internal fun AgentEmbedWebViewContainer(
     htmlContent: String,
     isDark: Boolean,
     embedSrc: String,
     boundCascadeId: String,
     mcpContext: AgentEmbedMcpContext? = null,
     reloadKey: Int = 0,
+    isGlobalSurface: Boolean = false,
+    apiClientOverride: ApiClient? = null,
     modifier: Modifier = Modifier,
     onHeightMeasured: ((Int) -> Unit)? = null,
     onTitleDetected: ((String) -> Unit)? = null,
@@ -816,6 +844,8 @@ private fun AgentEmbedWebViewContainer(
     val latestSrc by rememberUpdatedState(embedSrc)
     val latestCascadeId by rememberUpdatedState(boundCascadeId)
     val latestIsDark by rememberUpdatedState(isDark)
+    val latestIsGlobalSurface by rememberUpdatedState(isGlobalSurface)
+    val latestApiClientOverride by rememberUpdatedState(apiClientOverride)
     val latestMcpContext by rememberUpdatedState(mcpContext)
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
@@ -1164,11 +1194,7 @@ private fun AgentEmbedWebViewContainer(
                                             put("hostInfo", JSONObject().put("name", "Multigravity").put("version", "1.0"))
                                             put(
                                                 "hostCapabilities",
-                                                JSONObject()
-                                                    .put("openLinks", JSONObject())
-                                                    .put("serverTools", JSONObject())
-                                                    .put("serverResources", JSONObject())
-                                                    .put("message", JSONObject().put("text", JSONObject()))
+                                                AgentEmbedSecurityPolicy.buildHostCapabilities(latestIsGlobalSurface)
                                             )
                                             put("hostContext", mcpHostContextJson(latestIsDark))
                                         }
@@ -1221,11 +1247,15 @@ private fun AgentEmbedWebViewContainer(
                                         dispatchBridgeReply(reqId, jsonrpc ?: "2.0", ok = true, resultObj = JSONObject())
                                     }
                                     "sendMessage", "send_message", "ui/message" -> {
+                                        if (latestIsGlobalSurface) {
+                                            dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Messaging unavailable on global surface")
+                                            return
+                                        }
                                         if (!hasRecentEmbedTouch()) {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "User gesture required")
                                             return
                                         }
-                                        val inst = ApiClient.defaultInstance
+                                        val inst = latestApiClientOverride ?: ApiClient.defaultInstance
                                         if (inst == null) {
                                             dispatchBridgeReply(reqId, jsonrpc, ok = false, error = "Gateway client unavailable")
                                             return
@@ -1269,7 +1299,7 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                     }
                                     "callServerTool", "tools/call" -> {
-                                        val inst = ApiClient.defaultInstance ?: return
+                                        val inst = latestApiClientOverride ?: ApiClient.defaultInstance ?: return
                                         val tool = payload.optString("name").ifBlank { payload.optString("toolName") }.trim()
                                         val argsRaw = payload.opt("arguments")?.toString()
                                         val reqServer = payload.optString("serverName").trim()
@@ -1298,7 +1328,11 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                         val argsEl = argsRaw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
                                         val lockedAppUri = srcSnapshot.trim()
-                                        val cid = cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
+                                        val cid = if (latestIsGlobalSurface) {
+                                            ""
+                                        } else {
+                                            cascadeSnapshot.ifBlank { ApiClient.currentCascadeId.orEmpty() }
+                                        }
                                         try {
                                             activeBridgeScope.launch {
                                                 try {
@@ -1324,7 +1358,7 @@ private fun AgentEmbedWebViewContainer(
                                         }
                                     }
                                     "resources/read" -> {
-                                        val inst = ApiClient.defaultInstance ?: return
+                                        val inst = latestApiClientOverride ?: ApiClient.defaultInstance ?: return
                                         val uri = payload.optString("uri").trim()
                                         val reqServer = payload.optString("serverName").trim()
                                         if (uri.isBlank()) return
@@ -1381,7 +1415,7 @@ private fun AgentEmbedWebViewContainer(
                     GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME
                 )
 
-                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel)
+                tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel, isGlobalSurface)
                 loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
             }
             container.addView(created)
@@ -1408,10 +1442,11 @@ private fun AgentEmbedWebViewContainer(
                         lastState.boundCascadeId != boundCascadeId ||
                         lastState.mcpContext != mcpContext ||
                         lastState.reloadKey != reloadKey ||
-                        lastState.quoteLabel != quoteLabel
+                        lastState.quoteLabel != quoteLabel ||
+                        lastState.isGlobalSurface != isGlobalSurface
                     ) {
                         val reloadHtml = AgentEmbedHtmlBuilder.build(htmlContent, isDark, quoteLabel)
-                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel)
+                        webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark, embedSrc, boundCascadeId, mcpContext, reloadKey, quoteLabel, isGlobalSurface)
                         webView.loadDataWithBaseURL(targetBaseUrl, reloadHtml, "text/html", "UTF-8", null)
                     } else if (lastState.isDark != isDark) {
                         webView.tag = lastState.copy(isDark = isDark)

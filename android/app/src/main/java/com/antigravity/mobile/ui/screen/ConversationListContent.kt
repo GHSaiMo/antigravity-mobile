@@ -193,6 +193,9 @@ internal fun ConversationListContent(
     onToggleWeeklyPaceCursor: () -> Unit = {},
     selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
     statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
+    markablePendingUnreadCount: Int = 0,
+    isMarkingAllRead: Boolean = false,
+    onRequestMarkAllPendingRead: () -> Unit = {},
     onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
     onClearStatusFilter: () -> Unit = {},
     isGroupedByWorkspace: Boolean = false,
@@ -671,8 +674,20 @@ internal fun ConversationListContent(
                         StatusQuickFilterBar(
                             selectedFilter = selectedStatusFilter,
                             counts = statusFilterCounts,
-                            onSelectFilter = onSelectStatusFilter
+                            onSelectFilter = onSelectStatusFilter,
+                            pendingUnreadCount = markablePendingUnreadCount,
+                            onRequestMarkAllPendingRead = onRequestMarkAllPendingRead
                         )
+                        if (selectedStatusFilter == StatusQuickFilter.NEEDS_ACTION &&
+                            searchQuery.isBlank() &&
+                            markablePendingUnreadCount > 0
+                        ) {
+                            PendingUnreadActionBar(
+                                unreadCount = markablePendingUnreadCount,
+                                isMarkingAllRead = isMarkingAllRead,
+                                onMarkAllRead = onRequestMarkAllPendingRead
+                            )
+                        }
                     }
                 }
             }
@@ -1612,8 +1627,12 @@ internal fun computeEdgeJumpAlpha(
  * parent [ConversationListScreen] recompositions.
  */
 @Composable
-internal fun BoxScope.ListEdgeJumpFloatingButton(listState: LazyListState) {
+internal fun BoxScope.ListEdgeJumpFloatingButton(
+    listState: LazyListState,
+    homeIconTheme: com.antigravity.mobile.data.service.HomeIconTheme = com.antigravity.mobile.data.service.HomeIconTheme.INDIGO
+) {
     val colors = AntigravityTheme.colors
+    val iconColor = homeIconTheme.resolveColor(colors)
     val haptic = rememberHaptic()
     val coroutineScope = rememberCoroutineScope()
     var listJumpToTopActive by remember { mutableStateOf(false) }
@@ -1662,7 +1681,15 @@ internal fun BoxScope.ListEdgeJumpFloatingButton(listState: LazyListState) {
                 .shadow(elevation = 4.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .background(colors.surfaceVariant.copy(alpha = 0.90f))
-                .border(width = 0.7.dp, color = colors.accentIndigo.copy(alpha = 0.28f), shape = CircleShape)
+                .border(
+                    width = 0.7.dp,
+                    color = if (homeIconTheme == com.antigravity.mobile.data.service.HomeIconTheme.MONOCHROME) {
+                        colors.border
+                    } else {
+                        iconColor.copy(alpha = 0.28f)
+                    },
+                    shape = CircleShape
+                )
                 .clickable(enabled = isClickable) {
                     haptic.light()
                     coroutineScope.launch {
@@ -1680,7 +1707,7 @@ internal fun BoxScope.ListEdgeJumpFloatingButton(listState: LazyListState) {
                 imageVector = if (listJumpToTopActive) Icons.Default.KeyboardDoubleArrowUp else Icons.Default.KeyboardDoubleArrowDown,
                 contentDescription = if (listJumpToTopActive) "回到顶部".loc else "直达底部".loc,
                 modifier = Modifier.size(19.dp),
-                tint = colors.accentIndigo
+                tint = iconColor
             )
         }
     }

@@ -85,6 +85,8 @@ internal class McpSkillsSheetHost(
     val onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)?,
     val onOpenSwarm: (() -> Unit)?,
     val onOpenSidecarPanel: ((SidecarPanelLaunch) -> Unit)?,
+    val onOpenGlobalMcpApp: ((PluginUIEntrypointItem) -> Unit)? = null,
+    val globalUiEntrypoints: List<PluginUIEntrypointItem> = emptyList(),
     val refreshDevPreviewAction: (() -> Unit)? = null,
     val onCreateAutomationWithPrompt: (() -> Unit)?,
     val loadDataAction: () -> Unit,
@@ -92,6 +94,8 @@ internal class McpSkillsSheetHost(
     val stopSingleTaskAction: (GlobalBackgroundTaskItem) -> Unit,
     val stopAllTasksAction: (List<GlobalBackgroundTaskItem>) -> Unit,
     val handleMarketplaceFailureAction: (Throwable) -> Unit,
+    val applyPluginsResponseAction: (CascadePluginsResponse) -> Unit,
+    val loadMarketplaceAction: (query: String, clearDisabledState: Boolean) -> Unit,
     selectedTabState: MutableState<McpSkillsTab>,
     searchTextState: MutableState<String>,
     isLoadingState: MutableState<Boolean>,
@@ -125,6 +129,8 @@ internal class McpSkillsSheetHost(
     isRefreshingMcpState: MutableState<Boolean>,
     marketplaceItemsState: MutableState<List<MarketplaceItem>>,
     isLoadingMarketplaceState: MutableState<Boolean>,
+    hasLoadedMarketplaceState: MutableState<Boolean>,
+    lastMarketplaceQueryState: MutableState<String?>,
     marketplaceDisabledReasonState: MutableState<String?>,
     marketplaceErrorState: MutableState<String?>,
     pendingUninstallPluginState: MutableState<CascadePluginItem?>,
@@ -170,6 +176,8 @@ internal class McpSkillsSheetHost(
     var isRefreshingMcp: Boolean by isRefreshingMcpState
     var marketplaceItems: List<MarketplaceItem> by marketplaceItemsState
     var isLoadingMarketplace: Boolean by isLoadingMarketplaceState
+    var hasLoadedMarketplace: Boolean by hasLoadedMarketplaceState
+    var lastMarketplaceQuery: String? by lastMarketplaceQueryState
     var marketplaceDisabledReason: String? by marketplaceDisabledReasonState
     var marketplaceError: String? by marketplaceErrorState
     var pendingUninstallPlugin: CascadePluginItem? by pendingUninstallPluginState
@@ -192,6 +200,9 @@ internal class McpSkillsSheetHost(
     fun stopSingleTask(task: GlobalBackgroundTaskItem) = stopSingleTaskAction(task)
     fun stopAllTasks(tasks: List<GlobalBackgroundTaskItem>) = stopAllTasksAction(tasks)
     fun handleMarketplaceFailure(err: Throwable) = handleMarketplaceFailureAction(err)
+    fun applyPluginsResponse(resp: CascadePluginsResponse) = applyPluginsResponseAction(resp)
+    fun loadMarketplace(query: String, clearDisabledState: Boolean = false) =
+        loadMarketplaceAction(query, clearDisabledState)
 }
 
 @Composable
@@ -476,7 +487,8 @@ internal fun BoxScope.McpSkillsSkillsTabContent(host: McpSkillsSheetHost) = with
 @Composable
 internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = with(host) {
     // Plugins Tab
-    val query = searchText.trim().lowercase()
+    val trimmedQuery = searchText.trim()
+    val query = trimmedQuery.lowercase()
     val filteredPlugins = remember(plugins, query) {
         if (query.isEmpty()) plugins
         else plugins.filter { p ->
@@ -485,79 +497,65 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
             p.description.lowercase().contains(query)
         }
     }
+    val hasQueriedCurrentInput = hasLoadedMarketplace && lastMarketplaceQuery == trimmedQuery
 
-    if (filteredPlugins.isEmpty() && pluginUpdates.isEmpty() && pluginProviders.isEmpty() && pluginPermissionGrants.isEmpty() && marketplaceItems.isEmpty() && marketplaceDisabledReason == null && marketplaceError == null) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "暂无插件或未找到匹配项".loc,
-                fontSize = 14.sp,
-                color = colors.textSecondary
-            )
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp)
-        ) {
-            if (pluginUpdates.isNotEmpty()) {
-                item(key = "plugin_updates_header") {
-                    Text(
-                        text = "可用插件更新 (%d)".loc(pluginUpdates.size),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                    )
-                }
-                itemsIndexed(pluginUpdates, key = { index, it -> "upd_${index}_${it.effectiveId}" }) { _, upd ->
-                    val updId = upd.effectiveId
-                    PluginUpdateCard(
-                        update = upd,
-                        isUpgrading = upgradingPluginIds.contains(updId),
-                        isDismissing = dismissingUpdateIds.contains(updId),
-                        onUpgrade = {
-                            scope.launch {
-                                upgradingPluginIds.add(updId)
-                                apiClient.installPlugin(upd.upgradeTargetId, null, autoResume = false, isUpgrade = true)
-                                    .onSuccess {
-                                        PluginCardCatalogCache.invalidate()
-                                        Toast.makeText(context, "插件已更新".loc, Toast.LENGTH_SHORT).show()
-                                        apiClient.fetchPluginsCatalog().onSuccess {
-                                            plugins = it.plugins
-                                            pluginUpdates = it.updates
-                                            pluginProviders = it.providers
-                                            pluginPermissionGrants = it.permissionGrants
-                                        }.onFailure {
-                                            pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
-                                        }
-                                    }
-                                    .onFailure {
-                                        Toast.makeText(context, it.message ?: "更新失败".loc, Toast.LENGTH_SHORT).show()
-                                    }
-                                upgradingPluginIds.remove(updId)
-                            }
-                        },
-                        onDismissUpdate = {
-                            scope.launch {
-                                dismissingUpdateIds.add(updId)
-                                apiClient.dismissPluginUpdates(listOf(updId))
-                                    .onSuccess {
-                                        pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
-                                        Toast.makeText(context, "已忽略此更新".loc, Toast.LENGTH_SHORT).show()
-                                    }
-                                    .onFailure {
-                                        Toast.makeText(context, it.message ?: "操作失败".loc, Toast.LENGTH_SHORT).show()
-                                    }
-                                dismissingUpdateIds.remove(updId)
-                            }
-                        }
-                    )
-                }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp)
+    ) {
+        if (pluginUpdates.isNotEmpty()) {
+            item(key = "plugin_updates_header") {
+                Text(
+                    text = "可用插件更新 (%d)".loc(pluginUpdates.size),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                )
             }
+            itemsIndexed(pluginUpdates, key = { index, it -> "upd_${index}_${it.effectiveId}" }) { _, upd ->
+                val updId = upd.effectiveId
+                PluginUpdateCard(
+                    update = upd,
+                    isUpgrading = upgradingPluginIds.contains(updId),
+                    isDismissing = dismissingUpdateIds.contains(updId),
+                    onUpgrade = {
+                        scope.launch {
+                            upgradingPluginIds.add(updId)
+                            apiClient.installPlugin(upd.upgradeTargetId, null, autoResume = false, isUpgrade = true)
+                                .onSuccess {
+                                    PluginCardCatalogCache.invalidate()
+                                    Toast.makeText(context, "插件已更新".loc, Toast.LENGTH_SHORT).show()
+                                    apiClient.fetchPluginsCatalog().onSuccess {
+                                        applyPluginsResponse(it)
+                                    }.onFailure {
+                                        pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
+                                    }
+                                }
+                                .onFailure {
+                                    Toast.makeText(context, it.message ?: "更新失败".loc, Toast.LENGTH_SHORT).show()
+                                }
+                            upgradingPluginIds.remove(updId)
+                        }
+                    },
+                    onDismissUpdate = {
+                        scope.launch {
+                            dismissingUpdateIds.add(updId)
+                            apiClient.dismissPluginUpdates(listOf(updId))
+                                .onSuccess {
+                                    pluginUpdates = pluginUpdates.filterNot { it.effectiveId == updId }
+                                    Toast.makeText(context, "已忽略此更新".loc, Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure {
+                                    Toast.makeText(context, it.message ?: "操作失败".loc, Toast.LENGTH_SHORT).show()
+                                }
+                            dismissingUpdateIds.remove(updId)
+                        }
+                    }
+                )
+            }
+        }
 
             if (pluginProviders.isNotEmpty()) {
                 item(key = "plugin_providers_header") {
@@ -772,7 +770,32 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                 }
             }
 
-            if (filteredPlugins.isNotEmpty()) {
+            if (filteredPlugins.isEmpty()) {
+                item(key = "plugins_empty_card") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surface)
+                            .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                            .padding(vertical = 22.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Extension,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = "暂无插件或未找到匹配项".loc,
+                            fontSize = 13.5.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            } else {
                 item(key = "plugins_header") {
                     Text(
                         text = "已安装 / 可用插件 (%d)".loc(filteredPlugins.size),
@@ -785,6 +808,25 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                 itemsIndexed(filteredPlugins, key = { index, it -> "plugin_${index}_${it.effectiveId}" }) { _, plugin ->
                     val pid = plugin.effectiveId
                     val isSwarmPlugin = pid.equals("swarm", ignoreCase = true) || plugin.name.equals("swarm", ignoreCase = true)
+                    val matchingGlobalMcpApp = remember(plugin, globalUiEntrypoints) {
+                        if (!isSwarmPlugin &&
+                            plugin.installed &&
+                            plugin.enabled &&
+                            !plugin.blockedByOrgPolicy &&
+                            !plugin.needsReview &&
+                            plugin.webUiSidecarId.isNullOrBlank()
+                        ) {
+                            globalUiEntrypoints.firstOrNull { ep ->
+                                !ep.isSidecarWebUi && (
+                                    ep.pluginId.equals(pid, ignoreCase = true) ||
+                                    ep.pluginId.equals(plugin.id, ignoreCase = true) ||
+                                    ep.pluginName.equals(plugin.name, ignoreCase = true)
+                                )
+                            }
+                        } else {
+                            null
+                        }
+                    }
                     McpPluginCard(
                         plugin = plugin,
                         isInstalling = installingPluginIds.contains(pid),
@@ -797,10 +839,7 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                                         Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
                                     }
                                 apiClient.fetchPluginsCatalog().onSuccess {
-                                    plugins = it.plugins
-                                    pluginUpdates = it.updates
-                                    pluginProviders = it.providers
-                                    pluginPermissionGrants = it.permissionGrants
+                                    applyPluginsResponse(it)
                                 }
                                 installingPluginIds.remove(pid)
                             }
@@ -811,30 +850,38 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                                 onOpenSwarm()
                             }
                         } else null,
-                        onOpenWebPanel = if (!isSwarmPlugin &&
-                            plugin.installed &&
-                            plugin.enabled &&
-                            !plugin.blockedByOrgPolicy &&
-                            !plugin.needsReview &&
-                            !plugin.webUiSidecarId.isNullOrBlank() &&
-                            onOpenSidecarPanel != null
-                        ) {
-                            {
-                                val cid = currentConversationId?.trim()
-                                val isDraft = cid.isNullOrBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
-                                val launch = SidecarUrlHelper.buildLaunchForSidecarId(
-                                    sidecarId = plugin.webUiSidecarId.trim(),
-                                    title = plugin.webUiLabel?.trim()?.takeIf { it.isNotEmpty() } ?: plugin.name,
-                                    cascadeId = cid,
-                                    isDraft = isDraft,
-                                    isDarkTheme = colors.isDark
-                                )
-                                if (launch != null) {
-                                    haptic.light()
-                                    onOpenSidecarPanel(launch)
+                        onOpenWebPanel = when {
+                            !isSwarmPlugin &&
+                                plugin.installed &&
+                                plugin.enabled &&
+                                !plugin.blockedByOrgPolicy &&
+                                !plugin.needsReview &&
+                                !plugin.webUiSidecarId.isNullOrBlank() &&
+                                onOpenSidecarPanel != null -> {
+                                {
+                                    val cid = currentConversationId?.trim()
+                                    val isDraft = cid.isNullOrBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+                                    val launch = SidecarUrlHelper.buildLaunchForSidecarId(
+                                        sidecarId = plugin.webUiSidecarId.trim(),
+                                        title = plugin.webUiLabel?.trim()?.takeIf { it.isNotEmpty() } ?: plugin.name,
+                                        cascadeId = cid,
+                                        isDraft = isDraft,
+                                        isDarkTheme = colors.isDark
+                                    )
+                                    if (launch != null) {
+                                        haptic.light()
+                                        onOpenSidecarPanel(launch)
+                                    }
                                 }
                             }
-                        } else null,
+                            matchingGlobalMcpApp != null && onOpenGlobalMcpApp != null -> {
+                                {
+                                    haptic.light()
+                                    onOpenGlobalMcpApp(matchingGlobalMcpApp)
+                                }
+                            }
+                            else -> null
+                        },
                         onUninstall = if (plugin.installed) {
                             { pendingUninstallPlugin = plugin }
                         } else null
@@ -842,13 +889,53 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                 }
             }
 
-            if (marketplaceDisabledReason != null || marketplaceError != null) {
-                item(key = "marketplace_status_banner") {
-                    val noticeText = marketplaceDisabledReason ?: marketplaceError.orEmpty()
+            // Agent Marketplace Discovery & Search (always visible so empty/error states & manual search work)
+            item(key = "marketplace_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (trimmedQuery.isEmpty()) "插件市场推荐".loc else "插件市场搜索结果".loc,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary
+                    )
+                    TextButton(
+                        enabled = !isLoadingMarketplace,
+                        onClick = {
+                            haptic.light()
+                            loadMarketplace(searchText, true)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 26.dp)
+                    ) {
+                        if (isLoadingMarketplace) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                                color = colors.accentIndigo
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = if (isLoadingMarketplace) "加载中...".loc else "搜索市场".loc,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isLoadingMarketplace) colors.textMuted else colors.accentIndigo
+                        )
+                    }
+                }
+            }
+
+            if (marketplaceDisabledReason != null) {
+                item(key = "marketplace_disabled_banner") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.accentOrange.copy(alpha = 0.10f))
                             .border(0.5.dp, colors.accentOrange.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
@@ -856,117 +943,291 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = colors.accentOrange,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
-                            text = noticeText,
+                            text = marketplaceDisabledReason.orEmpty(),
                             color = colors.accentOrange,
                             fontSize = 12.sp,
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                }
-            }
-
-            if (marketplaceItems.isNotEmpty() || isLoadingMarketplace) {
-                item(key = "marketplace_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (query.isEmpty()) "精选插件市场".loc else "市场搜索结果 (%d)".loc(marketplaceItems.size),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary
-                        )
-                        if (isLoadingMarketplace) {
-                            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.accentIndigo)
+                        TextButton(
+                            enabled = !isLoadingMarketplace,
+                            onClick = {
+                                haptic.light()
+                                loadMarketplace(searchText, true)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 28.dp)
+                        ) {
+                            Text(
+                                text = "重试".loc,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.accentIndigo
+                            )
                         }
                     }
                 }
-                val installedIds = buildSet {
-                    plugins.filter { it.installed }.forEach { pl ->
-                        add(pl.effectiveId)
-                        pl.catalogId?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    }
-                }
-                itemsIndexed(marketplaceItems, key = { index, it -> "mkt_${index}_${it.id}" }) { _, item ->
-                    val alreadyInstalled = item.installed || installedIds.contains(item.id)
-                    val isInstalling = installingPluginIds.contains(item.id)
+            } else if (isLoadingMarketplace && marketplaceItems.isEmpty()) {
+                item(key = "marketplace_loading_row") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.surface)
                             .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = item.name.ifBlank { item.id },
-                                color = colors.textPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentIndigo
+                        )
+                        Text(
+                            text = "正在查询官方插件市场...".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                if (marketplaceError != null) {
+                    item(key = "marketplace_error_banner") {
+                        val errMsg = marketplaceError.orEmpty()
+                        val defaultTitle = "加载插件市场失败".loc
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.accentOrange.copy(alpha = 0.10f))
+                                .border(0.5.dp, colors.accentOrange.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = colors.accentOrange,
+                                modifier = Modifier.size(16.dp)
                             )
-                            item.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = desc,
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = defaultTitle,
+                                    color = colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                                if (errMsg.isNotBlank() && errMsg != defaultTitle) {
+                                    Text(
+                                        text = errMsg,
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
                             }
-                            val meta = listOfNotNull(
-                                item.author?.takeIf { it.isNotBlank() },
-                                item.version?.takeIf { it.isNotBlank() }?.let { "v$it" }
-                            ).joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                Text(meta, color = colors.textMuted, fontSize = 10.5.sp, maxLines = 1)
-                            }
-                        }
-                        if (alreadyInstalled) {
-                            Text("已安装".loc, fontSize = 11.5.sp, color = colors.accentGreen, fontWeight = FontWeight.Medium)
-                        } else {
-                            FilledTonalButton(
-                                enabled = !isInstalling,
+                            OutlinedButton(
+                                enabled = !isLoadingMarketplace,
                                 onClick = {
-                                    scope.launch {
-                                        installingPluginIds.add(item.id)
-                                        val res = apiClient.installPlugin(item.id, null, autoResume = false)
-                                        res.onSuccess {
-                                            PluginCardCatalogCache.invalidate()
-                                            Toast.makeText(context, "插件安装成功。".loc, Toast.LENGTH_SHORT).show()
-                                            apiClient.fetchPluginsCatalog().onSuccess {
-                                                plugins = it.plugins
-                                                pluginUpdates = it.updates
-                                                pluginProviders = it.providers
-                                                pluginPermissionGrants = it.permissionGrants
-                                            }
-                                            val rawQuery = searchText.trim()
-                                            val mktRes = if (rawQuery.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(rawQuery)
-                                            mktRes.onSuccess { resp ->
-                                                if (!resp.marketplaceDisabled && resp.code != "MARKETPLACE_DISABLED_BY_ADMIN") {
-                                                    marketplaceItems = resp.items
-                                                }
-                                            }
-                                        }.onFailure {
-                                            Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
-                                        }
-                                        installingPluginIds.remove(item.id)
-                                    }
+                                    haptic.light()
+                                    loadMarketplace(searchText, true)
                                 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 28.dp)
                             ) {
-                                if (isInstalling) {
-                                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
-                                } else {
-                                    Text("安装".loc, fontSize = 11.5.sp)
+                                Text(
+                                    text = "重试".loc,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.accentIndigo
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (marketplaceItems.isEmpty()) {
+                    if (marketplaceError == null) {
+                        item(key = "marketplace_empty_row") {
+                            if (hasQueriedCurrentInput) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surface)
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (trimmedQuery.isEmpty()) Icons.Default.Storefront else Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "未找到市场插件".loc,
+                                            color = colors.textSecondary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        if (trimmedQuery.isNotEmpty()) {
+                                            Text(
+                                                text = trimmedQuery,
+                                                color = colors.textMuted,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isLoadingMarketplace,
+                                        onClick = {
+                                            haptic.light()
+                                            loadMarketplace(searchText, true)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.heightIn(min = 28.dp)
+                                    ) {
+                                        Text(
+                                            text = "重试".loc,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.accentIndigo
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surface)
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !isLoadingMarketplace) {
+                                            haptic.light()
+                                            loadMarketplace(searchText, true)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Storefront,
+                                        contentDescription = null,
+                                        tint = colors.accentIndigo,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (trimmedQuery.isEmpty()) {
+                                            "点击浏览官方精选插件".loc
+                                        } else {
+                                            "在官方市场中搜索「%s」".loc(trimmedQuery)
+                                        },
+                                        color = colors.accentIndigo,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val installedIds = buildSet {
+                        plugins.filter { it.installed }.forEach { pl ->
+                            add(pl.effectiveId)
+                            pl.catalogId?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        }
+                    }
+                    itemsIndexed(marketplaceItems, key = { index, it -> "mkt_${index}_${it.id}" }) { _, item ->
+                        val alreadyInstalled = item.installed || installedIds.contains(item.id)
+                        val isInstalling = installingPluginIds.contains(item.id)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surface)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = item.name.ifBlank { item.id },
+                                    color = colors.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                item.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                val meta = listOfNotNull(
+                                    item.author?.takeIf { it.isNotBlank() },
+                                    item.version?.takeIf { it.isNotBlank() }?.let { "v$it" }
+                                ).joinToString(" · ")
+                                if (meta.isNotBlank()) {
+                                    Text(meta, color = colors.textMuted, fontSize = 10.5.sp, maxLines = 1)
+                                }
+                            }
+                            if (alreadyInstalled) {
+                                Text("已安装".loc, fontSize = 11.5.sp, color = colors.accentGreen, fontWeight = FontWeight.Medium)
+                            } else {
+                                FilledTonalButton(
+                                    enabled = !isInstalling,
+                                    onClick = {
+                                        scope.launch {
+                                            installingPluginIds.add(item.id)
+                                            val res = apiClient.installPlugin(item.id, null, autoResume = false)
+                                            res.onSuccess {
+                                                PluginCardCatalogCache.invalidate()
+                                                Toast.makeText(context, "插件安装成功。".loc, Toast.LENGTH_SHORT).show()
+                                                apiClient.fetchPluginsCatalog().onSuccess {
+                                                    applyPluginsResponse(it)
+                                                }
+                                                if (marketplaceDisabledReason == null && (hasLoadedMarketplace || marketplaceItems.isNotEmpty())) {
+                                                    loadMarketplace(searchText, false)
+                                                }
+                                            }.onFailure {
+                                                Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
+                                            }
+                                            installingPluginIds.remove(item.id)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp)
+                                ) {
+                                    if (isInstalling) {
+                                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                                    } else {
+                                        Text("安装".loc, fontSize = 11.5.sp)
+                                    }
                                 }
                             }
                         }
@@ -974,7 +1235,6 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -2098,12 +2358,8 @@ internal fun McpSkillsSheetHost.McpSkillsSheetDialogs() {
                                 PluginCardCatalogCache.invalidate()
                                 Toast.makeText(context, "插件已卸载".loc, Toast.LENGTH_SHORT).show()
                                 loadData()
-                                val q = searchText.trim()
-                                val mktRes = if (q.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(q)
-                                mktRes.onSuccess { resp ->
-                                    if (!resp.marketplaceDisabled && resp.code != "MARKETPLACE_DISABLED_BY_ADMIN") {
-                                        marketplaceItems = resp.items
-                                    }
+                                if (marketplaceDisabledReason == null && (hasLoadedMarketplace || marketplaceItems.isNotEmpty())) {
+                                    loadMarketplace(searchText, false)
                                 }
                             }.onFailure {
                                 Toast.makeText(context, "卸载失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()

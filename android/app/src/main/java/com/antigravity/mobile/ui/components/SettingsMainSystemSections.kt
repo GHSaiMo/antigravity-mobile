@@ -104,7 +104,16 @@ import com.antigravity.mobile.data.service.LinkSnapshot
 import com.antigravity.mobile.data.service.NotificationChannelManager
 import com.antigravity.mobile.data.service.NotificationSoundOption
 import com.antigravity.mobile.data.service.NotificationSoundPlayer
+import com.antigravity.mobile.data.service.HomeIconTheme
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.VoiceDictationMode
+import com.antigravity.mobile.data.service.homeBottomCenterFlow
+import com.antigravity.mobile.data.service.homeBottomLeftFlow
+import com.antigravity.mobile.data.service.homeBottomRightFlow
+import com.antigravity.mobile.data.service.homeBottomSummaryText
+import com.antigravity.mobile.data.service.homeIconTheme
+import com.antigravity.mobile.data.service.homeIconThemeFlow
+import com.antigravity.mobile.data.service.voiceDictationModeFlow
 import com.antigravity.mobile.data.service.UpstreamLaunchCapability
 import com.antigravity.mobile.data.service.UpstreamLaunchOutcome
 import com.antigravity.mobile.data.service.clearAIAssistLogs
@@ -150,6 +159,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
     onThemeModeChange: (String) -> Unit,
     onOpenFontSize: () -> Unit,
     onOpenHomeList: () -> Unit,
+    onOpenHomeBottomBar: () -> Unit = {},
     onOpenChatInterface: () -> Unit,
     onOpenInputInteraction: () -> Unit,
     onOpenFilesAndStorage: () -> Unit,
@@ -576,10 +586,15 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
     val enableVoiceModePref by prefs.enableVoiceModeFlow.collectAsState()
+    val voiceDictationModePref by prefs.voiceDictationModeFlow.collectAsState()
     val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
     val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
     val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
     val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
+    val homeIconTheme by prefs.homeIconThemeFlow.collectAsState()
+    val homeBottomLeft by prefs.homeBottomLeftFlow.collectAsState()
+    val homeBottomCenter by prefs.homeBottomCenterFlow.collectAsState()
+    val homeBottomRight by prefs.homeBottomRightFlow.collectAsState()
     val tabletSplitLayoutEnabled by prefs.tabletSplitLayoutEnabledFlow.collectAsState()
     val tabletDesktopWorkbenchEnabled by prefs.tabletDesktopWorkbenchEnabledFlow.collectAsState()
     val settingsIsDemoMode by prefs.isDemoModeFlow.collectAsState()
@@ -646,6 +661,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
         useFloatingComposer,
         useGlassAttachmentPopover,
         enableVoiceModePref,
+        voiceDictationModePref,
         managedQueueMergeEnabled,
         messageDeliveryStrategy,
         confirmBeforeStop,
@@ -655,6 +671,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
         val anyCustomized = useFloatingComposer ||
             useGlassAttachmentPopover ||
             enableVoiceModePref ||
+            voiceDictationModePref != VoiceDictationMode.OFF ||
             (!isImmediate && managedQueueMergeEnabled) ||
             confirmBeforeStop
         if (anyCustomized) "自定义".loc else "默认".loc
@@ -663,9 +680,14 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val fontSizeSummary = remember(currentFontScale, currentLang) {
         localizedFontSizeSummary(currentFontScale)
     }
+    val homeBottomSummary = remember(homeBottomLeft, homeBottomCenter, homeBottomRight, currentLang) {
+        prefs.homeBottomSummaryText()
+    }
+
+    // MARK: - 5a. 外观与样式
     SettingsSection(
-        title = "外观与界面".loc,
-        footer = "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。".loc
+        title = "外观与样式".loc,
+        footer = "调整深浅色主题、首页图标配色与全局文字字号缩放。".loc
     ) {
         Column(
             modifier = Modifier
@@ -678,6 +700,60 @@ internal fun ColumnScope.SettingsMainSystemSections(
                 selectedMode = currentThemeMode,
                 onSelectMode = onThemeModeChange
             )
+            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "图标主题".loc,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(colors.surfaceVariant)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(
+                        HomeIconTheme.INDIGO to "Indigo",
+                        HomeIconTheme.MONOCHROME to "纯黑白".loc
+                    ).forEach { (theme, label) ->
+                        val selected = homeIconTheme == theme
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) colors.surface else Color.Transparent)
+                                .clickable {
+                                    if (!selected) {
+                                        haptic.light()
+                                        prefs.homeIconTheme = theme
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
             Row(
                 modifier = Modifier
@@ -713,7 +789,21 @@ internal fun ColumnScope.SettingsMainSystemSections(
                     )
                 }
             }
-            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+        }
+    }
+
+    // MARK: - 5b. 界面与布局
+    SettingsSection(
+        title = "界面与布局".loc,
+        footer = "分别自定义首页列表展示、首页底栏布局、对话界面样式与输入交互体验。".loc
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface)
+                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -739,6 +829,42 @@ internal fun ColumnScope.SettingsMainSystemSections(
                         fontSize = 14.sp,
                         maxLines = 1,
                         softWrap = false
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenHomeBottomBar() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "首页底栏".loc,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = homeBottomSummary,
+                        color = colors.textSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 175.dp)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

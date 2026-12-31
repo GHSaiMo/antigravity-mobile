@@ -64,7 +64,9 @@ class ConversationListViewModel(
     val cacheManager: CacheManager? = null,
     internal val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager? = null,
     val connectionManager: ConnectionManager? = null,
-    internal val draftSyncManager: com.antigravity.mobile.data.service.DraftSyncManager? = null
+    internal val draftSyncManager: com.antigravity.mobile.data.service.DraftSyncManager? = null,
+    val pluginUIEntrypointStore: com.antigravity.mobile.data.service.PluginUIEntrypointStore =
+        com.antigravity.mobile.data.service.PluginUIEntrypointStore.shared
 ) : ViewModel() {
 
     val draftSyncRevision: StateFlow<Long> =
@@ -356,6 +358,9 @@ class ConversationListViewModel(
     internal val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    internal val _isMarkingAllRead = MutableStateFlow(false)
+    val isMarkingAllRead: StateFlow<Boolean> = _isMarkingAllRead.asStateFlow()
+
     internal val _globalBackgroundTasks = MutableStateFlow<List<GlobalBackgroundTaskItem>>(emptyList())
     val globalBackgroundTasks: StateFlow<List<GlobalBackgroundTaskItem>> = _globalBackgroundTasks.asStateFlow()
 
@@ -582,6 +587,7 @@ class ConversationListViewModel(
             loadProjects()
             refreshModelCatalogIfNeeded(force = false)
             prewarmMcpAndSkillsCache()
+            refreshPluginUIEntrypoints()
         } else {
             _uiState.value = ConversationListUiState.Success(emptyList())
         }
@@ -691,7 +697,10 @@ class ConversationListViewModel(
     fun reloadFromCacheAsync() = reloadFromCacheAsyncImpl()
 
 
-    fun onDemoModeEntered() = onDemoModeEnteredImpl()
+    fun onDemoModeEntered() {
+        onDemoModeEnteredImpl()
+        refreshPluginUIEntrypoints(force = true)
+    }
 
 
     fun startAutoRefresh() = startAutoRefreshImpl()
@@ -704,7 +713,14 @@ class ConversationListViewModel(
     fun stopAutoRefresh() = stopAutoRefreshImpl()
 
 
-    fun resetForGatewaySwitch() = resetForGatewaySwitchImpl()
+    fun resetForGatewaySwitch() {
+        _isMarkingAllRead.value = false
+        pluginUIEntrypointStore.resetForGatewaySwitch()
+        resetForGatewaySwitchImpl()
+        if (prefs.isPaired() || prefs.isDemoMode) {
+            refreshPluginUIEntrypoints(force = true)
+        }
+    }
 
 
 
@@ -726,7 +742,23 @@ class ConversationListViewModel(
 
 
 
-    fun refresh(onComplete: (() -> Unit)? = null) = refreshImpl(onComplete)
+    fun refresh(onComplete: (() -> Unit)? = null) {
+        refreshPluginUIEntrypoints(force = true)
+        refreshImpl(onComplete)
+    }
+
+    fun refreshPluginUIEntrypoints(force: Boolean = false) {
+        if (!prefs.isPaired() && !prefs.isDemoMode) return
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            if (force) {
+                pluginUIEntrypointStore.refresh(apiClient, isDemoMode = prefs.isDemoMode)
+            } else {
+                pluginUIEntrypointStore.refreshIfNeeded(apiClient, isDemoMode = prefs.isDemoMode)
+            }
+        }
+    }
 
 
     fun loadConversations(force: Boolean = false) = loadConversationsImpl(force)
@@ -768,6 +800,16 @@ class ConversationListViewModel(
 
 
     fun markConversationAsRead(cascadeId: String) = markConversationAsReadImpl(cascadeId)
+
+
+    fun markablePendingUnreadConversations(
+        items: List<ConversationItem> = currentScopedConversations()
+    ): List<ConversationItem> = markablePendingUnreadConversationsImpl(items)
+
+
+    suspend fun markAllPendingUnreadAsRead(
+        items: List<ConversationItem> = markablePendingUnreadConversations()
+    ): Int = markAllPendingUnreadAsReadImpl(items)
 
 
     fun setConversationUnread(cascadeId: String, unread: Boolean) = setConversationUnreadImpl(cascadeId, unread)

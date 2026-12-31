@@ -927,6 +927,10 @@ internal fun PreferencesManager.clearImpl() {
     _enableWeChatHoldToTalkFlow.value = true
     _dictationHoldToTalkAutoSendFlow.value = false
     _wechatVoiceBarActiveFlow.value = false
+    refreshVoiceDictationModeFlow()
+    refreshQuotaSummaryFlows()
+    refreshHomeCustomizationFlows()
+    refreshTextSelectionModeFlow()
     _showToolDetailsFlow.value = true
     _showRunningTasksExpandedFlow.value = true
     _showAlwaysContextMeterFlow.value = true

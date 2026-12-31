@@ -1,5 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
+import com.antigravity.mobile.data.service.isWeChatHoldToTalkEnabled
+import com.antigravity.mobile.data.service.voiceDictationModeFlow
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1347,6 +1349,7 @@ fun ChatScreen(
         }
     }
     val enableVoiceMode by voicePrefs.enableVoiceModeFlow.collectAsState()
+    val voiceDictationMode by voicePrefs.voiceDictationModeFlow.collectAsState()
     val fontSizeScaleSetting by voicePrefs.fontSizeScaleFlow.collectAsState()
     val showToolDetails by voicePrefs.showToolDetailsFlow.collectAsState()
     val showAlwaysContextMeter by voicePrefs.showAlwaysContextMeterFlow.collectAsState()
@@ -1565,8 +1568,11 @@ fun ChatScreen(
     val dictationTriggerSource by dictationManager.triggerSource.collectAsState()
     val isDictationHoldActive by dictationManager.isHoldToTalkActive.collectAsState()
     val isDictationCancelling by dictationManager.isCancellingHold.collectAsState()
+    val isDictationHoldLocked by dictationManager.isHoldLocked.collectAsState()
+    val isAlwaysMicCardActive by dictationManager.isAlwaysMicCardActiveFlow.collectAsState()
     var pendingDictationSource by remember { mutableStateOf(com.antigravity.mobile.ui.util.DictationTriggerSource.VOICE_BUTTON) }
     var pendingDictationHold by remember { mutableStateOf(false) }
+    var pendingDictationStartLocked by remember { mutableStateOf(false) }
     val showPermissionMenuState = remember { mutableStateOf(false) }
     var showPermissionMenu by showPermissionMenuState
     val pendingTurboModeConfirmState = remember { mutableStateOf(false) }
@@ -1715,12 +1721,16 @@ fun ChatScreen(
         }
     }
 
-    val startDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Unit = { source, isHold ->
+    val startDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean, Boolean) -> Unit = { source, isHold, startLocked ->
+        if (source == com.antigravity.mobile.ui.util.DictationTriggerSource.ALWAYS_MIC) {
+            dismissKeyboard()
+        }
         dictationManager.start(
             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
             initialText = viewModel.inputText.value,
             triggerSource = source,
             isHoldToTalk = isHold,
+            startLocked = startLocked,
             readCurrentText = { viewModel.inputText.value },
             onTranscriptUpdate = { fullText ->
                 viewModel.onInputTextChanged(fullText)
@@ -1731,23 +1741,42 @@ fun ChatScreen(
     val dictationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startDictation(pendingDictationSource, false)
-        else phase3Notice = "需要麦克风权限以开启流式听写".loc
+        val shouldAutoStart = granted && (!pendingDictationHold || pendingDictationStartLocked)
+        val source = pendingDictationSource
+        val startLocked = pendingDictationStartLocked
+        pendingDictationHold = false
+        pendingDictationStartLocked = false
+        if (shouldAutoStart) {
+            if (isInVoiceCall) voiceCall.endCall()
+            startDictation(source, false, startLocked)
+        } else if (!granted) {
+            phase3Notice = "需要麦克风权限以开启流式听写".loc
+        }
     }
-    val requestStartDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Boolean = { source, isHold ->
-        if (androidx.core.content.ContextCompat.checkSelfPermission(
+    val requestStartDictationInternal: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean, Boolean) -> Boolean = { source, isHold, startLocked ->
+        if (voicePrefs.isDemoMode) {
+            phase3Notice = "演示模式暂不支持语音转文字，配对网关后即可使用".loc
+            false
+        } else if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             if (isInVoiceCall) voiceCall.endCall()
-            startDictation(source, isHold)
+            startDictation(source, isHold, startLocked)
             true
         } else {
             pendingDictationSource = source
             pendingDictationHold = isHold
+            pendingDictationStartLocked = startLocked
             dictationPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
             false
         }
+    }
+    val requestStartDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource, Boolean) -> Boolean = { source, isHold ->
+        requestStartDictationInternal(source, isHold, false)
+    }
+    val requestStartLockedDictation: (com.antigravity.mobile.ui.util.DictationTriggerSource) -> Boolean = { source ->
+        requestStartDictationInternal(source, false, true)
     }
     val toggleDictation: () -> Unit = {
         if (isDictating) {
@@ -1852,8 +1881,7 @@ fun ChatScreen(
     // collapsed sidebar on Back before falling through to normal Activity back behavior.
     val hasAutoFocusedForSessionState = remember(cascadeId) { mutableStateOf(false) }
     val initialKeyboardLatchState = remember(cascadeId) {
-        val suppressForVoiceBar = voicePrefs.enableVoiceMode &&
-            voicePrefs.enableWeChatHoldToTalk &&
+        val suppressForVoiceBar = voicePrefs.isWeChatHoldToTalkEnabled &&
             voicePrefs.wechatVoiceBarActive
         mutableStateOf(effectiveIsNewConversation && initialLaunchAction == null && !suppressForVoiceBar)
     }
@@ -1945,6 +1973,14 @@ fun ChatScreen(
         cameraPermissionLauncher = cameraPermissionLauncher,
         isDocumentScannerSupported = isDocumentScannerSupported,
         launchDocumentScanner = launchDocumentScanner,
+        isAlwaysMicCardActive = isAlwaysMicCardActive,
+        isDictationHoldLocked = isDictationHoldLocked,
+        requestStartLockedDictation = requestStartLockedDictation,
+        onStopLockedDictationToEdit = {
+            dictationManager.setHoldLocked(false)
+            dictationManager.stop()
+            composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
+        },
         useGlassAttachmentPopover = useGlassAttachmentPopover,
         isOverviewHubExpandedState = isOverviewHubExpandedState,
         showSharedBranchContextState = showSharedBranchContextState,
@@ -2158,6 +2194,7 @@ fun ChatScreen(
         voiceCall = voiceCall,
         isInVoiceCall = isInVoiceCall,
         enableVoiceMode = enableVoiceMode,
+        voiceDictationMode = voiceDictationMode,
         fontSizeScaleSetting = fontSizeScaleSetting,
         newChatLaunchpadEnabled = newChatLaunchpadEnabled,
         showInputBarPermissionChip = showInputBarPermissionChip,
@@ -2184,7 +2221,10 @@ fun ChatScreen(
         dictationTriggerSource = dictationTriggerSource,
         isDictationHoldActive = isDictationHoldActive,
         isDictationCancelling = isDictationCancelling,
+        isDictationHoldLocked = isDictationHoldLocked,
+        isAlwaysMicCardActive = isAlwaysMicCardActive,
         requestStartDictation = requestStartDictation,
+        requestStartLockedDictation = requestStartLockedDictation,
         toggleDictation = toggleDictation,
         handleFileOrLinkClick = handleFileOrLinkClick,
         handleFileOrLinkClickWithCascade = handleFileOrLinkClickWithCascade,

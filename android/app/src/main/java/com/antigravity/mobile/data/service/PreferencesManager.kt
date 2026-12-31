@@ -483,7 +483,12 @@ class PreferencesManager internal constructor(
     }
 
     fun recordLastUsedQuickNewWorkspace(project: ProjectItem) {
-        if (project.isPureChat || project.isCloud || project.archived) return
+        if (project.isPureChat) {
+            lastUsedQuickNewWorkspaceUri = QUICK_NEW_CHAT_PURE_CHAT_SENTINEL
+            lastUsedQuickNewWorkspaceName = ""
+            return
+        }
+        if (project.isCloud || project.archived) return
         val key = project.uri.ifBlank { project.rawId.orEmpty() }
         if (key.isNotBlank()) lastUsedQuickNewWorkspaceUri = key
         if (project.name.isNotBlank()) lastUsedQuickNewWorkspaceName = project.name
@@ -495,6 +500,7 @@ class PreferencesManager internal constructor(
         projects: List<ProjectItem>
     ): ProjectItem? {
         val cleanKey = uriOrId.trim()
+        if (cleanKey == QUICK_NEW_CHAT_PURE_CHAT_SENTINEL) return null
         val cleanName = name.trim()
         val workspaceOnly = projects.filter { !it.isPureChat && !it.isCloud && !it.archived }
         if (cleanKey.isNotEmpty()) {
@@ -522,8 +528,12 @@ class PreferencesManager internal constructor(
             QuickNewChatTargetMode.PICKER -> null
             QuickNewChatTargetMode.PURE_CHAT -> ProjectItem.PURE_CHAT
             QuickNewChatTargetMode.LAST_USED ->
-                matchQuickNewChatWorkspace(lastUsedQuickNewWorkspaceUri, lastUsedQuickNewWorkspaceName, workspaceOnly)
-                    ?: workspaceOnly.firstOrNull()
+                if (lastUsedQuickNewWorkspaceUri.trim() == QUICK_NEW_CHAT_PURE_CHAT_SENTINEL) {
+                    ProjectItem.PURE_CHAT
+                } else {
+                    matchQuickNewChatWorkspace(lastUsedQuickNewWorkspaceUri, lastUsedQuickNewWorkspaceName, workspaceOnly)
+                        ?: workspaceOnly.firstOrNull()
+                }
             QuickNewChatTargetMode.WORKSPACE ->
                 matchQuickNewChatWorkspace(quickNewChatWorkspaceUri, quickNewChatWorkspaceName, workspaceOnly)
                     ?: matchQuickNewChatWorkspace(lastUsedQuickNewWorkspaceUri, lastUsedQuickNewWorkspaceName, workspaceOnly)
@@ -540,8 +550,9 @@ class PreferencesManager internal constructor(
             }
             QuickNewChatTargetMode.LAST_USED -> {
                 val resolved = resolveQuickNewChatProject(workspaceOnly)
-                if (resolved != null && !resolved.isPureChat) {
-                    "${"上次".loc} · ${resolved.displayName}"
+                if (resolved != null) {
+                    val label = if (resolved.isPureChat) "独立对话".loc else resolved.displayName
+                    "${"上次".loc} · $label"
                 } else {
                     "记住上次工作区".loc
                 }

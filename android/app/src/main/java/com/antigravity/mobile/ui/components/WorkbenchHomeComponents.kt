@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
@@ -72,6 +73,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.antigravity.mobile.data.service.ConversationGroupBy
 import com.antigravity.mobile.ui.theme.AntigravityColors
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -83,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.rememberHaptic
 import com.antigravity.mobile.ui.viewmodel.BranchGroup
 import com.antigravity.mobile.ui.viewmodel.ConversationListViewModel
 import com.antigravity.mobile.ui.viewmodel.StatusFilterCounts
@@ -273,17 +279,23 @@ fun CompactBackgroundTasksPill(
 }
 
 /**
- * G3: Horizontal scrollable quick status filter capsule bar (`全部`, `运行中`, `待处理`, `已完成`, `草稿`).
+ * G3: Horizontal scrollable quick status filter capsule bar (`全部`, `运行中`, `待处理`, `异常`, `已完成`).
+ * Supports long-pressing the `待处理` pill when plain unread items are markable to trigger "全部标为已读 (N)".
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StatusQuickFilterBar(
     selectedFilter: StatusQuickFilter,
     counts: StatusFilterCounts,
     onSelectFilter: (StatusQuickFilter) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingUnreadCount: Int = 0,
+    onRequestMarkAllPendingRead: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
     val visibleFilters = StatusQuickFilter.entries
+    var pendingMenuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
@@ -303,65 +315,202 @@ fun StatusQuickFilterBar(
                 colors.border.copy(alpha = 0.8f)
             }
             val fgColor = if (isSelected) Color.White else colors.textPrimary.copy(alpha = 0.82f)
+            val hasPendingContextMenu =
+                filter == StatusQuickFilter.NEEDS_ACTION &&
+                    pendingUnreadCount > 0 &&
+                    onRequestMarkAllPendingRead != null
 
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(bgColor)
-                    .border(0.7.dp, borderColor, CircleShape)
-                    .clickable {
-                        val next = if (isSelected && filter != StatusQuickFilter.ALL) {
-                            StatusQuickFilter.ALL
-                        } else {
-                            filter
-                        }
-                        onSelectFilter(next)
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .border(0.7.dp, borderColor, CircleShape)
+                        .then(
+                            if (hasPendingContextMenu) {
+                                Modifier.combinedClickable(
+                                    onClick = {
+                                        val next = if (isSelected && filter != StatusQuickFilter.ALL) {
+                                            StatusQuickFilter.ALL
+                                        } else {
+                                            filter
+                                        }
+                                        onSelectFilter(next)
+                                    },
+                                    onLongClick = {
+                                        haptic.medium()
+                                        pendingMenuExpanded = true
+                                    }
+                                )
+                            } else {
+                                Modifier.clickable {
+                                    val next = if (isSelected && filter != StatusQuickFilter.ALL) {
+                                        StatusQuickFilter.ALL
+                                    } else {
+                                        filter
+                                    }
+                                    onSelectFilter(next)
+                                }
+                            }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+                ) {
+                    if (filter == StatusQuickFilter.RUNNING && count > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.5.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) Color.White else colors.accentGreen)
+                        )
+                    } else if (filter == StatusQuickFilter.NEEDS_ACTION && count > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.5.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) Color.White else colors.accentBlue)
+                        )
+                    } else if (filter == StatusQuickFilter.ERROR && count > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.5.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) Color.White else colors.accentRed)
+                        )
                     }
-                    .padding(horizontal = 10.dp, vertical = 5.5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.5.dp)
-            ) {
-                if (filter == StatusQuickFilter.RUNNING && count > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) Color.White else colors.accentGreen)
-                    )
-                } else if (filter == StatusQuickFilter.NEEDS_ACTION && count > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) Color.White else colors.accentBlue)
-                    )
-                } else if (filter == StatusQuickFilter.ERROR && count > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) Color.White else colors.accentRed)
-                    )
-                }
-                Text(
-                    text = filter.title,
-                    color = fgColor,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                if (count > 0 || filter == StatusQuickFilter.ALL) {
                     Text(
-                        text = count.toString(),
-                        color = fgColor.copy(alpha = if (isSelected) 0.92f else 0.58f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = filter.title,
+                        color = fgColor,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false
                     )
+                    if (count > 0 || filter == StatusQuickFilter.ALL) {
+                        Text(
+                            text = count.toString(),
+                            color = fgColor.copy(alpha = if (isSelected) 0.92f else 0.58f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                if (hasPendingContextMenu) {
+                    DropdownMenu(
+                        expanded = pendingMenuExpanded,
+                        onDismissRequest = { pendingMenuExpanded = false },
+                        containerColor = colors.surface,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "全部标为已读 (%d)".loc(pendingUnreadCount),
+                                    color = colors.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircleOutline,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                pendingMenuExpanded = false
+                                onRequestMarkAllPendingRead?.invoke()
+                            }
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * M2: Inline "Mark All Read" action bar displayed directly below [StatusQuickFilterBar]
+ * when `selectedStatusFilter == NEEDS_ACTION && searchQuery.isBlank() && unreadCount > 0`.
+ */
+@Composable
+fun PendingUnreadActionBar(
+    unreadCount: Int,
+    isMarkingAllRead: Boolean,
+    onMarkAllRead: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AntigravityTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(colors.accentBlue)
+            )
+            Text(
+                text = "%d 条未读".loc(unreadCount),
+                color = colors.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(colors.accentIndigo.copy(alpha = if (colors.isDark) 0.16f else 0.10f))
+                .border(0.7.dp, colors.accentIndigo.copy(alpha = 0.24f), CircleShape)
+                .clickable(enabled = !isMarkingAllRead, onClick = onMarkAllRead)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "将当前待处理列表中的 %d 条未读会话全部标为已读".loc(unreadCount)
+                }
+                .padding(horizontal = 10.dp, vertical = 4.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (isMarkingAllRead) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.6.dp,
+                    color = colors.accentIndigo
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = colors.accentIndigo,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = "全部已读".loc,
+                color = colors.accentIndigo,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

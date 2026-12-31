@@ -895,7 +895,7 @@ internal fun ChatScreenUiHost.dispatchComposerSend(
         }
     }
 
-    if (isDictating || isDictationFinalizing) {
+    if (dictationManager.isDictating.value || dictationManager.isFinalizing.value) {
         coroutineScope.launch {
             val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
             val currentDraft = viewModel.inputText.value
@@ -911,6 +911,59 @@ internal fun ChatScreenUiHost.dispatchComposerSend(
         }
     } else {
         performSend(rawInput)
+    }
+}
+
+internal fun ChatScreenUiHost.handleFinishAlwaysMicAutoSend() {
+    if (!dictationManager.isDictating.value && !dictationManager.isFinalizing.value) return
+    if (dictationManager.isAutoSendingHoldResult.value) return
+    dictationManager.setAutoSendingHoldResult(true)
+    coroutineScope.launch {
+        try {
+            val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+            dictationManager.setAutoSendingHoldResult(false)
+            val trimmed = result.text.trim()
+            if (result.canAutoSend) {
+                viewModel.onInputTextChanged(trimmed)
+                composerState.suppressDraftTextBox = false
+                composerState.stayInTextEditor = false
+                dispatchComposerSend(
+                    deliveryOverride = SendDeliveryOverride.AUTO,
+                    collapseExpandedOnSend = false
+                )
+            } else if (trimmed.isNotEmpty()) {
+                viewModel.onInputTextChanged(trimmed)
+                composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
+            }
+        } finally {
+            dictationManager.setAutoSendingHoldResult(false)
+        }
+    }
+}
+
+internal fun ChatScreenUiHost.handleStopLockedDictationToEdit() {
+    dictationManager.setHoldLocked(false)
+    dictationManager.stop()
+    composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
+}
+
+internal fun ChatScreenUiHost.handleSendLockedDictation() {
+    if (dictationManager.isAutoSendingHoldResult.value) return
+    dictationManager.setAutoSendingHoldResult(true)
+    coroutineScope.launch {
+        try {
+            val result = dictationManager.stopAndFlushResult(timeoutMs = 15_000L)
+            dictationManager.setAutoSendingHoldResult(false)
+            if (!result.userEditedManually && result.text.trim().isNotEmpty()) {
+                viewModel.onInputTextChanged(result.text)
+            }
+            dispatchComposerSend(
+                deliveryOverride = SendDeliveryOverride.AUTO,
+                collapseExpandedOnSend = false
+            )
+        } finally {
+            dictationManager.setAutoSendingHoldResult(false)
+        }
     }
 }
 

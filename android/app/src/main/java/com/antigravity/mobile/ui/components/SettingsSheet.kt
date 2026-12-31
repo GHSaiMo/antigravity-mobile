@@ -206,11 +206,14 @@ fun SettingsSheet(
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
     onSaveFavoriteModels: ((String, String) -> Unit)? = null,
     onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null,
-    onAddGateway: (() -> Unit)? = null
+    onAddGateway: (() -> Unit)? = null,
+    pluginUIEntrypointStore: com.antigravity.mobile.data.service.PluginUIEntrypointStore = com.antigravity.mobile.data.service.PluginUIEntrypointStore.shared,
+    onOpenArchivedConversations: (() -> Unit)? = null
 ) {
     var showUnpairAlert by remember { mutableStateOf(false) }
     var showClearCacheAlert by remember { mutableStateOf(false) }
     var showMcpSkillsSheet by remember { mutableStateOf(false) }
+    var mcpSkillsInitialTab by remember { mutableStateOf(McpSkillsTab.MCP) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     var alertPrefs by remember {
         mutableStateOf(
@@ -952,6 +955,7 @@ fun SettingsSheet(
                                             onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
                                             onOpenFontSize = { openSubpage(SettingsSubpage.FONT_SIZE) },
                                             onOpenHomeList = { openSubpage(SettingsSubpage.HOME_LIST) },
+                                            onOpenHomeBottomBar = { openSubpage(SettingsSubpage.HOME_BOTTOM_BAR) },
                                             onOpenChatInterface = { openSubpage(SettingsSubpage.CHAT_INTERFACE) },
                                             onOpenInputInteraction = { openSubpage(SettingsSubpage.INPUT_INTERACTION) },
                                             onOpenFilesAndStorage = { openSubpage(SettingsSubpage.FILES_AND_STORAGE) },
@@ -1025,7 +1029,10 @@ fun SettingsSheet(
                                             onOpenLicenses = { showLicensesDialog = true },
                                             onPromptUnpair = { showUnpairAlert = true },
                                             onPromptClearCache = { showClearCacheAlert = true },
-                                            onOpenMcpSkills = { showMcpSkillsSheet = true },
+                                            onOpenMcpSkills = {
+                                                mcpSkillsInitialTab = McpSkillsTab.MCP
+                                                showMcpSkillsSheet = true
+                                            },
                                             onLoadModels = onLoadModels,
                                             onSaveFavoriteModels = onSaveFavoriteModels,
                                             onSaveOrchestratorExecutorModel = onSaveOrchestratorExecutorModel
@@ -1060,7 +1067,23 @@ fun SettingsSheet(
                                         )
                                         SettingsSubpage.HOME_LIST -> HomeListSubpageContent(
                                             prefs = prefs,
-                                            onOpenQuickNewChatTarget = { openSubpage(SettingsSubpage.QUICK_NEW_CHAT_TARGET) }
+                                            onOpenQuickNewChatTarget = { openSubpage(SettingsSubpage.QUICK_NEW_CHAT_TARGET) },
+                                            onOpenArchivedConversations = onOpenArchivedConversations?.let { cb ->
+                                                {
+                                                    onDismiss()
+                                                    cb()
+                                                }
+                                            }
+                                        )
+                                        SettingsSubpage.HOME_BOTTOM_BAR -> HomeBottomBarSettingsSubpage(
+                                            prefs = prefs,
+                                            apiClient = ApiClient.defaultInstance,
+                                            pluginUIEntrypointStore = pluginUIEntrypointStore,
+                                            onOpenQuickNewChatTarget = { openSubpage(SettingsSubpage.QUICK_NEW_CHAT_TARGET) },
+                                            onOpenPluginsManagement = {
+                                                mcpSkillsInitialTab = McpSkillsTab.PLUGINS
+                                                showMcpSkillsSheet = true
+                                            }
                                         )
                                         SettingsSubpage.QUICK_NEW_CHAT_TARGET -> QuickNewChatTargetSubpageContent(
                                             prefs = prefs
@@ -1516,6 +1539,8 @@ fun SettingsSheet(
 
     if (showMcpSkillsSheet) {
         McpSkillsSheet(
+            initialTab = mcpSkillsInitialTab,
+            entrypointStore = pluginUIEntrypointStore,
             onDismiss = { showMcpSkillsSheet = false },
             onCreateAutomationWithPrompt = onCreateAutomationWithPrompt?.let { cb ->
                 {

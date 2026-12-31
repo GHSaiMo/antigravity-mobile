@@ -9,6 +9,7 @@ internal enum class SettingsSubpage {
     NETWORK_DIAGNOSTICS,
     FONT_SIZE,
     HOME_LIST,
+    HOME_BOTTOM_BAR,
     QUICK_NEW_CHAT_TARGET,
     CHAT_INTERFACE,
     INPUT_INTERACTION,
@@ -36,6 +37,7 @@ internal enum class SettingsSubpage {
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             FONT_SIZE -> "字号缩放".loc
             HOME_LIST -> "首页界面".loc
+            HOME_BOTTOM_BAR -> "首页底栏".loc
             QUICK_NEW_CHAT_TARGET -> "默认新建目标".loc
             CHAT_INTERFACE -> "对话界面".loc
             INPUT_INTERACTION -> "输入与交互".loc

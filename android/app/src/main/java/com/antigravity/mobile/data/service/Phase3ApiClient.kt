@@ -679,6 +679,21 @@ suspend fun ApiClient.refreshMcpServers(): Result<Unit> {
     return p3PostJson("/gateway/mcp/refresh", buildJsonObject {}).map { }
 }
 
+suspend fun ApiClient.launchMcpApp(
+    serverName: String,
+    toolName: String,
+    arguments: Map<String, JsonElement> = emptyMap(),
+    cascadeId: String = ""
+): Result<String> {
+    val payload = buildJsonObject {
+        put("serverName", serverName)
+        put("toolName", toolName)
+        put("arguments", JsonObject(arguments))
+        if (cascadeId.isNotBlank()) put("cascadeId", cascadeId)
+    }
+    return p3PostJson("/gateway/mcp/app/launch", payload, timeoutSeconds = 20L)
+}
+
 suspend fun ApiClient.callMcpAppTool(
     toolName: String,
     arguments: JsonElement?,

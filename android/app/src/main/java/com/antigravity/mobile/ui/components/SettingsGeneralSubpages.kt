@@ -138,7 +138,8 @@ import kotlinx.serialization.json.put
 @Composable
 internal fun HomeListSubpageContent(
     prefs: PreferencesManager,
-    onOpenQuickNewChatTarget: () -> Unit = {}
+    onOpenQuickNewChatTarget: () -> Unit = {},
+    onOpenArchivedConversations: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -179,7 +180,7 @@ internal fun HomeListSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = "首页大标题显示当前主机名".loc,
+                    title = "主机名大标题".loc,
                     subtitle = "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。".loc,
                     checked = showActiveHostAsHomeTitle,
                     enabled = true,
@@ -194,7 +195,7 @@ internal fun HomeListSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = "配额条匀速刻度针".loc,
+                    title = "配额匀速刻度针".loc,
                     subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
                     checked = weeklyPaceCursor,
                     enabled = true,
@@ -208,7 +209,7 @@ internal fun HomeListSubpageContent(
 
         SettingsSection(
             title = "列表展示".loc,
-            footer = "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。".loc
+            footer = "在首页点击左下角滑块按钮，也可快速开关标题、配额刻度与列表展示选项，或查看「已归档」。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -374,7 +375,7 @@ internal fun HomeListSubpageContent(
 
         SettingsSection(
             title = "快捷新建会话".loc,
-            footer = "开启后将在首页右侧偏下拇指区显示悬浮「+」按钮：轻点直达默认目标，原地按住滑选其他工作区，直接拖动可自由调整高度与左右吸边并自动记住。".loc
+            footer = "「默认新建目标」同时用于首页底栏中置「新对话」按钮（轻点直达，长按滑选其他工作区）以及可选的悬浮快捷新建按钮。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -383,6 +384,46 @@ internal fun HomeListSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenQuickNewChatTarget()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "默认新建目标".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = quickNewTargetSummary,
+                        color = colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 CompactSubpageToggleRow(
                     title = "悬浮快捷新建按钮".loc,
                     subtitle = "单手直达新建，支持自由拖动调整位置并吸边记住".loc,
@@ -393,47 +434,47 @@ internal fun HomeListSubpageContent(
                         prefs.showFloatingQuickNewChatButton = it
                     }
                 )
-                if (showFloatingQuickNewChatButton) {
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
+            }
+        }
+
+        if (onOpenArchivedConversations != null) {
+            SettingsSection(
+                title = "归档会话".loc,
+                footer = "即使你在「首页底栏」中移除了左侧功能开关，仍可随时在此打开已归档会话。".loc
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.light()
+                            onOpenArchivedConversations()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Inventory2,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.light()
-                                onOpenQuickNewChatTarget()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "默认新建目标".loc,
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = quickNewTargetSummary,
-                            color = colors.textSecondary,
-                            fontSize = 13.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 180.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Text(
+                        text = "查看已归档会话".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -1080,8 +1121,6 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
-    val enableWeChatHoldToTalk by prefs.enableWeChatHoldToTalkFlow.collectAsState()
-    val dictationHoldToTalkAutoSend by prefs.dictationHoldToTalkAutoSendFlow.collectAsState()
     val voiceName by prefs.voiceNameFlow.collectAsState()
     val availableVoices by prefs.availableVoicesFlow.collectAsState()
     val voiceSpeakerAudioMode by prefs.voiceSpeakerAudioModeFlow.collectAsState()
@@ -1165,50 +1204,7 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(start = 16.dp)
                 )
-                CompactSubpageToggleRow(
-                    title = "实时语音对话".loc,
-                    subtitle = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc,
-                    checked = enableVoiceMode,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.enableVoiceMode = it
-                    }
-                )
-                if (enableVoiceMode) {
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-                    CompactSubpageToggleRow(
-                        title = "独立语音输入按钮".loc,
-                        subtitle = "在输入框左侧显示语音切换键，切换后按住长条零延迟说话，并记住上次的语音/键盘状态；键盘态自动隐藏框内重叠语音入口。".loc,
-                        checked = enableWeChatHoldToTalk,
-                        enabled = true,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.enableWeChatHoldToTalk = it
-                        }
-                    )
-                    if (enableWeChatHoldToTalk) {
-                        HorizontalDivider(
-                            color = colors.separator.copy(alpha = 0.35f),
-                            thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 16.dp)
-                        )
-                        CompactSubpageToggleRow(
-                            title = "松手后直接发送".loc,
-                            subtitle = "默认关闭：松手后将识别文字填入输入框确认后再发；开启后松手定稿将自动发送。".loc,
-                            checked = dictationHoldToTalkAutoSend,
-                            enabled = true,
-                            onCheckedChange = {
-                                haptic.light()
-                                prefs.dictationHoldToTalkAutoSend = it
-                            }
-                        )
-                    }
-                }
+                VoiceDictationSettingsSection(prefs = prefs)
                 if (enableVoiceMode && isPaired && !isDemoMode && voiceSettingsSupported != false) {
                     HorizontalDivider(
                         color = colors.separator.copy(alpha = 0.35f),

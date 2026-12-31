@@ -38,6 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.DemoGateway
+import com.antigravity.mobile.data.service.ErrorCategory
+import com.antigravity.mobile.data.service.ErrorDiagnostics
+import com.antigravity.mobile.data.service.HttpStatusException
+import com.antigravity.mobile.data.service.PluginUIEntrypointStore
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.createAutomation
 import com.antigravity.mobile.data.service.deleteAutomation
@@ -55,6 +60,7 @@ import com.antigravity.mobile.data.service.startPluginAuthSignIn
 import com.antigravity.mobile.data.service.toggleMcpServer
 import com.antigravity.mobile.data.service.fetchDevPreviewPorts
 import com.antigravity.mobile.data.service.upsertMemory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.ProvideCappedFontScale
@@ -63,6 +69,92 @@ import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+
+internal sealed interface MarketplaceFailureResult {
+    data class PolicyDisabled(val reason: String) : MarketplaceFailureResult
+    data class LoadError(val message: String) : MarketplaceFailureResult
+}
+
+internal object MarketplaceErrorClassifier {
+    private val HTTP_403_REGEX = Regex("""(?i)(?:\bHTTP\s+403\b|\(403\)|status(?:Code)?[=:\s]+403\b|^403$)""")
+
+    fun classify(err: Throwable): MarketplaceFailureResult {
+        val httpErr = err as? HttpStatusException
+        return classify(
+            message = err.message,
+            statusCode = httpErr?.statusCode,
+            mgyErrorCode = httpErr?.mgyErrorCode
+        )
+    }
+
+    fun classify(
+        message: String?,
+        statusCode: Int? = null,
+        mgyErrorCode: String? = null
+    ): MarketplaceFailureResult {
+        val raw = message?.trim().orEmpty()
+        val lower = raw.lowercase(Locale.ROOT)
+        val codeLower = mgyErrorCode?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+        val isPolicyCode = codeLower == "marketplace_disabled_by_admin" ||
+            codeLower == "marketplace_disabled" ||
+            codeLower == "admin_policy_blocked" ||
+            codeLower == "policy_blocked"
+
+        val isPolicyText = lower.contains("policy_blocked") ||
+            lower.contains("admin_policy_blocked") ||
+            lower.contains("marketplace_disabled_by_admin") ||
+            lower.contains("marketplace_disabled") ||
+            lower.contains("administrator") ||
+            lower.contains("policy") ||
+            lower.contains("禁用插件市场") ||
+            lower.contains("组织管理员已禁用") ||
+            lower.contains("组织策略禁用") ||
+            lower.contains("組織管理員已停用") ||
+            lower.contains("停用外掛市場") ||
+            lower.contains("停用外掛市集")
+
+        val guide = if (raw.isNotEmpty()) ErrorDiagnostics.diagnose(raw) else null
+        val isDiagPolicy = guide != null &&
+            guide.category == ErrorCategory.REQUEST_REJECTED &&
+            guide.title == "插件市场或功能已被组织策略禁用".loc
+
+        if (isPolicyCode || isPolicyText || isDiagPolicy) {
+            val reason = when {
+                isDiagPolicy && guide != null && guide.summary.isNotBlank() -> guide.summary
+                raw.isNotEmpty() && !raw.startsWith("HTTP ", ignoreCase = true) && !raw.startsWith("{") -> raw
+                else -> "管理员策略已禁用官方插件市场".loc
+            }
+            return MarketplaceFailureResult.PolicyDisabled(reason)
+        }
+
+        if (statusCode == 403 || HTTP_403_REGEX.containsMatchIn(raw)) {
+            return MarketplaceFailureResult.PolicyDisabled("管理员策略已禁用官方插件市场".loc)
+        }
+
+        return MarketplaceFailureResult.LoadError(
+            raw.ifBlank { "加载插件市场失败".loc }
+        )
+    }
+
+    fun isPolicyResponse(resp: MarketplaceSearchResponse): Boolean {
+        if (resp.marketplaceDisabled) return true
+        val codeLower = resp.code?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (codeLower == "marketplace_disabled_by_admin" ||
+            codeLower == "marketplace_disabled" ||
+            codeLower == "admin_policy_blocked" ||
+            codeLower == "policy_blocked"
+        ) {
+            return true
+        }
+        if (!resp.ok && !resp.error.isNullOrBlank()) {
+            return classify(message = resp.error, mgyErrorCode = resp.code) is MarketplaceFailureResult.PolicyDisabled
+        }
+        return false
+    }
+}
 
 enum class McpSkillsTab(val index: Int) {
     MCP(0),
@@ -94,6 +186,7 @@ fun McpSkillsSheet(
     onOpenSwarm: (() -> Unit)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onAddElementQuote: ((String) -> Unit)? = null,
+    entrypointStore: PluginUIEntrypointStore = PluginUIEntrypointStore.shared,
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -146,6 +239,9 @@ fun McpSkillsSheet(
     val viewingSkillState = remember { mutableStateOf<SkillInfo?>(null) }
     var viewingSkill by viewingSkillState
     var activeSidecarLaunch by remember { mutableStateOf<SidecarPanelLaunch?>(null) }
+    var activeGlobalMcpApp by remember { mutableStateOf<PluginUIEntrypointItem?>(null) }
+    val isDemoMode = prefs.isDemoMode || DemoGateway.isEnabled
+    val globalUiEntrypoints by entrypointStore.globalEntrypoints.collectAsState()
     val devPreviewPortsState = remember { mutableStateOf<List<DevPreviewPortInfo>>(emptyList()) }
     var devPreviewPorts by devPreviewPortsState
     val isLoadingDevPreviewPortsState = remember { mutableStateOf(false) }
@@ -181,10 +277,16 @@ fun McpSkillsSheet(
     var marketplaceItems by marketplaceItemsState
     val isLoadingMarketplaceState = remember { mutableStateOf(false) }
     var isLoadingMarketplace by isLoadingMarketplaceState
+    val hasLoadedMarketplaceState = remember { mutableStateOf(false) }
+    var hasLoadedMarketplace by hasLoadedMarketplaceState
+    val lastMarketplaceQueryState = remember { mutableStateOf<String?>(null) }
+    var lastMarketplaceQuery by lastMarketplaceQueryState
     val marketplaceDisabledReasonState = remember { mutableStateOf<String?>(null) }
     var marketplaceDisabledReason by marketplaceDisabledReasonState
+    var marketplaceDisabledFromPlugins by remember { mutableStateOf(false) }
     val marketplaceErrorState = remember { mutableStateOf<String?>(null) }
     var marketplaceError by marketplaceErrorState
+    val marketplaceRequestSeq = remember { AtomicLong(0L) }
     val pendingUninstallPluginState = remember { mutableStateOf<CascadePluginItem?>(null) }
     var pendingUninstallPlugin by pendingUninstallPluginState
     val oauthDialogTitleState = remember { mutableStateOf("") }
@@ -268,11 +370,38 @@ fun McpSkillsSheet(
         )
     }
 
+    fun applyPluginsResponse(resp: CascadePluginsResponse) {
+        plugins = resp.plugins
+        pluginUpdates = resp.updates
+        pluginProviders = resp.providers
+        pluginPermissionGrants = resp.permissionGrants
+        val scopeKey = if (isDemoMode) "demo" else apiClient.currentBaseUrl.orEmpty()
+        entrypointStore.updateFromResponse(resp, scopeKey = scopeKey)
+        if (entrypointStore !== PluginUIEntrypointStore.shared) {
+            PluginUIEntrypointStore.shared.updateFromResponse(resp, scopeKey = scopeKey)
+        }
+        if (resp.marketplaceDisabled) {
+            marketplaceDisabledReason = "管理员策略已禁用官方插件市场".loc
+            marketplaceDisabledFromPlugins = true
+            marketplaceItems = emptyList()
+            marketplaceError = null
+        } else if (marketplaceDisabledFromPlugins) {
+            marketplaceDisabledReason = null
+            marketplaceDisabledFromPlugins = false
+        }
+    }
+
     fun loadData() {
         scope.launch {
             isLoading = true
             errorMessage = null
             try {
+                if (isDemoMode) {
+                    entrypointStore.refresh(apiClient, isDemoMode = true)
+                    if (entrypointStore !== PluginUIEntrypointStore.shared) {
+                        PluginUIEntrypointStore.shared.refresh(apiClient, isDemoMode = true)
+                    }
+                }
                 val tasksDeferred = async { apiClient.fetchGlobalBackgroundTasks() }
                 val mcpDeferred = async { apiClient.fetchMcpServerStates() }
                 val scopedCid = currentConversationId?.trim()?.takeIf {
@@ -301,16 +430,7 @@ fun McpSkillsSheet(
                     }
                 }
                 pluginsDeferred.await().onSuccess {
-                    plugins = it.plugins
-                    pluginUpdates = it.updates
-                    pluginProviders = it.providers
-                    pluginPermissionGrants = it.permissionGrants
-                    if (it.marketplaceDisabled) {
-                        marketplaceDisabledReason = "该组织管理员已禁用插件市场".loc
-                        marketplaceItems = emptyList()
-                    } else if (marketplaceDisabledReason != null) {
-                        marketplaceDisabledReason = null
-                    }
+                    applyPluginsResponse(it)
                 }
                 automationsDeferred.await().onSuccess {
                     automations = it.automations
@@ -391,37 +511,73 @@ fun McpSkillsSheet(
     }
 
     fun handleMarketplaceFailure(err: Throwable) {
-        val msg = err.message.orEmpty()
-        if (msg.contains("MARKETPLACE_DISABLED_BY_ADMIN", ignoreCase = true) ||
-            msg.contains("403") ||
-            msg.contains("组织管理员已禁用")
-        ) {
-            marketplaceDisabledReason = "该组织管理员已禁用插件市场".loc
+        when (val classified = MarketplaceErrorClassifier.classify(err)) {
+            is MarketplaceFailureResult.PolicyDisabled -> {
+                marketplaceDisabledReason = classified.reason
+                marketplaceDisabledFromPlugins = false
+                marketplaceItems = emptyList()
+                marketplaceError = null
+            }
+            is MarketplaceFailureResult.LoadError -> {
+                marketplaceError = classified.message
+            }
+        }
+    }
+
+    suspend fun loadMarketplace(query: String, clearDisabledState: Boolean = false) {
+        val trimmedQuery = query.trim()
+        if (apiClient.currentBaseUrl.isNullOrBlank() && !isDemoMode) {
+            hasLoadedMarketplace = true
+            lastMarketplaceQuery = trimmedQuery
             marketplaceItems = emptyList()
-            marketplaceError = null
-        } else {
-            marketplaceError = msg.ifBlank { "加载插件市场失败".loc }
+            marketplaceError = "未连接网关".loc
+            return
+        }
+        val reqSeq = marketplaceRequestSeq.incrementAndGet()
+        if (clearDisabledState) {
+            marketplaceDisabledReason = null
+            marketplaceDisabledFromPlugins = false
+        }
+        isLoadingMarketplace = true
+        marketplaceError = null
+        try {
+            val res = if (trimmedQuery.isEmpty()) {
+                apiClient.fetchMarketplaceFeatured()
+            } else {
+                apiClient.searchMarketplace(trimmedQuery)
+            }
+            if (reqSeq != marketplaceRequestSeq.get()) return
+            res.onSuccess { resp ->
+                if (MarketplaceErrorClassifier.isPolicyResponse(resp)) {
+                    marketplaceDisabledReason = resp.error?.takeIf { it.isNotBlank() }
+                        ?: "管理员策略已禁用官方插件市场".loc
+                    marketplaceDisabledFromPlugins = false
+                    marketplaceItems = emptyList()
+                    marketplaceError = null
+                } else if (!resp.ok && !resp.error.isNullOrBlank() && resp.items.isEmpty()) {
+                    handleMarketplaceFailure(RuntimeException(resp.error))
+                } else {
+                    marketplaceItems = resp.items
+                    marketplaceError = null
+                }
+                lastMarketplaceQuery = trimmedQuery
+                hasLoadedMarketplace = true
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (reqSeq != marketplaceRequestSeq.get()) return@onFailure
+                handleMarketplaceFailure(err)
+                lastMarketplaceQuery = trimmedQuery
+                hasLoadedMarketplace = true
+            }
+        } finally {
+            if (reqSeq == marketplaceRequestSeq.get()) {
+                isLoadingMarketplace = false
+            }
         }
     }
 
     LaunchedEffect(Unit) {
         loadData()
-        if (marketplaceDisabledReason == null) {
-            isLoadingMarketplace = true
-            apiClient.fetchMarketplaceFeatured()
-                .onSuccess { resp ->
-                    if (resp.marketplaceDisabled || resp.code == "MARKETPLACE_DISABLED_BY_ADMIN") {
-                        marketplaceDisabledReason = resp.error?.takeIf { it.isNotBlank() } ?: "该组织管理员已禁用插件市场".loc
-                        marketplaceItems = emptyList()
-                        marketplaceError = null
-                    } else {
-                        marketplaceItems = resp.items
-                        marketplaceError = null
-                    }
-                }
-                .onFailure { handleMarketplaceFailure(it) }
-            isLoadingMarketplace = false
-        }
     }
 
     LaunchedEffect(selectedTab) {
@@ -442,20 +598,11 @@ fun McpSkillsSheet(
         if (selectedTab != McpSkillsTab.PLUGINS) return@LaunchedEffect
         if (marketplaceDisabledReason != null) return@LaunchedEffect
         val q = searchText.trim()
-        delay(280)
-        isLoadingMarketplace = true
-        val res = if (q.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(q)
-        res.onSuccess { resp ->
-            if (resp.marketplaceDisabled || resp.code == "MARKETPLACE_DISABLED_BY_ADMIN") {
-                marketplaceDisabledReason = resp.error?.takeIf { it.isNotBlank() } ?: "该组织管理员已禁用插件市场".loc
-                marketplaceItems = emptyList()
-                marketplaceError = null
-            } else {
-                marketplaceItems = resp.items
-                marketplaceError = null
-            }
-        }.onFailure { handleMarketplaceFailure(it) }
-        isLoadingMarketplace = false
+        if (hasLoadedMarketplace && lastMarketplaceQuery == q) return@LaunchedEffect
+        if (hasLoadedMarketplace) {
+            delay(280)
+        }
+        loadMarketplace(q, clearDisabledState = false)
     }
 
     val sheetHost = McpSkillsSheetHost(
@@ -474,6 +621,8 @@ fun McpSkillsSheet(
         onTasksChanged = onTasksChanged,
         onOpenSwarm = onOpenSwarm,
         onOpenSidecarPanel = { launch -> activeSidecarLaunch = launch },
+        onOpenGlobalMcpApp = { entrypoint -> activeGlobalMcpApp = entrypoint },
+        globalUiEntrypoints = globalUiEntrypoints,
         refreshDevPreviewAction = {
             scope.launch {
                 isLoadingDevPreviewPorts = true
@@ -491,6 +640,10 @@ fun McpSkillsSheet(
         stopSingleTaskAction = ::stopSingleTask,
         stopAllTasksAction = ::stopAllTasks,
         handleMarketplaceFailureAction = ::handleMarketplaceFailure,
+        applyPluginsResponseAction = ::applyPluginsResponse,
+        loadMarketplaceAction = { q, clearDisabled ->
+            scope.launch { loadMarketplace(q, clearDisabledState = clearDisabled) }
+        },
         selectedTabState = selectedTabState,
         searchTextState = searchTextState,
         isLoadingState = isLoadingState,
@@ -524,6 +677,8 @@ fun McpSkillsSheet(
         isRefreshingMcpState = isRefreshingMcpState,
         marketplaceItemsState = marketplaceItemsState,
         isLoadingMarketplaceState = isLoadingMarketplaceState,
+        hasLoadedMarketplaceState = hasLoadedMarketplaceState,
+        lastMarketplaceQueryState = lastMarketplaceQueryState,
         marketplaceDisabledReasonState = marketplaceDisabledReasonState,
         marketplaceErrorState = marketplaceErrorState,
         pendingUninstallPluginState = pendingUninstallPluginState,
@@ -775,6 +930,14 @@ fun McpSkillsSheet(
                     cb(snippet)
                 }
             }
+        )
+    }
+    activeGlobalMcpApp?.let { entrypoint ->
+        GlobalMcpAppSheet(
+            entrypoint = entrypoint,
+            apiClient = apiClient,
+            isDemoMode = isDemoMode,
+            onDismiss = { activeGlobalMcpApp = null }
         )
     }
 }

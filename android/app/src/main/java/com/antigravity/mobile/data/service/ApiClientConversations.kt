@@ -101,7 +101,18 @@ internal suspend fun ApiClient.fetchConversationsConditionalImpl(
                 .distinct()
 
             val bodyStr = response.body?.string() ?: "{}"
-            val resp = json.decodeFromString<GetAllCascadeTrajectoriesResponse>(bodyStr)
+            val resp = try {
+                json.decodeFromString<GetAllCascadeTrajectoriesResponse>(bodyStr)
+            } catch (err: Exception) {
+                if (err is CancellationException) throw err
+                val contentType = response.header("Content-Type")?.takeIf { it.isNotBlank() } ?: "-"
+                DiagnosticLogStore.record(
+                    tag = "RPC",
+                    message = "GetAllCascadeTrajectories decode failed (HTTP ${response.code}, bytes=${bodyStr.length}, ct=$contentType) | ${err.message}",
+                    level = "ERROR"
+                )
+                throw err
+            }
             val summaries = resp.trajectorySummaries ?: emptyMap()
             val localPinnedIds = prefs.getPinnedConversationIds()
 
@@ -188,7 +199,18 @@ internal suspend fun ApiClient.fetchArchivedConversationsImpl(
                 return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取归档会话失败".loc)))
             }
             val bodyStr = response.body?.string() ?: "{}"
-            val pageResp = json.decodeFromString<ArchivedConversationsPageResponse>(bodyStr)
+            val pageResp = try {
+                json.decodeFromString<ArchivedConversationsPageResponse>(bodyStr)
+            } catch (err: Exception) {
+                if (err is CancellationException) throw err
+                val contentType = response.header("Content-Type")?.takeIf { it.isNotBlank() } ?: "-"
+                DiagnosticLogStore.record(
+                    tag = "RPC",
+                    message = "archived conversations decode failed (HTTP ${response.code}, bytes=${bodyStr.length}, ct=$contentType) | ${err.message}",
+                    level = "ERROR"
+                )
+                throw err
+            }
             val summaries = pageResp.trajectorySummaries ?: emptyMap()
             val ordered = pageResp.orderedIds ?: summaries.keys.toList()
             val items = ordered.mapNotNull { id ->
@@ -787,6 +809,72 @@ internal suspend fun ApiClient.setConversationPinnedImpl(
         Result.failure(e)
     }
 }
+
+/**
+ * Batch mark multiple conversations as read in upstream language_server via UpdateConversationAnnotations.
+ */
+
+internal suspend fun ApiClient.markConversationsAsReadImpl(
+    cascadeIds: List<String>,
+    viewDateIso: String
+) : Result<Unit> = withContext(Dispatchers.IO) {
+    val cleanedIds = cascadeIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (cleanedIds.isEmpty()) return@withContext Result.success(Unit)
+
+    val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations"
+    val resolvedIso = viewDateIso.trim().ifEmpty {
+        ConversationBatchReadPolicy.formatIsoUtc(System.currentTimeMillis())
+    }
+
+    val payload = buildJsonObject {
+        put("cascadeIds", buildJsonArray {
+            for (cid in cleanedIds) {
+                add(JsonPrimitive(cid))
+            }
+        })
+        put("annotations", buildJsonObject {
+            put("markedAsUnread", false)
+            put("lastUserViewTime", resolvedIso)
+        })
+        put("mergeAnnotations", true)
+    }
+
+    try {
+        val req = buildAuthorizedRequest(url)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .header("Connect-Protocol-Version", "1")
+            .build()
+
+        client.newCall(req).await().use { response ->
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val err = RuntimeException(formatHttpError(response, "更新未读状态失败".loc))
+                DiagnosticLogStore.recordError(
+                    tag = "Unread",
+                    message = "UpdateConversationAnnotations(batch read x${cleanedIds.size}) failed",
+                    throwable = err
+                )
+                Result.failure(err)
+            }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        DiagnosticLogStore.recordError(
+            tag = "Unread",
+            message = "UpdateConversationAnnotations(batch read x${cleanedIds.size}) failed",
+            throwable = e
+        )
+        Result.failure(e)
+    }
+}
+
+suspend fun ApiClient.markConversationsAsRead(
+    cascadeIds: List<String>,
+    viewDateIso: String,
+): Result<Unit> = markConversationsAsReadImpl(cascadeIds, viewDateIso)
 
 
 internal fun ApiClient.buildHttpFailureExceptionImpl(

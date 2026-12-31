@@ -778,10 +778,10 @@ internal fun ConversationListQuotaHeaderSlot(
     selectedQuotaBucketFlow: kotlinx.coroutines.flow.StateFlow<com.antigravity.mobile.data.model.QuotaBucketKind>,
     showWeeklyPaceCursorFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
-    showActiveHostAsHomeTitle: Boolean,
+    @Suppress("UNUSED_PARAMETER") showActiveHostAsHomeTitle: Boolean = false,
     onQuotaTap: () -> Unit,
-    onToggleShowActiveHostAsHomeTitle: () -> Unit,
-    onToggleWeeklyPaceCursor: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onToggleShowActiveHostAsHomeTitle: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onToggleWeeklyPaceCursor: () -> Unit = {}
 ) {
     val quotaData by quotaDataFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by selectedQuotaBucketFlow.collectAsStateWithLifecycle()
@@ -789,18 +789,11 @@ internal fun ConversationListQuotaHeaderSlot(
     val acc = quotaData?.currentAccount ?: return
     if (acc.resolvedQuotaDisplay(selectedQuotaBucket) == null) return
 
-    val colors = AntigravityTheme.colors
-    val haptic = rememberHaptic()
-    var quickSettingsMenuExpanded by remember { mutableStateOf(false) }
-
     Box(modifier = Modifier.fillMaxWidth()) {
         QuotaStatusBar(
             account = acc,
             onTap = onQuotaTap,
-            onLongPress = {
-                haptic.medium()
-                quickSettingsMenuExpanded = true
-            },
+            onLongPress = null,
             selectedBucket = selectedQuotaBucket,
             showPaceCursor = showWeeklyPaceCursor,
             linkSnapshot = linkSnapshot,
@@ -808,17 +801,71 @@ internal fun ConversationListQuotaHeaderSlot(
                 .fillMaxWidth()
                 .padding(top = 6.dp)
         )
+    }
+}
+
+@Composable
+internal fun HomeQuickViewMenuButton(
+    showActiveHostAsHomeTitle: Boolean,
+    weeklyPaceCursorEnabled: Boolean,
+    groupConversationsByWorkspace: Boolean,
+    conversationGroupBy: com.antigravity.mobile.data.service.ConversationGroupBy = if (groupConversationsByWorkspace) com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT else com.antigravity.mobile.data.service.ConversationGroupBy.NONE,
+    showHomeStatusFilterBar: Boolean,
+    showConversationBranchBadge: Boolean,
+    cardIconWorkspaceFilterEnabled: Boolean,
+    archivedCount: Int,
+    homeIconTheme: com.antigravity.mobile.data.service.HomeIconTheme = com.antigravity.mobile.data.service.HomeIconTheme.INDIGO,
+    onToggleShowActiveHostAsHomeTitle: () -> Unit,
+    onToggleWeeklyPaceCursor: () -> Unit,
+    onToggleGrouping: () -> Unit,
+    onToggleStatusFilterBar: () -> Unit,
+    onToggleBranchBadge: () -> Unit,
+    onToggleCardIconWorkspaceFilter: () -> Unit,
+    onOpenArchived: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    var menuExpanded by remember { mutableStateOf(false) }
+    val iconColor = homeIconTheme.resolveColor(colors)
+    val archivedLabel = if (archivedCount > 0) "${"已归档".loc} ($archivedCount)" else "已归档".loc
+
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .border(
+                    width = 0.8.dp,
+                    color = colors.border,
+                    shape = CircleShape
+                )
+                .clickable {
+                    haptic.light()
+                    menuExpanded = true
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Tune,
+                contentDescription = "列表展示".loc,
+                tint = iconColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
 
         DropdownMenu(
-            expanded = quickSettingsMenuExpanded,
-            onDismissRequest = { quickSettingsMenuExpanded = false },
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
             containerColor = colors.surface,
             shape = RoundedCornerShape(12.dp)
         ) {
+            // Section 1: 主机名大标题
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "首页大标题显示当前主机名".loc,
+                        text = "主机名大标题".loc,
                         color = if (showActiveHostAsHomeTitle) colors.accentIndigo else colors.textPrimary,
                         fontWeight = if (showActiveHostAsHomeTitle) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
@@ -833,90 +880,44 @@ internal fun ConversationListQuotaHeaderSlot(
                     )
                 },
                 onClick = {
-                    quickSettingsMenuExpanded = false
+                    menuExpanded = false
                     onToggleShowActiveHostAsHomeTitle()
                 }
             )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.border,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+            // Section 2: 配额匀速刻度针
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "配额条匀速刻度针".loc,
-                        color = if (showWeeklyPaceCursor) colors.accentIndigo else colors.textPrimary,
-                        fontWeight = if (showWeeklyPaceCursor) FontWeight.SemiBold else FontWeight.Normal,
+                        text = "配额匀速刻度针".loc,
+                        color = if (weeklyPaceCursorEnabled) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (weeklyPaceCursorEnabled) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
                     )
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = if (showWeeklyPaceCursor) Icons.Default.Check else Icons.Default.Speed,
+                        imageVector = if (weeklyPaceCursorEnabled) Icons.Default.Check else Icons.Default.Speed,
                         contentDescription = null,
-                        tint = if (showWeeklyPaceCursor) colors.accentIndigo else colors.textSecondary,
+                        tint = if (weeklyPaceCursorEnabled) colors.accentIndigo else colors.textSecondary,
                         modifier = Modifier.size(17.dp)
                     )
                 },
                 onClick = {
-                    quickSettingsMenuExpanded = false
+                    menuExpanded = false
                     onToggleWeeklyPaceCursor()
                 }
             )
-        }
-    }
-}
-
-@Composable
-internal fun HomeQuickViewMenuButton(
-    groupConversationsByWorkspace: Boolean,
-    conversationGroupBy: com.antigravity.mobile.data.service.ConversationGroupBy = if (groupConversationsByWorkspace) com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT else com.antigravity.mobile.data.service.ConversationGroupBy.NONE,
-    showHomeStatusFilterBar: Boolean,
-    showConversationBranchBadge: Boolean,
-    cardIconWorkspaceFilterEnabled: Boolean,
-    showFloatingQuickNewChatButton: Boolean,
-    archivedCount: Int,
-    onToggleGrouping: () -> Unit,
-    onToggleStatusFilterBar: () -> Unit,
-    onToggleBranchBadge: () -> Unit,
-    onToggleCardIconWorkspaceFilter: () -> Unit,
-    onToggleFloatingQuickNewChat: () -> Unit,
-    onOpenArchived: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = AntigravityTheme.colors
-    val haptic = rememberHaptic()
-    var menuExpanded by remember { mutableStateOf(false) }
-    val hasActiveOption = groupConversationsByWorkspace || showHomeStatusFilterBar || showConversationBranchBadge || showFloatingQuickNewChatButton
-    val archivedLabel = if (archivedCount > 0) "${"已归档".loc} ($archivedCount)" else "已归档".loc
-
-    Box(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(colors.surface)
-                .border(
-                    width = 0.8.dp,
-                    color = if (hasActiveOption) colors.accentIndigo.copy(alpha = 0.35f) else colors.border,
-                    shape = CircleShape
-                )
-                .clickable {
-                    haptic.light()
-                    menuExpanded = true
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterList,
-                contentDescription = "列表展示".loc,
-                tint = if (hasActiveOption) colors.accentIndigo else colors.textSecondary,
-                modifier = Modifier.size(20.dp)
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.border,
+                modifier = Modifier.padding(vertical = 2.dp)
             )
-        }
-
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(12.dp)
-        ) {
+            // Section 3: 列表分组 / 状态筛选 / 分支标签 / 项目聚合
             DropdownMenuItem(
                 text = {
                     val label = if (groupConversationsByWorkspace && conversationGroupBy != com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT) {
@@ -1015,33 +1016,7 @@ internal fun HomeQuickViewMenuButton(
                 color = colors.border,
                 modifier = Modifier.padding(vertical = 2.dp)
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = "快捷新建按钮".loc,
-                        color = if (showFloatingQuickNewChatButton) colors.accentIndigo else colors.textPrimary,
-                        fontWeight = if (showFloatingQuickNewChatButton) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 14.sp
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (showFloatingQuickNewChatButton) Icons.Default.Check else Icons.Default.AddCircleOutline,
-                        contentDescription = null,
-                        tint = if (showFloatingQuickNewChatButton) colors.accentIndigo else colors.textSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onToggleFloatingQuickNewChat()
-                }
-            )
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = colors.border,
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
+            // Section 4: 已归档
             DropdownMenuItem(
                 text = {
                     Text(
