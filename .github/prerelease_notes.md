@@ -4,7 +4,7 @@
 > - **独立版网关** · `mgy update --beta` 选择测试版。等更新的正式版发布后再用 `mgy update`，不会自动降级。Homebrew 用户用 `brew upgrade mgy` 获取正式版。
 > - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.1-beta.3`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
 > - **Android Direct** · `Multigravity-v1.4.1-beta.3.apk`（`versionCode=129`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
-> - **iOS / watchOS（`1.4.1 Build 164`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
+> - **iOS / watchOS（`1.4.1 Build 165`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
 
 ---
 
@@ -12,6 +12,11 @@
 
 ### 🔥 本次 `v1.4.1-beta.3` 核心新增与修复（较 `v1.4.1-beta.2`）
 
+- **修复 iOS 18.5 打开/新建对话栈溢出闪退与长气泡状态栏回顶抖动（iOS）**：
+  - 将 `ChatView`、`ChatView+Content`、`ConversationListView` 与兼容修饰器链重构为非泛型具体 `View` / `ViewModifier`，彻底根治 iOS 18.5 主线程 `TypeDecoder` 递归栈溢出闪退，同时加固 POSIX 信号备用栈与 MetricKit 崩溃摘要采集；
+  - 修复展开长气泡时点按状态栏回顶触发的闪烁与底部回弹。
+- **修复会话列表补全超时悬挂与网关更新检查超时边界（Go 网关 / iOS）**：
+  - 会话列表元信息补全超时明确返回 `504`（不再静默挂起或吐残缺空状态），SQLite `singleflight` 尊重请求 `ctx` 取消，并收紧网关自更新检查耗时边界。
 - **可自定义 3 槽位首页底部栏（iPhone & iPad 分栏）+ 全局 MCP App 直达入口与 20 语种「独立对话」统一（iOS / Android / Web / 网关，`#301`）**：
   - iPhone 与 iPad 分栏侧栏统一支持 **可自定义 3 槽位首页底部栏**，支持把指定全局 MCP App / 插件面板直接挂载到底栏一步打开，提供即时上滑选择器，并将首页右上角严格保持为单个 `+` 无多余融合控件；
   - 新增 **首页图标主题切换（靛蓝 / 单色）**，保持底部「新对话」胶囊严格单行展示，并修复底部菜单外层玻璃容器导致的底部对话行点击死区；
@@ -44,7 +49,7 @@
 - **桌面/服务端网关 `mgy`**：`1.4.1-beta.3`
 - **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.1-beta.3`（`linux/amd64` + `linux/arm64`）
 - **Android**：`1.4.1-beta.3`（`versionCode 129`）
-- **iOS / watchOS**：`1.4.1`（Build `164`，`MGYReleaseVersion = 1.4.1-beta.3`，最低支持 iOS 17.0 / watchOS 11.0）
+- **iOS / watchOS**：`1.4.1`（Build `165`，`MGYReleaseVersion = 1.4.1-beta.3`，最低支持 iOS 17.0 / watchOS 11.0）
 - **Web / PWA**：Service Worker `v272`
 
 ---
@@ -55,10 +60,15 @@
 > - **Standalone gateway** · `mgy update --beta` selects Beta. Run `mgy update` once a newer stable build ships. It will not downgrade. Homebrew users get Stable with `brew upgrade mgy`.
 > - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.1-beta.3`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
 > - **Android Direct** · `Multigravity-v1.4.1-beta.3.apk` (`versionCode=129`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
-> - **iOS / watchOS (`1.4.1 Build 164`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
+> - **iOS / watchOS (`1.4.1 Build 165`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
 
 ### 🔥 What's New & Fixed in `v1.4.1-beta.3` (since `v1.4.1-beta.2`)
 
+- **Fixed iOS 18.5 Stack-Overflow Crash & Status-Bar Scroll-to-Top Snap-Back (iOS)**:
+  - Flattened `ChatView`, `ChatView+Content`, `ConversationListView`, and compatibility SwiftUI view modifier chains into concrete non-generic types to eliminate main-thread `TypeDecoder` stack overflow crashes when opening or creating chats on iOS 18.5, and hardened `DiagnosticLogStore` with `sigaltstack` + richer MetricKit crash summaries;
+  - Fixed status-bar scroll-to-top flicker and bottom snap-back when long message bubbles are expanded.
+- **Bounded List Enrichment Timeouts, SQLite Singleflight Context Cancellation & Update Checks (Gateway / iOS)**:
+  - Return HTTP `504` on conversation list enrichment timeouts instead of hanging or serving misleading partial state, honor request `ctx` cancellation inside SQLite singleflight lookups, and bound gateway self-update checks.
 - **Customizable 3-Slot Home Bottom Bar (iPhone & iPad Split Sidebar), Global MCP App Shortcuts & 20-Locale "Standalone Chat" Alignment (iOS / Android / Web / Gateway, `#301`)**:
   - Added customizable 3-slot Home bottom bar support across both iPhone and iPad split sidebar (iOS 26+), with direct entrypoints for global MCP Apps / plugin panels, instant slide-up picker, and a strictly clean single `+` top-right button;
   - Added a **Home Icon Theme** switcher (Indigo / Monochrome) in Settings → Appearance & Style, kept the bottom `New Chat` capsule strictly single-line, and fixed an overlapping bottom-row tap dead zone around Home bottom bar menus;
@@ -91,5 +101,5 @@
 - **Gateway `mgy`**: `1.4.1-beta.3`
 - **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.1-beta.3` (`linux/amd64` + `linux/arm64`)
 - **Android**: `1.4.1-beta.3` (`versionCode 129`)
-- **iOS / watchOS**: `1.4.1` (Build `164`, `MGYReleaseVersion = 1.4.1-beta.3`, iOS 17.0+ / watchOS 11.0+)
+- **iOS / watchOS**: `1.4.1` (Build `165`, `MGYReleaseVersion = 1.4.1-beta.3`, iOS 17.0+ / watchOS 11.0+)
 - **Web / PWA**: Service Worker `v272`
