@@ -2355,7 +2355,7 @@ test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths a
   const start1 = coreSrc.indexOf("function revokeMediaBlobUrl(");
   const end1 = coreSrc.indexOf("window.restoreComposerAttachmentsFromDraft = restoreComposerAttachmentsFromDraft;");
   const start2 = coreSrc.indexOf("function removePendingAttachment(");
-  const end2 = coreSrc.indexOf("\nfunction ", start2 + 10);
+  const end2 = coreSrc.indexOf("\nfunction handleFilesSelected(", start2 + 10);
   assert.ok(start1 > 0 && end1 > start1 && start2 > 0 && end2 > start2, "expected revokeMediaBlobUrl and pending media helpers in core.js");
   const slice = coreSrc.slice(start1, end1) + "\n" + coreSrc.slice(start2, end2);
   const ctx = {

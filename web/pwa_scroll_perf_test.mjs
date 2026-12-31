@@ -558,9 +558,9 @@ test("#11.5 updateChatControls preserves workspace text on null wsUri, dirty-che
   chatCtx.updateChatControls(false, null, false);
   assert.equal(sendClassWrites, 1, "identical updateChatControls call must skip redundant sendBtn writes");
 
-  // Explicit empty string "" switches to pure Chat label
+  // Explicit empty string "" switches to Standalone Chat label ("独立对话")
   chatCtx.updateChatControls(false, "", false);
-  assert.equal(wsTextEl.textContent, "Chat");
+  assert.equal(wsTextEl.textContent, "独立对话");
   assert.equal(wsTextWrites, 1);
 
   // 2. Phase3.syncExpandInputButton fast-returns on empty value without reading scrollHeight,
