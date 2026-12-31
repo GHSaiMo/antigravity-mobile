@@ -260,9 +260,9 @@
             android:stateNotNeeded="true"
             tools:replace="android:screenOrientation" />
 
-        <!-- FileProvider for secure image sharing and camera capture -->
+        <!-- FileProvider for secure file/image sharing and camera capture (normalizes non-raster image MIME types such as CAD .dwg/.dxf) -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".data.service.MultigravityFileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">

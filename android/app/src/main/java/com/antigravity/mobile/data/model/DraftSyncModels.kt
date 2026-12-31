@@ -24,23 +24,18 @@ data class RoamingDraftAttachment(
 ) {
     val isImage: Boolean
         get() {
-            val lowerMime = mimeType.trim().lowercase()
-            val ext = filename.substringAfterLast('.', "").lowercase()
-            // Intentionally exclude SVG / image/svg+xml from inline image classification for XSS safety.
-            if (ext == "svg" || lowerMime.startsWith("image/svg")) return false
+            val baseMime = com.antigravity.mobile.data.service.AttachmentRules.normalizeBaseMime(mimeType)
+            val ext = com.antigravity.mobile.data.service.AttachmentRules.extractLowerExtension(filename)
+            // Intentionally exclude SVG and non-raster `image/*` formats (e.g. DWG/DXF/PSD) from inline image classification.
+            if (ext in com.antigravity.mobile.data.service.AttachmentRules.NON_RASTER_IMAGE_EXTENSIONS) return false
+            if (com.antigravity.mobile.data.service.AttachmentRules.isNonRasterImageMime(baseMime, filename)) return false
             return kind.equals("image", ignoreCase = true) ||
-                lowerMime == "image/avif" ||
-                lowerMime.startsWith("image/") ||
-                ext in IMAGE_EXTENSIONS
+                com.antigravity.mobile.data.service.AttachmentRules.isRasterImage(baseMime, filename)
         }
 
     fun dedupKey(): String {
         val cleanSha = sha256.trim().lowercase()
         return if (cleanSha.isNotEmpty()) "sha:$cleanSha" else "id:${attachmentId.trim().lowercase()}"
-    }
-
-    companion object {
-        private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "avif")
     }
 }
 

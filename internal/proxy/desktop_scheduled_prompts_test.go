@@ -499,6 +499,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
     syncedAttachments: [
       { attachmentId: "abcdef0123456789", kind: "image", filename: "shot.png", mimeType: "image/png" },
       { attachmentId: "0123456789abcdef", kind: "file", filename: "spec.md", mimeType: "text/markdown" },
+      { attachmentId: "fedcba9876543210", kind: "file", filename: "plan.dwg", mimeType: "image/vnd.dwg" },
     ],
     hasUnsyncedNativeAttachments: true,
     hasContextMentions: false,
@@ -540,7 +541,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
   const postCall = fetchCalls.find((c) => c.method === "POST" && c.url.startsWith("/gateway/scheduled-prompts?cascadeId=" + cid));
   assert(postCall, "POST should include ?cascadeId= for Hub routing");
   assert.deepStrictEqual(postCall.body.mediaAttachmentIds, ["abcdef0123456789"]);
-  assert.deepStrictEqual(postCall.body.attachments, [{ id: "0123456789abcdef" }]);
+  assert.deepStrictEqual(postCall.body.attachments, [{ id: "0123456789abcdef" }, { id: "fedcba9876543210" }]);
   assert.strictEqual(postCall.body.draftScopeKey, "conv:" + cid);
   assert.strictEqual(clearedCalls.length, 1, "should clear composer draft once after scheduling from composer");
   const card = documentMock.getElementById("mgy-scheduled-card");

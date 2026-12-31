@@ -3042,3 +3042,91 @@ test("SUBAGENT-WORKFLOW-TRANSLATE: init.js shares title/subagent cache bucket an
   assert.ok(phase3Src.includes("translateSubagentTexts"), "openSubagentDetail must translate uncached title/prompt asynchronously");
   assert.ok(phase3Src.includes('id="p3-sa-prompt-text"'), "openSubagentDetail must render translated initial prompt when present");
 });
+
+test("CAD & non-raster image/* MIME types (.dwg/.dxf/.svg/.psd) stay file attachments across core.js and drafts_sync.js", () => {
+  const draftsSrc = readWeb("js", "shared", "drafts_sync.js");
+  const dCtx = {
+    console, Date, Math, Number, String, Boolean, Array, Object, Set, Map, JSON,
+    Uint8Array, Uint32Array, DataView, TextEncoder, URLSearchParams, encodeURIComponent,
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: { readyState: "complete", visibilityState: "visible", addEventListener: () => {} },
+    addEventListener: () => {},
+    window: null,
+  };
+  dCtx.window = dCtx;
+  vm.createContext(dCtx);
+  vm.runInContext(draftsSrc, dCtx, { filename: "web/js/shared/drafts_sync.js#cad-mime" });
+  const api = dCtx.window.MgyDraftsSync;
+
+  for (const sample of [
+    { attachmentId: "1111111111111111", kind: "", filename: "光伏钢结构工程量清单-01.dwg", mimeType: "image/vnd.dwg" },
+    { attachmentId: "2222222222222222", kind: "image", filename: "plan.dxf", mimeType: "image/vnd.dxf" },
+    { attachmentId: "3333333333333333", kind: "image", filename: "vector.svg", mimeType: "image/svg+xml" },
+    { attachmentId: "4444444444444444", kind: "", filename: "design.psd", mimeType: "image/vnd.adobe.photoshop" },
+    { attachmentId: "5555555555555555", kind: "", filename: "blob", mimeType: "image/vnd.dwg" },
+  ]) {
+    const norm = api.normalizeAttachment(sample);
+    assert.equal(api.isImageAttachment(norm), false, `expected ${sample.filename} (${sample.mimeType}) not to be an image attachment`);
+    if (!sample.kind) {
+      assert.equal(norm.kind, "file", `expected ${sample.filename} to normalize as kind=file`);
+    }
+  }
+
+  for (const sample of [
+    { attachmentId: "aaaa111111111111", kind: "", filename: "preview_cad_light.png", mimeType: "image/png" },
+    { attachmentId: "bbbb222222222222", kind: "", filename: "photo.avif", mimeType: "" },
+    { attachmentId: "cccc333333333333", kind: "", filename: "pasted", mimeType: "image/jpeg; charset=binary" },
+  ]) {
+    const norm = api.normalizeAttachment(sample);
+    assert.equal(api.isImageAttachment(norm), true, `expected ${sample.filename} (${sample.mimeType}) to be an image attachment`);
+    assert.equal(norm.kind, "image");
+  }
+
+  // core.js handleFilesSelected must route CAD/SVG/PSD with image/* MIME to pendingAttachments, not pendingImages
+  const coreSrc = readWeb("js", "core.js");
+  const coreCtx = {
+    window: {
+      MgyDraftsSync: api,
+      addEventListener: () => {},
+      location: { origin: "http://127.0.0.1:58900", pathname: "/", search: "", hash: "" },
+    },
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, appendChild() {} }),
+      addEventListener: () => {},
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    URL: { createObjectURL: () => "blob:mock", revokeObjectURL: () => {} },
+    AbortController,
+    fetch: () => new Promise(() => {}),
+    renderImagePreviews: () => {},
+    renderAttachmentPreviews: () => {},
+    getActiveDraftScopeKey: () => "conv:cad-test",
+    getActiveDraftMeta: () => ({ scopeKey: "conv:cad-test" }),
+    t: (s) => s,
+    Array, Object, String, Number, Boolean, JSON, Math, Date, RegExp, Error, Set, Map,
+    encodeURIComponent,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 0,
+    console,
+  };
+  coreCtx.self = coreCtx.window;
+  vm.createContext(coreCtx);
+  vm.runInContext(coreSrc, coreCtx, { filename: "web/js/core.js#cad-upload" });
+  coreCtx.handleFilesSelected([
+    { name: "光伏钢结构工程量清单-01.dwg", size: 21504, type: "image/vnd.dwg" },
+    { name: "diagram.svg", size: 4096, type: "image/svg+xml" },
+    { name: "preview_cad_light.png", size: 8192, type: "image/png" },
+  ]);
+  const imgNames = Array.from(vm.runInContext("pendingImages.map(x => x.name)", coreCtx));
+  const attNames = Array.from(vm.runInContext("pendingAttachments.map(x => x.name)", coreCtx));
+  assert.deepEqual(imgNames, ["preview_cad_light.png"]);
+  assert.deepEqual(attNames, ["光伏钢结构工程量清单-01.dwg", "diagram.svg"]);
+});

@@ -164,7 +164,7 @@ object ShareInbox {
             if (!isSafeExternalShareUri(context, uri)) continue
             val (name, declared) = queryNameAndSize(context, uri)
             val mime = context.contentResolver.getType(uri).orEmpty()
-            val isImage = mime.startsWith("image/")
+            val isImage = AttachmentRules.isRasterImage(mime, name)
             val rawSafeName = sanitizeSharedFileName(name)
             val safeName = if (
                 !isImage &&

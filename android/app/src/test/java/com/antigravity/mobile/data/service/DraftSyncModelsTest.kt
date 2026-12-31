@@ -187,6 +187,46 @@ class DraftSyncModelsTest {
             mimeType = "image/svg+xml"
         )
         assertFalse(svgByMimeAndKind.isImage)
+
+        val dwgByMime = RoamingDraftAttachment(
+            attachmentId = "c1",
+            kind = "file",
+            filename = "光伏钢结构工程量清单-01.dwg",
+            mimeType = "image/vnd.dwg"
+        )
+        assertFalse(dwgByMime.isImage)
+
+        val dwgMisclassifiedKind = RoamingDraftAttachment(
+            attachmentId = "c2",
+            kind = "image",
+            filename = "plan.dwg",
+            mimeType = "image/vnd.dwg"
+        )
+        assertFalse(dwgMisclassifiedKind.isImage)
+
+        val dxfByMime = RoamingDraftAttachment(
+            attachmentId = "c3",
+            kind = "file",
+            filename = "plan.dxf",
+            mimeType = "image/vnd.dxf"
+        )
+        assertFalse(dxfByMime.isImage)
+
+        val psdByMime = RoamingDraftAttachment(
+            attachmentId = "c4",
+            kind = "file",
+            filename = "layers.psd",
+            mimeType = "image/vnd.adobe.photoshop"
+        )
+        assertFalse(psdByMime.isImage)
+
+        val extensionlessDwgMime = RoamingDraftAttachment(
+            attachmentId = "c5",
+            kind = "file",
+            filename = "blob",
+            mimeType = "image/vnd.dwg"
+        )
+        assertFalse(extensionlessDwgMime.isImage)
     }
 
     @Test

@@ -14,14 +14,31 @@ public nonisolated struct RoamingDraftAttachment: Codable, Equatable, Hashable, 
     public let addedAtMs: Int64?
     public let addedByDeviceId: String?
 
+    private static let rasterImageExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif"
+    ]
+    private static let nonRasterImageExtensions: Set<String> = [
+        "dwg", "dxf", "svg", "svgz", "psd", "ai", "eps", "tif", "tiff", "ico", "cur",
+        "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf"
+    ]
+    private static let rasterImageMimes: Set<String> = [
+        "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif",
+        "image/bmp", "image/x-ms-bmp", "image/heic", "image/heif", "image/avif"
+    ]
+
     public var isImage: Bool {
-        let lowerMime = mimeType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let baseMime = mimeType?
+            .split(separator: ";", maxSplits: 1)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
         let ext = (filename as NSString).pathExtension.lowercased()
-        // Intentionally exclude SVG / image/svg+xml from inline image classification for XSS safety.
-        if ext == "svg" || lowerMime.hasPrefix("image/svg") { return false }
+        // Intentionally exclude SVG and non-raster `image/*` formats (e.g. DWG/DXF/PSD) from inline image classification.
+        if Self.nonRasterImageExtensions.contains(ext) { return false }
+        if baseMime.hasPrefix("image/") && !Self.rasterImageMimes.contains(baseMime) { return false }
         if kind.lowercased() == "image" { return true }
-        if lowerMime == "image/avif" || lowerMime.hasPrefix("image/") { return true }
-        return ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif"].contains(ext)
+        if Self.rasterImageExtensions.contains(ext) { return true }
+        return Self.rasterImageMimes.contains(baseMime)
     }
 
     public var dedupKey: String {

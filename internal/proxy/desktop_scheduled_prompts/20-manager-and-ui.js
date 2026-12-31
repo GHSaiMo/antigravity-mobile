@@ -275,6 +275,20 @@
     return targetMs;
   }
 
+  const SCHED_RASTER_IMAGE_MIMES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/gif",
+    "image/bmp",
+    "image/x-ms-bmp",
+    "image/heic",
+    "image/heif",
+    "image/avif",
+  ]);
+  const SCHED_NON_RASTER_EXT_RE = /\.(dwg|dxf|svgz?|psd|ai|eps|tiff?|ico|cur|dng|cr[23]|nef|arw|orf|rw2|raf)$/i;
+
   function partitionSyncedAttachments(atts) {
     const mediaAttachmentIds = [];
     const attachments = [];
@@ -285,7 +299,14 @@
       const id = String(a.attachmentId || a.id || "").trim().toLowerCase();
       if (!/^[0-9a-f]{16}$/.test(id) || seen.has(id)) continue;
       seen.add(id);
-      const isImg = String(a.kind || "").toLowerCase() === "image" || String(a.mimeType || "").toLowerCase().startsWith("image/");
+      const fileName = String(a.filename || a.name || "").trim();
+      const baseMime = String(a.mimeType || "").split(";")[0].toLowerCase().trim();
+      const isNonRaster = SCHED_NON_RASTER_EXT_RE.test(fileName) ||
+        (baseMime.startsWith("image/") && !SCHED_RASTER_IMAGE_MIMES.has(baseMime));
+      const isImg = !isNonRaster && (
+        String(a.kind || "").toLowerCase() === "image" ||
+        SCHED_RASTER_IMAGE_MIMES.has(baseMime)
+      );
       if (isImg) {
         mediaAttachmentIds.push(id);
       } else {

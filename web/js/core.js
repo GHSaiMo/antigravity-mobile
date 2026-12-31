@@ -987,7 +987,7 @@ function restoreComposerAttachmentsFromDraft(draft, { preserveUploading = false 
     if (!att || !att.attachmentId) continue;
     const isImg = window.MgyDraftsSync
       ? window.MgyDraftsSync.isImageAttachment(att)
-      : (att.kind === "image" || String(att.mimeType || "").startsWith("image/"));
+      : isUploadableRasterImageMeta(att.mimeType, att.filename || att.name, att.kind);
     if (isImg) {
       const reusedBlob = prevBlobByAttId.get(att.attachmentId) || "";
       if (reusedBlob) usedBlobAttIds.add(att.attachmentId);
@@ -1337,6 +1337,31 @@ async function shrinkImageForUpload(file) {
   }
 }
 
+const UPLOAD_RASTER_IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+  "image/x-ms-bmp",
+  "image/heic",
+  "image/heif",
+  "image/avif",
+]);
+const UPLOAD_RASTER_IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i;
+const UPLOAD_NON_RASTER_IMAGE_EXT_RE = /\.(dwg|dxf|svgz?|psd|ai|eps|tiff?|ico|cur|dng|cr[23]|nef|arw|orf|rw2|raf)$/i;
+
+function isUploadableRasterImageMeta(rawMime, fileName, kind) {
+  const name = String(fileName || "").trim();
+  const baseMime = String(rawMime || "").split(";")[0].toLowerCase().trim();
+  if (UPLOAD_NON_RASTER_IMAGE_EXT_RE.test(name)) return false;
+  if (baseMime.startsWith("image/") && !UPLOAD_RASTER_IMAGE_MIMES.has(baseMime)) return false;
+  if (String(kind || "").toLowerCase().trim() === "image") return true;
+  if (UPLOAD_RASTER_IMAGE_EXT_RE.test(name)) return true;
+  return UPLOAD_RASTER_IMAGE_MIMES.has(baseMime);
+}
+
 function handleFilesSelected(files) {
   if (!files || !files.length) return;
   const targetScopeKey = getActiveDraftScopeKey();
@@ -1351,7 +1376,7 @@ function handleFilesSelected(files) {
       break;
     }
 
-    if (file.type && file.type.startsWith("image/")) {
+    if (isUploadableRasterImageMeta(file.type, file.name)) {
       const tempId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const previewUrl = URL.createObjectURL(file);
       pendingImages.push({

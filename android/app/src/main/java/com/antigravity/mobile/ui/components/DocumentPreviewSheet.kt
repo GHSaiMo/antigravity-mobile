@@ -2983,6 +2983,28 @@ private fun stageCleanShareFile(context: Context, source: File, cleanName: Strin
     }.getOrDefault(source)
 }
 
+internal fun resolveShareMimeType(file: File): String {
+    val rawMime = getMimeType(file)
+    if (rawMime == "*/*" || com.antigravity.mobile.data.service.AttachmentRules.isNonRasterImageMime(rawMime, file.name)) {
+        return "application/octet-stream"
+    }
+    return rawMime
+}
+
+internal enum class DownloadSaveTarget {
+    IMAGES,
+    VIDEO,
+    DOWNLOADS
+}
+
+internal fun resolveDownloadSaveTarget(file: File, mimeType: String): DownloadSaveTarget {
+    return when {
+        com.antigravity.mobile.data.service.AttachmentRules.isRasterImage(mimeType, file.name) -> DownloadSaveTarget.IMAGES
+        mimeType.startsWith("video/") -> DownloadSaveTarget.VIDEO
+        else -> DownloadSaveTarget.DOWNLOADS
+    }
+}
+
 internal fun shareDocument(context: Context, file: File, title: String) {
     val safeName = resolveExportFileName(title, file)
     com.antigravity.mobile.MultigravityApplication.appScope.launch(Dispatchers.IO) {
@@ -2994,8 +3016,7 @@ internal fun shareDocument(context: Context, file: File, title: String) {
                     "${context.packageName}.fileprovider",
                     shareFile
                 )
-                val rawMime = getMimeType(shareFile)
-                val mimeType = if (rawMime == "*/*") "application/octet-stream" else rawMime
+                val mimeType = resolveShareMimeType(shareFile)
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = mimeType
                     putExtra(Intent.EXTRA_STREAM, uri)
@@ -3028,8 +3049,9 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
                 file.extension,
                 mimeType
             )
-            val isImage = mimeType.startsWith("image/")
-            val isVideo = mimeType.startsWith("video/")
+            val saveTarget = resolveDownloadSaveTarget(file, mimeType)
+            val isImage = saveTarget == DownloadSaveTarget.IMAGES
+            val isVideo = saveTarget == DownloadSaveTarget.VIDEO
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeDisplayName)
@@ -3148,6 +3170,10 @@ private fun getMimeType(file: File): String {
         "jpg", "jpeg" -> "image/jpeg"
         "webp" -> "image/webp"
         "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "heic" -> "image/heic"
+        "heif" -> "image/heif"
+        "avif" -> "image/avif"
         "mp4" -> "video/mp4"
         "mov" -> "video/quicktime"
         "m4v" -> "video/x-m4v"
@@ -3179,8 +3205,7 @@ private fun getMimeType(file: File): String {
         "odt" -> "application/vnd.oasis.opendocument.text"
         "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
         "odp" -> "application/vnd.oasis.opendocument.presentation"
-        "dwg" -> "image/vnd.dwg"
-        "dxf" -> "image/vnd.dxf"
+        "dwg", "dxf" -> "application/octet-stream"
         "ttf" -> "font/ttf"
         "otf" -> "font/otf"
         "woff" -> "font/woff"

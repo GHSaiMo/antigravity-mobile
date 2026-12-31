@@ -1,7 +1,10 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.ui.components.DownloadSaveTarget
 import com.antigravity.mobile.ui.components.isInlinePreviewableExtension
+import com.antigravity.mobile.ui.components.resolveDownloadSaveTarget
 import com.antigravity.mobile.ui.components.resolveExportFileName
+import com.antigravity.mobile.ui.components.resolveShareMimeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -209,5 +212,112 @@ class DocumentCacheManagerTest {
             assertFalse("Style C outline icon $expectedIcon should render inside tinted tile, not full-bleed", FileIconResolver.isFullBleedSquareIcon(resolved))
         }
         assertTrue("WeChat archive icon remains full-bleed square", FileIconResolver.isFullBleedSquareIcon("file_icon_wechat"))
+    }
+
+    @Test
+    fun cadAndNonRasterFilesShareAndSaveAsFilesNotImages() {
+        // 1. Share MIME type: CAD (.dwg/.dxf), vector (.svg), design (.psd), and unknown binaries must NEVER
+        //    report `image/*` so WeChat's ACTION_SEND routes them as file attachments rather than broken images.
+        for (name in listOf(
+            "光伏钢结构工程量清单-01.dwg",
+            "光伏钢结构工程量清单-01.dxf",
+            "diagram.svg",
+            "mockup.psd",
+            "archive.unknownext"
+        )) {
+            val mime = resolveShareMimeType(File("/tmp/$name"))
+            assertEquals("Expected octet-stream share MIME for $name", "application/octet-stream", mime)
+            assertFalse("Share MIME for $name must not start with image/", mime.startsWith("image/"))
+        }
+
+        // Standard raster images retain their concrete image/* MIME type for direct WeChat image sharing.
+        assertEquals("image/png", resolveShareMimeType(File("/tmp/preview_cad_light.png")))
+        assertEquals("image/jpeg", resolveShareMimeType(File("/tmp/photo.jpg")))
+        assertEquals("image/webp", resolveShareMimeType(File("/tmp/banner.webp")))
+        assertEquals("image/gif", resolveShareMimeType(File("/tmp/anim.gif")))
+        assertEquals("image/heic", resolveShareMimeType(File("/tmp/shot.heic")))
+        assertEquals("application/pdf", resolveShareMimeType(File("/tmp/spec.pdf")))
+        assertEquals("application/zip", resolveShareMimeType(File("/tmp/bundle.zip")))
+
+        // 2. FileProvider.getType normalization: even when AOSP MimeTypeMap resolves .dwg/.dxf/.svg/.psd
+        //    to `image/*`, MultigravityFileProvider must normalize them to `application/octet-stream`.
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/vnd.dwg", "光伏钢结构工程量清单-01.dwg")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/vnd.dxf", "plan.dxf")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/svg+xml", "diagram.svg")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/vnd.adobe.photoshop", "design.psd")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/tiff", "scan.tiff")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("image/vnd.dwg", "12345")
+        )
+        assertEquals(
+            "image/png",
+            MultigravityFileProvider.normalizeServedMimeType("image/png", "preview_cad_light.png")
+        )
+        assertEquals(
+            "image/jpeg",
+            MultigravityFileProvider.normalizeServedMimeType("image/jpeg", "12345")
+        )
+        assertEquals(
+            "application/pdf",
+            MultigravityFileProvider.normalizeServedMimeType("application/pdf", "spec.pdf")
+        )
+        assertEquals(
+            "application/octet-stream",
+            MultigravityFileProvider.normalizeServedMimeType("*/*", "blob.bin")
+        )
+
+        // 3. Save-to-Downloads target: CAD & SVG must save to Downloads, NOT Pictures/Gallery.
+        assertEquals(
+            DownloadSaveTarget.DOWNLOADS,
+            resolveDownloadSaveTarget(File("/tmp/光伏钢结构工程量清单-01.dwg"), "image/vnd.dwg")
+        )
+        assertEquals(
+            DownloadSaveTarget.DOWNLOADS,
+            resolveDownloadSaveTarget(File("/tmp/plan.dxf"), "image/vnd.dxf")
+        )
+        assertEquals(
+            DownloadSaveTarget.DOWNLOADS,
+            resolveDownloadSaveTarget(File("/tmp/diagram.svg"), "image/svg+xml")
+        )
+        assertEquals(
+            DownloadSaveTarget.DOWNLOADS,
+            resolveDownloadSaveTarget(File("/tmp/design.psd"), "image/vnd.adobe.photoshop")
+        )
+        assertEquals(
+            DownloadSaveTarget.IMAGES,
+            resolveDownloadSaveTarget(File("/tmp/preview_cad_light.png"), "image/png")
+        )
+        assertEquals(
+            DownloadSaveTarget.VIDEO,
+            resolveDownloadSaveTarget(File("/tmp/demo.mp4"), "video/mp4")
+        )
+
+        // 4. Intake / ShareInbox / picker raster image classification.
+        assertFalse(AttachmentRules.isRasterImage("image/vnd.dwg", "光伏钢结构工程量清单-01.dwg"))
+        assertFalse(AttachmentRules.isRasterImage("image/vnd.dxf", "plan.dxf"))
+        assertFalse(AttachmentRules.isRasterImage("image/svg+xml", "icon.svg"))
+        assertFalse(AttachmentRules.isRasterImage("image/vnd.adobe.photoshop", "mockup.psd"))
+        assertFalse(AttachmentRules.isRasterImage("image/jpeg", "plan.dwg"))
+        assertFalse(AttachmentRules.isRasterImage("image/vnd.dwg", "msf:12345"))
+        assertTrue(AttachmentRules.isRasterImage("image/png", "preview_cad_light.png"))
+        assertTrue(AttachmentRules.isRasterImage("image/png", "Screenshot_2026.12.31"))
+        assertTrue(AttachmentRules.isRasterImage("image/jpeg", "image:12345"))
+        assertTrue(AttachmentRules.isRasterImage(null, "photo.heic"))
     }
 }

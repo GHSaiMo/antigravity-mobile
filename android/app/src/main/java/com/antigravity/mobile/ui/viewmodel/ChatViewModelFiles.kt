@@ -83,10 +83,11 @@ private suspend fun copyStreamBounded(
     return total
 }
 
-/** Adds picked/shared URIs; images are routed to the image path, videos & files to uploads. */
+/** Adds picked/shared URIs; raster images are routed to the image path, CAD/vector/videos/files to uploads. */
 internal fun ChatViewModel.addAttachmentsFromUris(context: Context, uris: List<Uri>) {
-    val (imageUris, fileUris) = uris.partition {
-        context.contentResolver.getType(it)?.startsWith("image/") == true
+    val (imageUris, fileUris) = uris.partition { uri ->
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        AttachmentRules.isRasterImage(mime, uri.lastPathSegment)
     }
     if (imageUris.isNotEmpty()) addImagesFromUris(context, imageUris)
     if (fileUris.isNotEmpty()) addFilesFromUris(context, fileUris)

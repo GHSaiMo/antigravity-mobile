@@ -92,6 +92,58 @@ object AttachmentRules {
         "mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"
     )
 
+    /** Standard displayable raster image extensions safe for gallery storage, vision pipelines, and IM image sharing. */
+    val RASTER_IMAGE_EXTENSIONS: Set<String> = setOf(
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif"
+    )
+
+    /** Standard displayable raster image MIME types (excludes CAD/vector/design `image/` types such as image/vnd.dwg, image/vnd.dxf, image/svg+xml, image/vnd.adobe.photoshop). */
+    val RASTER_IMAGE_MIME_TYPES: Set<String> = setOf(
+        "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif",
+        "image/bmp", "image/x-ms-bmp", "image/heic", "image/heif", "image/avif"
+    )
+
+    /** Known non-raster extensions whose system/IANA MIME type starts with `image/` or overlaps with graphics/CAD tools. */
+    val NON_RASTER_IMAGE_EXTENSIONS: Set<String> = setOf(
+        "dwg", "dxf", "svg", "svgz", "psd", "ai", "eps", "tif", "tiff", "ico", "cur",
+        "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf"
+    )
+
+    internal fun normalizeBaseMime(mimeType: String?): String =
+        mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+    internal fun extractLowerExtension(fileName: String?): String {
+        val base = fileName?.trim()
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            .orEmpty()
+        val dot = base.lastIndexOf('.')
+        return if (dot > 0 && dot < base.length - 1) {
+            base.substring(dot + 1).lowercase(Locale.ROOT)
+        } else {
+            ""
+        }
+    }
+
+    /**
+     * Returns true ONLY for standard displayable raster images (PNG/JPEG/WebP/GIF/BMP/HEIC/HEIF/AVIF).
+     * Non-raster formats whose IANA/Android MIME starts with `image/` (such as `.dwg` -> `image/vnd.dwg`,
+     * `.dxf` -> `image/vnd.dxf`, `.svg` -> `image/svg+xml`, `.psd` -> `image/vnd.adobe.photoshop`) return false.
+     */
+    fun isRasterImage(mimeType: String?, fileName: String? = null): Boolean {
+        val ext = extractLowerExtension(fileName)
+        if (ext in NON_RASTER_IMAGE_EXTENSIONS) return false
+        if (ext in RASTER_IMAGE_EXTENSIONS) return true
+        val baseMime = normalizeBaseMime(mimeType)
+        return baseMime in RASTER_IMAGE_MIME_TYPES
+    }
+
+    /** Returns true when [mimeType] starts with `image/` yet represents a non-raster format (e.g. DWG/DXF/SVG/PSD). */
+    internal fun isNonRasterImageMime(mimeType: String?, fileName: String? = null): Boolean {
+        val baseMime = normalizeBaseMime(mimeType)
+        return baseMime.startsWith("image/") && !isRasterImage(baseMime, fileName)
+    }
+
     private val largeMediaExtensions: Set<String> = setOf(
         "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"
     ) + videoExtensions

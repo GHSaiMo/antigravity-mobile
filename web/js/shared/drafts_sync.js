@@ -19,7 +19,20 @@
   const MAX_ATTACHMENTS = 24;
   const MAX_REMOVED_IDS = 64;
   const ATTACHMENT_ID_RE = /^[0-9a-f]{16}$/;
-  const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif|svg)$/i;
+  const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i;
+  const NON_RASTER_IMAGE_EXT_RE = /\.(dwg|dxf|svgz?|psd|ai|eps|tiff?|ico|cur|dng|cr[23]|nef|arw|orf|rw2|raf)$/i;
+  const RASTER_IMAGE_MIME_SET = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/gif",
+    "image/bmp",
+    "image/x-ms-bmp",
+    "image/heic",
+    "image/heif",
+    "image/avif",
+  ]);
   const SHA256_K = new Uint32Array([
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -190,14 +203,28 @@
     return scopeKey.startsWith("session:") || scopeKey === "new:home" || scopeKey.startsWith("new:project:");
   }
 
+  function normalizeBaseMime(rawMime) {
+    return String(rawMime || "").split(";")[0].toLowerCase().trim();
+  }
+
+  function isRasterImageMimeOrName(rawMime, filename) {
+    const name = String(filename || "").trim();
+    if (NON_RASTER_IMAGE_EXT_RE.test(name)) return false;
+    const baseMime = normalizeBaseMime(rawMime);
+    if (baseMime.startsWith("image/") && !RASTER_IMAGE_MIME_SET.has(baseMime)) return false;
+    if (IMAGE_EXT_RE.test(name)) return true;
+    return RASTER_IMAGE_MIME_SET.has(baseMime);
+  }
+
   function isImageAttachment(att) {
     if (!att || typeof att !== "object") return false;
+    const name = String(att.filename || att.name || "").trim();
+    const baseMime = normalizeBaseMime(att.mimeType || att.mime);
+    if (NON_RASTER_IMAGE_EXT_RE.test(name)) return false;
+    if (baseMime.startsWith("image/") && !RASTER_IMAGE_MIME_SET.has(baseMime)) return false;
     const kind = String(att.kind || "").toLowerCase().trim();
     if (kind === "image") return true;
-    const mime = String(att.mimeType || att.mime || "").toLowerCase().trim();
-    if (mime.startsWith("image/")) return true;
-    const name = String(att.filename || att.name || "").trim();
-    return IMAGE_EXT_RE.test(name);
+    return isRasterImageMimeOrName(baseMime, name);
   }
 
   function normalizeAttachment(raw) {
@@ -206,13 +233,14 @@
     if (!ATTACHMENT_ID_RE.test(id)) return null;
     const filename = String(raw.filename || raw.name || id).trim() || id;
     const mimeType = String(raw.mimeType || raw.mime || "").trim();
+    const baseMime = normalizeBaseMime(mimeType);
     let kind = String(raw.kind || "").toLowerCase().trim();
     if (!kind || kind === "png" || kind === "jpg" || kind === "jpeg" || kind === "webp" || kind === "gif" || kind === "heic" || kind === "heif" || kind === "avif" || kind === "bmp") {
-      if (mimeType.toLowerCase().startsWith("image/") || IMAGE_EXT_RE.test(filename)) {
+      if (isRasterImageMimeOrName(baseMime, filename)) {
         kind = "image";
-      } else if (mimeType.toLowerCase().startsWith("audio/")) {
+      } else if (baseMime.startsWith("audio/")) {
         kind = "audio";
-      } else if (mimeType.toLowerCase().startsWith("video/")) {
+      } else if (baseMime.startsWith("video/")) {
         kind = "video";
       } else if (!kind) {
         kind = "file";
