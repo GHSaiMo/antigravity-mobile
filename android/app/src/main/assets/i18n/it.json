@@ -3962,5 +3962,11 @@
   "队列发送": "Invia in coda",
   "运行中可用": "In esecuzione",
   "长按上滑选择发送方式": "Tieni premuto e scorri verso l'alto per scegliere la modalità di invio",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Scorciatoia: Tieni premuto e scorri verso l'alto su Invia per scegliere Invia subito, Invia in coda o Invio programmato senza cambiare questa impostazione"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Scorciatoia: Tieni premuto e scorri verso l'alto su Invia per scegliere Invia subito, Invia in coda o Invio programmato senza cambiare questa impostazione",
+  "并发子智能体": "Subagenti paralleli",
+  "分配指令": "Prompt iniziale",
+  "向子智能体发送指示": "Invia istruzioni al subagente",
+  "指示已送达子智能体": "Istruzione consegnata al subagente",
+  "终止该子智能体": "Interrompi subagente",
+  "关停子智能体？": "Interrompere il subagente?"
 }

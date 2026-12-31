@@ -3002,3 +3002,43 @@ test("SIDE-QUESTION-TRANSLATE-223: openBtwStatusDrawer renders translated title 
   assert.equal(stopped, true);
   assert.deepEqual(toggleCalls, [thinkDetails]);
 });
+
+test("SUBAGENT-WORKFLOW-TRANSLATE: init.js shares title/subagent cache bucket and wires workflow & subagent cards/detail to AIAssist", () => {
+  const initSrc = readWeb("js", "init.js");
+  const chatSrc = readWeb("js", "chat.js");
+  const subagentsSrc = readWeb("js", "subagents.js");
+  const phase3Src = readWeb("js", "phase3.js");
+
+  // 1. init.js normalizes title & subagent kinds into the shared "text" bucket
+  const normStart = initSrc.indexOf("function normalizeStepDetailCacheKindWeb(kind)");
+  const normEnd = initSrc.indexOf("function stepDetailCacheGet(", normStart);
+  assert.ok(normStart > 0 && normEnd > normStart, "normalizeStepDetailCacheKindWeb and stepDetailHashKey must exist in init.js");
+  const keyCtx = {};
+  vm.runInNewContext(
+    `${initSrc.slice(normStart, normEnd)}\nthis.norm = normalizeStepDetailCacheKindWeb; this.hashKey = stepDetailHashKey;`,
+    keyCtx,
+    { filename: "web/js/init.js#cache-bucket" }
+  );
+  assert.equal(keyCtx.norm("title"), "text");
+  assert.equal(keyCtx.norm("subagent"), "text");
+  assert.equal(keyCtx.norm("focus"), "text");
+  assert.equal(keyCtx.norm("step_plan"), "step_plan");
+  const sample = "R2 Verify: R2 Android Core, Backup, Security & API";
+  assert.equal(keyCtx.hashKey("title", "zh-Hans", sample), keyCtx.hashKey("subagent", "zh-Hans", sample));
+  assert.notEqual(keyCtx.hashKey("subagent", "zh-Hans", sample), keyCtx.hashKey("swarm_board", "zh-Hans", sample));
+
+  // 2. init.js exposes subagent translation hooks and hydrates them inside hydrateOpenStepDetailsWeb
+  assert.ok(initSrc.includes("function isSubagentTranslateActiveWeb()"), "init.js must define isSubagentTranslateActiveWeb");
+  assert.ok(initSrc.includes("function hydrateWorkflowAndSubagentTextsWeb("), "init.js must define hydrateWorkflowAndSubagentTextsWeb");
+  assert.ok(initSrc.includes("getCachedSubagentText(rawText)"), "AIAssist must expose getCachedSubagentText");
+  assert.ok(initSrc.includes("translateSubagentTexts(items, cascadeId"), "AIAssist must expose translateSubagentTexts");
+
+  // 3. Workflow card, inline subagent card, and detail sheet render cached translations & mark translatable nodes
+  assert.ok(chatSrc.includes('class="workflow-translatable"'), "buildWorkflowCardHtml must tag translatable fields");
+  assert.ok(chatSrc.includes("getCachedSubagentText"), "buildWorkflowCardHtml must consult cached subagent translations");
+  assert.ok(chatSrc.includes('tr("并发子智能体")'), "buildWorkflowCardHtml must use unified 并发子智能体 label");
+  assert.ok(subagentsSrc.includes("getCachedSubagentText"), "subagents.js must consult cached subagent translations");
+  assert.ok(subagentsSrc.includes("hydrateSubagentElements"), "subagents.js must hydrate floating subagent cards");
+  assert.ok(phase3Src.includes("translateSubagentTexts"), "openSubagentDetail must translate uncached title/prompt asynchronously");
+  assert.ok(phase3Src.includes('id="p3-sa-prompt-text"'), "openSubagentDetail must render translated initial prompt when present");
+});

@@ -1724,7 +1724,15 @@ object AIAssistCache {
         }
     }
 
-    private fun detailCacheKey(kind: String, text: String): String {
+    internal fun normalizeStepDetailCacheKind(kind: String): String {
+        return when (kind.trim().lowercase(Locale.ROOT)) {
+            "", "detail", "prose", "manual_reply", "tool_title", "thought", "artifact",
+            "focus", "subagent", "task", "title", "side_question_title" -> "text"
+            else -> kind.trim().lowercase(Locale.ROOT)
+        }
+    }
+
+    internal fun detailCacheKey(kind: String, text: String): String {
         val clean = text.trim()
         val digest = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
         val hex = buildString(32) {
@@ -1734,7 +1742,7 @@ object AIAssistCache {
                 append("0123456789abcdef"[b and 0x0F])
             }
         }
-        return "$kind|${DeviceTitleTargetLanguage.current().bcp47Tag}|$hex"
+        return "${normalizeStepDetailCacheKind(kind)}|${DeviceTitleTargetLanguage.current().bcp47Tag}|$hex"
     }
 
     private fun manualReplyCacheKey(messageId: String, raw: String): String {

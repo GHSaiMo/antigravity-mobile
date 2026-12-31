@@ -3962,5 +3962,11 @@
   "队列发送": "Queue Send",
   "运行中可用": "While running",
   "长按上滑选择发送方式": "Long-press and slide to choose send mode",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Shortcut: Long-press and slide up on Send to choose Send Now, Queue Send, or Scheduled Send without changing this setting"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Shortcut: Long-press and slide up on Send to choose Send Now, Queue Send, or Scheduled Send without changing this setting",
+  "并发子智能体": "Parallel Sub-Agents",
+  "分配指令": "Initial Prompt",
+  "向子智能体发送指示": "Send Instruction to Subagent",
+  "指示已送达子智能体": "Instruction delivered to subagent",
+  "终止该子智能体": "Stop Sub-agent",
+  "关停子智能体？": "Stop Sub-agent?"
 }

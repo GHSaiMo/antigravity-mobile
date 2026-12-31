@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Pintasan: Tekan lama atau klik kanan Kirim untuk memilih Kirim Sekarang, Kirim ke Antrean, atau Kirim Terjadwal; tekan Ctrl/⌘+Shift+Enter untuk beralih cepat",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Kirim Sekarang (tekan lama/geser atau klik kanan untuk mode kirim, Ctrl/⌘+Shift+Enter ke antrean)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Tambah ke Antrean (tekan lama/geser atau klik kanan untuk mode kirim, Ctrl/⌘+Shift+Enter untuk kirim sekarang)",
-    "发送（长按上滑或右键选择发送方式）": "Kirim (tekan lama/geser atau klik kanan untuk mode kirim)"
+    "发送（长按上滑或右键选择发送方式）": "Kirim (tekan lama/geser atau klik kanan untuk mode kirim)",
+    "并发子智能体": "Subagent Paralel",
+    "分配指令": "Prompt Awal",
+    "子智能体详情": "Detail Subagent",
+    "阶段": "Tahap"
   },
   "rules": [
     [

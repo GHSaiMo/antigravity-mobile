@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Scorciatoia: Tieni premuto o fai clic destro su Invia per scegliere Invia subito, Invia in coda o Invio programmato; Ctrl/⌘+Shift+Enter per cambiare rapidamente",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Invia subito (tieni premuto/scorri o clic destro per le modalità, Ctrl/⌘+Shift+Enter per la coda)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Aggiungi in coda (tieni premuto/scorri o clic destro per le modalità, Ctrl/⌘+Shift+Enter per inviare subito)",
-    "发送（长按上滑或右键选择发送方式）": "Invia (tieni premuto/scorri o clic destro per le modalità di invio)"
+    "发送（长按上滑或右键选择发送方式）": "Invia (tieni premuto/scorri o clic destro per le modalità di invio)",
+    "并发子智能体": "Sub-agenti paralleli",
+    "分配指令": "Prompt iniziale",
+    "子智能体详情": "Dettagli sub-agente",
+    "阶段": "Fase"
   },
   "rules": [
     [

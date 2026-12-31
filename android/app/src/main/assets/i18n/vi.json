@@ -3962,5 +3962,11 @@
   "队列发送": "Gửi vào hàng đợi",
   "运行中可用": "Khi đang chạy",
   "长按上滑选择发送方式": "Nhấn giữ và vuốt lên để chọn cách gửi",
-  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Phím tắt: Nhấn giữ và vuốt lên nút Gửi để chọn Gửi ngay, Gửi vào hàng đợi hoặc Gửi theo lịch mà không cần đổi cài đặt này"
+  "快捷操作：长按发送键上滑可任选立即发送、队列发送或定时发送，无需修改此设置": "Phím tắt: Nhấn giữ và vuốt lên nút Gửi để chọn Gửi ngay, Gửi vào hàng đợi hoặc Gửi theo lịch mà không cần đổi cài đặt này",
+  "并发子智能体": "Sub-Agent song song",
+  "分配指令": "Prompt ban đầu",
+  "向子智能体发送指示": "Gửi chỉ thị cho Subagent",
+  "指示已送达子智能体": "Đã gửi chỉ thị tới subagent",
+  "终止该子智能体": "Dừng Subagent",
+  "关停子智能体？": "Dừng Subagent?"
 }

@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Atajo: Mantén pulsado o haz clic derecho en Enviar para elegir Enviar ahora, Enviar a la cola o Envío programado; Ctrl/⌘+Shift+Enter cambia rápidamente",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Enviar ahora (mantén/desliza o clic derecho para modos, Ctrl/⌘+Shift+Enter para la cola)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Añadir a la cola (mantén/desliza o clic derecho para modos, Ctrl/⌘+Shift+Enter para enviar ahora)",
-    "发送（长按上滑或右键选择发送方式）": "Enviar (mantén/desliza o clic derecho para modos de envío)"
+    "发送（长按上滑或右键选择发送方式）": "Enviar (mantén/desliza o clic derecho para modos de envío)",
+    "并发子智能体": "Subagentes en paralelo",
+    "分配指令": "Instrucción inicial",
+    "子智能体详情": "Detalles del subagente",
+    "阶段": "Fase"
   },
   "rules": [
     [

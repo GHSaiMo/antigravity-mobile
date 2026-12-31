@@ -977,6 +977,27 @@
   const stepDetailActiveOps = new Map(); // blockKey -> count
   let stepDetailTitleDebounceTimer = 0;
 
+  function normalizeStepDetailCacheKindWeb(kind) {
+    const clean = String(kind || "").trim().toLowerCase();
+    switch (clean) {
+      case "":
+      case "detail":
+      case "prose":
+      case "manual_reply":
+      case "tool_title":
+      case "thought":
+      case "artifact":
+      case "focus":
+      case "subagent":
+      case "task":
+      case "title":
+      case "side_question_title":
+        return "text";
+      default:
+        return clean;
+    }
+  }
+
   function stepDetailHashKey(kind, lang, rawText) {
     const s = String(rawText || "").trim();
     let h1 = 0x811c9dc5;
@@ -988,7 +1009,7 @@
       h2 ^= (ch + (i & 255));
       h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
     }
-    return `${kind}|${String(lang || "").toLowerCase()}|${s.length.toString(36)}|${h1.toString(16)}_${h2.toString(16)}`;
+    return `${normalizeStepDetailCacheKindWeb(kind)}|${String(lang || "").toLowerCase()}|${s.length.toString(36)}|${h1.toString(16)}_${h2.toString(16)}`;
   }
 
   function stepDetailCacheGet(kind, lang, rawText) {
@@ -1103,9 +1124,19 @@
     return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2 || cyrillic >= 3 || thai >= 3 || otherForeign >= 3;
   }
 
+  function isLiveStatusTranslateActiveWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.translateAvailable) && Boolean(aiAssistState.prefs.focusTranslateEnabled || aiAssistState.prefs.stepPlanTranslateEnabled);
+  }
+
   function isStepDetailTranslateActiveWeb() {
     const dev = resolveWebTitleTargetLanguage();
     return !dev.isEnglish && Boolean(aiAssistState.translateAvailable) && Boolean(aiAssistState.prefs.stepDetailTranslateEnabled);
+  }
+
+  function isSubagentTranslateActiveWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.translateAvailable) && Boolean(aiAssistState.prefs.stepDetailTranslateEnabled || aiAssistState.prefs.focusTranslateEnabled || aiAssistState.prefs.stepPlanTranslateEnabled);
   }
 
   function isSwarmTranslateActiveWeb() {
@@ -1360,8 +1391,10 @@
     return { text: mapped.join("\n\n"), hasTr: true, showingTr: true };
   }
 
-  async function translateStepDetailsOnDemandWeb(items, force = false) {
-    if (!isStepDetailTranslateActiveWeb() || !Array.isArray(items) || items.length === 0) return {};
+  async function translateStepDetailsOnDemandWeb(items, force = false, options = null) {
+    const allowSubagentGate = Boolean(options && options.allowSubagentGate);
+    const gateActive = () => (allowSubagentGate ? isSubagentTranslateActiveWeb() : isStepDetailTranslateActiveWeb());
+    if (!gateActive() || !Array.isArray(items) || items.length === 0) return {};
     const lang = resolveWebTitleTargetLanguage().bcp47;
     const now = Date.now();
     const resolved = {};
@@ -1421,7 +1454,7 @@
 
       try {
         for (const chunk of chunks) {
-          if (!isStepDetailTranslateActiveWeb()) break;
+          if (!gateActive()) break;
           const recById = new Map();
           const reqItems = chunk.map((u) => {
             recById.set(u.id, u);
@@ -1429,10 +1462,18 @@
           });
           let okMap = null;
           try {
+            const payload = { items: reqItems, targetLang: lang, force: Boolean(force) };
+            if (options && options.sourceModule) {
+              payload.client = "web";
+              payload.sourceModule = options.sourceModule;
+            }
+            if (options && options.cascadeId) {
+              payload.cascadeId = options.cascadeId;
+            }
             const resp = await fetch("/gateway/ai-assist/translate", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ items: reqItems, targetLang: lang, force: Boolean(force) }),
+              body: JSON.stringify(payload),
             });
             if (resp && resp.ok) {
               const data = await resp.json();

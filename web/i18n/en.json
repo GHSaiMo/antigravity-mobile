@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Shortcut: Long-press or right-click Send to choose Send Now, Queue Send, or Scheduled Send; press Ctrl/⌘+Shift+Enter to switch quickly",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Send Now (long-press/slide or right-click for send modes, Ctrl/⌘+Shift+Enter to queue)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Add to Queue (long-press/slide or right-click for send modes, Ctrl/⌘+Shift+Enter to send now)",
-    "发送（长按上滑或右键选择发送方式）": "Send (long-press/slide or right-click for send modes)"
+    "发送（长按上滑或右键选择发送方式）": "Send (long-press/slide or right-click for send modes)",
+    "并发子智能体": "Parallel Sub-Agents",
+    "分配指令": "Initial Prompt",
+    "子智能体详情": "Subagent Details",
+    "阶段": "Phase"
   },
   "rules": [
     [

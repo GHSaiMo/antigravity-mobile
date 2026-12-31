@@ -77,16 +77,19 @@ const SubagentManager = {
     card.innerHTML =
       `<div class="subagents-header"${singleHeaderAttrs}><div class="ios-spinner subagents-spinner"></div><span>${escapeHtml(runningHeaderText)}</span></div>` +
       running
-        .map(
-          (s) => `<div class="subagents-row" data-id="${escapeHtml(s.conversationId)}">
+        .map((s) => {
+          const rawName = subagentDisplayName(s);
+          const dispName = window.AIAssist?.getCachedSubagentText?.(rawName) || rawName;
+          return `<div class="subagents-row" data-id="${escapeHtml(s.conversationId)}">
             <button type="button" class="subagents-open" data-act="open" data-id="${escapeHtml(s.conversationId)}">
-              <span class="subagents-name">${escapeHtml(subagentDisplayName(s))}</span>
+              <span class="subagents-name" data-raw-text="${escapeHtml(rawName)}" data-i18n-skip="1">${escapeHtml(dispName)}</span>
               <span class="subagents-meta">${escapeHtml([s.typeName ? tr(s.typeName) : "", subagentModelBadge(s), s.stepCount ? tr(`${s.stepCount} 步`) : ""].filter(Boolean).join(" · "))}</span>
             </button>
             <button type="button" class="subagents-stop" data-act="stop" data-id="${escapeHtml(s.conversationId)}" data-feature="subagents" aria-label="${escapeHtml(tr("关停子代理"))}" title="${escapeHtml(tr("关停子代理"))}"><i></i></button>
-          </div>`,
-        )
+          </div>`;
+        })
         .join("");
+    window.AIAssist?.hydrateSubagentElements?.(card, false);
   },
 
   // 子代理会话只读：隐藏输入栏，显示提示条（运行中可关停）
@@ -214,6 +217,7 @@ function buildSubagentCardHtml(sub) {
   const merged = { ...sub, ...live, runtimeModel: live.runtimeModel || sub.runtimeModel };
   const tr = (s) => (typeof t === "function" ? t(s) : s);
   const name = subagentDisplayName(merged);
+  const dispName = window.AIAssist?.getCachedSubagentText?.(name) || name;
   const metaParts = [];
   if (merged.typeName && merged.typeName !== name) metaParts.push(tr(merged.typeName));
   const modelBadge = subagentModelBadge(merged);
@@ -229,7 +233,7 @@ function buildSubagentCardHtml(sub) {
   const clickable = status !== "gone";
   return `<button type="button" class="subagent-card" data-id="${escapeHtml(sub.conversationId)}" ${clickable ? "" : "disabled"}>
     ${icon}
-    <span class="subagent-main"><span class="subagent-name">${escapeHtml(name)}</span>${metaParts.length ? `<span class="subagent-meta">${escapeHtml(metaParts.join(" · "))}</span>` : ""}</span>
+    <span class="subagent-main"><span class="subagent-name" data-raw-text="${escapeHtml(name)}" data-i18n-skip="1">${escapeHtml(dispName)}</span>${metaParts.length ? `<span class="subagent-meta">${escapeHtml(metaParts.join(" · "))}</span>` : ""}</span>
     ${clickable ? '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 1 7 7 1 13"></polyline></svg>' : ""}
   </button>`;
 }

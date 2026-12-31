@@ -3723,7 +3723,11 @@
     "快捷操作：长按或右键发送键可任选立即发送、队列发送或定时发送，Ctrl/⌘+Shift+Enter 快速切换": "Kısayol: Şimdi Gönder, Sıraya Ekle veya Zamanlanmış Gönder seçmek için Gönder düğmesine basılı tutun veya sağ tıklayın; hızlı geçiş için Ctrl/⌘+Shift+Enter",
     "立即发送（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 加入队列）": "Şimdi Gönder (modlar için basılı tutup kaydırın veya sağ tıklayın, sıraya eklemek için Ctrl/⌘+Shift+Enter)",
     "加入待发送队列（长按上滑或右键选发送方式，Ctrl/⌘+Shift+Enter 立即发送）": "Sıraya Ekle (modlar için basılı tutup kaydırın veya sağ tıklayın, hemen göndermek için Ctrl/⌘+Shift+Enter)",
-    "发送（长按上滑或右键选择发送方式）": "Gönder (modlar için basılı tutup kaydırın veya sağ tıklayın)"
+    "发送（长按上滑或右键选择发送方式）": "Gönder (modlar için basılı tutup kaydırın veya sağ tıklayın)",
+    "并发子智能体": "Paralel Subagent'lar",
+    "分配指令": "Başlangıç İstemi",
+    "子智能体详情": "Alt Ajan Detayları",
+    "阶段": "Aşama"
   },
   "rules": [
     [
