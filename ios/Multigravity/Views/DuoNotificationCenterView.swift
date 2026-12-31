@@ -155,12 +155,13 @@ struct VerticalBarNotificationQuickButton: View {
         } label: {
             VerticalBarNotificationIconView(
                 unreadCount: unreadCount,
-                hasActiveApproval: activeApprovalCount > 0
+                hasActiveApproval: activeApprovalCount > 0,
+                iconTheme: AppSettings.shared.homeIconTheme
             )
         } primaryAction: {
             onOpenNotificationCenter(.all)
         }
-        .tint(Color.primary)
+        .tint(AppSettings.shared.homeIconTheme.swiftUIColor)
         .menuOrder(.fixed)
         .accessibilityIdentifier("mgy.duoNotificationCenterButton")
     }
@@ -177,6 +178,7 @@ private struct VerticalBarNotificationIconView: View {
 
     let unreadCount: Int
     let hasActiveApproval: Bool
+    var iconTheme: AppSettings.HomeIconTheme = .indigo
 
     private var badgeText: String? {
         DuoNotificationFeedEngine.badgeText(for: unreadCount)
@@ -202,7 +204,13 @@ private struct VerticalBarNotificationIconView: View {
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
         return renderer.image { _ in
             let symbolCfg = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-            let bellTint: UIColor = (colorScheme == .dark) ? .white : .black
+            let bellTint: UIColor = {
+                if iconTheme == .indigo {
+                    let style: UIUserInterfaceStyle = (colorScheme == .dark) ? .dark : .light
+                    return UIColor.systemIndigo.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+                }
+                return (colorScheme == .dark) ? .white : .black
+            }()
             if let bell = UIImage(systemName: "bell.fill", withConfiguration: symbolCfg)?
                 .withTintColor(bellTint, renderingMode: .alwaysOriginal) {
                 let bellOrigin = CGPoint(

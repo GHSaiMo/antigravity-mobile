@@ -665,6 +665,7 @@ public struct ConversationListView: View {
                 attachSystemSearch: shouldAttachSystemSearch,
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName,
+                iconColor: settings.homeIconTheme.swiftUIColor,
                 isSearchFocused: $isSplitSearchFocused,
                 isSearchPresented: $isCompactSearchPresented,
                 onBottomCapsuleAppear: handleSplitSearchFieldAppeared,
@@ -710,6 +711,7 @@ public struct ConversationListView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     ToolbarSettingsControl(
                         accessibilityLabel: String(localized: "设置"),
+                        tintColor: settings.homeIconTheme.uiKitColor,
                         onTap: {
                             dismissHomeDiscoveryTooltips()
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -813,6 +815,7 @@ public struct ConversationListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     ToolbarNewChatControl(
                         accessibilityLabel: viewModel.selectedWorkspaceFilter.map { String(localized: "在 \($0.displayName) 新建会话") } ?? String(localized: "新建会话"),
+                        tintColor: settings.homeIconTheme.uiKitColor,
                         onTap: handleNewConversationTapped,
                         onLongPress: handleDirectPureChatLongPress
                     )
@@ -1148,7 +1151,7 @@ public struct ConversationListView: View {
                         } label: {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(settings.homeIconTheme.swiftUIColor)
                                 .frame(width: 48, height: 48)
                                 .contentShape(Circle())
                         }
@@ -1169,51 +1172,34 @@ public struct ConversationListView: View {
     @available(iOS 26.0, *)
     var matchedWidthNewChatCapsule: some View {
         let subtitle = homeBottomNewChatTargetSubtitle
-        return HStack(spacing: 8) {
-            Spacer(minLength: 0)
+        return HStack(spacing: 6) {
             Image(systemName: "square.and.pencil")
-                .font(.system(size: 16.5, weight: .semibold))
-                .foregroundStyle(.primary)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(settings.homeIconTheme.swiftUIColor)
                 .fixedSize()
 
-            if let subtitle, !subtitle.isEmpty {
-                // 优先同行单行居中显示；仅当项目名称在当前匹配宽度下无法同行放下时，自动切为双行
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        Text(String(localized: "新对话"))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .fixedSize()
-                        Text("·")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.tertiary)
-                            .fixedSize()
-                        Text(subtitle)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(String(localized: "新对话"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Text(subtitle)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-            } else {
+            HStack(spacing: 4.5) {
                 Text(String(localized: "新对话"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .layoutPriority(1)
+
+                if let subtitle, !subtitle.isEmpty {
+                    Text("·")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                        .layoutPriority(1)
+                    Text(subtitle)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: 48)
         .contentShape(Capsule())
@@ -1295,11 +1281,13 @@ public struct ConversationListView: View {
         dimmed: Bool = false,
         showWarningDot: Bool = false
     ) -> some View {
+        let baseIconColor = settings.homeIconTheme.swiftUIColor
+        let resolvedIconStyle = dimmed ? AnyShapeStyle(baseIconColor.opacity(0.45)) : AnyShapeStyle(baseIconColor)
         if inGlassCircle {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: systemName)
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(dimmed ? AnyShapeStyle(.primary.opacity(0.45)) : AnyShapeStyle(.primary))
+                    .foregroundStyle(resolvedIconStyle)
                     .frame(width: 48, height: 48)
                     .contentShape(Circle())
                 if showWarningDot {
@@ -1315,7 +1303,7 @@ public struct ConversationListView: View {
         } else {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: systemName)
-                    .foregroundStyle(dimmed ? AnyShapeStyle(.primary.opacity(0.45)) : AnyShapeStyle(.primary))
+                    .foregroundStyle(resolvedIconStyle)
                 if showWarningDot {
                     Circle()
                         .fill(Color.orange)
@@ -1370,7 +1358,7 @@ public struct ConversationListView: View {
             } primaryAction: {
                 openHomePanelTab(.plugins)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .menuOrder(.fixed)
             .accessibilityLabel(String(localized: "插件"))
         case .skills:
@@ -1396,26 +1384,26 @@ public struct ConversationListView: View {
             } primaryAction: {
                 openHomePanelTab(.skills)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .menuOrder(.fixed)
             .accessibilityLabel(String(localized: "技能"))
         case .automations:
             Button { openHomePanelTab(.automations) } label: {
                 homeBottomCircleGlyph("alarm", inGlassCircle: inGlassCircle)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .accessibilityLabel(String(localized: "定时"))
         case .tasks:
             Button { openHomePanelTab(.tasks) } label: {
                 homeBottomCircleGlyph("terminal", inGlassCircle: inGlassCircle)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .accessibilityLabel(String(localized: "任务"))
         case .mcp:
             Button { openHomePanelTab(.mcp) } label: {
                 homeBottomCircleGlyph("hammer", inGlassCircle: inGlassCircle)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .accessibilityLabel("MCP")
         case .archived:
             let count = viewModel.archivedCount
@@ -1435,7 +1423,7 @@ public struct ConversationListView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 showArchivedModalSheet = true
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .menuOrder(.fixed)
             .accessibilityLabel(String(localized: "已归档"))
         case .customPlugin:
@@ -1470,7 +1458,7 @@ public struct ConversationListView: View {
                     rebindPluginSlotContext = RebindPluginSlotContext(isRightSlot: isRightSlot)
                 }
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .menuOrder(.fixed)
             .accessibilityLabel(boundTarget?.title ?? String(localized: "自定义插件入口"))
         case .notificationCenter:
@@ -1495,14 +1483,14 @@ public struct ConversationListView: View {
                 Button { openDuoNotificationCenter(filter: .all) } label: {
                     homeBottomCircleGlyph("bell", inGlassCircle: inGlassCircle)
                 }
-                .tint(.primary)
+                .tint(settings.homeIconTheme.swiftUIColor)
                 .accessibilityLabel(String(localized: "通知中心"))
             }
             #else
             Button { openDuoNotificationCenter(filter: .all) } label: {
                 homeBottomCircleGlyph("bell", inGlassCircle: inGlassCircle)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .accessibilityLabel(String(localized: "通知中心"))
             #endif
         case .hostNetwork:
@@ -1547,7 +1535,7 @@ public struct ConversationListView: View {
                 } label: {
                     homeBottomCircleGlyph("network", inGlassCircle: inGlassCircle)
                 }
-                .tint(.primary)
+                .tint(settings.homeIconTheme.swiftUIColor)
                 .accessibilityLabel(String(localized: "主机与网络"))
             }
             #else
@@ -1557,7 +1545,7 @@ public struct ConversationListView: View {
             } label: {
                 homeBottomCircleGlyph("network", inGlassCircle: inGlassCircle)
             }
-            .tint(.primary)
+            .tint(settings.homeIconTheme.swiftUIColor)
             .accessibilityLabel(String(localized: "主机与网络"))
             #endif
         case .compactNewChat:
@@ -1566,6 +1554,7 @@ public struct ConversationListView: View {
                 systemImage: "square.and.pencil",
                 symbolWeight: .medium,
                 pointSize: inGlassCircle ? 18 : 16,
+                tintColor: settings.homeIconTheme.uiKitColor,
                 accessibilityLabel: String(localized: "快捷新建会话（默认：\(settings.quickNewChatTargetSummary(from: availableQuickNewChatProjects()))）"),
                 accessibilityHint: String(localized: "轻点按默认目标新建，长按快选工作区"),
                 minimumPressDuration: 0.22,

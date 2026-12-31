@@ -168,6 +168,7 @@ public final class AppSettings {
     private let modelPickerQuotaEnabledKey = "antigravity.model_picker_quota_enabled"
     private let modelPickerQuotaWeeklyKey = "antigravity.model_picker_quota_weekly"
     private let themeModeKey = "antigravity.theme_mode"
+    private let homeIconThemeKey = "antigravity.home_icon_theme_v1"
     private let userBubbleStyleKey = "antigravity.user_bubble_style"
     private let appLanguageKey = "antigravity.app_language"
     private let tabletDesktopWorkbenchEnabledKey = "antigravity.tablet_desktop_workbench_enabled"
@@ -1476,6 +1477,35 @@ public final class AppSettings {
             UserDefaults.standard.set(themeMode, forKey: themeModeKey)
             QuotaWidgetStore.shared.saveAppThemeMode(rawValue: themeMode)
             applyAppearance()
+        }
+    }
+
+    /// 首页全局图标配色主题（控制顶栏设置/+、底栏所有操作图标与回顶/回底悬浮图标）
+    public enum HomeIconTheme: String, CaseIterable, Identifiable, Codable, Equatable, Hashable, Sendable {
+        case indigo = "indigo"
+        case monochrome = "monochrome"
+
+        public var id: String { rawValue }
+
+        public var swiftUIColor: Color {
+            switch self {
+            case .indigo: return .indigo
+            case .monochrome: return .primary
+            }
+        }
+
+        public var uiKitColor: UIColor {
+            switch self {
+            case .indigo: return .systemIndigo
+            case .monochrome: return .label
+            }
+        }
+    }
+
+    /// 首页全局图标主题：默认 Indigo，可切为纯黑白（深色白 / 浅色黑）
+    public var homeIconTheme: HomeIconTheme {
+        didSet {
+            UserDefaults.standard.set(homeIconTheme.rawValue, forKey: homeIconThemeKey)
         }
     }
 
@@ -2799,6 +2829,7 @@ public final class AppSettings {
             resolvedThemeMode = rawThemeMode
         }
         self.themeMode = resolvedThemeMode
+        self.homeIconTheme = HomeIconTheme(rawValue: UserDefaults.standard.string(forKey: homeIconThemeKey) ?? "") ?? .indigo
         self.userBubbleStyle = UserBubbleStyle.normalized(UserDefaults.standard.string(forKey: userBubbleStyleKey))
         QuotaWidgetStore.shared.saveAppThemeMode(rawValue: resolvedThemeMode)
         self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))

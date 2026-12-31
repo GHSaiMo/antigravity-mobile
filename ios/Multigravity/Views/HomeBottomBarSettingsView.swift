@@ -121,7 +121,8 @@ struct HomeBottomBarSettingsView: View {
                         center: settings.homeBottomCenter,
                         right: settings.effectiveHomeBottomRight,
                         rightSymbol: resolvedSymbol(for: settings.effectiveHomeBottomRight, isRight: true),
-                        targetSummary: targetSummaryText
+                        targetSummary: targetSummaryText,
+                        iconColor: settings.homeIconTheme.swiftUIColor
                     )
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -629,6 +630,7 @@ private struct HomeBottom3SlotMiniPreview: View {
     let right: HomeBottomSideItem
     let rightSymbol: String
     let targetSummary: String
+    var iconColor: Color = .indigo
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -648,7 +650,7 @@ private struct HomeBottom3SlotMiniPreview: View {
                 .overlay(
                     Image(systemName: symbol)
                         .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(iconColor)
                 )
                 .frame(width: 36, height: 36)
             if item == .hostNetwork {
@@ -693,7 +695,7 @@ private struct HomeBottom3SlotMiniPreview: View {
                         Spacer(minLength: 0)
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(iconColor)
                         Text(String(localized: "新对话"))
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(.primary)

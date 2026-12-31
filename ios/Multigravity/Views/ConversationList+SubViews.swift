@@ -188,7 +188,7 @@ struct VerticalBarHostNetworkQuickButton: View {
         } primaryAction: {
             onOpenSettingsRoot()
         }
-        .tint(Color.primary)
+        .tint(AppSettings.shared.homeIconTheme.swiftUIColor)
         .menuOrder(.fixed)
         .accessibilityIdentifier("mgy.duoHostNetworkQuickButton")
     }
@@ -482,7 +482,7 @@ struct HomeBottomNewChatButton<MenuContent: View>: View {
                 HStack(spacing: 7) {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.indigo)
+                        .foregroundStyle(AppSettings.shared.homeIconTheme.swiftUIColor)
                         .fixedSize()
                     if let subtitle = targetSubtitle, !subtitle.isEmpty {
                         VStack(alignment: .leading, spacing: 1) {
@@ -510,7 +510,7 @@ struct HomeBottomNewChatButton<MenuContent: View>: View {
         } primaryAction: {
             onPrimaryTap()
         }
-        .tint(Color.indigo)
+        .tint(AppSettings.shared.homeIconTheme.swiftUIColor)
         .menuOrder(.fixed)
         .accessibilityLabel(String(localized: "快捷新建会话（默认：\(accessibilityTargetName)）"))
         .accessibilityIdentifier("mgy.homeBottomNewChatButton")
@@ -545,6 +545,7 @@ struct ConversationSearch<LeadingAccessory: View, TrailingAccessory: View, Custo
     var attachSystemSearch: Bool = true
     let bottomSafeArea: CGFloat
     var filterName: String? = nil
+    var iconColor: Color = .primary
     var isSearchFocused: FocusState<Bool>.Binding
     @Binding var isSearchPresented: Bool
     var onBottomCapsuleAppear: (() -> Void)? = nil
@@ -613,7 +614,7 @@ struct ConversationSearch<LeadingAccessory: View, TrailingAccessory: View, Custo
                                         } label: {
                                             Image(systemName: "xmark")
                                                 .font(.system(size: 16, weight: .semibold))
-                                                .foregroundStyle(.primary)
+                                                .foregroundStyle(iconColor)
                                                 .frame(width: 48, height: 48)
                                                 .contentShape(Circle())
                                         }
@@ -2047,6 +2048,7 @@ struct WorkspaceDrawerPanelContent: View {
 /// - 长按（0.35s）：震动反馈，一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关日志）。
 struct ToolbarSettingsControl: View {
     let accessibilityLabel: String
+    var tintColor: UIColor = .systemIndigo
     let onTap: () -> Void
     let onLongPress: () -> Void
 
@@ -2054,6 +2056,7 @@ struct ToolbarSettingsControl: View {
         ToolbarIconActionControl(
             systemImage: "gearshape",
             symbolWeight: .medium,
+            tintColor: tintColor,
             accessibilityLabel: accessibilityLabel,
             accessibilityHint: String(localized: "轻点打开设置，长按一键导出诊断报告 (.md)"),
             onTap: onTap,
@@ -2067,6 +2070,7 @@ struct ToolbarSettingsControl: View {
 /// - 长按（0.35s）：轻震反馈，直接跳过工作区选择弹窗，进入纯对话并默认唤起键盘。
 struct ToolbarNewChatControl: View {
     let accessibilityLabel: String
+    var tintColor: UIColor = .systemIndigo
     let onTap: () -> Void
     let onLongPress: () -> Void
 
@@ -2074,6 +2078,7 @@ struct ToolbarNewChatControl: View {
         ToolbarIconActionControl(
             systemImage: "plus",
             symbolWeight: .semibold,
+            tintColor: tintColor,
             accessibilityLabel: accessibilityLabel,
             accessibilityHint: String(localized: "轻点新建会话，长按直接发起独立对话"),
             onTap: onTap,

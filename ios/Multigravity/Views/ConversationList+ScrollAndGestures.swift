@@ -507,6 +507,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
     let systemImage: String
     let symbolWeight: UIImage.SymbolWeight
     var pointSize: CGFloat = 16
+    var tintColor: UIColor = .systemIndigo
     let accessibilityLabel: String
     let accessibilityHint: String
     var minimumPressDuration: TimeInterval = 0.35
@@ -521,7 +522,7 @@ struct ToolbarIconActionControl: UIViewRepresentable {
         let button = ToolbarHitExpandedButton(type: .system)
         let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: symbolWeight)
         button.setImage(UIImage(systemName: systemImage, withConfiguration: config), for: .normal)
-        button.tintColor = .label
+        button.tintColor = tintColor
         button.backgroundColor = .clear
         button.isOpaque = false
         button.accessibilityLabel = accessibilityLabel
@@ -539,8 +540,8 @@ struct ToolbarIconActionControl: UIViewRepresentable {
     func updateUIView(_ uiView: ToolbarHitExpandedButton, context: Context) {
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
-        if uiView.tintColor != .label {
-            uiView.tintColor = .label
+        if uiView.tintColor != tintColor {
+            uiView.tintColor = tintColor
         }
         if uiView.accessibilityLabel != accessibilityLabel {
             uiView.accessibilityLabel = accessibilityLabel
@@ -1456,12 +1457,15 @@ final class ListEdgeJumpState {
 struct ListEdgeJumpFloatingButtonView: View {
     let state: ListEdgeJumpState
     let isSuppressed: Bool
+    var iconTheme: AppSettings.HomeIconTheme = .indigo
     let onJumpToTop: () -> Void
     let onJumpToBottom: () -> Void
 
     var body: some View {
         let computedOpacity: Double = isSuppressed ? 0.0 : state.opacity
         let showingTop = state.jumpToTopActive
+        let iconColor = iconTheme.swiftUIColor
+        let borderColor = (iconTheme == .indigo) ? Color.indigo.opacity(0.36) : Color.primary.opacity(0.18)
 
         if computedOpacity > 0.02 {
             Button {
@@ -1474,13 +1478,13 @@ struct ListEdgeJumpFloatingButtonView: View {
             } label: {
                 Image(systemName: showingTop ? MgySymbol.jumpToTop : MgySymbol.jumpToBottom)
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(iconColor)
                     .frame(width: 40, height: 40)
                     .background(.regularMaterial)
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .stroke(Color.primary.opacity(0.18), lineWidth: 0.85)
+                            .stroke(borderColor, lineWidth: 0.85)
                     )
                     .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
             }

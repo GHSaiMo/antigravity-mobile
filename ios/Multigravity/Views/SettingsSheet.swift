@@ -680,7 +680,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与样式
                 Section(
                     header: Text("外观与样式"),
-                    footer: Text("调整深浅色主题与全局文字字号缩放。")
+                    footer: Text("调整深浅色主题、首页图标配色与全局文字字号缩放。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -691,6 +691,14 @@ public struct SettingsSheet: View {
                     .onChange(of: settings.themeMode) { _, _ in
                         settings.applyAppearance()
                         ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+
+                    Picker("图标主题", selection: $settings.homeIconTheme) {
+                        Text(verbatim: "Indigo").tag(AppSettings.HomeIconTheme.indigo)
+                        Text("纯黑白").tag(AppSettings.HomeIconTheme.monochrome)
+                    }
+                    .onChange(of: settings.homeIconTheme) { _, _ in
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
