@@ -1573,11 +1573,30 @@ type quotaCacheEntry struct {
 	expiresAt time.Time
 }
 
+type storedAccountMeta struct {
+	quota       *storedAccountQuota
+	disabled    bool
+	needsReauth bool
+}
+
+func (m storedAccountMeta) isForbidden() bool {
+	return m.quota != nil && m.quota.IsForbidden
+}
+
+// isUnswitchableBackup reports whether a non-current Cockpit Tools account is
+// pending OAuth / missing its refresh token, disabled, or marked forbidden.
+// Such accounts cannot be switched into or queried for quota and must not be
+// synthesized into fake "100% Ready" backup slots.
+func (m storedAccountMeta) isUnswitchableBackup() bool {
+	return m.needsReauth || m.disabled || m.isForbidden()
+}
+
 type decryptedQuotaCacheEntry struct {
-	modTime  int64
-	size     int64
-	quota    *storedAccountQuota
-	disabled bool
+	modTime     int64
+	size        int64
+	quota       *storedAccountQuota
+	disabled    bool
+	needsReauth bool
 }
 
 type rawQuotaFileCacheEntry struct {
@@ -1722,19 +1741,14 @@ func loadCachedQuotaPayloadFile(cachePath string) (cachePayload, bool) {
 	return cp, true
 }
 
-func getCachedStoredAccountQuota(dataDir, accountID string) *storedAccountQuota {
-	sq, _, _ := getCachedStoredAccountQuotaAndDisabled(dataDir, accountID)
-	return sq
-}
-
-func getCachedStoredAccountQuotaAndDisabled(dataDir, accountID string) (*storedAccountQuota, bool, bool) {
+func getCachedStoredAccountMeta(dataDir, accountID string) (storedAccountMeta, bool) {
 	if !isSafeAccountFileID(accountID) {
-		return nil, false, false
+		return storedAccountMeta{}, false
 	}
 	accountFilePath := filepath.Join(dataDir, "accounts", accountID+".json")
 	fi, err := os.Stat(accountFilePath)
 	if err != nil || fi.IsDir() {
-		return nil, false, false
+		return storedAccountMeta{}, false
 	}
 	mtime := fi.ModTime().UnixNano()
 	sz := fi.Size()
@@ -1742,28 +1756,38 @@ func getCachedStoredAccountQuotaAndDisabled(dataDir, accountID string) (*storedA
 	quotaCacheMu.RLock()
 	if cached, ok := decryptedQuotaCache[accountFilePath]; ok && cached.modTime == mtime && cached.size == sz {
 		quotaCacheMu.RUnlock()
-		return cached.quota, cached.disabled, true
+		return storedAccountMeta{
+			quota:       cached.quota,
+			disabled:    cached.disabled,
+			needsReauth: cached.needsReauth,
+		}, true
 	}
 	quotaCacheMu.RUnlock()
 
 	detail, dErr := DecryptAccountByExactID(accountID)
 	if dErr != nil || detail == nil {
-		return nil, false, false
+		return storedAccountMeta{}, false
 	}
 	sq := extractStoredAccountQuota(detail.Quota)
+	needsReauth := detail.NeedsReauth()
 
 	quotaCacheMu.Lock()
 	if len(decryptedQuotaCache) > 64 {
 		decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)
 	}
 	decryptedQuotaCache[accountFilePath] = decryptedQuotaCacheEntry{
-		modTime:  mtime,
-		size:     sz,
-		quota:    sq,
-		disabled: detail.Disabled,
+		modTime:     mtime,
+		size:        sz,
+		quota:       sq,
+		disabled:    detail.Disabled,
+		needsReauth: needsReauth,
 	}
 	quotaCacheMu.Unlock()
-	return sq, detail.Disabled, true
+	return storedAccountMeta{
+		quota:       sq,
+		disabled:    detail.Disabled,
+		needsReauth: needsReauth,
+	}, true
 }
 
 // GetQuotas reads the active multi-account backend's local storage and cache to construct
@@ -1885,7 +1909,14 @@ func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 		// 1. Read both Cockpit Tools' encrypted account storage (~/.cockpit_tools/accounts/<id>.json,
 		// authoritative on Cockpit Tools v1.5+ / agy CLI) and legacy desktop cache
 		// (~/.cockpit_tools/cache/quota_api_v1_desktop/authorized/<sha256(email)>.json).
-		sq := getCachedStoredAccountQuota(dataDir, acc.ID)
+		meta, hasMeta := getCachedStoredAccountMeta(dataDir, acc.ID)
+		// Exclude pending-OAuth, credential-less, disabled, or forbidden backup cards
+		// (matching Power Tools' isSwitchableBackup filter) so mobile/web UI never
+		// synthesizes fake "100% Ready" placeholders for unswitchable accounts.
+		if !item.IsCurrent && hasMeta && meta.isUnswitchableBackup() {
+			continue
+		}
+		sq := meta.quota
 		if tier := storedQuotaSubscriptionTier(sq); tier != "" {
 			item.SubscriptionTier = tier
 		}
@@ -2118,20 +2149,19 @@ func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, er
 			continue
 		}
 
-		// Skip explicitly disabled or forbidden accounts when detail file is readable.
+		// Skip pending-OAuth, credential-less, disabled, or forbidden backup accounts
+		// when detail file is readable so we neither send doomed WS refresh requests
+		// nor zero out oldestCacheAt (bypassing lazy refresh cooldown).
 		var (
 			sq        *storedAccountQuota
 			hasStored bool
 		)
-		if storedQuota, disabled, ok := getCachedStoredAccountQuotaAndDisabled(dataDir, acc.ID); ok {
-			if disabled {
+		if meta, ok := getCachedStoredAccountMeta(dataDir, acc.ID); ok {
+			if meta.isUnswitchableBackup() {
 				continue
 			}
-			if storedQuota != nil && storedQuota.IsForbidden {
-				continue
-			}
-			sq = storedQuota
-			hasStored = storedQuota != nil
+			sq = meta.quota
+			hasStored = meta.quota != nil
 		}
 
 		backupIDs = append(backupIDs, acc.ID)

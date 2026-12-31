@@ -1296,6 +1296,133 @@ func TestQuotaMetric_IsPlaceholderJSONSerialization(t *testing.T) {
 	}
 }
 
+func TestGetQuotas_ExcludesUnswitchableCockpitBackups(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("MGY_ACCOUNT_BACKEND", "cockpit")
+	InvalidateQuotaCache()
+	t.Cleanup(InvalidateQuotaCache)
+
+	accountsJSON := `{
+		"current_account_id": "acc-active",
+		"accounts": [
+			{"id": "acc-active", "email": "active@example.com", "name": "Active"},
+			{"id": "acc-healthy", "email": "healthy@example.com", "name": "Healthy"},
+			{"id": "acc-legacy", "email": "legacy@example.com", "name": "Legacy No Token Key"},
+			{"id": "acc-pending", "email": "hef@example.com", "name": "Pending OAuth"},
+			{"id": "acc-empty-refresh", "email": "empty@example.com", "name": "Empty Refresh"},
+			{"id": "acc-disabled", "email": "disabled@example.com", "name": "Disabled"},
+			{"id": "acc-forbidden", "email": "forbidden@example.com", "name": "Forbidden"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := filepath.Join(tmpDir, "cache", "quota_api_v1_desktop", "authorized")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	nowSec := time.Now().Unix()
+	writeAcc := func(id, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(accDir, id+".json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAcc("acc-active", fmt.Sprintf(`{
+		"id":"acc-active","email":"active@example.com","pending_oauth":true,"disabled":false,
+		"token":{"access_token":"","refresh_token":""},
+		"quota":{"subscription_tier":"free-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-weekly","period":"weekly","percentage":0,"reset_time":"2030-01-01T17:05:00Z"}]},
+			{"id":"claude","windows":[{"id":"3p-weekly","period":"weekly","percentage":100,"reset_time":""}]}
+		]}
+	}`, nowSec, nowSec))
+	writeAcc("acc-healthy", fmt.Sprintf(`{
+		"id":"acc-healthy","email":"healthy@example.com","pending_oauth":false,"disabled":false,
+		"token":{"access_token":"ya29.h","refresh_token":"1//healthy"},
+		"quota":{"subscription_tier":"g1-pro-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-5h","period":"5h","percentage":62,"reset_time":"2030-01-01T05:00:00Z"}]}
+		]}
+	}`, nowSec, nowSec))
+	// Minimal legacy/test fixture omitting the "token" key altogether must stay visible.
+	writeAcc("acc-legacy", fmt.Sprintf(`{
+		"id":"acc-legacy","email":"legacy@example.com",
+		"quota":{"subscription_tier":"g1-pro-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-5h","period":"5h","percentage":45,"reset_time":"2030-01-01T05:00:00Z"}]}
+		]}
+	}`, nowSec, nowSec))
+	// Four unswitchable backup cards that previously produced synthetic 100% Ready placeholders.
+	writeAcc("acc-pending", `{"id":"acc-pending","email":"hef@example.com","pending_oauth":true,"disabled":false,"token":{"access_token":"","refresh_token":""},"quota":null}`)
+	writeAcc("acc-empty-refresh", `{"id":"acc-empty-refresh","email":"empty@example.com","pending_oauth":false,"disabled":false,"token":{"access_token":"ya29.old","refresh_token":""},"quota":null}`)
+	writeAcc("acc-disabled", `{"id":"acc-disabled","email":"disabled@example.com","pending_oauth":false,"disabled":true,"token":{"access_token":"ya29.d","refresh_token":"1//revoked"},"quota":null}`)
+	writeAcc("acc-forbidden", `{"id":"acc-forbidden","email":"forbidden@example.com","pending_oauth":false,"disabled":false,"token":{"access_token":"ya29.f","refresh_token":"1//forb"},"quota":{"is_forbidden":true}}`)
+
+	// Even if a stale desktop cache file lingers for a pending_oauth account, it must not resurrect it.
+	sum := sha256.Sum256([]byte("hef@example.com"))
+	staleCachePath := filepath.Join(cacheDir, hex.EncodeToString(sum[:])+".json")
+	staleCache := fmt.Sprintf(`{"updatedAt":%d,"payload":{"subscription_tier":"g1-pro-tier","quota_summary":{"groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":1.0,"resetTime":""}]}]}}}`, time.Now().UnixMilli())
+	if err := os.WriteFile(staleCachePath, []byte(staleCache), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := GetQuotas("active@example.com")
+	if err != nil {
+		t.Fatalf("GetQuotas failed: %v", err)
+	}
+	if resp.CurrentAccount == nil || resp.CurrentAccount.ID != "acc-active" {
+		t.Fatalf("CurrentAccount = %+v, want acc-active (current account must never be filtered out)", resp.CurrentAccount)
+	}
+
+	gotIDs := make(map[string]AccountQuota, len(resp.Accounts))
+	for _, acc := range resp.Accounts {
+		gotIDs[acc.ID] = acc
+	}
+	for _, want := range []string{"acc-active", "acc-healthy", "acc-legacy"} {
+		if _, ok := gotIDs[want]; !ok {
+			t.Errorf("expected account %q to be present, got %v", want, gotIDs)
+		}
+	}
+	for _, excluded := range []string{"acc-pending", "acc-empty-refresh", "acc-disabled", "acc-forbidden"} {
+		if acc, found := gotIDs[excluded]; found {
+			t.Errorf("unswitchable backup %q must be excluded from GetQuotas, but appeared: %+v", excluded, acc)
+		}
+	}
+
+	// Once acc-pending completes OAuth in Cockpit Tools, the updated file must surface automatically.
+	writeAcc("acc-pending", fmt.Sprintf(`{
+		"id":"acc-pending","email":"hef@example.com","pending_oauth":false,"disabled":false,
+		"token":{"access_token":"ya29.fresh","refresh_token":"1//fresh"},
+		"quota":{"subscription_tier":"g1-pro-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-5h","period":"5h","percentage":88,"reset_time":"2030-01-01T05:00:00Z"}]}
+		]}
+	}`, nowSec+10, nowSec+10))
+	InvalidateQuotaCache()
+
+	resp2, err := GetQuotas("active@example.com")
+	if err != nil {
+		t.Fatalf("GetQuotas after OAuth failed: %v", err)
+	}
+	var recovered *AccountQuota
+	for i := range resp2.Accounts {
+		if resp2.Accounts[i].ID == "acc-pending" {
+			recovered = &resp2.Accounts[i]
+			break
+		}
+	}
+	if recovered == nil {
+		t.Fatal("expected acc-pending to reappear after completing OAuth")
+	}
+	if recovered.Gemini5h == nil || recovered.Gemini5h.RemainingPercent != 88.0 || recovered.Gemini5h.IsPlaceholder {
+		t.Errorf("recovered acc-pending Gemini5h = %+v, want real 88.0%%", recovered.Gemini5h)
+	}
+}
+
 
 
 

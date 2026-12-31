@@ -248,3 +248,68 @@ func TestStorage_GrantedScopesStringAndArrayCompatibility(t *testing.T) {
 		t.Fatalf("expected nil for null scopes, got err=%v val=%v", err, nullScopes)
 	}
 }
+
+func TestStorage_PendingOAuthAndNeedsReauthDetection(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	InvalidateQuotaCache()
+	t.Cleanup(InvalidateQuotaCache)
+
+	rawKey := make([]byte, 32)
+	_, _ = rand.Read(rawKey)
+	if err := os.WriteFile(filepath.Join(tmpDir, storageKeyFile), []byte(base64.StdEncoding.EncodeToString(rawKey)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Encrypted pending_oauth card saved via SaveAccountDetail round-trips PendingOAuth & NeedsReauth.
+	if err := SaveAccountDetail(&CockpitAccountDetail{
+		ID:           "acc-enc-pending",
+		Email:        "pending@example.com",
+		PendingOAuth: true,
+		Token:        CockpitTokenData{AccessToken: "", RefreshToken: ""},
+	}); err != nil {
+		t.Fatalf("SaveAccountDetail pending: %v", err)
+	}
+	encPending, err := DecryptAccountByExactID("acc-enc-pending")
+	if err != nil {
+		t.Fatalf("DecryptAccountByExactID enc pending: %v", err)
+	}
+	if !encPending.PendingOAuth || !encPending.NeedsReauth() {
+		t.Fatalf("expected PendingOAuth=true & NeedsReauth=true, got %+v", encPending)
+	}
+
+	// 2. Plaintext with explicit token object + empty refresh_token -> NeedsReauth() == true.
+	_ = os.WriteFile(filepath.Join(accDir, "acc-empty-tok.json"), []byte(`{"id":"acc-empty-tok","email":"empty@example.com","token":{"access_token":"x","refresh_token":""}}`), 0o600)
+	emptyTok, err := DecryptAccountByExactID("acc-empty-tok")
+	if err != nil {
+		t.Fatalf("DecryptAccountByExactID empty tok: %v", err)
+	}
+	if emptyTok.PendingOAuth || !emptyTok.NeedsReauth() {
+		t.Fatalf("expected NeedsReauth=true for explicit empty refresh_token, got %+v", emptyTok)
+	}
+
+	// 3. Minimal fixture omitting "token" key completely -> NeedsReauth() == false (backward compatible).
+	_ = os.WriteFile(filepath.Join(accDir, "acc-no-tok-key.json"), []byte(`{"id":"acc-no-tok-key","email":"legacy@example.com"}`), 0o600)
+	noTokKey, err := DecryptAccountByExactID("acc-no-tok-key")
+	if err != nil {
+		t.Fatalf("DecryptAccountByExactID no tok key: %v", err)
+	}
+	if noTokKey.NeedsReauth() {
+		t.Fatalf("expected NeedsReauth=false when JSON omits token key, got %+v", noTokKey)
+	}
+
+	// 4. Healthy account with non-empty refresh_token -> NeedsReauth() == false.
+	_ = os.WriteFile(filepath.Join(accDir, "acc-ok.json"), []byte(`{"id":"acc-ok","email":"ok@example.com","pending_oauth":false,"token":{"access_token":"ya29","refresh_token":"1//valid"}}`), 0o600)
+	okAcc, err := DecryptAccountByExactID("acc-ok")
+	if err != nil {
+		t.Fatalf("DecryptAccountByExactID ok: %v", err)
+	}
+	if okAcc.NeedsReauth() {
+		t.Fatalf("expected NeedsReauth=false for valid refresh_token, got %+v", okAcc)
+	}
+}
