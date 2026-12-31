@@ -8,11 +8,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -2295,6 +2299,37 @@ internal fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
     val completeSound by prefs.notificationCompleteSoundFlow.collectAsState()
     val actionSound by prefs.notificationActionSoundFlow.collectAsState()
     val errorSound by prefs.notificationErrorSoundFlow.collectAsState()
+    val completeSystemUri by prefs.notificationCompleteSystemSoundUriFlow.collectAsState()
+    val actionSystemUri by prefs.notificationActionSystemSoundUriFlow.collectAsState()
+    val errorSystemUri by prefs.notificationErrorSystemSoundUriFlow.collectAsState()
+    val completeSystemTitle by prefs.notificationCompleteSystemSoundTitleFlow.collectAsState()
+    val actionSystemTitle by prefs.notificationActionSystemSoundTitleFlow.collectAsState()
+    val errorSystemTitle by prefs.notificationErrorSystemSoundTitleFlow.collectAsState()
+    var pendingPickerCategoryKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun openSystemNotificationSettings() {
+        NotificationChannelManager.syncSoundChannels(context, prefs)
+        val appNotifIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        }
+        try {
+            context.startActivity(appNotifIntent)
+        } catch (_: ActivityNotFoundException) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                )
+            }
+        }
+    }
 
     fun selectSound(category: AlertSoundCategory, soundId: String) {
         haptic.light()
@@ -2308,6 +2343,91 @@ internal fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
         scope.launch {
             ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
         }
+    }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val category = AlertSoundCategory.fromWireKey(pendingPickerCategoryKey)
+        pendingPickerCategoryKey = null
+        if (category == null || result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+
+        val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        when (NotificationSoundOption.classifyPickedRingtoneUri(pickedUri?.toString(), defaultUri?.toString())) {
+            NotificationSoundOption.SOUND_SILENCE -> {
+                selectSound(category, NotificationSoundOption.SOUND_SILENCE)
+            }
+            NotificationSoundOption.SOUND_DEFAULT -> {
+                selectSound(category, NotificationSoundOption.SOUND_DEFAULT)
+            }
+            else -> {
+                val uri = pickedUri ?: return@rememberLauncherForActivityResult
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                haptic.light()
+                val resolvedTitle = NotificationSoundPlayer.resolveRingtoneTitle(context, uri)
+                prefs.setSystemPickedNotificationSound(category, uri.toString(), resolvedTitle)
+                soundPlayer.previewUri(context, uri)
+                NotificationChannelManager.syncSoundChannels(context, prefs)
+                scope.launch {
+                    ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+                }
+            }
+        }
+    }
+
+    fun openSystemSoundPicker(category: AlertSoundCategory) {
+        haptic.light()
+        soundPlayer.stop()
+        pendingPickerCategoryKey = category.wireKey
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val currentSound = when (category) {
+            AlertSoundCategory.COMPLETE -> completeSound
+            AlertSoundCategory.ACTION -> actionSound
+            AlertSoundCategory.ERROR -> errorSound
+        }
+        val currentSystemUri = when (category) {
+            AlertSoundCategory.COMPLETE -> completeSystemUri
+            AlertSoundCategory.ACTION -> actionSystemUri
+            AlertSoundCategory.ERROR -> errorSystemUri
+        }
+        val existingUri: Uri? = when (currentSound) {
+            NotificationSoundOption.SOUND_SYSTEM_PICKED ->
+                currentSystemUri?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: defaultUri
+            NotificationSoundOption.SOUND_SILENCE -> null
+            else -> defaultUri
+        }
+        val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "选择系统提示音".loc)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultUri)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+        }
+        try {
+            ringtonePickerLauncher.launch(pickerIntent)
+        } catch (_: ActivityNotFoundException) {
+            pendingPickerCategoryKey = null
+            openSystemNotificationSettings()
+        }
+    }
+
+    fun previewSystemSound(rawUri: String?) {
+        haptic.light()
+        val parsed = rawUri?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        soundPlayer.previewUri(context, parsed)
     }
 
     val isCustom = completeSound != PreferencesManager.DEFAULT_COMPLETE_SOUND ||
@@ -2327,7 +2447,10 @@ internal fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
             footer = "AI 完成全部步骤时播放。点击任意选项可立即试听并自动同步至网关。".loc,
             options = NotificationSoundOption.completeOptions,
             selectedId = completeSound,
-            onSelect = { selectSound(AlertSoundCategory.COMPLETE, it) }
+            systemSoundTitle = completeSystemTitle,
+            onSelect = { selectSound(AlertSoundCategory.COMPLETE, it) },
+            onPickSystemSound = { openSystemSoundPicker(AlertSoundCategory.COMPLETE) },
+            onPreviewSystemSound = { previewSystemSound(completeSystemUri) }
         )
 
         NotificationSoundSection(
@@ -2335,7 +2458,10 @@ internal fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
             footer = "命令审批、文件权限或计划待确认时播放，建议使用辨识度较高的提醒音。".loc,
             options = NotificationSoundOption.actionOptions,
             selectedId = actionSound,
-            onSelect = { selectSound(AlertSoundCategory.ACTION, it) }
+            systemSoundTitle = actionSystemTitle,
+            onSelect = { selectSound(AlertSoundCategory.ACTION, it) },
+            onPickSystemSound = { openSystemSoundPicker(AlertSoundCategory.ACTION) },
+            onPreviewSystemSound = { previewSystemSound(actionSystemUri) }
         )
 
         NotificationSoundSection(
@@ -2343,8 +2469,42 @@ internal fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
             footer = "任务执行失败、长时间卡顿或服务离线异常时播放。".loc,
             options = NotificationSoundOption.errorOptions,
             selectedId = errorSound,
-            onSelect = { selectSound(AlertSoundCategory.ERROR, it) }
+            systemSoundTitle = errorSystemTitle,
+            onSelect = { selectSound(AlertSoundCategory.ERROR, it) },
+            onPickSystemSound = { openSystemSoundPicker(AlertSoundCategory.ERROR) },
+            onPreviewSystemSound = { previewSystemSound(errorSystemUri) }
         )
+
+        SettingsSection(
+            footer = "也可在系统通知设置中按类别单独指定本地铃声或震动方式。".loc
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.light()
+                        openSystemNotificationSettings()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "在系统通知设置中调整".loc,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
 
         if (isCustom) {
             Box(
@@ -2384,9 +2544,13 @@ internal fun NotificationSoundSection(
     footer: String,
     options: List<NotificationSoundOption>,
     selectedId: String,
-    onSelect: (String) -> Unit
+    systemSoundTitle: String?,
+    onSelect: (String) -> Unit,
+    onPickSystemSound: () -> Unit,
+    onPreviewSystemSound: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
+    val isSystemPicked = selectedId == NotificationSoundOption.SOUND_SYSTEM_PICKED
     SettingsSection(title = title, footer = footer) {
         Column(
             modifier = Modifier
@@ -2395,7 +2559,7 @@ internal fun NotificationSoundSection(
                 .background(colors.surface)
                 .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
         ) {
-            options.forEachIndexed { idx, option ->
+            options.forEach { option ->
                 val isSelected = selectedId == option.id
                 Row(
                     modifier = Modifier
@@ -2441,11 +2605,76 @@ internal fun NotificationSoundSection(
                             .alpha(if (isSelected) 1f else 0f)
                     )
                 }
-                if (idx < options.lastIndex) {
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPickSystemSound() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (isSystemPicked) {
+                            systemSoundTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "系统提示音".loc
+                        } else {
+                            "选择系统提示音".loc
+                        },
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = if (isSystemPicked) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isSystemPicked) {
+                            "系统提示音 · 点击重新选择".loc
+                        } else {
+                            "从手机系统铃声库挑选其他提示音".loc
+                        },
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                if (isSystemPicked) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onPreviewSystemSound() }
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

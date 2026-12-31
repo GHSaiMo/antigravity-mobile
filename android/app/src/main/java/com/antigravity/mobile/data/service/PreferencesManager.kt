@@ -1351,6 +1351,74 @@ class PreferencesManager internal constructor(
     internal val _notificationErrorSoundFlow = MutableStateFlow(notificationErrorSound)
     val notificationErrorSoundFlow: StateFlow<String> = _notificationErrorSoundFlow.asStateFlow()
 
+    internal val _notificationCompleteSystemSoundUriFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationCompleteSystemSoundUriFlow: StateFlow<String?> = _notificationCompleteSystemSoundUriFlow.asStateFlow()
+
+    internal val _notificationActionSystemSoundUriFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationActionSystemSoundUriFlow: StateFlow<String?> = _notificationActionSystemSoundUriFlow.asStateFlow()
+
+    internal val _notificationErrorSystemSoundUriFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationErrorSystemSoundUriFlow: StateFlow<String?> = _notificationErrorSystemSoundUriFlow.asStateFlow()
+
+    internal val _notificationCompleteSystemSoundTitleFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationCompleteSystemSoundTitleFlow: StateFlow<String?> = _notificationCompleteSystemSoundTitleFlow.asStateFlow()
+
+    internal val _notificationActionSystemSoundTitleFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationActionSystemSoundTitleFlow: StateFlow<String?> = _notificationActionSystemSoundTitleFlow.asStateFlow()
+
+    internal val _notificationErrorSystemSoundTitleFlow = MutableStateFlow(
+        prefs.getString(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE, null)?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val notificationErrorSystemSoundTitleFlow: StateFlow<String?> = _notificationErrorSystemSoundTitleFlow.asStateFlow()
+
+    fun systemSoundUriFor(category: AlertSoundCategory): String? {
+        val key = when (category) {
+            AlertSoundCategory.COMPLETE -> KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI
+            AlertSoundCategory.ACTION -> KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI
+            AlertSoundCategory.ERROR -> KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI
+        }
+        return prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun systemSoundTitleFor(category: AlertSoundCategory): String? {
+        val key = when (category) {
+            AlertSoundCategory.COMPLETE -> KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE
+            AlertSoundCategory.ACTION -> KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE
+            AlertSoundCategory.ERROR -> KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE
+        }
+        return prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun systemSoundGenFor(category: AlertSoundCategory): Int {
+        val key = when (category) {
+            AlertSoundCategory.COMPLETE -> KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_GEN
+            AlertSoundCategory.ACTION -> KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_GEN
+            AlertSoundCategory.ERROR -> KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_GEN
+        }
+        return prefs.getInt(key, 0).coerceAtLeast(0)
+    }
+
+    /**
+     * Persists a system ringtone URI selected via `RingtoneManager.ACTION_RINGTONE_PICKER` for the
+     * given alert category, monotonically incrementing the category's channel generation counter so
+     * Android O+ always creates a fresh NotificationChannel with the newly picked sound.
+     */
+    fun setSystemPickedNotificationSound(
+        category: AlertSoundCategory,
+        uri: String,
+        title: String?
+    ) = setSystemPickedNotificationSoundImpl(category, uri, title)
+
     /** 恢复默认提示音（完成=glass，需确认=alarm，失败与异常=suspense） */
     fun resetNotificationSoundsToDefault() = resetNotificationSoundsToDefaultImpl()
 
@@ -2079,6 +2147,15 @@ class PreferencesManager internal constructor(
         const val KEY_NOTIFICATION_COMPLETE_SOUND = "notification_complete_sound"
         const val KEY_NOTIFICATION_ACTION_SOUND = "notification_action_sound"
         const val KEY_NOTIFICATION_ERROR_SOUND = "notification_error_sound"
+        const val KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI = "notification_complete_system_sound_uri"
+        const val KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI = "notification_action_system_sound_uri"
+        const val KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI = "notification_error_system_sound_uri"
+        const val KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE = "notification_complete_system_sound_title"
+        const val KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE = "notification_action_system_sound_title"
+        const val KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE = "notification_error_system_sound_title"
+        const val KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_GEN = "notification_complete_system_sound_gen"
+        const val KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_GEN = "notification_action_system_sound_gen"
+        const val KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_GEN = "notification_error_system_sound_gen"
         const val DEFAULT_COMPLETE_SOUND = "glass"
         const val DEFAULT_ACTION_SOUND = "alarm"
         const val DEFAULT_ERROR_SOUND = "suspense"

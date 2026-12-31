@@ -68,9 +68,9 @@ object FcmTokenManager {
             effectiveLiveActivitiesEnabled = effectiveLive,
             canPostPromoted = canPostPromoted,
             langCode = com.antigravity.mobile.ui.util.L10n.currentLang.name,
-            soundComplete = resolvedPrefs.notificationCompleteSound,
-            soundAction = resolvedPrefs.notificationActionSound,
-            soundError = resolvedPrefs.notificationErrorSound
+            soundComplete = NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, resolvedPrefs.notificationCompleteSound),
+            soundAction = NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, resolvedPrefs.notificationActionSound),
+            soundError = NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, resolvedPrefs.notificationErrorSound)
         )
 
         val notifChanged = PushPermissionSyncPolicy.shouldSyncOnNotificationStatusChange(

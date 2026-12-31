@@ -451,10 +451,33 @@ internal fun ColumnScope.SettingsMainSystemSections(
             val completeSound by prefs.notificationCompleteSoundFlow.collectAsState()
             val actionSound by prefs.notificationActionSoundFlow.collectAsState()
             val errorSound by prefs.notificationErrorSoundFlow.collectAsState()
-            val soundSummary = remember(completeSound, actionSound, errorSound, L10n.currentLang) {
-                val completeName = NotificationSoundOption.displayName(AlertSoundCategory.COMPLETE, completeSound)
-                val actionName = NotificationSoundOption.displayName(AlertSoundCategory.ACTION, actionSound)
-                val errorName = NotificationSoundOption.displayName(AlertSoundCategory.ERROR, errorSound)
+            val completeSystemTitle by prefs.notificationCompleteSystemSoundTitleFlow.collectAsState()
+            val actionSystemTitle by prefs.notificationActionSystemSoundTitleFlow.collectAsState()
+            val errorSystemTitle by prefs.notificationErrorSystemSoundTitleFlow.collectAsState()
+            val soundSummary = remember(
+                completeSound,
+                actionSound,
+                errorSound,
+                completeSystemTitle,
+                actionSystemTitle,
+                errorSystemTitle,
+                L10n.currentLang
+            ) {
+                val completeName = NotificationSoundOption.displayName(
+                    AlertSoundCategory.COMPLETE,
+                    completeSound,
+                    completeSystemTitle
+                )
+                val actionName = NotificationSoundOption.displayName(
+                    AlertSoundCategory.ACTION,
+                    actionSound,
+                    actionSystemTitle
+                )
+                val errorName = NotificationSoundOption.displayName(
+                    AlertSoundCategory.ERROR,
+                    errorSound,
+                    errorSystemTitle
+                )
                 "$completeName · $actionName · $errorName"
             }
             Row(

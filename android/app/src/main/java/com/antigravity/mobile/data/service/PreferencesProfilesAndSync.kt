@@ -92,6 +92,15 @@ import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_LIVE
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_COMPLETE_SOUND
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ACTION_SOUND
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ERROR_SOUND
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_GEN
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_GEN
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_GEN
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.DEFAULT_COMPLETE_SOUND
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.DEFAULT_ACTION_SOUND
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.DEFAULT_ERROR_SOUND
@@ -804,12 +813,81 @@ internal fun PreferencesManager.normalizeSoundPref(raw: String?, fallback: Strin
     }
 }
 
+internal fun PreferencesManager.setSystemPickedNotificationSoundImpl(
+    category: AlertSoundCategory,
+    uri: String,
+    title: String?
+) {
+    val cleanUri = uri.trim()
+    if (cleanUri.isEmpty()) return
+    val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+    val nextGen = systemSoundGenFor(category) + 1
+    when (category) {
+        AlertSoundCategory.COMPLETE -> {
+            prefs.edit()
+                .putString(KEY_NOTIFICATION_COMPLETE_SOUND, NotificationSoundOption.SOUND_SYSTEM_PICKED)
+                .putString(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI, cleanUri)
+                .apply {
+                    if (cleanTitle != null) putString(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE, cleanTitle)
+                    else remove(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE)
+                }
+                .putInt(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_GEN, nextGen)
+                .apply()
+            _notificationCompleteSystemSoundUriFlow.value = cleanUri
+            _notificationCompleteSystemSoundTitleFlow.value = cleanTitle
+            _notificationCompleteSoundFlow.value = NotificationSoundOption.SOUND_SYSTEM_PICKED
+        }
+        AlertSoundCategory.ACTION -> {
+            prefs.edit()
+                .putString(KEY_NOTIFICATION_ACTION_SOUND, NotificationSoundOption.SOUND_SYSTEM_PICKED)
+                .putString(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI, cleanUri)
+                .apply {
+                    if (cleanTitle != null) putString(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE, cleanTitle)
+                    else remove(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE)
+                }
+                .putInt(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_GEN, nextGen)
+                .apply()
+            _notificationActionSystemSoundUriFlow.value = cleanUri
+            _notificationActionSystemSoundTitleFlow.value = cleanTitle
+            _notificationActionSoundFlow.value = NotificationSoundOption.SOUND_SYSTEM_PICKED
+        }
+        AlertSoundCategory.ERROR -> {
+            prefs.edit()
+                .putString(KEY_NOTIFICATION_ERROR_SOUND, NotificationSoundOption.SOUND_SYSTEM_PICKED)
+                .putString(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI, cleanUri)
+                .apply {
+                    if (cleanTitle != null) putString(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE, cleanTitle)
+                    else remove(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE)
+                }
+                .putInt(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_GEN, nextGen)
+                .apply()
+            _notificationErrorSystemSoundUriFlow.value = cleanUri
+            _notificationErrorSystemSoundTitleFlow.value = cleanTitle
+            _notificationErrorSoundFlow.value = NotificationSoundOption.SOUND_SYSTEM_PICKED
+        }
+    }
+}
+
 internal fun PreferencesManager.resetNotificationSoundsToDefaultImpl() {
+    // Keep monotonic KEY_NOTIFICATION_*_SYSTEM_SOUND_GEN intact so future system-picked
+    // channels never reuse an old deleted Android O+ NotificationChannel ID.
     prefs.edit()
         .putString(KEY_NOTIFICATION_COMPLETE_SOUND, DEFAULT_COMPLETE_SOUND)
         .putString(KEY_NOTIFICATION_ACTION_SOUND, DEFAULT_ACTION_SOUND)
         .putString(KEY_NOTIFICATION_ERROR_SOUND, DEFAULT_ERROR_SOUND)
+        .remove(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_URI)
+        .remove(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_URI)
+        .remove(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_URI)
+        .remove(KEY_NOTIFICATION_COMPLETE_SYSTEM_SOUND_TITLE)
+        .remove(KEY_NOTIFICATION_ACTION_SYSTEM_SOUND_TITLE)
+        .remove(KEY_NOTIFICATION_ERROR_SYSTEM_SOUND_TITLE)
         .apply()
+    _notificationCompleteSystemSoundUriFlow.value = null
+    _notificationActionSystemSoundUriFlow.value = null
+    _notificationErrorSystemSoundUriFlow.value = null
+    _notificationCompleteSystemSoundTitleFlow.value = null
+    _notificationActionSystemSoundTitleFlow.value = null
+    _notificationErrorSystemSoundTitleFlow.value = null
     _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
     _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
     _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND

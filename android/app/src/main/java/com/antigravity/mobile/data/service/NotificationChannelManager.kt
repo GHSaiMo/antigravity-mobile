@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import com.antigravity.mobile.ui.util.loc
 
@@ -124,7 +125,16 @@ object NotificationChannelManager {
         val activeIds = mutableMapOf<AlertSoundCategory, String>()
         for (category in AlertSoundCategory.entries) {
             val soundId = configuredSoundForCategory(prefs, category)
-            val activeId = ensureSoundChannel(appCtx, notificationManager, category, soundId)
+            val systemUri = prefs.systemSoundUriFor(category)
+            val systemGen = prefs.systemSoundGenFor(category)
+            val activeId = ensureSoundChannel(
+                context = appCtx,
+                notificationManager = notificationManager,
+                category = category,
+                soundId = soundId,
+                systemSoundUri = systemUri,
+                systemSoundGen = systemGen
+            )
             activeIds[category] = activeId
         }
 
@@ -156,12 +166,21 @@ object NotificationChannelManager {
         category: AlertSoundCategory
     ): String {
         val soundId = configuredSoundForCategory(prefs, category)
-        val channelId = NotificationSoundOption.channelIdFor(category, soundId)
+        val systemUri = prefs.systemSoundUriFor(category)
+        val systemGen = prefs.systemSoundGenFor(category)
+        val channelId = NotificationSoundOption.channelIdFor(category, soundId, systemGen)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val appCtx = context.applicationContext
             val notificationManager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (notificationManager != null && notificationManager.getNotificationChannel(channelId) == null) {
-                ensureSoundChannel(appCtx, notificationManager, category, soundId)
+                ensureSoundChannel(
+                    context = appCtx,
+                    notificationManager = notificationManager,
+                    category = category,
+                    soundId = soundId,
+                    systemSoundUri = systemUri,
+                    systemSoundGen = systemGen
+                )
             }
         }
         return channelId
@@ -180,10 +199,12 @@ object NotificationChannelManager {
         context: Context,
         notificationManager: NotificationManager,
         category: AlertSoundCategory,
-        soundId: String
+        soundId: String,
+        systemSoundUri: String? = null,
+        systemSoundGen: Int = 0
     ): String {
         val normalizedSound = NotificationSoundOption.normalizeSoundId(category, soundId)
-        val channelId = NotificationSoundOption.channelIdFor(category, normalizedSound)
+        val channelId = NotificationSoundOption.channelIdFor(category, normalizedSound, systemSoundGen)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return channelId
 
         val (name, desc, lightHex) = when (category) {
@@ -220,11 +241,18 @@ object NotificationChannelManager {
             } else {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
-                val uri = if (normalizedSound == NotificationSoundOption.SOUND_DEFAULT) {
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                } else {
-                    NotificationSoundPlayer.rawSoundUri(context, normalizedSound)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val uri = when (normalizedSound) {
+                    NotificationSoundOption.SOUND_DEFAULT ->
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    NotificationSoundOption.SOUND_SYSTEM_PICKED ->
+                        systemSoundUri
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    else ->
+                        NotificationSoundPlayer.rawSoundUri(context, normalizedSound)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 }
                 setSound(uri, notificationAudioAttributes())
             }

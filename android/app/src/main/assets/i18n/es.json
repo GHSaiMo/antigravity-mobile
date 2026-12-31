@@ -3967,5 +3967,11 @@
   "向子智能体发送指示": "Enviar instrucción al subagente",
   "指示已送达子智能体": "Instrucción entregada al subagente",
   "终止该子智能体": "Detener subagente",
-  "关停子智能体？": "¿Detener subagente?"
+  "关停子智能体？": "¿Detener subagente?",
+  "系统提示音": "Sonido del sistema",
+  "选择系统提示音": "Elegir sonido del sistema",
+  "从手机系统铃声库挑选其他提示音": "Elige otro tono de la biblioteca de sonidos del teléfono",
+  "系统提示音 · 点击重新选择": "Sonido del sistema · Toca para cambiar",
+  "在系统通知设置中调整": "Ajustar en la configuración de notificaciones del sistema",
+  "也可在系统通知设置中按类别单独指定本地铃声或震动方式。": "También puedes asignar un tono local o patrón de vibración por categoría en la configuración de notificaciones del sistema."
 }

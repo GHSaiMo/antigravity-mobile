@@ -36,20 +36,7 @@ class NotificationSoundPlayer {
         }
 
         if (clean == NotificationSoundOption.SOUND_DEFAULT) {
-            try {
-                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
-                val ringtone = RingtoneManager.getRingtone(appCtx, uri) ?: return
-                ringtone.audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                synchronized(lock) {
-                    activeRingtone = ringtone
-                }
-                ringtone.play()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to preview system default notification sound: ${e.message}")
-            }
+            previewUri(appCtx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
             return
         }
 
@@ -87,6 +74,25 @@ class NotificationSoundPlayer {
                 runCatching { orphaned.release() }
             }
             stop()
+        }
+    }
+
+    fun previewUri(context: Context, uri: Uri?) {
+        val targetUri = uri ?: return
+        val appCtx = context.applicationContext
+        stop()
+        try {
+            val ringtone = RingtoneManager.getRingtone(appCtx, targetUri) ?: return
+            ringtone.audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            synchronized(lock) {
+                activeRingtone = ringtone
+            }
+            ringtone.play()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to preview notification sound URI '$targetUri': ${e.message}")
         }
     }
 
@@ -142,6 +148,20 @@ class NotificationSoundPlayer {
             "paymentsuccess" -> R.raw.paymentsuccess
             "suspense", "failure" -> R.raw.suspense
             else -> null
+        }
+
+        fun resolveRingtoneTitle(context: Context, uri: Uri?): String? {
+            if (uri == null) return null
+            return try {
+                val appCtx = context.applicationContext
+                RingtoneManager.getRingtone(appCtx, uri)
+                    ?.getTitle(appCtx)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && !it.equals("Unknown ringtone", ignoreCase = true) }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to resolve ringtone title for '$uri': ${e.message}")
+                null
+            }
         }
 
         /**

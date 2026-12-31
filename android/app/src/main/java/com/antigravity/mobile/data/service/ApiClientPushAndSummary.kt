@@ -112,9 +112,9 @@ internal suspend fun ApiClient.registerPushTokenImpl(
         put("lang", currentPushLangCode())
         put("notifications_enabled", effectiveNotifEnabled)
         put("live_activities_enabled", effectiveLiveEnabled)
-        put("sound_complete", prefs.notificationCompleteSound)
-        put("sound_action", prefs.notificationActionSound)
-        put("sound_error", prefs.notificationErrorSound)
+        put("sound_complete", NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, prefs.notificationCompleteSound))
+        put("sound_action", NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, prefs.notificationActionSound))
+        put("sound_error", NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, prefs.notificationErrorSound))
         prefs.deviceId?.let { put("device_id", it) }
     }
 
@@ -187,9 +187,9 @@ internal suspend fun ApiClient.registerPushTokenForContextImpl(
         put("gateway_label", gatewayLabel)
         put("notifications_enabled", effectiveNotifEnabled)
         put("live_activities_enabled", effectiveLiveEnabled)
-        put("sound_complete", prefs.notificationCompleteSound)
-        put("sound_action", prefs.notificationActionSound)
-        put("sound_error", prefs.notificationErrorSound)
+        put("sound_complete", NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, prefs.notificationCompleteSound))
+        put("sound_action", NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, prefs.notificationActionSound))
+        put("sound_error", NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, prefs.notificationErrorSound))
         context.deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
     }.toString()
 
@@ -249,9 +249,9 @@ internal suspend fun ApiClient.syncPushPreferencesToAllGatewaysImpl(
                 put("lang", currentPushLangCode())
                 put("notifications_enabled", effectiveNotifEnabled)
                 put("live_activities_enabled", effectiveLiveEnabled)
-                put("sound_complete", prefs.notificationCompleteSound)
-                put("sound_action", prefs.notificationActionSound)
-                put("sound_error", prefs.notificationErrorSound)
+                put("sound_complete", NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, prefs.notificationCompleteSound))
+                put("sound_action", NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, prefs.notificationActionSound))
+                put("sound_error", NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, prefs.notificationErrorSound))
                 put("show_gateway_label", showLabel)
                 put("gateway_label", ctx.displayName)
                 val resolvedDeviceId = ctx.deviceId?.takeIf { it.isNotBlank() }
@@ -288,9 +288,9 @@ internal suspend fun ApiClient.syncPushPreferencesToAllGatewaysImpl(
         put("lang", currentPushLangCode())
         put("notifications_enabled", effectiveNotifEnabled)
         put("live_activities_enabled", effectiveLiveEnabled)
-        put("sound_complete", prefs.notificationCompleteSound)
-        put("sound_action", prefs.notificationActionSound)
-        put("sound_error", prefs.notificationErrorSound)
+        put("sound_complete", NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, prefs.notificationCompleteSound))
+        put("sound_action", NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, prefs.notificationActionSound))
+        put("sound_error", NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, prefs.notificationErrorSound))
         prefs.deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
     }.toString()
     try {

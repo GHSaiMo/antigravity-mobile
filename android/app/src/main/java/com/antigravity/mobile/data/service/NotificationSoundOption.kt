@@ -35,6 +35,7 @@ data class NotificationSoundOption(
     companion object {
         const val SOUND_DEFAULT = "default"
         const val SOUND_SILENCE = "silence"
+        const val SOUND_SYSTEM_PICKED = "system_picked"
 
         val BUNDLED_SOUND_IDS: Set<String> = setOf(
             "alarm",
@@ -90,8 +91,15 @@ data class NotificationSoundOption(
             return inOptions.firstOrNull { it.id == clean }?.displayName ?: clean
         }
 
-        fun displayName(category: AlertSoundCategory, rawId: String?): String {
+        fun displayName(
+            category: AlertSoundCategory,
+            rawId: String?,
+            systemSoundTitle: String? = null
+        ): String {
             val normalized = normalizeSoundId(category, rawId)
+            if (normalized == SOUND_SYSTEM_PICKED) {
+                return systemSoundTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "系统提示音".loc
+            }
             return displayName(normalized, optionsFor(category))
         }
 
@@ -108,14 +116,50 @@ data class NotificationSoundOption(
                 clean.isEmpty() -> category.defaultSoundId
                 clean == "none" || clean == "silence" || clean == "silent" -> SOUND_SILENCE
                 clean == SOUND_DEFAULT -> SOUND_DEFAULT
+                clean == SOUND_SYSTEM_PICKED -> SOUND_SYSTEM_PICKED
                 clean == "failure" -> "suspense"
                 clean in BUNDLED_SOUND_IDS -> clean
                 else -> category.defaultSoundId
             }
         }
 
-        fun channelIdFor(category: AlertSoundCategory, soundId: String?): String {
+        /**
+         * Resolves the wire sound ID synced to the gateway.
+         * System-picked Android ringtones live in local NotificationChannels and sync as "default"
+         * so legacy fallback paths remain valid without leaking local content:// URIs.
+         */
+        fun wireSoundId(category: AlertSoundCategory, rawId: String?): String {
+            val normalized = normalizeSoundId(category, rawId)
+            return if (normalized == SOUND_SYSTEM_PICKED) SOUND_DEFAULT else normalized
+        }
+
+        /**
+         * Classifies the URI string returned by `RingtoneManager.ACTION_RINGTONE_PICKER`.
+         */
+        fun classifyPickedRingtoneUri(
+            pickedUri: String?,
+            defaultNotificationUri: String?
+        ): String {
+            val cleanPicked = pickedUri?.trim().orEmpty()
+            if (cleanPicked.isEmpty()) return SOUND_SILENCE
+            val cleanDefault = defaultNotificationUri?.trim().orEmpty()
+            if (cleanDefault.isNotEmpty() && cleanPicked == cleanDefault) return SOUND_DEFAULT
+            return SOUND_SYSTEM_PICKED
+        }
+
+        fun channelIdFor(
+            category: AlertSoundCategory,
+            soundId: String?,
+            systemSoundGen: Int = 0
+        ): String {
             val normalized = normalizeSoundId(category, soundId)
+            if (normalized == SOUND_SYSTEM_PICKED) {
+                return if (systemSoundGen > 0) {
+                    "antigravity_${category.wireKey}_sys_$systemSoundGen"
+                } else {
+                    "antigravity_${category.wireKey}_$SOUND_DEFAULT"
+                }
+            }
             return "antigravity_${category.wireKey}_$normalized"
         }
 

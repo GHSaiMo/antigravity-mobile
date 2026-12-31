@@ -958,6 +958,12 @@ internal fun PreferencesManager.clearImpl() {
     _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
     _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
     _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND
+    _notificationCompleteSystemSoundUriFlow.value = null
+    _notificationActionSystemSoundUriFlow.value = null
+    _notificationErrorSystemSoundUriFlow.value = null
+    _notificationCompleteSystemSoundTitleFlow.value = null
+    _notificationActionSystemSoundTitleFlow.value = null
+    _notificationErrorSystemSoundTitleFlow.value = null
     _liveActivitySummaryVisibilityFlow.value = SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
     _liveActivityShowStopButtonFlow.value = true
     _liveActivityShowApprovalButtonsFlow.value = true

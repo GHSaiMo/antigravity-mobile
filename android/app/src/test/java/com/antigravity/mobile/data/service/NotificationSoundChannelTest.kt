@@ -167,4 +167,106 @@ class NotificationSoundChannelTest {
             }
         }
     }
+
+    @Test
+    fun systemPickedSoundNormalizesAndMapsWireIdToDefault() {
+        assertEquals(
+            NotificationSoundOption.SOUND_SYSTEM_PICKED,
+            NotificationSoundOption.normalizeSoundId(AlertSoundCategory.COMPLETE, "system_picked")
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_SYSTEM_PICKED,
+            NotificationSoundOption.normalizeSoundId(AlertSoundCategory.ACTION, "  SYSTEM_PICKED ")
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_DEFAULT,
+            NotificationSoundOption.wireSoundId(AlertSoundCategory.COMPLETE, NotificationSoundOption.SOUND_SYSTEM_PICKED)
+        )
+        assertEquals(
+            "alarm",
+            NotificationSoundOption.wireSoundId(AlertSoundCategory.ACTION, "alarm")
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_SILENCE,
+            NotificationSoundOption.wireSoundId(AlertSoundCategory.ERROR, "none")
+        )
+    }
+
+    @Test
+    fun systemPickedChannelIdsUseMonotonicGenerationAndMatchCategoryMatchers() {
+        assertEquals(
+            "antigravity_complete_sys_1",
+            NotificationSoundOption.channelIdFor(AlertSoundCategory.COMPLETE, NotificationSoundOption.SOUND_SYSTEM_PICKED, 1)
+        )
+        assertEquals(
+            "antigravity_action_sys_3",
+            NotificationSoundOption.channelIdFor(AlertSoundCategory.ACTION, NotificationSoundOption.SOUND_SYSTEM_PICKED, 3)
+        )
+        assertEquals(
+            "antigravity_error_sys_2",
+            NotificationSoundOption.channelIdFor(AlertSoundCategory.ERROR, NotificationSoundOption.SOUND_SYSTEM_PICKED, 2)
+        )
+        // Missing/non-positive generation safely falls back to the category's default channel ID
+        assertEquals(
+            "antigravity_complete_default",
+            NotificationSoundOption.channelIdFor(AlertSoundCategory.COMPLETE, NotificationSoundOption.SOUND_SYSTEM_PICKED, 0)
+        )
+        assertEquals(
+            "antigravity_error_default",
+            NotificationSoundOption.channelIdFor(AlertSoundCategory.ERROR, NotificationSoundOption.SOUND_SYSTEM_PICKED, -1)
+        )
+
+        assertTrue(NotificationSoundOption.isSoundChannelId("antigravity_complete_sys_1"))
+        assertTrue(NotificationSoundOption.isSoundChannelId("antigravity_action_sys_3"))
+        assertTrue(NotificationSoundOption.isSoundChannelId("antigravity_error_sys_2"))
+        assertTrue(NotificationSoundOption.isSoundChannelForCategory("antigravity_complete_sys_1", AlertSoundCategory.COMPLETE))
+        assertFalse(NotificationSoundOption.isSoundChannelForCategory("antigravity_complete_sys_1", AlertSoundCategory.ACTION))
+        assertFalse(NotificationSoundOption.isSoundChannelForCategory("antigravity_complete_sys_1", AlertSoundCategory.ERROR))
+    }
+
+    @Test
+    fun classifyPickedRingtoneUriHandlesSilenceDefaultAndConcreteSystemUri() {
+        val defaultUri = "content://settings/system/notification_sound"
+        assertEquals(
+            NotificationSoundOption.SOUND_SILENCE,
+            NotificationSoundOption.classifyPickedRingtoneUri(null, defaultUri)
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_SILENCE,
+            NotificationSoundOption.classifyPickedRingtoneUri("   ", defaultUri)
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_DEFAULT,
+            NotificationSoundOption.classifyPickedRingtoneUri(defaultUri, defaultUri)
+        )
+        assertEquals(
+            NotificationSoundOption.SOUND_SYSTEM_PICKED,
+            NotificationSoundOption.classifyPickedRingtoneUri("content://media/internal/audio/media/42", defaultUri)
+        )
+    }
+
+    @Test
+    fun displayNameShowsResolvedSystemTitleOrLocalizedFallback() {
+        assertEquals(
+            "Aurora",
+            NotificationSoundOption.displayName(AlertSoundCategory.COMPLETE, NotificationSoundOption.SOUND_SYSTEM_PICKED, "Aurora")
+        )
+        assertEquals(
+            "水滴",
+            NotificationSoundOption.displayName(AlertSoundCategory.ACTION, NotificationSoundOption.SOUND_SYSTEM_PICKED, "  水滴  ")
+        )
+        com.antigravity.mobile.ui.util.L10n.setLanguagePreference("en")
+        try {
+            assertEquals(
+                "System Sound",
+                NotificationSoundOption.displayName(AlertSoundCategory.ERROR, NotificationSoundOption.SOUND_SYSTEM_PICKED, null)
+            )
+            assertEquals(
+                "System Sound",
+                NotificationSoundOption.displayName(AlertSoundCategory.ERROR, NotificationSoundOption.SOUND_SYSTEM_PICKED, "   ")
+            )
+        } finally {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        }
+    }
 }
