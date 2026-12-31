@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -103,21 +104,21 @@ func mapBoolField(m map[string]interface{}, keys ...string) bool {
 	return false
 }
 
-// isSubagentAgentScriptValue reports whether an agentScript field represents a subagent/hidden
-// script rather than a visible top-level main-agent script (mainAgent=true, subagent=false, hidden=false).
+// isSubagentAgentScriptValue reports whether an agentScript field explicitly marks a
+// subagent/hidden script (hidden=true or subagent=true).
+// Antigravity 2.43+ omits mainAgent/subagent/hidden booleans in live GetAllCascadeTrajectories
+// summaries and only serializes {"name": "..."} for top-level custom-agent conversations, so an
+// agentScript object without explicit hidden/subagent flags must not hide the conversation here;
+// SQLite raw_summary hints (hasSubagentOrScript) remain the ground-truth backstop for genuine
+// subagent/hidden scripts.
 func isSubagentAgentScriptValue(v interface{}) bool {
 	if v == nil {
 		return false
 	}
 	if m, ok := v.(map[string]interface{}); ok && m != nil {
-		if mapBoolField(m, "hidden") || mapBoolField(m, "subagent") {
-			return true
-		}
-		if mapBoolField(m, "mainAgent", "main_agent") {
-			return false
-		}
+		return mapBoolField(m, "hidden") || mapBoolField(m, "subagent")
 	}
-	return true
+	return false
 }
 
 func isSubagentAgentScriptRaw(raw json.RawMessage) bool {
@@ -127,7 +128,7 @@ func isSubagentAgentScriptRaw(raw json.RawMessage) bool {
 	}
 	var parsed interface{}
 	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-		return true
+		return false
 	}
 	return isSubagentAgentScriptValue(parsed)
 }
@@ -491,6 +492,26 @@ func sanitizeVisibleSummaryForClients(s map[string]interface{}, isNonSubBranch b
 		}
 	}
 	s["trajectoryMetadata"] = cpMeta
+}
+
+// sanitizeVisibleRawSummaryForClients applies sanitizeVisibleSummaryForClients to a raw JSON
+// summary payload (used on raw fallback paths such as unenriched archived pages) so shipped
+// mobile/Web clients never drop visible custom-agent conversations due to trajectoryMetadata.agentScript.
+func sanitizeVisibleRawSummaryForClients(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || !bytes.Contains(raw, []byte("agentScript")) {
+		return raw
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw
+	}
+	isNonSubBranch := isSideQuestionTrajectoryMap(m, "") || isStandaloneForkSummaryMap(m)
+	sanitizeVisibleSummaryForClients(m, isNonSubBranch)
+	cleaned, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return cleaned
 }
 
 func classifyPureSummaryRowVisibility(row cockpit.PureConversationSummaryRow) (hiddenAlways, defaultCLI, hasSubagentOrScript bool) {

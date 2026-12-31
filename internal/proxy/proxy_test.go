@@ -681,17 +681,47 @@ func TestFilterSubagentTrajectories(t *testing.T) {
 			expected: true,
 		},
 		{
-			name: "Subagent with agentScript",
+			name: "Subagent with explicit agentScript subagent=true",
 			id:   "sub-3",
 			summary: map[string]interface{}{
 				"summary": "Python Backend Code Review",
 				"trajectoryMetadata": map[string]interface{}{
 					"agentScript": map[string]interface{}{
-						"name": "research",
+						"name":     "research",
+						"subagent": true,
 					},
 				},
 			},
 			expected: true,
+		},
+		{
+			name: "Subagent with explicit agentScript hidden=true",
+			id:   "sub-3b",
+			summary: map[string]interface{}{
+				"summary": "Hidden Background Script",
+				"trajectoryMetadata": map[string]interface{}{
+					"agentScript": map[string]interface{}{
+						"name":   "internal",
+						"hidden": true,
+					},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "Top-level custom agentScript without boolean flags stays visible",
+			id:   "custom-main-1",
+			summary: map[string]interface{}{
+				"summary": "Custom Persona Session",
+				"trajectoryMetadata": map[string]interface{}{
+					"rootConversationId": "custom-main-1",
+					"interactionMode":    "INTERACTION_MODE_INTERACTIVE",
+					"agentScript": map[string]interface{}{
+						"name": "exp",
+					},
+				},
+			},
+			expected: false,
 		},
 		{
 			name: "Subagent with nestingDepth > 0",

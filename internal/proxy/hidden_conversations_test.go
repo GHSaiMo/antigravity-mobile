@@ -1434,3 +1434,285 @@ INSERT INTO conversation_summaries VALUES ('%s', 'Outside Pinned', 'needle238', 
 		t.Fatalf("readAnnotationFieldsInDirs failed on single-line pbtxt: %+v", annFields)
 	}
 }
+
+func TestIssue308Regression_TopLevelCustomAgentWithoutMainAgentFlagStaysVisibleAndSanitized(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	home := testutil.TempHome(t)
+	agDir := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.MkdirAll(agDir, 0o755); err != nil {
+		t.Fatalf("mkdir agDir: %v", err)
+	}
+
+	hierarchyMu.Lock()
+	clear(hierarchyCache)
+	hierarchyReadOnlySnap = nil
+	hierarchyDBStamp = ""
+	clear(hierarchyDBStampByPath)
+	clear(hierarchyDBRefreshByPath)
+	hierarchyMu.Unlock()
+	rawSummaryParsedMu.Lock()
+	clear(rawSummaryParsedCache)
+	rawSummaryParsedMu.Unlock()
+	subagentLinksMu.Lock()
+	clear(subagentLinksByParent)
+	subagentLinksMu.Unlock()
+	defaultSummaryEnrichment.ResetForTest(filepath.Join(t.TempDir(), "summary_enrichment.json"))
+	t.Cleanup(func() {
+		hierarchyMu.Lock()
+		clear(hierarchyCache)
+		hierarchyReadOnlySnap = nil
+		hierarchyDBStamp = ""
+		clear(hierarchyDBStampByPath)
+		clear(hierarchyDBRefreshByPath)
+		hierarchyMu.Unlock()
+		rawSummaryParsedMu.Lock()
+		clear(rawSummaryParsedCache)
+		rawSummaryParsedMu.Unlock()
+		subagentLinksMu.Lock()
+		clear(subagentLinksByParent)
+		subagentLinksMu.Unlock()
+		defaultSummaryEnrichment.ResetForTest("")
+	})
+
+	const (
+		idCustomMain     = "30800001-0000-0000-0000-000000000001"
+		idCustomArchived = "30800002-0000-0000-0000-000000000002"
+		idSQLiteSub      = "30800003-0000-0000-0000-000000000003"
+		idSQLiteImplicit = "30800004-0000-0000-0000-000000000004"
+	)
+
+	// SQLite raw_summary protobufs matching Antigravity 2.43.1:
+	// 1. Top-level custom agent: agent_script { name="exp", subagent=false(12=0), main_agent=true(13=1) }
+	customMainScript := append(testEncodeProtoBytesField(1, []byte("exp")), testEncodeProtoVarintField(12, 0)...)
+	customMainScript = append(customMainScript, testEncodeProtoVarintField(13, 1)...)
+	rawCustomMain := testEncodeProtoBytesField(17, append(
+		testEncodeProtoBytesField(4, customMainScript),
+		testEncodeProtoBytesField(18, []byte("proj-custom"))...,
+	))
+
+	// 2. Genuine subagent script in SQLite: agent_script { name="helper", subagent=true(12=1) }
+	subScript := append(testEncodeProtoBytesField(1, []byte("helper")), testEncodeProtoVarintField(12, 1)...)
+	rawSQLiteSub := testEncodeProtoBytesField(17, testEncodeProtoBytesField(4, subScript))
+
+	// 3. Internal/legacy subagent script in SQLite without main_agent=true: agent_script { name="self" }
+	implicitSubScript := testEncodeProtoBytesField(1, []byte("self"))
+	rawSQLiteImplicit := testEncodeProtoBytesField(17, testEncodeProtoBytesField(4, implicitSubScript))
+
+	dbPath := filepath.Join(agDir, "conversation_summaries.db")
+	sql := fmt.Sprintf(`
+CREATE TABLE conversation_summaries (
+	conversation_id TEXT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	preview TEXT NOT NULL DEFAULT '',
+	step_count INTEGER NOT NULL DEFAULT 0,
+	last_modified_time DATETIME NOT NULL,
+	workspace_uris TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '',
+	project_id TEXT NOT NULL DEFAULT '',
+	agent_name TEXT NOT NULL DEFAULT '',
+	parent_conversation_id TEXT NOT NULL DEFAULT '',
+	nesting_depth INTEGER NOT NULL DEFAULT 0,
+	raw_summary BLOB
+);
+INSERT INTO conversation_summaries VALUES ('%s', 'Custom Agent Chat', 'hello', 6, '2026-12-31T06:00:00Z', '[]', 'IDLE', '', 'proj-custom', 'exp', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'Archived Custom Agent', 'bye', 4, '2026-12-31T05:00:00Z', '[]', 'IDLE', '', 'proj-custom', 'exp', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'SQLite Flagged Subagent', 'internal', 3, '2026-12-31T06:01:00Z', '[]', 'IDLE', '', 'proj-custom', 'helper', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'SQLite Non-Main Script', 'internal', 3, '2026-12-31T06:02:00Z', '[]', 'IDLE', '', 'proj-custom', 'self', '', 0, X'%s');
+`,
+		idCustomMain, hex.EncodeToString(rawCustomMain),
+		idCustomArchived, hex.EncodeToString(rawCustomMain),
+		idSQLiteSub, hex.EncodeToString(rawSQLiteSub),
+		idSQLiteImplicit, hex.EncodeToString(rawSQLiteImplicit),
+	)
+	if out, err := exec.Command(sqliteBin, dbPath, sql).CombinedOutput(); err != nil {
+		t.Fatalf("seed db: %v (%s)", err, string(out))
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	// Live Antigravity 2.43.1 GetAllCascadeTrajectories omits mainAgent/subagent/hidden and only
+	// serializes {"name": "..."} on trajectoryMetadata.agentScript.
+	upstreamSummaries := map[string]interface{}{
+		idCustomMain: map[string]interface{}{
+			"summary":          "Custom Agent Chat",
+			"stepCount":        6,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":          "proj-custom",
+				"rootConversationId": idCustomMain,
+				"interactionMode":    "INTERACTION_MODE_INTERACTIVE",
+				"agentScript":        map[string]interface{}{"name": "exp"},
+			},
+		},
+		idCustomArchived: map[string]interface{}{
+			"summary":          "Archived Custom Agent",
+			"stepCount":        4,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"annotations": map[string]interface{}{
+				"archived": true,
+			},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":          "proj-custom",
+				"rootConversationId": idCustomArchived,
+				"interactionMode":    "INTERACTION_MODE_INTERACTIVE",
+				"agentScript":        map[string]interface{}{"name": "exp"},
+			},
+		},
+		idSQLiteSub: map[string]interface{}{
+			"summary":          "SQLite Flagged Subagent",
+			"stepCount":        3,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":   "proj-custom",
+				"agentScript": map[string]interface{}{"name": "helper"},
+			},
+		},
+		idSQLiteImplicit: map[string]interface{}{
+			"summary":          "SQLite Non-Main Script",
+			"stepCount":        3,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":   "proj-custom",
+				"agentScript": map[string]interface{}{"name": "self"},
+			},
+		},
+	}
+
+	p := newFakeTypedLSProxy(t, inspector.InstanceInfo{
+		IsCLI:      false,
+		AppDataDir: agDir,
+	}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": upstreamSummaries})
+		case strings.HasSuffix(r.URL.Path, "/SearchConversations"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(ConversationSearchResponse{
+				Results: []ConversationSearchResult{
+					{CascadeID: idCustomMain, Title: "Custom Agent Chat", Snippet: "hit"},
+					{CascadeID: idSQLiteSub, Title: "SQLite Flagged Subagent", Snippet: "hit"},
+					{CascadeID: idSQLiteImplicit, Title: "SQLite Non-Main Script", Snippet: "hit"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// 1. Live /api/.../GetAllCascadeTrajectories keeps idCustomMain, strips agentScript for shipped
+	//    iOS/Web clients, and still hides genuine SQLite-flagged subagent scripts.
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode listResp: %v", err)
+	}
+	customSum, ok := listResp.TrajectorySummaries[idCustomMain]
+	if !ok {
+		t.Fatalf("top-level custom-agent conversation %s was hidden when live RPC omitted mainAgent", idCustomMain)
+	}
+	if meta, _ := customSum["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+		if _, leaked := meta["agentScript"]; leaked {
+			t.Errorf("custom-agent summary leaked trajectoryMetadata.agentScript to clients: %+v", meta)
+		}
+	}
+	if _, leaked := listResp.TrajectorySummaries[idSQLiteSub]; leaked {
+		t.Errorf("SQLite subagent=true script %s leaked into conversation list", idSQLiteSub)
+	}
+	if _, leaked := listResp.TrajectorySummaries[idSQLiteImplicit]; leaked {
+		t.Errorf("SQLite non-main_agent script %s leaked into conversation list", idSQLiteImplicit)
+	}
+
+	// 2. GatewaySummary & Watcher retain idCustomMain and exclude SQLite subagent scripts.
+	if gs := p.computeGatewaySummary(context.Background(), true); gs == nil || gs.TotalActive != 1 {
+		t.Fatalf("computeGatewaySummary TotalActive = %+v, want 1", gs)
+	}
+	watcherSnap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot: %v", err)
+	}
+	if _, ok := watcherSnap.Summaries[idCustomMain]; !ok {
+		t.Fatalf("FetchWatcherCascadeSnapshot dropped top-level custom-agent conversation")
+	}
+	if _, leaked := watcherSnap.Summaries[idSQLiteSub]; leaked {
+		t.Errorf("FetchWatcherCascadeSnapshot leaked SQLite subagent script %s", idSQLiteSub)
+	}
+	if _, leaked := watcherSnap.Summaries[idSQLiteImplicit]; leaked {
+		t.Errorf("FetchWatcherCascadeSnapshot leaked SQLite non-main script %s", idSQLiteImplicit)
+	}
+
+	// 3. SearchConversations keeps idCustomMain and filters SQLite subagent scripts.
+	searchReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SearchConversations", strings.NewReader(`{"query":"hit","limit":20}`))
+	searchRec := httptest.NewRecorder()
+	p.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status=%d body=%s", searchRec.Code, searchRec.Body.String())
+	}
+	var searchResp ConversationSearchResponse
+	if err := json.Unmarshal(searchRec.Body.Bytes(), &searchResp); err != nil {
+		t.Fatalf("decode searchResp: %v", err)
+	}
+	if len(searchResp.Results) != 1 || searchResp.Results[0].CascadeID != idCustomMain {
+		t.Fatalf("search results = %+v, want only [%s]", searchResp.Results, idCustomMain)
+	}
+
+	// 4. Archived custom-agent conversation remains visible and sanitized in /gateway/conversations/archived.
+	archReq := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0", nil)
+	archRec := httptest.NewRecorder()
+	p.HandleGetArchivedConversations(archRec, archReq)
+	if archRec.Code != http.StatusOK {
+		t.Fatalf("archived status=%d body=%s", archRec.Code, archRec.Body.String())
+	}
+	var archResp struct {
+		Total               int                               `json:"total"`
+		OrderedIDs          []string                          `json:"orderedIds"`
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(archRec.Body.Bytes(), &archResp); err != nil {
+		t.Fatalf("decode archResp: %v", err)
+	}
+	if archResp.Total != 1 || len(archResp.OrderedIDs) != 1 || archResp.OrderedIDs[0] != idCustomArchived {
+		t.Fatalf("archived resp = %+v, want only [%s]", archResp, idCustomArchived)
+	}
+	if meta, _ := archResp.TrajectorySummaries[idCustomArchived]["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+		if _, leaked := meta["agentScript"]; leaked {
+			t.Errorf("archived custom-agent summary leaked trajectoryMetadata.agentScript: %+v", meta)
+		}
+	}
+
+	// 5. Raw fallback sanitization also strips bare agentScript for shipped clients.
+	rawCleaned := sanitizeVisibleRawSummaryForClients(json.RawMessage(`{"summary":"Archived","trajectoryMetadata":{"projectId":"proj-custom","agentScript":{"name":"exp"}}}`))
+	if strings.Contains(string(rawCleaned), "agentScript") {
+		t.Errorf("sanitizeVisibleRawSummaryForClients leaked agentScript: %s", string(rawCleaned))
+	}
+
+	// 6. Offline SQLite fallback (fetchSummariesViaPureGo) keeps idCustomMain visible while marking
+	//    HasSubagentOrScript rows with subagent:true so they remain filtered offline.
+	localSummaries, err := fetchSummariesViaPureGo(dbPath)
+	if err != nil {
+		t.Fatalf("fetchSummariesViaPureGo: %v", err)
+	}
+	if isSubagentTrajectoryMap(localSummaries[idCustomMain], idCustomMain) {
+		t.Errorf("offline SQLite fallback misclassified top-level custom-agent %s as subagent: %+v", idCustomMain, localSummaries[idCustomMain])
+	}
+	if !isSubagentTrajectoryMap(localSummaries[idSQLiteSub], idSQLiteSub) {
+		t.Errorf("offline SQLite fallback failed to mark SQLite subagent %s as subagent: %+v", idSQLiteSub, localSummaries[idSQLiteSub])
+	}
+	if !isSubagentTrajectoryMap(localSummaries[idSQLiteImplicit], idSQLiteImplicit) {
+		t.Errorf("offline SQLite fallback failed to mark SQLite non-main script %s as subagent: %+v", idSQLiteImplicit, localSummaries[idSQLiteImplicit])
+	}
+}

@@ -106,10 +106,30 @@ func TestIsHubSummarySubagent_FiltersHiddenAndOneShotCLI(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "top-level custom agentScript without boolean flags stays visible",
+			sum: map[string]any{
+				"trajectoryMetadata": map[string]any{
+					"rootConversationId": "conv-custom-1",
+					"interactionMode":    "INTERACTION_MODE_INTERACTIVE",
+					"agentScript":        map[string]any{"name": "exp"},
+				},
+			},
+			want: false,
+		},
+		{
 			name: "subagent script with mainAgent=true and subagent=true stays hidden",
 			sum: map[string]any{
 				"trajectoryMetadata": map[string]any{
 					"agentScript": map[string]any{"name": "helper", "mainAgent": true, "subagent": true},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "hidden agentScript stays hidden",
+			sum: map[string]any{
+				"trajectoryMetadata": map[string]any{
+					"agentScript": map[string]any{"name": "internal", "hidden": true},
 				},
 			},
 			want: true,
@@ -139,5 +159,23 @@ func TestIsHubSummarySubagent_FiltersHiddenAndOneShotCLI(t *testing.T) {
 				t.Fatalf("isHubSummarySubagent(%s) = %v, want %v", tc.name, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSanitizeHubVisibleSummaryForClients_StripsNonSubagentAgentScript(t *testing.T) {
+	sum := map[string]any{
+		"summary": "Custom Agent Chat",
+		"trajectoryMetadata": map[string]any{
+			"projectId":   "proj-custom",
+			"agentScript": map[string]any{"name": "exp"},
+		},
+	}
+	sanitizeHubVisibleSummaryForClients(sum)
+	meta := sum["trajectoryMetadata"].(map[string]any)
+	if _, exists := meta["agentScript"]; exists {
+		t.Fatalf("expected bare non-subagent agentScript to be stripped, got %+v", meta)
+	}
+	if meta["projectId"] != "proj-custom" {
+		t.Fatalf("expected projectId preserved, got %+v", meta)
 	}
 }

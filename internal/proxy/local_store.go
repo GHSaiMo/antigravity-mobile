@@ -1584,7 +1584,10 @@ func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, 
 			meta["interactionMode"] = interactionModeNonInteractive
 		}
 		if r.HasSubagentOrScript {
-			meta["agentScript"] = map[string]interface{}{"name": firstNonEmpty(r.AgentName, "subagent")}
+			meta["agentScript"] = map[string]interface{}{
+				"name":     firstNonEmpty(r.AgentName, "subagent"),
+				"subagent": true,
+			}
 		}
 		if r.HideFromConversationList || r.CLIInvocationMode == 1 || r.CLIInvocationMode == 2 {
 			sm := make(map[string]interface{})

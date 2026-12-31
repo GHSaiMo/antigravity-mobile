@@ -516,7 +516,7 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		// Fallback to raw entries if enrichment skipped or sqlite fallback was used.
 		if len(orderedIDs) == 0 {
 			for _, c := range page {
-				pageSummaries[c.id] = c.raw
+				pageSummaries[c.id] = sanitizeVisibleRawSummaryForClients(c.raw)
 				orderedIDs = append(orderedIDs, c.id)
 			}
 		}

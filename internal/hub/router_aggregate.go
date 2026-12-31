@@ -616,6 +616,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			if stripIsUnread {
 				delete(summary, "isUnread")
 			}
+			sanitizeHubVisibleSummaryForClients(summary)
 			merged[cid] = summary
 		}
 	}
@@ -740,6 +741,9 @@ func isHubSummaryInteractivelyResumed(summary map[string]any) bool {
 	return false
 }
 
+// isHubSubagentAgentScript reports whether an agentScript field explicitly marks a
+// subagent/hidden script (hidden=true or subagent=true). Bare {"name": "..."} objects from
+// Antigravity 2.43+ live RPCs represent visible top-level custom-agent conversations.
 func isHubSubagentAgentScript(v any) bool {
 	if v == nil {
 		return false
@@ -751,14 +755,24 @@ func isHubSubagentAgentScript(v any) bool {
 		if b, _ := m["subagent"].(bool); b {
 			return true
 		}
-		if b, _ := m["mainAgent"].(bool); b {
-			return false
-		}
-		if b, _ := m["main_agent"].(bool); b {
-			return false
-		}
+		return false
 	}
-	return true
+	return false
+}
+
+// sanitizeHubVisibleSummaryForClients strips non-subagent agentScript markers from visible
+// aggregated summaries so shipped clients (iOS/Web) will not misclassify them as subagents.
+func sanitizeHubVisibleSummaryForClients(summary map[string]any) {
+	if summary == nil {
+		return
+	}
+	meta, ok := summary["trajectoryMetadata"].(map[string]any)
+	if !ok || meta == nil {
+		return
+	}
+	if script, exists := meta["agentScript"]; exists && !isHubSubagentAgentScript(script) {
+		delete(meta, "agentScript")
+	}
 }
 
 func isHubSummarySubagent(summary map[string]any) bool {
@@ -1078,6 +1092,7 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 							if !matchesHubArchivedFilters(cid, summary, searchQueryLower, unprefixedWSLower) {
 								continue
 							}
+							sanitizeHubVisibleSummaryForClients(summary)
 							legacyArchived[cid] = summary
 						}
 						summaries = legacyArchived
