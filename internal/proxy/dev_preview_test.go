@@ -56,6 +56,10 @@ func TestDevPreviewPortPolicy(t *testing.T) {
 }
 
 func TestHandleDevPreviewProxy_HTMLJSCSSAndSecurityHeaders(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
 	// Start a real local mock Vite dev server on an ephemeral loopback port and allow it via env.
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -203,6 +207,10 @@ func TestHandleDevPreviewProxy_HTMLJSCSSAndSecurityHeaders(t *testing.T) {
 }
 
 func TestHandleDevPreviewProxy_RootMountAndLargeSubpathJS(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -317,6 +325,10 @@ func TestHandleDevPreviewProxy_RootMountAndLargeSubpathJS(t *testing.T) {
 }
 
 func TestHandleDevPreviewPorts_FiltersAirTunesAndNonHTMLNoise(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
 	startMock := func(h http.HandlerFunc) (int, func()) {
 		ln, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -471,6 +483,10 @@ func TestBrowserSlashCommandVisibleAndLocalized(t *testing.T) {
 }
 
 func TestHandleDevPreviewProxy_PreservesViteVueQueriesAndTokensAndRewritesCSSInJS(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -606,4 +622,184 @@ __vite__updateStyle(__vite__id, __vite__css);`))
 			t.Errorf("root-mount Vite CSS-in-JS must not add prefix:\n%s", rootRec.Body.String())
 		}
 	})
+}
+
+func TestHandleDevPreviewPorts_RemembersOpenedPortUntilClosed(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
+	startMock := func(h http.HandlerFunc) (int, *httptest.Server) {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		srv := &httptest.Server{Listener: ln, Config: &http.Server{Handler: h}}
+		srv.Start()
+		return port, srv
+	}
+
+	// 1. Live non-common dev server (allowed via range, NOT single-port auto-probe).
+	openPort, openSrv := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head><title>Custom Range Vite</title><script type="module" src="/@vite/client"></script></head><body>ok</body></html>`))
+	})
+	defer openSrv.Close()
+
+	// 2. Auth-gated / subpath dev server whose "/" returns 401 while "/dashboard" serves HTML.
+	authPort, authSrv := startMock(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/dashboard" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<!doctype html><html><head><title>Secret Dashboard</title></head><body>dash</body></html>`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("unauthorized"))
+	})
+	defer authSrv.Close()
+
+	// 3. Ignored macOS AirTunes system server must never be remembered.
+	airplayPort, airplaySrv := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "AirTunes/1015.8.1")
+		w.WriteHeader(http.StatusForbidden)
+	})
+	defer airplaySrv.Close()
+
+	// 4. Closed port (listener closed immediately).
+	closedLn, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen closed: %v", err)
+	}
+	closedPort := closedLn.Addr().(*net.TCPAddr).Port
+	_ = closedLn.Close()
+
+	// Allow all four ports via inclusive RANGES (a-b) so none of them are in envSingles auto-probe.
+	rangeSpec := fmt.Sprintf("%d-%d,%d-%d,%d-%d,%d-%d",
+		openPort, openPort+1,
+		authPort, authPort+1,
+		airplayPort, airplayPort+1,
+		closedPort, closedPort+1,
+	)
+	t.Setenv("MULTIGRAVITY_DEV_PREVIEW_PORTS", rangeSpec)
+
+	p := &Proxy{}
+	fetchPorts := func(refresh bool) map[int]DevPreviewPortItem {
+		t.Helper()
+		urlPath := "/gateway/dev-preview/ports"
+		if refresh {
+			urlPath += "?refresh=1"
+		}
+		rec := httptest.NewRecorder()
+		p.HandleDevPreviewPorts(rec, httptest.NewRequest(http.MethodGet, urlPath, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%s", urlPath, rec.Code, rec.Body.String())
+		}
+		var payload struct {
+			OK    bool                 `json:"ok"`
+			Ports []DevPreviewPortItem `json:"ports"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode ports: %v", err)
+		}
+		out := make(map[int]DevPreviewPortItem, len(payload.Ports))
+		for _, it := range payload.Ports {
+			out[it.Port] = it
+		}
+		return out
+	}
+
+	// Before opening, none of the range-only ports appear in discovery (populates 2s cache too).
+	initial := fetchPorts(false)
+	for _, pt := range []int{openPort, authPort, airplayPort, closedPort} {
+		if _, ok := initial[pt]; ok {
+			t.Fatalf("port %d should not appear before user opens it: %+v", pt, initial[pt])
+		}
+	}
+
+	// Opening openPort via HandleDevPreviewProxy remembers it and invalidates the 2s discovery cache.
+	recOpen := httptest.NewRecorder()
+	reqOpen := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/%d/", openPort), nil)
+	reqOpen.Header.Set(devPreviewMountHeader, "root")
+	p.HandleDevPreviewProxy(recOpen, reqOpen)
+	if recOpen.Code != http.StatusOK {
+		t.Fatalf("openPort proxy status=%d", recOpen.Code)
+	}
+
+	// Even with refresh=false right after, openPort MUST appear immediately.
+	afterOpen := fetchPorts(false)
+	item, ok := afterOpen[openPort]
+	if !ok {
+		t.Fatalf("expected opened port %d to persist in /gateway/dev-preview/ports, got %+v", openPort, afterOpen)
+	}
+	if item.Title != "Custom Range Vite" || item.Framework != "Vite" || !item.HmrLikely {
+		t.Errorf("unexpected remembered port metadata: %+v", item)
+	}
+
+	// Opening authPort (/dashboard), airplayPort (AirTunes), and closedPort (502):
+	recAuth := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(recAuth, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/%d/dashboard", authPort), nil))
+	if recAuth.Code != http.StatusOK {
+		t.Fatalf("authPort proxy status=%d", recAuth.Code)
+	}
+	recAirplay := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(recAirplay, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/%d/", airplayPort), nil))
+	if recAirplay.Code != http.StatusForbidden {
+		t.Fatalf("airplayPort proxy status=%d, want 403", recAirplay.Code)
+	}
+	recClosed := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(recClosed, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/%d/", closedPort), nil))
+	if recClosed.Code != http.StatusBadGateway {
+		t.Fatalf("closedPort proxy status=%d, want 502", recClosed.Code)
+	}
+
+	// Simulate gateway restart by clearing in-memory cache; both live opened ports survive from disk.
+	ResetDevPreviewRememberedPortsCache()
+	afterRestart := fetchPorts(false)
+	if _, ok := afterRestart[openPort]; !ok {
+		t.Fatalf("expected openPort %d to persist across gateway restart", openPort)
+	}
+	authItem, ok := afterRestart[authPort]
+	if !ok {
+		t.Fatalf("expected auth-gated opened port %d to persist while open on host", authPort)
+	}
+	if authItem.Title != "Secret Dashboard" {
+		t.Errorf("authPort title=%q, want Secret Dashboard", authItem.Title)
+	}
+	if _, ok := afterRestart[airplayPort]; ok {
+		t.Errorf("AirTunes port %d must never be remembered", airplayPort)
+	}
+	if _, ok := afterRestart[closedPort]; ok {
+		t.Errorf("closed port %d must never be remembered", closedPort)
+	}
+
+	// Close openSrv on host: next probe removes openPort from list AND prunes it from persisted store.
+	openSrv.Close()
+	afterClose := fetchPorts(true)
+	if _, ok := afterClose[openPort]; ok {
+		t.Fatalf("expected closed port %d to disappear once host port closes", openPort)
+	}
+	if _, ok := afterClose[authPort]; !ok {
+		t.Fatalf("expected still-open port %d to remain listed", authPort)
+	}
+	ResetDevPreviewRememberedPortsCache()
+	remList, _, _ := snapshotRememberedDevPreviewPorts()
+	for _, r := range remList {
+		if r.Port == openPort {
+			t.Fatalf("expected closed port %d to be pruned from disk store, got %+v", openPort, remList)
+		}
+	}
+
+	// Close authSrv and hit proxy directly: ErrorHandler returns 502 and immediately prunes authPort.
+	authSrv.Close()
+	recStale := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(recStale, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/%d/", authPort), nil))
+	if recStale.Code != http.StatusBadGateway {
+		t.Fatalf("stale authPort proxy status=%d, want 502", recStale.Code)
+	}
+	ResetDevPreviewRememberedPortsCache()
+	remList2, _, _ := snapshotRememberedDevPreviewPorts()
+	if len(remList2) != 0 {
+		t.Fatalf("expected all closed ports pruned from disk store, got %+v", remList2)
+	}
 }

@@ -371,6 +371,10 @@ func TestGuestShare_StreamErrorInitRedactsDesktopModelAndTracksGuestDevice(t *te
 }
 
 func TestLoopbackProxies_StripAuthAndSmugglingHeaders(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetDevPreviewRememberedPortsCache()
+	t.Cleanup(ResetDevPreviewRememberedPortsCache)
+
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)

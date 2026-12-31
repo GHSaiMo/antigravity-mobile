@@ -7,14 +7,17 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -23,6 +26,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 )
 
@@ -34,6 +38,8 @@ const (
 	devPreviewMaxRewriteBytes          = 16 << 20
 	devPreviewMaxUpstreamSetCookies    = 16
 	devPreviewMaxUpstreamSetCookieLen  = 8192
+	devPreviewMaxRememberedPorts       = 24
+	devPreviewMaxProbeCandidates       = 48
 )
 
 type devPreviewPortRange struct {
@@ -235,10 +241,289 @@ type devPreviewCacheEntry struct {
 	items []DevPreviewPortItem
 }
 
+type rememberedDevPreviewPort struct {
+	Port       int    `json:"port"`
+	Title      string `json:"title,omitempty"`
+	Framework  string `json:"framework,omitempty"`
+	HmrLikely  bool   `json:"hmrLikely,omitempty"`
+	OpenedAtMs int64  `json:"openedAtMs,omitempty"`
+}
+
+type rememberedDevPreviewPortsDisk struct {
+	Version int                        `json:"version"`
+	Ports   []rememberedDevPreviewPort `json:"ports"`
+}
+
 var (
 	devPreviewCacheMu sync.Mutex
 	devPreviewCache   = map[string]devPreviewCacheEntry{}
+
+	devPreviewRememberedMu       sync.RWMutex
+	devPreviewRememberedLoaded   bool
+	devPreviewRememberedFilePath string
+	devPreviewRememberedMap      map[int]rememberedDevPreviewPort
+	devPreviewRememberedRev      uint64
 )
+
+func devPreviewRememberedStorePath() string {
+	return filepath.Join(config.GetDataDir(), "dev_preview_ports.json")
+}
+
+func invalidateDevPreviewCache() {
+	devPreviewCacheMu.Lock()
+	devPreviewCache = map[string]devPreviewCacheEntry{}
+	devPreviewCacheMu.Unlock()
+}
+
+// ResetDevPreviewRememberedPortsCache clears the in-memory remembered dev-preview port cache
+// and discovery cache. Intended for unit tests switching MULTIGRAVITY_DATA_DIR.
+func ResetDevPreviewRememberedPortsCache() {
+	devPreviewRememberedMu.Lock()
+	devPreviewRememberedLoaded = false
+	devPreviewRememberedFilePath = ""
+	devPreviewRememberedMap = nil
+	devPreviewRememberedRev++
+	devPreviewRememberedMu.Unlock()
+	invalidateDevPreviewCache()
+}
+
+func ensureDevPreviewRememberedLoadedLocked() {
+	wantPath := devPreviewRememberedStorePath()
+	if devPreviewRememberedLoaded && devPreviewRememberedFilePath == wantPath {
+		return
+	}
+	devPreviewRememberedFilePath = wantPath
+	devPreviewRememberedMap = make(map[int]rememberedDevPreviewPort)
+	devPreviewRememberedLoaded = true
+
+	data, err := os.ReadFile(wantPath)
+	if err != nil {
+		return
+	}
+	var disk rememberedDevPreviewPortsDisk
+	if err := json.Unmarshal(data, &disk); err != nil {
+		return
+	}
+	for _, entry := range disk.Ports {
+		if entry.Port < 1024 || entry.Port > 65535 || devPreviewBlockedPorts[entry.Port] {
+			continue
+		}
+		devPreviewRememberedMap[entry.Port] = rememberedDevPreviewPort{
+			Port:       entry.Port,
+			Title:      strings.TrimSpace(entry.Title),
+			Framework:  strings.TrimSpace(entry.Framework),
+			HmrLikely:  entry.HmrLikely,
+			OpenedAtMs: entry.OpenedAtMs,
+		}
+	}
+	trimRememberedDevPreviewPortsLocked()
+}
+
+func trimRememberedDevPreviewPortsLocked() {
+	if len(devPreviewRememberedMap) <= devPreviewMaxRememberedPorts {
+		return
+	}
+	list := make([]rememberedDevPreviewPort, 0, len(devPreviewRememberedMap))
+	for _, v := range devPreviewRememberedMap {
+		list = append(list, v)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].OpenedAtMs != list[j].OpenedAtMs {
+			return list[i].OpenedAtMs > list[j].OpenedAtMs
+		}
+		return list[i].Port < list[j].Port
+	})
+	kept := make(map[int]rememberedDevPreviewPort, devPreviewMaxRememberedPorts)
+	for _, v := range list[:devPreviewMaxRememberedPorts] {
+		kept[v.Port] = v
+	}
+	devPreviewRememberedMap = kept
+}
+
+func saveDevPreviewRememberedLocked() {
+	path := devPreviewRememberedFilePath
+	if path == "" {
+		path = devPreviewRememberedStorePath()
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		slog.Warn("[Proxy] Failed to create data dir for dev_preview_ports.json", "err", err)
+		return
+	}
+	list := make([]rememberedDevPreviewPort, 0, len(devPreviewRememberedMap))
+	for _, v := range devPreviewRememberedMap {
+		list = append(list, v)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].OpenedAtMs != list[j].OpenedAtMs {
+			return list[i].OpenedAtMs > list[j].OpenedAtMs
+		}
+		return list[i].Port < list[j].Port
+	})
+	data, err := json.MarshalIndent(rememberedDevPreviewPortsDisk{
+		Version: 1,
+		Ports:   list,
+	}, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := writeFileAtomicSync(path, data, 0o600); err != nil {
+		slog.Warn("[Proxy] Failed to atomically save dev_preview_ports.json", "err", err)
+	}
+}
+
+func rememberDevPreviewPort(port int, title, framework string, hmrLikely bool) {
+	if port < 1024 || port > 65535 || devPreviewBlockedPorts[port] {
+		return
+	}
+	title = strings.TrimSpace(title)
+	if title == fmt.Sprintf("localhost:%d", port) {
+		title = ""
+	}
+	framework = strings.TrimSpace(framework)
+	if framework == "Dev Server" {
+		framework = ""
+	}
+
+	// Fast path under RLock: avoids write-lock contention and disk I/O during Vite ESM asset bursts.
+	wantPath := devPreviewRememberedStorePath()
+	devPreviewRememberedMu.RLock()
+	if devPreviewRememberedLoaded && devPreviewRememberedFilePath == wantPath {
+		if existing, ok := devPreviewRememberedMap[port]; ok {
+			titleUpgrade := title != "" && title != existing.Title
+			frameworkUpgrade := framework != "" && framework != existing.Framework
+			hmrUpgrade := hmrLikely && !existing.HmrLikely
+			if !titleUpgrade && !frameworkUpgrade && !hmrUpgrade {
+				devPreviewRememberedMu.RUnlock()
+				return
+			}
+		}
+	}
+	devPreviewRememberedMu.RUnlock()
+
+	devPreviewRememberedMu.Lock()
+	ensureDevPreviewRememberedLoadedLocked()
+	existing, existed := devPreviewRememberedMap[port]
+	next := existing
+	if !existed {
+		next = rememberedDevPreviewPort{
+			Port: port,
+		}
+	}
+	changed := !existed
+	if title != "" && title != next.Title {
+		next.Title = title
+		changed = true
+	}
+	if framework != "" && framework != next.Framework {
+		next.Framework = framework
+		changed = true
+	}
+	if hmrLikely && !next.HmrLikely {
+		next.HmrLikely = true
+		changed = true
+	}
+	if !changed {
+		devPreviewRememberedMu.Unlock()
+		return
+	}
+	next.OpenedAtMs = time.Now().UnixMilli()
+	devPreviewRememberedMap[port] = next
+	trimRememberedDevPreviewPortsLocked()
+	devPreviewRememberedRev++
+	saveDevPreviewRememberedLocked()
+	devPreviewRememberedMu.Unlock()
+
+	invalidateDevPreviewCache()
+}
+
+func forgetDevPreviewPorts(ports ...int) {
+	if len(ports) == 0 {
+		return
+	}
+	devPreviewRememberedMu.Lock()
+	ensureDevPreviewRememberedLoadedLocked()
+	changed := false
+	for _, port := range ports {
+		if _, ok := devPreviewRememberedMap[port]; ok {
+			delete(devPreviewRememberedMap, port)
+			changed = true
+		}
+	}
+	if !changed {
+		devPreviewRememberedMu.Unlock()
+		return
+	}
+	devPreviewRememberedRev++
+	saveDevPreviewRememberedLocked()
+	devPreviewRememberedMu.Unlock()
+
+	invalidateDevPreviewCache()
+}
+
+func snapshotRememberedDevPreviewPorts() ([]rememberedDevPreviewPort, uint64, string) {
+	wantPath := devPreviewRememberedStorePath()
+	devPreviewRememberedMu.RLock()
+	if devPreviewRememberedLoaded && devPreviewRememberedFilePath == wantPath {
+		list := make([]rememberedDevPreviewPort, 0, len(devPreviewRememberedMap))
+		for _, v := range devPreviewRememberedMap {
+			list = append(list, v)
+		}
+		rev := devPreviewRememberedRev
+		devPreviewRememberedMu.RUnlock()
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].OpenedAtMs != list[j].OpenedAtMs {
+				return list[i].OpenedAtMs > list[j].OpenedAtMs
+			}
+			return list[i].Port < list[j].Port
+		})
+		return list, rev, wantPath
+	}
+	devPreviewRememberedMu.RUnlock()
+
+	devPreviewRememberedMu.Lock()
+	ensureDevPreviewRememberedLoadedLocked()
+	list := make([]rememberedDevPreviewPort, 0, len(devPreviewRememberedMap))
+	for _, v := range devPreviewRememberedMap {
+		list = append(list, v)
+	}
+	rev := devPreviewRememberedRev
+	storePath := devPreviewRememberedFilePath
+	devPreviewRememberedMu.Unlock()
+
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].OpenedAtMs != list[j].OpenedAtMs {
+			return list[i].OpenedAtMs > list[j].OpenedAtMs
+		}
+		return list[i].Port < list[j].Port
+	})
+	return list, rev, storePath
+}
+
+func isDevPreviewPortClosedDialErr(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "connection refused") || strings.Contains(low, "actively refused")
+}
+
+func extractDevPreviewHTMLMeta(htmlStr string, headers http.Header) (title, framework string, hmrLikely bool) {
+	snippet := htmlStr
+	if len(snippet) > 24*1024 {
+		snippet = snippet[:24*1024]
+	}
+	title = extractHTMLTitle(snippet)
+	framework, hmrLikely = detectDevPreviewFramework(strings.ToLower(snippet), headers)
+	return title, framework, hmrLikely
+}
 
 func detectDevPreviewFramework(bodyLower string, headers http.Header) (framework string, hmrLikely bool) {
 	powered := strings.ToLower(headers.Get("X-Powered-By"))
@@ -420,19 +705,48 @@ func stripLoopbackProxySensitiveHeaders(req *http.Request) {
 	}
 }
 
-func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem, bool) {
+func probeLocalDevServerPort(ctx context.Context, port int, remembered *rememberedDevPreviewPort) (item DevPreviewPortItem, alive bool, closed bool) {
 	conn, err := dialLoopbackOnly(ctx, port, 180*time.Millisecond)
 	if err != nil {
-		return DevPreviewPortItem{}, false
+		if ctx.Err() == nil && isDevPreviewPortClosedDialErr(err) {
+			return DevPreviewPortItem{}, false, true
+		}
+		return DevPreviewPortItem{}, false, false
 	}
 	_ = conn.Close()
+
+	fallbackItem := func() DevPreviewPortItem {
+		title := fmt.Sprintf("localhost:%d", port)
+		framework := "Dev Server"
+		hmrLikely := false
+		if remembered != nil {
+			if strings.TrimSpace(remembered.Title) != "" {
+				title = remembered.Title
+			}
+			if strings.TrimSpace(remembered.Framework) != "" {
+				framework = remembered.Framework
+			}
+			hmrLikely = remembered.HmrLikely
+		}
+		return DevPreviewPortItem{
+			Port:        port,
+			URL:         fmt.Sprintf("http://localhost:%d/", port),
+			PreviewPath: fmt.Sprintf("/gateway/dev-preview/%d/", port),
+			Title:       title,
+			Framework:   framework,
+			HmrLikely:   hmrLikely,
+		}
+	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, 450*time.Millisecond)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/", port), nil)
 	if err != nil {
-		return DevPreviewPortItem{}, false
+		if remembered != nil {
+			return fallbackItem(), true, false
+		}
+		return DevPreviewPortItem{}, false, false
 	}
 	req.Host = fmt.Sprintf("localhost:%d", port)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
@@ -440,23 +754,44 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 
 	resp, err := devPreviewProbeHTTPClient.Do(req)
 	if err != nil {
-		return DevPreviewPortItem{}, false
+		if ctx.Err() == nil && isDevPreviewPortClosedDialErr(err) {
+			return DevPreviewPortItem{}, false, true
+		}
+		// Loopback TCP dial just succeeded; if a user-opened server is slow/busy compiling on GET /,
+		// keep it listed using cached metadata instead of dropping it prematurely.
+		if remembered != nil && ctx.Err() == nil {
+			return fallbackItem(), true, false
+		}
+		return DevPreviewPortItem{}, false, false
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 600 || isIgnoredDevPreviewSystemServer(resp.Header) {
+	if resp.StatusCode < 100 || resp.StatusCode >= 600 || isIgnoredDevPreviewSystemServer(resp.Header) {
 		drainResponseBody(resp.Body)
-		return DevPreviewPortItem{}, false
+		return DevPreviewPortItem{}, false, isIgnoredDevPreviewSystemServer(resp.Header)
 	}
 	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 24*1024))
 	snippet := string(snippetBytes)
 	snippetLower := strings.ToLower(snippet)
 
 	framework, hmrLikely := detectDevPreviewFramework(snippetLower, resp.Header)
-	if !shouldIncludeDevPreviewProbe(resp.StatusCode, resp.Header, snippetLower, framework, hmrLikely) {
-		return DevPreviewPortItem{}, false
+	if remembered == nil {
+		if !shouldIncludeDevPreviewProbe(resp.StatusCode, resp.Header, snippetLower, framework, hmrLikely) {
+			return DevPreviewPortItem{}, false, false
+		}
 	}
 	title := extractHTMLTitle(snippet)
+	if remembered != nil {
+		if title == "" && strings.TrimSpace(remembered.Title) != "" {
+			title = remembered.Title
+		}
+		if framework == "Dev Server" && strings.TrimSpace(remembered.Framework) != "" {
+			framework = remembered.Framework
+		}
+		if !hmrLikely && remembered.HmrLikely {
+			hmrLikely = true
+		}
+	}
 	if title == "" {
 		title = fmt.Sprintf("localhost:%d", port)
 	}
@@ -467,20 +802,27 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 		Title:       title,
 		Framework:   framework,
 		HmrLikely:   hmrLikely,
-	}, true
+	}, true, false
 }
 
 // HandleDevPreviewPorts handles GET /gateway/dev-preview/ports[?extraPorts=3005,5176&refresh=1].
-// It probes common whitelisted localhost dev ports concurrently and returns live HTTP dev servers.
+// It probes user-opened remembered ports and common whitelisted localhost dev ports concurrently
+// and returns live HTTP dev servers, automatically pruning remembered ports once closed on host.
 func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	seen := make(map[int]bool, 32)
-	candidates := make([]int, 0, 32)
+	rememberedList, rememberedRev, rememberedStorePath := snapshotRememberedDevPreviewPorts()
+	rememberedByPort := make(map[int]rememberedDevPreviewPort, len(rememberedList))
+	for _, rp := range rememberedList {
+		rememberedByPort[rp.Port] = rp
+	}
+
+	seen := make(map[int]bool, devPreviewMaxProbeCandidates)
+	candidates := make([]int, 0, devPreviewMaxProbeCandidates)
 	addCandidate := func(port int) {
-		if len(candidates) >= 32 || seen[port] {
+		if len(candidates) >= devPreviewMaxProbeCandidates || seen[port] {
 			return
 		}
 		if p.isDevPreviewPortAllowed(port, r) {
@@ -489,7 +831,11 @@ func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 1. Optional client-supplied extraPorts (e.g. extracted from active chat/running tasks)
+	// 1. User-opened remembered ports (stay resident while the host port remains open)
+	for _, rp := range rememberedList {
+		addCandidate(rp.Port)
+	}
+	// 2. Optional client-supplied extraPorts (e.g. extracted from active chat/running tasks)
 	var extraKeyParts []string
 	if rawExtra := strings.TrimSpace(r.URL.Query().Get("extraPorts")); rawExtra != "" {
 		count := 0
@@ -508,18 +854,18 @@ func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// 2. Env-configured single ports
+	// 3. Env-configured single ports
 	_, envSingles := effectiveDevPreviewRanges()
 	for _, port := range envSingles {
 		addCandidate(port)
 	}
-	// 3. Built-in common frontend dev ports
+	// 4. Built-in common frontend dev ports
 	for _, port := range commonDevPreviewProbePorts {
 		addCandidate(port)
 	}
 
 	sort.Strings(extraKeyParts)
-	cacheKey := strings.Join(extraKeyParts, ",") + "|" + os.Getenv("MULTIGRAVITY_DEV_PREVIEW_PORTS")
+	cacheKey := strings.Join(extraKeyParts, ",") + "|" + os.Getenv("MULTIGRAVITY_DEV_PREVIEW_PORTS") + "|" + rememberedStorePath + "|" + strconv.FormatUint(rememberedRev, 10)
 	forceRefresh := r.URL.Query().Get("refresh") == "1"
 
 	if !forceRefresh {
@@ -542,10 +888,11 @@ func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		sem     = make(chan struct{}, 12)
-		results = make([]DevPreviewPortItem, 0, 4)
+		wg               sync.WaitGroup
+		mu               sync.Mutex
+		sem              = make(chan struct{}, 12)
+		results          = make([]DevPreviewPortItem, 0, 4)
+		closedRemembered []int
 	)
 	for _, port := range candidates {
 		wg.Add(1)
@@ -557,14 +904,28 @@ func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
 			case <-probeCtx.Done():
 				return
 			}
-			if item, ok := probeLocalDevServerPort(probeCtx, pt); ok {
+			var remPtr *rememberedDevPreviewPort
+			if rem, ok := rememberedByPort[pt]; ok {
+				remCopy := rem
+				remPtr = &remCopy
+			}
+			item, alive, closed := probeLocalDevServerPort(probeCtx, pt, remPtr)
+			if alive {
 				mu.Lock()
 				results = append(results, item)
+				mu.Unlock()
+			} else if closed && remPtr != nil {
+				mu.Lock()
+				closedRemembered = append(closedRemembered, pt)
 				mu.Unlock()
 			}
 		}(port)
 	}
 	wg.Wait()
+
+	if len(closedRemembered) > 0 {
+		forgetDevPreviewPorts(closedRemembered...)
+	}
 
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].Port < results[j].Port
@@ -724,18 +1085,20 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var injectedShimHash string
+		var observedTitle, observedFramework string
+		var observedHmr bool
 		if (resp.Request == nil || resp.Request.Method != http.MethodHead) &&
 			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
 			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent {
 			ct := strings.ToLower(resp.Header.Get("Content-Type"))
 			if rootMount {
 				if strings.Contains(ct, "text/html") {
-					injectedShimHash = rewriteDevPreviewRootMountHTMLResponse(resp, port)
+					injectedShimHash, observedTitle, observedFramework, observedHmr = rewriteDevPreviewRootMountHTMLResponse(resp, port)
 				}
 			} else {
 				switch {
 				case strings.Contains(ct, "text/html"):
-					injectedShimHash = rewriteDevPreviewHTMLResponse(resp, port, basePrefix)
+					injectedShimHash, observedTitle, observedFramework, observedHmr = rewriteDevPreviewHTMLResponse(resp, port, basePrefix)
 				case isDevPreviewJSContentType(ct):
 					rewriteDevPreviewTextBody(resp, func(src string) string {
 						rewritten := rewriteDevPreviewJSModuleImports(src, basePrefix)
@@ -747,6 +1110,19 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 					})
 				}
 			}
+		}
+
+		// Remember successfully opened local dev-preview ports so they remain listed in
+		// /gateway/dev-preview/ports until the port actually closes on the host.
+		if resp.StatusCode >= 100 && resp.StatusCode < 600 && !isIgnoredDevPreviewSystemServer(resp.Header) {
+			if observedFramework == "" {
+				fw, hmr := detectDevPreviewFramework("", resp.Header)
+				if fw != "Dev Server" {
+					observedFramework = fw
+					observedHmr = observedHmr || hmr
+				}
+			}
+			rememberDevPreviewPort(port, observedTitle, observedFramework, observedHmr)
 		}
 
 		if upstreamCSPs := resp.Header.Values("Content-Security-Policy"); len(upstreamCSPs) > 0 {
@@ -767,7 +1143,12 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}
-	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
+	rp.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
+		if err != nil && !errors.Is(err, context.Canceled) && (req == nil || req.Context().Err() == nil) {
+			if isDevPreviewPortClosedDialErr(err) {
+				forgetDevPreviewPorts(port)
+			}
+		}
 		msg := i18n.CatKVFor(uiLang, "api.dev_preview.unreachable", "port", port)
 		http.Error(rw, msg, http.StatusBadGateway)
 	}
@@ -1102,8 +1483,9 @@ func rewriteDevPreviewTextBody(resp *http.Response, transform func(string) strin
 	})
 }
 
-func rewriteDevPreviewHTMLResponse(resp *http.Response, port int, basePrefix string) string {
-	return readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+func rewriteDevPreviewHTMLResponse(resp *http.Response, port int, basePrefix string) (shimHash, title, framework string, hmrLikely bool) {
+	shimHash = readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+		title, framework, hmrLikely = extractDevPreviewHTMLMeta(htmlStr, resp.Header)
 		escapedBasePrefix := html.EscapeString(basePrefix)
 		htmlStr = reDevPreviewHTMLRootAttr.ReplaceAllStringFunc(htmlStr, func(m string) string {
 			sub := reDevPreviewHTMLRootAttr.FindStringSubmatch(m)
@@ -1129,9 +1511,10 @@ func rewriteDevPreviewHTMLResponse(resp *http.Response, port int, basePrefix str
 
 		shim := `<script data-mgy-dev-preview-base>` + shimCode + `</script>`
 		sum := sha256.Sum256([]byte(shimCode))
-		shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
-		return insertDevPreviewHeadShim(htmlStr, shim), shimHash
+		computedHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+		return insertDevPreviewHeadShim(htmlStr, shim), computedHash
 	})
+	return shimHash, title, framework, hmrLikely
 }
 
 func insertDevPreviewHeadShim(htmlStr, shim string) string {
@@ -1157,13 +1540,15 @@ func insertDevPreviewHeadShim(htmlStr, shim string) string {
 // at http://127.0.0.1:<ephemeral>/. It preserves all HTML/JS/CSS paths and History/Location SPA
 // routing verbatim, injecting only a minimal shim that redirects hardcoded localhost:<port>
 // fetch/XHR/EventSource/WebSocket calls (e.g. Vite directSocketHost) to the active loopback origin.
-func rewriteDevPreviewRootMountHTMLResponse(resp *http.Response, port int) string {
-	return readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+func rewriteDevPreviewRootMountHTMLResponse(resp *http.Response, port int) (shimHash, title, framework string, hmrLikely bool) {
+	shimHash = readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+		title, framework, hmrLikely = extractDevPreviewHTMLMeta(htmlStr, resp.Header)
 		portStr := strconv.Itoa(port)
 		shimCode := `(function(){var PORT=` + strconv.Quote(portStr) + `;function isLocalDevHost(h,p){var lh=String(h||"").toLowerCase();return (lh==="localhost"||lh==="127.0.0.1"||lh==="[::1]"||lh==="::1")&&String(p||"")===PORT;}function rwHttp(u){if(typeof u!=="string")return u;if(!/^(?:https?:)?\/\//i.test(u.trim()))return u;try{var p=new URL(u,location.href);if((p.protocol==="http:"||p.protocol==="https:")&&isLocalDevHost(p.hostname,p.port)){return location.origin+p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim()))return s;try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&isLocalDevHost(p.hostname,p.port)){var proto=location.protocol==="https:"?"wss:":"ws:";return proto+"//"+location.host+p.pathname+p.search+p.hash;}}catch(_){}return s;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:null));if(raw!==null){var nu=rwHttp(raw);if(nu!==raw){if(typeof i==="string")i=nu;else if(isReq)i=new Request(nu,i);else i=nu;}}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var bo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=Array.prototype.slice.call(arguments);var raw=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);if(raw!==null){var nu=rwHttp(raw);if(nu!==raw)a[1]=nu;}return bo.apply(this,a);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){return new BE(rwHttp(String(u)),o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var nu=rwWs(u);return pr!==undefined?new BW(nu,pr):new BW(nu);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
 		shim := `<script data-mgy-dev-preview-root>` + shimCode + `</script>`
 		sum := sha256.Sum256([]byte(shimCode))
-		shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
-		return insertDevPreviewHeadShim(htmlStr, shim), shimHash
+		computedHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+		return insertDevPreviewHeadShim(htmlStr, shim), computedHash
 	})
+	return shimHash, title, framework, hmrLikely
 }

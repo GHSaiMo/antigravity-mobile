@@ -424,6 +424,20 @@ fun McpSkillsSheet(
         }
     }
 
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == McpSkillsTab.TASKS) {
+            isLoadingDevPreviewPorts = true
+            try {
+                val extras = DevPreviewUrlHelper.extractPorts(backgroundTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
+                apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = false).onSuccess { res ->
+                    devPreviewPorts = res.ports
+                }
+            } finally {
+                isLoadingDevPreviewPorts = false
+            }
+        }
+    }
+
     LaunchedEffect(selectedTab, searchText) {
         if (selectedTab != McpSkillsTab.PLUGINS) return@LaunchedEffect
         if (marketplaceDisabledReason != null) return@LaunchedEffect
@@ -747,7 +761,13 @@ fun McpSkillsSheet(
         SidecarBrowserDialog(
             launch = launch,
             apiClient = apiClient,
-            onDismiss = { activeSidecarLaunch = null },
+            onDismiss = {
+                val shouldRefreshDevPreview = launch.isDevPreview
+                activeSidecarLaunch = null
+                if (shouldRefreshDevPreview) {
+                    sheetHost.refreshDevPreviewAction?.invoke()
+                }
+            },
             onAddElementQuote = onAddElementQuote?.let { cb ->
                 { snippet ->
                     activeSidecarLaunch = null

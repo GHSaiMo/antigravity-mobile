@@ -372,7 +372,9 @@ public struct McpSkillsSheet: View {
             .mgyPresentPluginBoard(item: $activeGlobalMcpAppTarget) { target in
                 GlobalMcpAppSheet(target: target)
             }
-            .sheet(item: $activeDevPreviewLaunch) { launch in
+            .sheet(item: $activeDevPreviewLaunch, onDismiss: {
+                Task { await refreshDevPreviewPorts(forceRefresh: true) }
+            }) { launch in
                 DevPreviewSheet(
                     launch: launch,
                     onAddElementQuote: onAddElementQuote.map { callback in
