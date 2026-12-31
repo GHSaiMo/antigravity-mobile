@@ -122,6 +122,12 @@ extension APIClient {
         do {
             resp = try Self.sharedDecoder.decode(GetAllCascadeTrajectoriesResponse.self, from: data)
         } catch {
+            let contentType = httpResp.value(forHTTPHeaderField: "Content-Type") ?? "-"
+            DiagnosticLogStore.shared.record(
+                tag: "RPC",
+                message: "GetAllCascadeTrajectories decode failed (HTTP \(httpResp.statusCode), bytes=\(data.count), ct=\(contentType)) | \(error.localizedDescription)",
+                level: "ERROR"
+            )
             throw APIError.decodingError(error.localizedDescription)
         }
 
@@ -215,6 +221,12 @@ extension APIClient {
         do {
             pageResp = try Self.sharedDecoder.decode(ArchivedConversationsPageResponse.self, from: data)
         } catch {
+            let contentType = httpResp.value(forHTTPHeaderField: "Content-Type") ?? "-"
+            DiagnosticLogStore.shared.record(
+                tag: "RPC",
+                message: "archived conversations decode failed (HTTP \(httpResp.statusCode), bytes=\(data.count), ct=\(contentType)) | \(error.localizedDescription)",
+                level: "ERROR"
+            )
             throw APIError.decodingError(error.localizedDescription)
         }
 

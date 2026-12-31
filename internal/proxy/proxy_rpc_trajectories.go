@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+)
+
+var (
+	getAllTrajectoriesListBudget           = 6 * time.Second
+	getAllTrajectoriesSQLiteFallbackBudget = 2 * time.Second
 )
 
 type enrichedListFlightResult struct {
@@ -41,7 +47,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 
 	// P4: enforce the 6s budget (raised from 4s for Antigravity 2.35+ unlimited local history)
 	// via a context deadline instead of allocating a new http.Client per request.
-	listCtx, listCancel := context.WithTimeout(r.Context(), 6*time.Second)
+	listCtx, listCancel := context.WithTimeout(r.Context(), getAllTrajectoriesListBudget)
 	defer listCancel()
 
 	isApiClient := strings.HasPrefix(r.URL.Path, "/api/")
@@ -84,8 +90,15 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			err = fmt.Errorf("trajectory snapshot entries unavailable")
 		}
 		if err != nil {
-			// Zero-RPC Fallback to Antigravity 2.26 local SQLite store
-			if localSummaries, lerr := FetchLocalConversationSummariesForDB(listCtx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
+			if r.Context().Err() != nil {
+				return
+			}
+			// Zero-RPC Fallback to Antigravity 2.26 local SQLite store with its own bounded budget
+			// (listCtx may already be exhausted if upstream timed out).
+			fbCtx, fbCancel := context.WithTimeout(r.Context(), getAllTrajectoriesSQLiteFallbackBudget)
+			localSummaries, lerr := FetchLocalConversationSummariesForDB(fbCtx, p.getAntigravityDBPath())
+			fbCancel()
+			if lerr == nil && len(localSummaries) > 0 {
 				rawEntries = make(map[string]json.RawMessage, len(localSummaries))
 				for id, item := range localSummaries {
 					if b, merr := json.Marshal(item); merr == nil {
@@ -95,6 +108,13 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 				w.Header().Set("X-Gateway-Fallback", "sqlite")
 				usedFallback = true
 			} else {
+				if r.Context().Err() != nil {
+					return
+				}
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+					writeJSONError(w, "upstream conversation list timed out", http.StatusGatewayTimeout)
+					return
+				}
 				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
 			}
@@ -148,7 +168,13 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 
 		resp, err := p.mediumClient.Do(req)
 		if err != nil {
-			if localSummaries, lerr := FetchLocalConversationSummariesForDB(listCtx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
+			if r.Context().Err() != nil {
+				return
+			}
+			fbCtx, fbCancel := context.WithTimeout(r.Context(), getAllTrajectoriesSQLiteFallbackBudget)
+			localSummaries, lerr := FetchLocalConversationSummariesForDB(fbCtx, p.getAntigravityDBPath())
+			fbCancel()
+			if lerr == nil && len(localSummaries) > 0 {
 				rawEntries = make(map[string]json.RawMessage, len(localSummaries))
 				for id, item := range localSummaries {
 					if b, merr := json.Marshal(item); merr == nil {
@@ -158,6 +184,13 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 				w.Header().Set("X-Gateway-Fallback", "sqlite")
 				usedFallback = true
 			} else {
+				if r.Context().Err() != nil {
+					return
+				}
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+					writeJSONError(w, "upstream conversation list timed out", http.StatusGatewayTimeout)
+					return
+				}
 				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
 			}
@@ -261,19 +294,39 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			}, nil
 		})
 		if flightErr != nil {
-			if listCtx.Err() == nil {
-				slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", flightErr)
-				http.Error(w, flightErr.Error(), http.StatusInternalServerError)
+			if r.Context().Err() != nil {
+				return
 			}
+			if errors.Is(flightErr, context.DeadlineExceeded) || errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+				slog.Warn("[Proxy] GetAllCascadeTrajectories: enrichment timed out", "err", flightErr)
+				writeJSONError(w, "conversation list enrichment timed out", http.StatusGatewayTimeout)
+				return
+			}
+			slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", flightErr)
+			http.Error(w, flightErr.Error(), http.StatusInternalServerError)
 			return
 		}
 		respBytes = flightRes.respBytes
 		etag = flightRes.etag
 		archivedCount = flightRes.archivedCount
 	} else {
+		enrichCtx := listCtx
+		var enrichCancel context.CancelFunc
+		if enrichCtx.Err() != nil && r.Context().Err() == nil {
+			enrichCtx, enrichCancel = context.WithTimeout(r.Context(), getAllTrajectoriesSQLiteFallbackBudget)
+			defer enrichCancel()
+		}
 		var perID map[string]json.RawMessage
-		respBytes, perID, _, archivedCount, err = p.enrichRawTrajectoriesEntries(listCtx, rawEntries, extraRawMap, parsedIdx, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint, false)
+		respBytes, perID, _, archivedCount, err = p.enrichRawTrajectoriesEntries(enrichCtx, rawEntries, extraRawMap, parsedIdx, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint, false)
 		if err != nil {
+			if r.Context().Err() != nil {
+				return
+			}
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(enrichCtx.Err(), context.DeadlineExceeded) {
+				slog.Warn("[Proxy] GetAllCascadeTrajectories: enrichment timed out", "err", err)
+				writeJSONError(w, "conversation list enrichment timed out", http.StatusGatewayTimeout)
+				return
+			}
 			slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -457,7 +510,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 		hierarchyMu.RUnlock()
 	} else if hasCachedVisibilityFlags && isHierarchyVisibilityRefreshDue(dbPath) {
-		if refreshed := snapshotLocalVisibilityMeta(dbPath); len(refreshed) > 0 {
+		if refreshed := snapshotLocalVisibilityMetaCtx(listCtx, dbPath); len(refreshed) > 0 {
 			for id, cs := range parsedEntries {
 				if cs.parentID != "" {
 					continue

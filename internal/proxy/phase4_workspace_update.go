@@ -32,7 +32,11 @@ import (
 // 1. Desktop Update Status, Changelog & Remote Hot-Update
 // ===========================================================================
 
-var safeChangelogVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var (
+	safeChangelogVersionRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	desktopUpdateRequestBudget = 8 * time.Second
+	desktopUpdateSummaryBudget = 2 * time.Second
+)
 
 func isValidChangelogVersion(version string) bool {
 	if version == "" || strings.Contains(version, "..") || strings.ContainsAny(version, `/\`) {
@@ -276,7 +280,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		forceRefresh := q.Get("refresh") == "1" || strings.EqualFold(q.Get("refresh"), "true") ||
 			q.Get("force") == "1" || strings.EqualFold(q.Get("force"), "true")
 
-		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), desktopUpdateRequestBudget)
 		defer cancel()
 
 		var currentVersion, latestVersion string
@@ -315,7 +319,9 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		})
 		safeGo("desktopUpdate.computeSummary", func() {
 			defer wg.Done()
-			if summary := p.computeGatewaySummary(ctx, false); summary != nil {
+			sumCtx, sumCancel := context.WithTimeout(ctx, desktopUpdateSummaryBudget)
+			defer sumCancel()
+			if summary := p.computeGatewaySummary(sumCtx, false); summary != nil {
 				runningCount = summary.RunningCount
 			}
 		})
@@ -362,7 +368,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, "invalid version")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), desktopUpdateRequestBudget)
 		defer cancel()
 		if version == "" {
 			version = p.resolveDesktopChangelogVersion(ctx)

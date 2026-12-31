@@ -260,7 +260,13 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 	}
 
 	if entries == nil {
-		if localSummaries, lerr := FetchLocalConversationSummariesForDB(listCtx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
+		if r.Context().Err() != nil {
+			return
+		}
+		fbCtx, fbCancel := context.WithTimeout(r.Context(), getAllTrajectoriesSQLiteFallbackBudget)
+		localSummaries, lerr := FetchLocalConversationSummariesForDB(fbCtx, p.getAntigravityDBPath())
+		fbCancel()
+		if lerr == nil && len(localSummaries) > 0 {
 			entries = make(map[string]json.RawMessage, len(localSummaries))
 			for id, s := range localSummaries {
 				if b, merr := json.Marshal(s); merr == nil {
@@ -312,7 +318,7 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 			knownSubagentIDs[cid] = struct{}{}
 		}
 	}
-	localVisMeta := snapshotLocalVisibilityMeta(p.getAntigravityDBPath())
+	localVisMeta := snapshotLocalVisibilityMetaCtx(listCtx, p.getAntigravityDBPath())
 	if localVisMeta == nil {
 		localVisMeta = snapshotHierarchyCacheReadOnly()
 	}

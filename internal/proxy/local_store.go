@@ -652,6 +652,9 @@ func FetchLocalConversationSummariesForDB(ctx context.Context, dbPath string) (m
 }
 
 func fetchLocalConversationSummariesForDB(ctx context.Context, dbPath string, skipPureAndCLI bool) (map[string]map[string]interface{}, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	localStoreMu.RLock()
 	var fallbackCache map[string]map[string]interface{}
 	var prevStamp string
@@ -686,7 +689,19 @@ func fetchLocalConversationSummariesForDB(ctx context.Context, dbPath string, sk
 		return fallbackCache, nil
 	}
 
-	return summariesFlights.do(dbPath, func() (map[string]map[string]interface{}, error) {
+	if err := ctx.Err(); err != nil {
+		if fallbackCache != nil {
+			return fallbackCache, nil
+		}
+		return nil, err
+	}
+
+	res, err := summariesFlights.doCtx(ctx, dbPath, func() (map[string]map[string]interface{}, error) {
+		// Detached bounded leader context so a single short-deadline waiter cannot abort
+		// the shared scan for sibling callers, while doCtx still lets tight callers stop waiting.
+		leaderCtx, leaderCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer leaderCancel()
+
 		stamp := sqliteDBStamp(dbPath)
 		localStoreMu.RLock()
 		var fb map[string]map[string]interface{}
@@ -712,7 +727,7 @@ func fetchLocalConversationSummariesForDB(ctx context.Context, dbPath string, sk
 				return pureRes, nil
 			}
 
-			if sqliteRes, sqliteErr := fetchSummariesViaSQLiteCLI(ctx, dbPath); sqliteErr == nil && sqliteRes != nil {
+			if sqliteRes, sqliteErr := fetchSummariesViaSQLiteCLI(leaderCtx, dbPath); sqliteErr == nil && sqliteRes != nil {
 				finalStamp := sqliteDBStamp(dbPath)
 				localStoreMu.Lock()
 				storeSummariesCacheEntryLocked(dbPath, sqliteRes, finalStamp, time.Now())
@@ -826,7 +841,7 @@ for r in rows:
 sys.stdout.buffer.write(json.dumps(summaries, ensure_ascii=False).encode('utf-8'))
 `
 
-		execCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		execCtx, cancel := context.WithTimeout(leaderCtx, 4*time.Second)
 		defer cancel()
 
 		cmd := procutil.HideWindow(exec.CommandContext(execCtx, pyBin, "-c", pyScript, dbPath))
@@ -860,6 +875,13 @@ sys.stdout.buffer.write(json.dumps(summaries, ensure_ascii=False).encode('utf-8'
 
 		return res, nil
 	})
+	if err != nil {
+		if fallbackCache != nil {
+			return fallbackCache, nil
+		}
+		return nil, err
+	}
+	return res, nil
 }
 
 func parseLocalWorkspaceURIs(raw string) []string {
@@ -1339,8 +1361,15 @@ type sqliteHierarchyRow struct {
 // when the DB+WAL stamp changes AND the minimum visibility refresh cooldown has elapsed.
 // Callers MUST NOT mutate the returned map.
 func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
+	return snapshotLocalVisibilityMetaCtx(context.Background(), dbPath)
+}
+
+func snapshotLocalVisibilityMetaCtx(ctx context.Context, dbPath string) map[string]hierarchyMeta {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	now := hierarchyNowFn()
 	if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
@@ -1355,6 +1384,14 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 				}
 				return snapshotHierarchyCacheReadOnly()
 			}
+		}
+		hierarchyMu.RUnlock()
+	}
+	if cooldown := hierarchyFailureCooldown; cooldown > 0 {
+		hierarchyMu.RLock()
+		if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && !st.lastFailedAt.IsZero() && now.Sub(st.lastFailedAt) < cooldown {
+			hierarchyMu.RUnlock()
+			return snapshotHierarchyCacheReadOnly()
 		}
 		hierarchyMu.RUnlock()
 	}
@@ -1376,12 +1413,23 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 		hierarchyMu.RUnlock()
 	}
 
+	if ctx.Err() != nil {
+		return snapshotHierarchyCacheReadOnly()
+	}
+
 	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so concurrent callers
 	// during active WAL churn coalesce into at most one pure-Go SQLite scan.
-	_, _ = hierarchyFlights.do(dbPath, func() (map[string]hierarchyMeta, error) {
+	// doCtx lets callers with tight request budgets stop waiting without aborting the shared scan.
+	_, _ = hierarchyFlights.doCtx(ctx, dbPath, func() (map[string]hierarchyMeta, error) {
 		flightNow := hierarchyNowFn()
 		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
 		hierarchyMu.RLock()
+		if cooldown := hierarchyFailureCooldown; cooldown > 0 {
+			if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && !st.lastFailedAt.IsZero() && flightNow.Sub(st.lastFailedAt) < cooldown {
+				hierarchyMu.RUnlock()
+				return nil, nil
+			}
+		}
 		if hierarchyDBStamp != "" {
 			if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
 				if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastScannedAt.IsZero() && flightNow.Sub(st.lastScannedAt) < cooldown {
@@ -1399,6 +1447,15 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 		hierarchyMu.RUnlock()
 		pureRows, err := readConversationSummariesPureGo(dbPath)
 		if err != nil {
+			failAt := hierarchyNowFn()
+			hierarchyMu.Lock()
+			if hierarchyDBRefreshByPath == nil || len(hierarchyDBRefreshByPath) >= 8 {
+				hierarchyDBRefreshByPath = make(map[string]hierarchyDBRefreshState)
+			}
+			st := hierarchyDBRefreshByPath[dbPath]
+			st.lastFailedAt = failAt
+			hierarchyDBRefreshByPath[dbPath] = st
+			hierarchyMu.Unlock()
 			return nil, err
 		}
 		res := make(map[string]hierarchyMeta, len(pureRows))

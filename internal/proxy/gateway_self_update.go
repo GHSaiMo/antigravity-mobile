@@ -43,11 +43,11 @@ type GatewaySelfUpdateStatus struct {
 }
 
 const (
-	selfUpdateCheckTimeout     = 10 * time.Second
 	selfUpdateCheckedTagMaxAge = 2 * time.Minute
 )
 
 var (
+	selfUpdateCheckTimeout   = 8 * time.Second
 	selfUpdateJobTimeout     = 4 * time.Minute
 	selfUpdateStaleActiveTTL = 4*time.Minute + 30*time.Second
 )
@@ -312,7 +312,23 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), selfUpdateCheckTimeout)
 		defer cancel()
-		tag, err := p.checkLatestSelfTag(ctx, curVer, channel, forceRefresh, uiLang)
+
+		var (
+			tag string
+			err error
+			wg  sync.WaitGroup
+		)
+		wg.Add(2)
+		safeGo("selfUpdate.checkLatestTag", func() {
+			defer wg.Done()
+			tag, err = p.checkLatestSelfTag(ctx, curVer, channel, forceRefresh, uiLang)
+		})
+		safeGo("selfUpdate.safeRunningCount", func() {
+			defer wg.Done()
+			runningCount = p.safeRunningCount(r.Context())
+		})
+		wg.Wait()
+
 		latestTag = strings.TrimSpace(tag)
 		if err != nil {
 			checkErrMsg = err.Error()
@@ -326,7 +342,6 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		if latestTag == "" && jobLatestTag != "" && (jobActiveChannel == "" || jobActiveChannel == channel) {
 			latestTag = jobLatestTag
 		}
-		runningCount = p.safeRunningCount(r.Context())
 		p.selfUpdate.mu.Lock()
 		p.selfUpdate.lastRunningCount = runningCount
 		p.selfUpdate.mu.Unlock()

@@ -577,7 +577,7 @@ func (p *Proxy) loadLocalHiddenCascadeIDsForMode(ctx context.Context, dbPath str
 	if strings.TrimSpace(dbPath) == "" {
 		return nil
 	}
-	metaByID := snapshotLocalVisibilityMeta(dbPath)
+	metaByID := snapshotLocalVisibilityMetaCtx(ctx, dbPath)
 	if len(metaByID) == 0 {
 		return nil
 	}
