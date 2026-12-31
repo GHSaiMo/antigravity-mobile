@@ -824,16 +824,59 @@ func buildRunningTasks(steps []TrajectoryStep) []RunningTaskItem {
 	return runningTasks
 }
 
+// hasActiveStepInCurrentTurn reports whether the latest turn (after lastUserInputIdx)
+// contains any non-daemon step still actively RUNNING / PENDING / WAITING / GENERATING
+// (excluding ERROR_MESSAGE steps and background tasks already resolved by a later SYSTEM_MESSAGE).
+func hasActiveStepInCurrentTurn(steps []TrajectoryStep, lastUserInputIdx int) bool {
+	start := lastUserInputIdx + 1
+	if start < 0 {
+		start = 0
+	}
+	for i := start; i < len(steps); i++ {
+		s := steps[i]
+		if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
+			continue
+		}
+		switch s.Status {
+		case "CORTEX_STEP_STATUS_RUNNING":
+			if IsDaemonStep(s) {
+				continue
+			}
+			if taskID := StepBackgroundTaskID(s); taskID != "" &&
+				IsBackgroundTaskCompletedInRange(steps, i+1, len(steps)-1, taskID) {
+				continue
+			}
+			return true
+		case "CORTEX_STEP_STATUS_PENDING", "CORTEX_STEP_STATUS_WAITING", "CORTEX_STEP_STATUS_GENERATING":
+			if !IsDaemonStep(s) {
+				if taskID := StepBackgroundTaskID(s); taskID != "" &&
+					IsBackgroundTaskCompletedInRange(steps, i+1, len(steps)-1, taskID) {
+					continue
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // resolveFinalStatus derives the effective run status and error text, scoped strictly to the
 // latest turn: errors from earlier turns that were recovered must not mark the session as errored.
+// When upstream still reports an active running status and the trailing error step represents a
+// recoverable backoff retry (or another step in the latest turn is still GENERATING/RUNNING),
+// the session stays in its active running status so clients and watchers do not prematurely treat
+// in-flight retries as terminal failures.
 func resolveFinalStatus(status string, steps []TrajectoryStep, lastUserInputIdx int) (string, string) {
 	latestTurnHasError := false
 	var latestTurnErrorText string
+	var latestTurnErrorStep *TrajectoryStep
 	for i := len(steps) - 1; i > lastUserInputIdx; i-- {
 		s := steps[i]
 		if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
 			if isUserVisibleError(s) {
 				latestTurnHasError = true
+				sCopy := s
+				latestTurnErrorStep = &sCopy
 				raw := extractErrorText(s)
 				parsed := parseAttemptError(raw)
 				if parsed.isAttempt {
@@ -852,10 +895,17 @@ func resolveFinalStatus(status string, steps []TrajectoryStep, lastUserInputIdx 
 	finalStatus := status
 	if isActiveInteractionRunStatus(status) {
 		if len(steps) > 0 && steps[len(steps)-1].Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && latestTurnHasError {
-			finalStatus = "CASCADE_RUN_STATUS_ERROR"
+			if !hasActiveStepInCurrentTurn(steps, lastUserInputIdx) &&
+				!isRecoverableRunningRetryErrorStep(latestTurnErrorStep, latestTurnErrorText) {
+				finalStatus = "CASCADE_RUN_STATUS_ERROR"
+			}
 		}
 	} else if latestTurnHasError {
 		finalStatus = "CASCADE_RUN_STATUS_ERROR"
+	}
+
+	if finalStatus != "CASCADE_RUN_STATUS_ERROR" {
+		latestTurnErrorText = ""
 	}
 
 	return finalStatus, latestTurnErrorText

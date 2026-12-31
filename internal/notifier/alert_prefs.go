@@ -13,9 +13,11 @@ import (
 )
 
 const (
-	defaultStallAlertMinutes   = 8
-	defaultStallBgAlertMinutes = 15
-	stallAlertCooldown         = 1 * time.Hour
+	defaultStallAlertMinutes        = 8
+	defaultStallBgAlertMinutes      = 15
+	stallAlertCooldown              = 1 * time.Hour
+	defaultRetryFailureGraceSeconds = 45
+	maxRetryFailureGraceSeconds     = 300
 )
 
 // AlertPreferences controls which push notification categories are enabled on the gateway.
@@ -139,6 +141,23 @@ func DefaultDesktopApprovalDelaySeconds() int {
 		return defaultDesktopApprovalDelaySeconds
 	}
 	return clampDesktopApprovalDelaySeconds(v)
+}
+
+// DefaultRetryFailureGrace reads MGY_RETRY_FAILURE_GRACE_SECONDS (default 45s, clamped [0, 300]).
+// 0 explicitly disables the recoverable-failure observation window.
+func DefaultRetryFailureGrace() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("MGY_RETRY_FAILURE_GRACE_SECONDS"))
+	if raw == "" {
+		return defaultRetryFailureGraceSeconds * time.Second
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 {
+		return defaultRetryFailureGraceSeconds * time.Second
+	}
+	if v > maxRetryFailureGraceSeconds {
+		v = maxRetryFailureGraceSeconds
+	}
+	return time.Duration(v) * time.Second
 }
 
 // DefaultAlertPreferences returns the baseline preferences honoring legacy env toggles.

@@ -1007,18 +1007,24 @@ func isUserVisibleError(s TrajectoryStep) bool {
 		if s.ErrorMessage.ShouldShowModel {
 			return false
 		}
+		if s.ErrorMessage.Error.IsBenign {
+			return false
+		}
 		// If neither flag was set, check for known transient retry errors
 		short := strings.ToLower(s.ErrorMessage.Error.ShortError)
 		userMsg := strings.ToLower(s.ErrorMessage.Error.UserErrorMessage)
 		if strings.Contains(short, "stream was interrupted") || strings.Contains(userMsg, "stream was interrupted") ||
-			strings.Contains(short, "model produced invalid output") || strings.Contains(userMsg, "model produced invalid output") {
+			strings.Contains(short, "model produced invalid output") || strings.Contains(userMsg, "model produced invalid output") ||
+			isExplicitRetryBackoffText(s.ErrorMessage.Error.ShortError) ||
+			isExplicitRetryBackoffText(s.ErrorMessage.Error.UserErrorMessage) {
 			return false
 		}
 		return true
 	}
 	if s.Error != nil {
 		short := strings.ToLower(s.Error.ShortError)
-		if strings.Contains(short, "stream was interrupted") || strings.Contains(short, "model produced invalid output") {
+		if strings.Contains(short, "stream was interrupted") || strings.Contains(short, "model produced invalid output") ||
+			isExplicitRetryBackoffText(s.Error.ShortError) {
 			return false
 		}
 		return true

@@ -17,6 +17,15 @@ var (
 
 	// Matches formatted attempt string e.g. "API error (attempt 2/9 · 已重试 2 次): ..."
 	attemptMergedRegex = regexp.MustCompile(`(?i)^(.*?)\s*\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)\s*[:：\-]?\s*(.*)$`)
+
+	// Matches inline unparenthesized attempt indicators from Antigravity language_server logs/steps, e.g.:
+	// "streamGenerateContent attempt 1 failed (TLS handshake timeout), retrying in 4s"
+	// "attempt 2/9 failed: connection reset by peer"
+	inlineAttemptRegex = regexp.MustCompile(`(?i)\battempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?\b`)
+
+	// Matches explicit backoff/retry phrasing from upstream language_server, e.g.:
+	// "retrying in 4s", "retrying in 500ms", "retry in 2s", "will retry", "retrying..."
+	explicitRetryingRegex = regexp.MustCompile(`(?i)(?:\bretrying\s+in\s+\d+(?:\.\d+)?\s*(?:ms|s|m|sec|secs|second|seconds)\b|\bretry\s+in\s+\d+(?:\.\d+)?\s*(?:ms|s|m|sec|secs|second|seconds)\b|\bwill\s+retry\b|\bretrying\.\.\.)`)
 )
 
 type parsedAttemptError struct {
@@ -251,6 +260,8 @@ func ClassifyErrorKind(errText string) string {
 		strings.Contains(s, "service unavailable") ||
 		strings.Contains(s, "temporarily unavailable") ||
 		strings.Contains(s, "internal server error") ||
+		strings.Contains(s, "bad gateway") ||
+		strings.Contains(s, "gateway timeout") ||
 		strings.Contains(s, "http 500") ||
 		strings.Contains(s, "http 502") ||
 		strings.Contains(s, "http 504") {
@@ -265,9 +276,235 @@ func ClassifyErrorKind(errText string) string {
 		strings.Contains(s, "network error") ||
 		strings.Contains(s, "dial tcp") ||
 		strings.Contains(s, "eof") ||
-		strings.Contains(s, "connection reset") {
+		strings.Contains(s, "connection reset") ||
+		strings.Contains(s, "broken pipe") ||
+		strings.Contains(s, "tls handshake") ||
+		strings.Contains(s, "no such host") ||
+		strings.Contains(s, "temporary failure in name resolution") ||
+		strings.Contains(s, "client connection lost") ||
+		strings.Contains(s, "use of closed network connection") ||
+		strings.Contains(s, "network is unreachable") ||
+		strings.Contains(s, "http2: response body closed") ||
+		strings.Contains(s, "stream error:") ||
+		strings.Contains(s, "stream was interrupted") {
 		return "network_error"
 	}
 	return ""
 }
 
+func isExplicitRetryBackoffText(text string) bool {
+	return explicitRetryingRegex.MatchString(text)
+}
+
+func extractAttemptInfo(text string) (attempt int, maxAttempts int, hasAttempt bool, explicitRetry bool) {
+	explicitRetry = isExplicitRetryBackoffText(text)
+	if parsed := parseAttemptError(text); parsed.isAttempt {
+		return parsed.attempt, parsed.maxAttempts, true, explicitRetry
+	}
+	if m := inlineAttemptRegex.FindStringSubmatch(text); len(m) > 0 {
+		attempt, _ = strconv.Atoi(m[1])
+		if m[2] != "" {
+			maxAttempts, _ = strconv.Atoi(m[2])
+		}
+		if maxAttempts == 0 {
+			if attempt <= 9 {
+				maxAttempts = 9
+			} else {
+				maxAttempts = attempt
+			}
+		}
+		return attempt, maxAttempts, true, explicitRetry
+	}
+	return 0, 0, false, explicitRetry
+}
+
+// IsNonRecoverableTerminalError reports whether errText belongs to an error category
+// that cannot self-heal via automatic backoff retry and must surface immediately.
+func IsNonRecoverableTerminalError(errText string) bool {
+	switch ClassifyErrorKind(errText) {
+	case ErrKindHubWindowRequired,
+		"api_key_error",
+		"context_overflow",
+		"rolling_limit_5h",
+		"auth_expired",
+		"invalid_request":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsRecoverableRetryError reports whether errText represents a transient network,
+// stream-timeout, upstream-overload, rate-limit, or in-progress backoff retry error
+// that Antigravity's language_server may automatically recover from.
+func IsRecoverableRetryError(errText string) bool {
+	trimmed := strings.TrimSpace(errText)
+	if trimmed == "" {
+		return false
+	}
+	if IsNonRecoverableTerminalError(trimmed) {
+		return false
+	}
+	attempt, maxAttempts, hasAttempt, explicitRetry := extractAttemptInfo(trimmed)
+	if explicitRetry {
+		return true
+	}
+	if hasAttempt && maxAttempts > 0 && attempt >= maxAttempts {
+		return false
+	}
+	if hasAttempt && attempt > 0 {
+		return true
+	}
+	switch ClassifyErrorKind(trimmed) {
+	case "network_error", ErrKindUpstreamStreamTimeout, "upstream_overloaded", "rate_limited":
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "stream was interrupted") ||
+		strings.Contains(lower, "model produced invalid output") {
+		return true
+	}
+	return false
+}
+
+func stepAllErrorText(s *TrajectoryStep) string {
+	if s == nil {
+		return ""
+	}
+	var parts []string
+	add := func(v string) {
+		if t := strings.TrimSpace(v); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if s.ErrorMessage != nil {
+		add(s.ErrorMessage.Error.UserErrorMessage)
+		add(s.ErrorMessage.Error.ShortError)
+		add(s.ErrorMessage.Error.ModelErrorMessage)
+		add(s.ErrorMessage.Error.FullError)
+	}
+	if s.Error != nil {
+		add(s.Error.UserErrorMessage)
+		add(s.Error.ShortError)
+		add(s.Error.FullError)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func isRecoverableRunningRetryErrorStep(step *TrajectoryStep, errText string) bool {
+	combined := stepAllErrorText(step)
+	if trimmed := strings.TrimSpace(errText); trimmed != "" {
+		if combined == "" {
+			combined = trimmed
+		} else if !strings.Contains(combined, trimmed) {
+			combined = combined + "\n" + trimmed
+		}
+	}
+	if IsNonRecoverableTerminalError(combined) {
+		return false
+	}
+	if step != nil && step.ErrorMessage != nil && step.ErrorMessage.Error.IsBenign {
+		return true
+	}
+	return IsRecoverableRetryError(combined)
+}
+
+func isNonProgressTrailingStepType(stepType string) bool {
+	switch stepType {
+	case "CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+		"CORTEX_STEP_TYPE_CONFIG",
+		"CORTEX_STEP_TYPE_CHECKPOINT",
+		"CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE":
+		return true
+	default:
+		return false
+	}
+}
+
+// TrailingRecoverableError checks whether the latest turn currently ends on a recoverable
+// transient/backoff ERROR_MESSAGE step (ignoring hidden model-only internal retry steps).
+// Used by the background Watcher when upstream still reports RUNNING so stuck retries
+// eventually escalate to a failure notification once the grace window elapses.
+func TrailingRecoverableError(details *TrajectoryDetails) (string, bool) {
+	if details == nil || len(details.Steps) == 0 {
+		return "", false
+	}
+	lastUserIdx := LastUserInputIndex(details.Steps)
+	for i := len(details.Steps) - 1; i > lastUserIdx; i-- {
+		s := details.Steps[i]
+		if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
+			if s.ErrorMessage != nil {
+				if s.ErrorMessage.ShouldShowModel && !s.ErrorMessage.ShouldShowUser {
+					return "", false
+				}
+				if s.ErrorMessage.Error.IsBenign && !s.ErrorMessage.ShouldShowUser {
+					return "", false
+				}
+			}
+			raw := extractErrorText(s)
+			formatted := raw
+			if parsed := parseAttemptError(raw); parsed.isAttempt {
+				formatted = formatAttemptError(parsed.prefix, parsed.attempt, parsed.maxAttempts, parsed.baseError)
+			}
+			if isRecoverableRunningRetryErrorStep(&s, formatted) {
+				return formatted, true
+			}
+			return "", false
+		}
+		if isNonProgressTrailingStepType(s.Type) {
+			continue
+		}
+		break
+	}
+	return "", false
+}
+
+// IsRecoverableFailureDetails reports whether a TrajectoryDetails currently in an errored state
+// represents a recoverable transient network/backoff retry error (or has an active non-daemon step
+// still generating/running in the current turn alongside a non-fatal error) that should be observed
+// through a grace window before sending terminal failure alerts.
+func IsRecoverableFailureDetails(details *TrajectoryDetails) bool {
+	if details == nil {
+		return false
+	}
+	if len(details.Steps) > 0 {
+		lastUserIdx := LastUserInputIndex(details.Steps)
+		for i := len(details.Steps) - 1; i > lastUserIdx; i-- {
+			s := details.Steps[i]
+			if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
+				combined := stepAllErrorText(&s)
+				if em := strings.TrimSpace(details.ErrorMessage); em != "" && !strings.Contains(combined, em) {
+					if combined == "" {
+						combined = em
+					} else {
+						combined = combined + "\n" + em
+					}
+				}
+				if IsNonRecoverableTerminalError(combined) {
+					return false
+				}
+				if s.ErrorMessage != nil && s.ErrorMessage.Error.IsBenign {
+					return true
+				}
+				if IsRecoverableRetryError(combined) {
+					return true
+				}
+				return hasActiveStepInCurrentTurn(details.Steps, lastUserIdx)
+			}
+			if isNonProgressTrailingStepType(s.Type) {
+				continue
+			}
+			break
+		}
+	}
+	if em := strings.TrimSpace(details.ErrorMessage); em != "" {
+		return IsRecoverableRetryError(em)
+	}
+	if n := len(details.AllMessages); n > 0 {
+		last := details.AllMessages[n-1]
+		if last.Type == "error" && strings.TrimSpace(last.Text) != "" {
+			return IsRecoverableRetryError(last.Text)
+		}
+	}
+	return false
+}

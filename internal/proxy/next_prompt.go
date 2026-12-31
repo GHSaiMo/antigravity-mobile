@@ -438,7 +438,7 @@ func shouldSkipNextPromptState(details *TrajectoryDetails) (bool, string) {
 	if len(details.SuggestedResponses) > 0 {
 		return true, "native_suggestions_present"
 	}
-	if details.Status == "CASCADE_RUN_STATUS_RUNNING" || details.HasRunningSubagents {
+	if details.Status == "CASCADE_RUN_STATUS_RUNNING" || details.HasRunningSubagents || hasActiveStepInCurrentTurn(details.Steps, LastUserInputIndex(details.Steps)) {
 		return true, "running"
 	}
 	if details.HasError {
