@@ -299,4 +299,31 @@ class WidgetSnapshotModelsTest {
             }
         }
     }
+
+    @Test
+    fun freeTierExcludesClaudePoolAndResolvesOnlyGeminiWeekly() {
+        val now = 1_800_000_000_000L
+        val freeAccount = CockpitAccountQuota(
+            id = "acc-free-1",
+            email = "hagimi@example.com",
+            subscriptionTier = "FREE",
+            geminiWeekly = CockpitQuotaBucket(remainingPercent = 0.0, resetFriendly = "1d 6h 36m"),
+            claudeWeekly = CockpitQuotaBucket(remainingPercent = 100.0, resetFriendly = "Ready")
+        )
+        assertTrue(freeAccount.isFreeTier)
+        assertEquals(QuotaBucketKind.GEMINI_WEEKLY, freeAccount.resolvedQuotaDisplay(QuotaBucketKind.AUTO)?.first)
+        assertEquals(QuotaBucketKind.GEMINI_WEEKLY, freeAccount.resolvedQuotaDisplay(QuotaBucketKind.CLAUDE_WEEKLY)?.first)
+
+        val snap = WidgetSnapshotBuilder.fromQuotaResponse(
+            response = CockpitQuotaResponse(currentAccount = freeAccount, updatedAt = now / 1000L),
+            isPaired = true,
+            isDemoMode = false,
+            activeHostLabel = "Mac",
+            activeGatewayId = "gw-1",
+            nowEpochMs = now
+        )
+        assertTrue(snap.isFreeTier)
+        assertNotNull(snap.gemini?.weekly)
+        assertNull(snap.claude)
+    }
 }

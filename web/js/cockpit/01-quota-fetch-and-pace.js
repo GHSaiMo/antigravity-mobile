@@ -44,7 +44,7 @@ function isFreeAccount(acc) {
 function resolveAccountQuotaDisplay(acc, preferredKey) {
   if (!acc) return null;
   const fallbackOrder = isFreeAccount(acc)
-    ? ["gemini_weekly", "claude_weekly"]
+    ? ["gemini_weekly"]
     : ["gemini_5h", "gemini_weekly", "claude_5h", "claude_weekly"];
   if (preferredKey === "auto") {
     let tightest = null;
@@ -56,7 +56,7 @@ function resolveAccountQuotaDisplay(acc, preferredKey) {
     }
     return tightest;
   }
-  if (preferredKey && QUOTA_BUCKET_TITLES[preferredKey] && acc[preferredKey]) {
+  if (preferredKey && fallbackOrder.includes(preferredKey) && QUOTA_BUCKET_TITLES[preferredKey] && acc[preferredKey]) {
     return {
       key: preferredKey,
       title: QUOTA_BUCKET_TITLES[preferredKey],

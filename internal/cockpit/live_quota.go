@@ -218,7 +218,11 @@ func overlayRecentLiveQuotaOnBackup(acc *AccountQuota, liveSnap AccountQuota, no
 	if acc.SubscriptionTier == "FREE" {
 		acc.Claude5h = nil
 		acc.Gemini5h = nil
-		overlayRecentLiveMetric(&acc.ClaudeWeekly, liveSnap.ClaudeWeekly, snapTime, now)
+		if liveSnap.ClaudeWeekly != nil {
+			overlayRecentLiveMetric(&acc.ClaudeWeekly, liveSnap.ClaudeWeekly, snapTime, now)
+		} else if liveSnap.GeminiWeekly != nil || liveSnap.hasLiveBankedResets {
+			acc.ClaudeWeekly = nil
+		}
 		overlayRecentLiveMetric(&acc.GeminiWeekly, liveSnap.GeminiWeekly, snapTime, now)
 	} else {
 		overlayRecentLiveMetric(&acc.Claude5h, liveSnap.Claude5h, snapTime, now)
@@ -764,7 +768,7 @@ var claimBankedResetHTTPClient = &http.Client{
 func LiveQuotaClient() *http.Client { return liveQuotaHTTPClient }
 
 func markCachedFallback(m *QuotaMetric) *QuotaMetric {
-	if m == nil {
+	if m == nil || m.IsPlaceholder {
 		return nil
 	}
 	cp := *m
@@ -889,6 +893,10 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 				merged.Gemini5h = nil
 				if live.ClaudeWeekly != nil {
 					merged.ClaudeWeekly = live.ClaudeWeekly
+				} else if live.GeminiWeekly != nil || live.hasLiveBankedResets {
+					// Live language server confirmed this FREE account has no Claude quota bucket;
+					// clear any stale disk-cached or placeholder Claude metric instead of showing fake 100%.
+					merged.ClaudeWeekly = nil
 				} else {
 					merged.ClaudeWeekly = markCachedFallback(merged.ClaudeWeekly)
 				}

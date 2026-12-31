@@ -315,7 +315,7 @@ object WidgetSnapshotBuilder {
                 )
             } else null
         }
-        val claudePool = account?.let { acc ->
+        val claudePool = account?.takeUnless { it.isFreeTier }?.let { acc ->
             val fiveH = acc.claude5h?.toWidgetBucket()
             val weekly = acc.claudeWeekly?.toWidgetBucket()
             if (fiveH != null || weekly != null) {

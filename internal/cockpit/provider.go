@@ -2008,10 +2008,14 @@ func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 		}
 
 		// Ensure fallback defaults for base buckets so UI doesn't crash if an account is brand new or unprobed.
-		// Free accounts strictly only have 2 weekly quotas.
+		// Free accounts only have a Gemini weekly quota (no 5h window and no Claude quota), so never
+		// synthesize a fake 100% Ready placeholder for a missing Free ClaudeWeekly bucket.
 		if item.SubscriptionTier == "FREE" {
 			item.Claude5h = nil
 			item.Gemini5h = nil
+			if item.GeminiWeekly == nil {
+				item.GeminiWeekly = placeholderReadyMetric()
+			}
 		} else {
 			if item.Gemini5h == nil {
 				item.Gemini5h = placeholderReadyMetric()
@@ -2019,12 +2023,12 @@ func getCockpitQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 			if item.Claude5h == nil {
 				item.Claude5h = placeholderReadyMetric()
 			}
-		}
-		if item.GeminiWeekly == nil {
-			item.GeminiWeekly = placeholderReadyMetric()
-		}
-		if item.ClaudeWeekly == nil {
-			item.ClaudeWeekly = placeholderReadyMetric()
+			if item.GeminiWeekly == nil {
+				item.GeminiWeekly = placeholderReadyMetric()
+			}
+			if item.ClaudeWeekly == nil {
+				item.ClaudeWeekly = placeholderReadyMetric()
+			}
 		}
 
 		if item.IsCurrent {

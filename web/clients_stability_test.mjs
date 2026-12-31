@@ -3864,3 +3864,69 @@ test("Model picker tap mode clears default hover frame and preserves active tier
   assert.deepEqual(selectedIds, ["claude-opus-5-5-medium"], "second click on inactive family should pick default tier");
   assert.equal(overlay.classList.contains("hidden"), true);
 });
+
+test("Free-tier quota card renders single full-width Gemini Weekly metric and resolves only gemini_weekly", () => {
+  const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
+  const styleCss = readBundledAsset(path.join(__dirname, "style.css"));
+  assert.match(styleCss, /\.quota-metrics-grid\.single-col\s*\{[^}]*grid-template-columns:\s*1fr\s*;/);
+
+  const createdEls = [];
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Array,
+    Object,
+    RegExp,
+    Map,
+    Set,
+    URL,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    window: {},
+    document: {
+      createElement: () => {
+        const el = {
+          className: "",
+          innerHTML: "",
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          addEventListener: () => {},
+        };
+        createdEls.push(el);
+        return el;
+      },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+    t: (s) => s,
+    escapeHtml: (s) => String(s ?? ""),
+    maskEmail: (s) => String(s ?? ""),
+    formatRelativeTime: () => "",
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(cockpitSrc, sandbox, { filename: "web/js/cockpit.js#free-card" });
+
+  const freeAcc = {
+    id: "acc-free",
+    email: "hagimi@example.com",
+    subscription_tier: "FREE",
+    is_current: true,
+    gemini_weekly: { remaining_percent: 0, remaining_fraction: 0, reset_friendly: "1d 6h 36m", reset_time: "2030-01-01T17:05:00Z" },
+    claude_weekly: { remaining_percent: 100, remaining_fraction: 1, reset_friendly: "Ready", reset_time: "" },
+  };
+  const resolvedAuto = sandbox.resolveAccountQuotaDisplay(freeAcc, "auto");
+  assert.equal(resolvedAuto?.key, "gemini_weekly");
+  const resolvedClaudePref = sandbox.resolveAccountQuotaDisplay(freeAcc, "claude_weekly");
+  assert.equal(resolvedClaudePref?.key, "gemini_weekly");
+
+  const card = sandbox.buildAccountQuotaCard(freeAcc, true);
+  assert.match(card.innerHTML, /quota-metrics-grid single-col/);
+  assert.match(card.innerHTML, /Gemini · Weekly/);
+  assert.doesNotMatch(card.innerHTML, /Claude · Weekly/);
+});

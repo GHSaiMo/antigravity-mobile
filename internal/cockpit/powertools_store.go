@@ -630,6 +630,9 @@ func getPowerToolsQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) 
 		if item.SubscriptionTier == "FREE" {
 			item.Claude5h = nil
 			item.Gemini5h = nil
+			if item.GeminiWeekly == nil {
+				item.GeminiWeekly = placeholderReadyMetric()
+			}
 		} else {
 			if item.Gemini5h == nil {
 				item.Gemini5h = placeholderReadyMetric()
@@ -637,12 +640,12 @@ func getPowerToolsQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) 
 			if item.Claude5h == nil {
 				item.Claude5h = placeholderReadyMetric()
 			}
-		}
-		if item.GeminiWeekly == nil {
-			item.GeminiWeekly = placeholderReadyMetric()
-		}
-		if item.ClaudeWeekly == nil {
-			item.ClaudeWeekly = placeholderReadyMetric()
+			if item.GeminiWeekly == nil {
+				item.GeminiWeekly = placeholderReadyMetric()
+			}
+			if item.ClaudeWeekly == nil {
+				item.ClaudeWeekly = placeholderReadyMetric()
+			}
 		}
 
 		if item.IsCurrent {

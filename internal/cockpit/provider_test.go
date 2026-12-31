@@ -1423,6 +1423,112 @@ func TestGetQuotas_ExcludesUnswitchableCockpitBackups(t *testing.T) {
 	}
 }
 
+func TestGetQuotas_FreeAccountOmitsFakeClaudePlaceholderAndLiveClearsStaleClaude(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
+	t.Setenv("MGY_ACCOUNT_BACKEND", "cockpit")
+	InvalidateQuotaCache()
+	t.Cleanup(InvalidateQuotaCache)
+
+	accountsJSON := `{
+		"current_account_id": "acc-free-cur",
+		"accounts": [
+			{"id": "acc-free-cur", "email": "free-cur@example.com", "name": "Free Cur"},
+			{"id": "acc-free-bak", "email": "free-bak@example.com", "name": "Free Bak"}
+		]
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, "accounts.json"), []byte(accountsJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	accDir := filepath.Join(tmpDir, "accounts")
+	if err := os.MkdirAll(accDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nowSec := time.Now().Unix()
+
+	// Free account with only Gemini Weekly (no Claude bucket in Cockpit storage) must NOT get a fake 100% ClaudeWeekly placeholder.
+	freeCur := fmt.Sprintf(`{
+		"id":"acc-free-cur","email":"free-cur@example.com",
+		"token":{"access_token":"ya29.a","refresh_token":"1//a"},
+		"quota":{"subscription_tier":"free-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-weekly","period":"weekly","percentage":0,"reset_time":"2030-01-01T17:05:00Z"}]}
+		]}
+	}`, nowSec, nowSec)
+	// Free backup with stale/legacy 3p-weekly: 100% on disk.
+	freeBak := fmt.Sprintf(`{
+		"id":"acc-free-bak","email":"free-bak@example.com",
+		"token":{"access_token":"ya29.b","refresh_token":"1//b"},
+		"quota":{"subscription_tier":"free-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-weekly","period":"weekly","percentage":84,"reset_time":"2030-01-01T17:05:00Z"}]}
+		]}
+	}`, nowSec, nowSec)
+	if err := os.WriteFile(filepath.Join(accDir, "acc-free-cur.json"), []byte(freeCur), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(accDir, "acc-free-bak.json"), []byte(freeBak), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := GetQuotas("free-cur@example.com")
+	if err != nil {
+		t.Fatalf("GetQuotas failed: %v", err)
+	}
+	if resp.CurrentAccount == nil {
+		t.Fatal("expected CurrentAccount")
+	}
+	if resp.CurrentAccount.ClaudeWeekly != nil {
+		t.Fatalf("expected FREE CurrentAccount.ClaudeWeekly == nil (no fake 100%% placeholder), got %+v", resp.CurrentAccount.ClaudeWeekly)
+	}
+	if resp.CurrentAccount.GeminiWeekly == nil || resp.CurrentAccount.GeminiWeekly.RemainingPercent != 0.0 {
+		t.Fatalf("expected FREE GeminiWeekly 0.0%%, got %+v", resp.CurrentAccount.GeminiWeekly)
+	}
+	for _, a := range resp.Accounts {
+		if a.ID == "acc-free-bak" && a.ClaudeWeekly != nil {
+			t.Fatalf("expected FREE backup ClaudeWeekly == nil, got %+v", a.ClaudeWeekly)
+		}
+	}
+
+	// Even if Cockpit disk had a stale 100% 3p-weekly for a FREE account, live overlay confirming
+	// only GeminiWeekly must clear ClaudeWeekly instead of preserving stale 100%.
+	freeCurWithStaleClaude := fmt.Sprintf(`{
+		"id":"acc-free-cur","email":"free-cur@example.com",
+		"token":{"access_token":"ya29.a","refresh_token":"1//a"},
+		"quota":{"subscription_tier":"free-tier","last_updated":%d,"quota_summary_updated_at":%d,"quota_summary_groups":[
+			{"id":"gemini","windows":[{"id":"gemini-weekly","period":"weekly","percentage":0,"reset_time":"2030-01-01T17:05:00Z"}]},
+			{"id":"claude","windows":[{"id":"3p-weekly","period":"weekly","percentage":100,"reset_time":""}]}
+		]}
+	}`, nowSec+5, nowSec+5)
+	if err := os.WriteFile(filepath.Join(accDir, "acc-free-cur.json"), []byte(freeCurWithStaleClaude), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	InvalidateQuotaCache()
+
+	zero := 0.0
+	live := &AccountQuota{
+		ID:               "live:free-cur@example.com",
+		Email:            "free-cur@example.com",
+		Name:             "Free Cur",
+		SubscriptionTier: "FREE",
+		IsCurrent:        true,
+		GeminiWeekly:     makeMetric(&zero, "2030-01-01T17:05:00Z"),
+		UpdatedAt:        time.Now().UnixMilli(),
+	}
+	mergedResp, err := BuildQuotaResponse(live, "free-cur@example.com")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse failed: %v", err)
+	}
+	if mergedResp.CurrentAccount == nil {
+		t.Fatal("expected merged CurrentAccount")
+	}
+	if mergedResp.CurrentAccount.ClaudeWeekly != nil {
+		t.Fatalf("expected live FREE overlay to clear stale disk ClaudeWeekly, got %+v", mergedResp.CurrentAccount.ClaudeWeekly)
+	}
+	if mergedResp.CurrentAccount.GeminiWeekly == nil || mergedResp.CurrentAccount.GeminiWeekly.RemainingPercent != 0.0 {
+		t.Fatalf("expected live FREE GeminiWeekly 0.0%%, got %+v", mergedResp.CurrentAccount.GeminiWeekly)
+	}
+}
+
 
 
 

@@ -186,6 +186,10 @@
   margin-top: 10px;
 }
 
+.quota-metrics-grid.single-col {
+  grid-template-columns: 1fr;
+}
+
 .quota-banked-resets {
   margin-top: 10px;
   padding-top: 10px;

@@ -1007,10 +1007,10 @@ final class DemoGateway: @unchecked Sendable {
                 "subscription_tier": acc.tier,
                 "is_current": acc.id == activeAccountId,
                 "updated_at": updatedMs,
-                "claude_weekly": bucket(acc.claudeWeekly, claudeWeeklyReset, estTotal: estWeekly),
                 "gemini_weekly": bucket(acc.geminiWeekly, geminiWeeklyReset, estTotal: estWeekly)
             ]
             if tierUpper != "FREE" {
+                d["claude_weekly"] = bucket(acc.claudeWeekly, claudeWeeklyReset, estTotal: estWeekly)
                 d["claude_5h"] = bucket(acc.claude5h, claude5hReset, estTotal: est5h)
                 d["gemini_5h"] = bucket(acc.gemini5h, gemini5hReset, estTotal: est5h)
             }

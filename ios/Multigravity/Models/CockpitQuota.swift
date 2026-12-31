@@ -697,7 +697,7 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     /// When `preferred == .auto`, automatically selects the tightest (lowest remaining %) bucket.
     public func resolvedQuotaDisplay(preferred: QuotaBucketKind) -> (kind: QuotaBucketKind, bucket: CockpitQuotaBucket)? {
         let candidatesOrder: [QuotaBucketKind] = isFreeTier
-            ? [.geminiWeekly, .claudeWeekly]
+            ? [.geminiWeekly]
             : [.gemini5h, .geminiWeekly, .claude5h, .claudeWeekly]
         if preferred == .auto {
             var tightest: (kind: QuotaBucketKind, bucket: CockpitQuotaBucket)?
@@ -713,7 +713,7 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
             }
             return tightest
         }
-        if let selected = bucket(for: preferred) {
+        if candidatesOrder.contains(preferred), let selected = bucket(for: preferred) {
             return (preferred, selected)
         }
         for kind in candidatesOrder {

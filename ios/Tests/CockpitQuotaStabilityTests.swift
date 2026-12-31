@@ -28,6 +28,7 @@ enum CockpitQuotaStabilityTests {
         testTierQuotaSummaryAggregation()
         testTierQuotaSummaryDeduplicatesCurrentAccountWithLivePrecedence()
         testTierQuotaSummaryMultiAccountGateAndDisplayModes()
+        testFreeTierResolvesOnlyGeminiWeekly()
         print("CockpitQuotaStabilityTests passed")
     }
 
@@ -603,5 +604,20 @@ enum CockpitQuotaStabilityTests {
         precondition(TierQuotaSummaryDisplayMode(rawValue: "expanded") == .expanded)
         precondition(TierQuotaSummaryDisplayMode(rawValue: "off") == .off)
         precondition(TierQuotaSummary.formatTotal(0, count: 0) == "--")
+    }
+
+    private static func testFreeTierResolvesOnlyGeminiWeekly() {
+        let freeAcc = CockpitAccountQuota(
+            id: "f-only-gemini", email: "free@example.com", name: "Free",
+            subscriptionTier: "FREE",
+            organizationName: nil, licenseType: nil, isCurrent: true,
+            claude5h: nil, claudeWeekly: makeBucket(percent: 100),
+            gemini5h: nil, geminiWeekly: makeBucket(percent: 22),
+            gemini4Argon: nil, bankedResets: nil, updatedAt: 1000
+        )
+        let autoPick = freeAcc.resolvedQuotaDisplay(preferred: .auto)
+        precondition(autoPick?.kind == .geminiWeekly && autoPick?.bucket.remainingPercent == 22, "FREE auto must pick geminiWeekly")
+        let claudePick = freeAcc.resolvedQuotaDisplay(preferred: .claudeWeekly)
+        precondition(claudePick?.kind == .geminiWeekly && claudePick?.bucket.remainingPercent == 22, "FREE preferred claudeWeekly must fall back to geminiWeekly")
     }
 }

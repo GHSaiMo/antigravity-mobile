@@ -2660,14 +2660,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 resetFriendly: $0.resetFriendly
             )
         }
-        let cShort = acc.claude5h.map {
+        let cShort: QuotaWidgetBucketSnapshot? = isFree ? nil : acc.claude5h.map {
             QuotaWidgetBucketSnapshot(
                 remainingPercent: $0.resolvedPercent,
                 resetAt: parseResetDate($0.resetTime),
                 resetFriendly: $0.resetFriendly
             )
         }
-        let cWeekly = acc.claudeWeekly.map {
+        let cWeekly: QuotaWidgetBucketSnapshot? = isFree ? nil : acc.claudeWeekly.map {
             QuotaWidgetBucketSnapshot(
                 remainingPercent: $0.resolvedPercent,
                 resetAt: parseResetDate($0.resetTime),
@@ -2862,6 +2862,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         isDemo: Bool
     ) {
         guard let acc = response?.currentAccount else { return }
+        let isFree = acc.subscriptionTier?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "FREE"
+            || (acc.gemini5h == nil && acc.claude5h == nil)
 
         let gShort = acc.gemini5h.map {
             QuotaWidgetBucketSnapshot(
@@ -2877,14 +2879,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 resetFriendly: $0.resetFriendly
             )
         }
-        let cShort = acc.claude5h.map {
+        let cShort: QuotaWidgetBucketSnapshot? = isFree ? nil : acc.claude5h.map {
             QuotaWidgetBucketSnapshot(
                 remainingPercent: $0.remainingPercent,
                 resetAt: Self.parseResetDate($0.resetTime),
                 resetFriendly: $0.resetFriendly
             )
         }
-        let cWeekly = acc.claudeWeekly.map {
+        let cWeekly: QuotaWidgetBucketSnapshot? = isFree ? nil : acc.claudeWeekly.map {
             QuotaWidgetBucketSnapshot(
                 remainingPercent: $0.remainingPercent,
                 resetAt: Self.parseResetDate($0.resetTime),
@@ -2904,8 +2906,6 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
         let name = acc.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = !name.isEmpty ? name : acc.email
-        let isFree = acc.subscriptionTier?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "FREE"
-            || (acc.gemini5h == nil && acc.claude5h == nil)
 
         let snap = QuotaWidgetSnapshot(
             providerTitle: useClaude ? "Claude" : "Gemini",

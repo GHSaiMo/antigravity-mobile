@@ -430,11 +430,8 @@ function buildAccountQuotaCard(acc, isCurrent) {
   });
 
   const metricsHtml = isFree ? `
-      <!-- 1. Left: Gemini · Weekly -->
+      <!-- Free accounts have no Claude quota: render a single full-width Gemini · Weekly card -->
       ${renderPacedMetricBox("Gemini · Weekly", "gemini", gWk, acc.subscription_tier, boxOptions("gemini_weekly"))}
-
-      <!-- 2. Right: Claude · Weekly -->
-      ${renderPacedMetricBox("Claude · Weekly", "claude", cWk, acc.subscription_tier, boxOptions("claude_weekly"))}
   ` : `
       <!-- Row 1: Gemini (5h in left, Weekly in right) -->
       ${renderPacedMetricBox("Gemini · 5h", "gemini", g5h, acc.subscription_tier, boxOptions("gemini_5h"))}
@@ -454,7 +451,7 @@ function buildAccountQuotaCard(acc, isCurrent) {
       ${isCurrent ? `<span class="quota-active-tag"><i class="quota-active-dot"></i>使用中</span>` : switchBtnHtml}
     </div>
 
-    <div class="quota-metrics-grid">
+    <div class="quota-metrics-grid${isFree ? " single-col" : ""}">
       ${metricsHtml}
     </div>
     ${renderBankedResetsSection(acc, isCurrent)}

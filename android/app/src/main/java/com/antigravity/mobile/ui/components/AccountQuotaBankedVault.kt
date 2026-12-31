@@ -176,40 +176,24 @@ internal fun AccountQuotaCard(
             null
         }
 
-        // Metrics Grid: Free accounts show 2 weekly quotas; others show 4 metrics (5h + weekly)
+        // Metrics Grid: Free accounts show a single full-width Gemini · Weekly card; others show 4 metrics (5h + weekly)
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (isFree) {
-                // Free 账号仅展示两个 weekly 数值：Row 1: Left Gemini · Weekly, Right Claude · Weekly
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QuotaMetricCell(
-                        title = "Gemini · Weekly",
-                        bucket = account.geminiWeekly,
-                        tier = account.subscriptionTier,
-                        showPaceCursor = showWeeklyPaceCursor,
-                        isCurrentAccount = isCurrent,
-                        isSelected = isCurrent && resolvedSelectedKind == QuotaBucketKind.GEMINI_WEEKLY,
-                        onSelect = onSelectQuotaBucket?.let { cb -> { cb(QuotaBucketKind.GEMINI_WEEKLY) } },
-                        onWeeklyClick = onWeeklyClick?.let { cb -> { cb("Gemini · Weekly", it, account.geminiWeekly) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuotaMetricCell(
-                        title = "Claude · Weekly",
-                        bucket = account.claudeWeekly,
-                        tier = account.subscriptionTier,
-                        showPaceCursor = showWeeklyPaceCursor,
-                        isCurrentAccount = isCurrent,
-                        isSelected = isCurrent && resolvedSelectedKind == QuotaBucketKind.CLAUDE_WEEKLY,
-                        onSelect = onSelectQuotaBucket?.let { cb -> { cb(QuotaBucketKind.CLAUDE_WEEKLY) } },
-                        onWeeklyClick = onWeeklyClick?.let { cb -> { cb("Claude · Weekly", it, account.claudeWeekly) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                // Free 账号无 Claude 额度，直接全宽展示单个长的 Gemini · Weekly
+                QuotaMetricCell(
+                    title = "Gemini · Weekly",
+                    bucket = account.geminiWeekly,
+                    tier = account.subscriptionTier,
+                    showPaceCursor = showWeeklyPaceCursor,
+                    isCurrentAccount = isCurrent,
+                    isSelected = isCurrent && resolvedSelectedKind == QuotaBucketKind.GEMINI_WEEKLY,
+                    onSelect = onSelectQuotaBucket?.let { cb -> { cb(QuotaBucketKind.GEMINI_WEEKLY) } },
+                    onWeeklyClick = onWeeklyClick?.let { cb -> { cb("Gemini · Weekly", it, account.geminiWeekly) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
             } else {
                 // Row 1: Gemini (5h in left, Weekly in right)
                 Row(

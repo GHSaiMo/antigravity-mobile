@@ -1187,28 +1187,16 @@ public struct AccountQuotaSheet: View {
             
             VStack(spacing: 10) {
                 if isFree {
-                    // Free 账号仅展示两个 weekly 数值：左 Gemini · Weekly，右 Claude · Weekly
-                    LazyVGrid(columns: [
-                        GridItem(.flexible(), spacing: 10),
-                        GridItem(.flexible(), spacing: 10)
-                    ], spacing: 10) {
-                        metricCell(
-                            title: "Gemini · Weekly",
-                            bucket: acc.geminiWeekly,
-                            tier: acc.subscriptionTier,
-                            kind: .geminiWeekly,
-                            isCurrentAccount: isCurrent,
-                            isSelected: isCurrent && resolvedSelectedKind == .geminiWeekly
-                        )
-                        metricCell(
-                            title: "Claude · Weekly",
-                            bucket: acc.claudeWeekly,
-                            tier: acc.subscriptionTier,
-                            kind: .claudeWeekly,
-                            isCurrentAccount: isCurrent,
-                            isSelected: isCurrent && resolvedSelectedKind == .claudeWeekly
-                        )
-                    }
+                    // Free 账号无 Claude 额度，直接全宽展示单个长的 Gemini · Weekly 卡片
+                    metricCell(
+                        title: "Gemini · Weekly",
+                        bucket: acc.geminiWeekly,
+                        tier: acc.subscriptionTier,
+                        kind: .geminiWeekly,
+                        isCurrentAccount: isCurrent,
+                        isSelected: isCurrent && resolvedSelectedKind == .geminiWeekly
+                    )
+                    .frame(maxWidth: .infinity)
                 } else {
                     // 4 Metrics Grid: 5h in left, Weekly in right, Gemini on top, Claude on bottom
                     LazyVGrid(columns: [

@@ -827,13 +827,15 @@ private extension QuotaWidgetSnapshot {
     func panelCellSpecs(for preference: QuotaWidgetProviderPreference) -> [WidgetQuotaCellSpec] {
         switch preference {
         case .followApp:
-            if hasBothProviders {
-                if isFreeTier {
+            if isFreeTier {
+                if let weekly = geminiWeekly {
                     return [
-                        WidgetQuotaCellSpec(id: "gemini_weekly", title: String(localized: "Gemini · Weekly"), bucket: geminiWeekly, windowHours: 168.0),
-                        WidgetQuotaCellSpec(id: "claude_weekly", title: String(localized: "Claude · Weekly"), bucket: claudeWeekly, windowHours: 168.0),
+                        WidgetQuotaCellSpec(id: "gemini_weekly", title: String(localized: "Gemini · Weekly"), bucket: weekly, windowHours: 168.0),
                     ]
                 }
+                return []
+            }
+            if hasBothProviders {
                 return [
                     WidgetQuotaCellSpec(id: "gemini_5h", title: String(localized: "Gemini · 5h"), bucket: geminiShort, windowHours: 5.0),
                     WidgetQuotaCellSpec(id: "gemini_weekly", title: String(localized: "Gemini · Weekly"), bucket: geminiWeekly, windowHours: 168.0),

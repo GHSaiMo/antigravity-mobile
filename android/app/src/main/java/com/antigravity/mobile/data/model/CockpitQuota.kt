@@ -423,7 +423,7 @@ data class CockpitAccountQuota(
 
     fun resolvedQuotaDisplay(preferred: QuotaBucketKind): Pair<QuotaBucketKind, CockpitQuotaBucket>? {
         val candidatesOrder = if (isFreeTier) {
-            listOf(QuotaBucketKind.GEMINI_WEEKLY, QuotaBucketKind.CLAUDE_WEEKLY)
+            listOf(QuotaBucketKind.GEMINI_WEEKLY)
         } else {
             listOf(
                 QuotaBucketKind.GEMINI_5H,
@@ -442,7 +442,9 @@ data class CockpitAccountQuota(
             }
             return tightest
         }
-        bucket(preferred)?.let { return preferred to it }
+        if (preferred in candidatesOrder) {
+            bucket(preferred)?.let { return preferred to it }
+        }
         for (kind in candidatesOrder) {
             bucket(kind)?.let { return kind to it }
         }
