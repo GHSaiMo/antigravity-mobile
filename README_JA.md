@@ -121,14 +121,14 @@ https://github.com/user-attachments/assets/b282e7eb-9bc7-4581-95f7-ef401ad98abd
 
 </details>
 
-## 📊 iOS / Android クォータ残量ウィジェット（5 時間枠・週間枠）
+## 📊 Multigravity iOS / Android Google Antigravity クォータ残量ウィジェット（5 時間枠・週間枠）
 
 Multigravity は **iOS**（WidgetKit：ホーム画面・ロック画面・スタンバイ・iPad・CarPlay・Apple Watch コンプリケーション）と **Android**（ホーム画面ウィジェット）の両方で、**5 時間枠と週間枠のクォータ残量・リセットカウントダウン**をリアルタイムに表示します。
 
 - **5 時間枠・週間枠と消費ペースをひと目で確認：** Gemini・Claude 各枠の残量%、リセットまでのカウントダウン、消費ペース針をアプリを開かずに確認でき、残量低下アラート（既定 `≤20%` 警告・`≤5%` 危険、60 分消費ペース ETA 付き）や早期ボーナスリセット通知も日本語で受信できます。
 - **ローカル直結の動作モデル：** 通常の利用（チャット・クォータ残量ウィジェット・ロック画面承認）では、自分の PC 上でログイン済みの Antigravity へローカル（LAN / Tailscale / IPv6 / E2EE 中継 `mgy-e2ee-v1`）から直接接続するだけで動作し、スマホでの Google ログインや外部クラウドへの認証保管は不要です。 [クォータ残量ウィジェット・承認ガイド](https://multigravity.app/ja-quota-widget.html) · [セキュリティと E2EE](https://multigravity.app/ja-security.html)
 
-## 🔔 iPhone ロック画面・Dynamic Island ワンタップ承認＆`/swarm` マルチエージェント監視
+## 🔔 Multigravity ロック画面・Dynamic Island ワンタップ承認＆Google Antigravity `/swarm` 監視
 
 PC から離れていても、リモートデスクトップ（VNC/RDP）やモバイル SSH/tmux を開かずに **iPhone・iPad・Apple Watch・Android** から Google Antigravity のコマンド承認と `/swarm` 監視を完結できます。
 
@@ -160,7 +160,7 @@ PC から離れていても、リモートデスクトップ（VNC/RDP）やモ�
 - **Android** · Google Play 版はストア更新、システムの写真選択、標準の FCM 通知を使います。Direct 版はアプリ内更新、内蔵の写真選択、dataSync フォアグラウンドサービスに対応。Beta APK は Direct 版です。パッケージが異なるため、上書きには同一経路、互換性のある署名とバージョンコードが必要です。 Direct v1.2.6 以前は署名が異なります。バックアップ後に一度アンインストールし、再インストールしてください。
 - **Beta** · 5 時間枠の事前リクエストは既定で無効です。有効にすると利用枠を消費する場合があります。
 
-## どちらのモバイルアプリを選ぶ？
+## Google Antigravity 公式アプリ / Remote Control vs Multigravity（iPhone / Android）
 
 ネイティブアプリの比較です。利用可否はネットワーク、ストアの地域、組織のポリシーにも依存します。 · 2026-12-26
 

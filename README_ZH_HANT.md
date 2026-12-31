@@ -121,7 +121,7 @@ https://github.com/user-attachments/assets/b6ec2b56-41e7-4b98-92f7-d3c037ed17da
 
 </details>
 
-## 📊 iOS / Android 5 小時與每週額度小工具（桌面與鎖定畫面）
+## 📊 Multigravity iOS / Android Google Antigravity 5 小時與每週額度小工具（桌面與鎖定畫面）
 
 Multigravity 原生提供 **iOS**（WidgetKit：鎖定畫面、主畫面 Small–ExtraLarge、待機模式 StandBy、iPad、CarPlay 與 Apple Watch 錶面）與 **Android**（主畫面小工具）雙端額度追蹤：
 
@@ -129,7 +129,7 @@ Multigravity 原生提供 **iOS**（WidgetKit：鎖定畫面、主畫面 Small�
 - **主動額度提醒：** 支援低額度推播預警（預設 `≤20%` 警告、`≤5%` 危急並附預估耗盡時間）與提前重置通知。
 - **本機優先信任架構：** 日常對話、審批與額度小工具皆由本機 `mgy` 閘道直接連線已登入的 Antigravity（支援區網、Tailscale、IPv6 或 `mgy-e2ee-v1` 端對端加密中繼），手機端免登入 Google 帳號。 [額度小工具與審批指南](https://multigravity.app/zh-hant-quota-widget.html) · [安全與加密架構](https://multigravity.app/zh-hant-security.html)
 
-## 🔔 鎖定畫面與動態島（Dynamic Island）一鍵審批指令與 `/swarm` 多智能體監控
+## 🔔 Multigravity 鎖定畫面與動態島一鍵審批 Google Antigravity 指令與 `/swarm` 監控
 
 離開電腦桌時不需開遠端桌面或手機 SSH/tmux，即可透過 **iPhone、iPad、Apple Watch 與 Android** 持續監控 Google Antigravity `/swarm` 任務並遠端審批終端指令：
 
@@ -161,7 +161,7 @@ Multigravity 原生提供 **iOS**（WidgetKit：鎖定畫面、主畫面 Small�
 - **Android** · Google Play 版由商店更新，使用系統相簿與標準 FCM 通知。Direct 直裝版提供 App 內更新、內嵌相簿和 dataSync 前景服務。Beta APK 屬於 Direct。兩者套件名稱不同，僅同一管道、簽章相符且版本號允許時才能覆蓋安裝。 從 Direct v1.2.6 或更舊版本移轉時，舊簽章不相容，請先備份，再解除安裝並重新安裝一次。
 - **Beta** · 選用的 5 小時額度預熱預設關閉，開啟後會主動發出請求，可能消耗額度。
 
-## 哪一款行動應用程式適合我？
+## Google Antigravity 官方 App / Remote Control vs Multigravity（iOS / Android）
 
 以下比較原生行動應用程式。實際可用性也取決於網路、商店地區與組織授權。 · 2026-12-26
 

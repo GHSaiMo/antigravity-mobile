@@ -132,7 +132,7 @@ https://github.com/user-attachments/assets/74d9eab4-2e62-4234-a7e2-613eff5b9830
 
 </details>
 
-## 📊 יישומוני מעקב מכסות ל־iOS ו־Android (חלון 5 שעות ומכסה שבועית)
+## 📊 Multigravity: יישומוני מעקב מכסות ל־Google Antigravity ב־iOS ו־Android (5 שעות ושבועי)
 
 Multigravity כולל **יישומונים מקוריים למסך הבית ולמסך הנעילה** ב־**iOS** (`WidgetKit`: מסך נעילה, StandBy, iPad, CarPlay ו־Apple Watch) וב־**Android**:
 
@@ -140,7 +140,7 @@ Multigravity כולל **יישומונים מקוריים למסך הבית ול
 - **התראות יזומות:** קבלו התראות דחיפה בעברית על מכסה נמוכה (`≤20%` / `≤5%`) ועל איפוס מוקדם.
 - **תפיסה מקומית תחילה:** בשימוש רגיל, שער `mgy` מתחבר ישירות ל־Antigravity במחשב שלכם דרך LAN, Tailscale, IPv6 או ממסר מוצפן מקצה לקצה (`mgy-e2ee-v1`) ללא כניסה לחשבון Google בטלפון. [מדריך יישומוני מכסות](https://multigravity.app/he-quota-widget.html) · [אבטחה ו־E2EE](https://multigravity.app/he-security.html)
 
-## 🔔 אישורי פקודות ממסך הנעילה ומ־Dynamic Island + ניטור `/swarm` ב־iPhone וב־iPad
+## 🔔 Multigravity: אישורי מסך נעילה ו־Dynamic Island + ניטור Google Antigravity `/swarm`
 
 עקבו אחר משימות מרובות־סוכנים `/swarm` של Google Antigravity ואשרו פקודות מסוף מ־**iPhone, iPad, Apple Watch ו־Android** ללא שולחן עבודה מרוחק (VNC/RDP) או SSH/tmux:
 
@@ -172,7 +172,7 @@ Multigravity כולל **יישומונים מקוריים למסך הבית ול
 - **Android** · גרסת Google Play מתעדכנת דרך החנות ומשתמשת בבורר המערכת ובהתראות FCM רגילות. גרסת Direct כוללת עדכון ובורר תמונות בתוך האפליקציה ושירות חזית dataSync. קובץ Beta APK שייך ל־Direct. החבילות נפרדות. עדכון במקום דורש ערוץ זהה, חתימה תואמת וקוד גרסה מתאים. לגרסת Direct v1.2.6 ולגרסאות ישנות יותר חתימה שונה. יש לגבות לפני הסרה והתקנה מחדש פעם אחת.
 - **Beta** · החימום המוקדם לחלון של חמש שעות כבוי כברירת מחדל. הפעלתו שולחת בקשה שעשויה לצרוך מכסה.
 
-## איזו אפליקציה מתאימה לי?
+## Google Antigravity Mobile ו־Remote Control הרשמי מול Multigravity
 
 ההשוואה עוסקת באפליקציות המותקנות במכשיר. הגישה תלויה גם ברשת, באזור החנות ובמדיניות הארגון. · 2026-12-26
 

@@ -121,7 +121,7 @@ Thiết kế chuyên biệt cho **iPhone Duo** và iOS 27.1+: màn hình ngoài 
 
 </details>
 
-## 📊 Tiện ích Theo dõi Hạn mức iOS & Android (Khung 5 Giờ & Hàng Tuần)
+## 📊 Multigravity: Widget Theo dõi Hạn mức Google Antigravity iOS & Android (5 Giờ & Hàng Tuần)
 
 Multigravity tích hợp sẵn **tiện ích theo dõi hạn mức trên Màn hình chính và Màn hình khóa** cho cả **iOS** (`WidgetKit`: Inline, Circular, Rectangular, StandBy, iPad, CarPlay, Apple Watch) và **Android**:
 
@@ -129,7 +129,7 @@ Multigravity tích hợp sẵn **tiện ích theo dõi hạn mức trên Màn h�
 - **Cảnh báo chủ động:** Nhận thông báo đẩy khi sắp hết hạn mức (mặc định `≤20%` / `≤5%`) và thông báo đặt lại sớm bằng tiếng Việt.
 - **Kiến trúc ưu tiên cục bộ:** Ở chế độ mặc định, cổng `mgy` kết nối trực tiếp tới Antigravity trên máy tính của bạn qua LAN, Tailscale, IPv6 hoặc relay mã hóa đầu cuối `mgy-e2ee-v1`, không cần đăng nhập Google trên điện thoại. [Hướng dẫn Tiện ích Hạn mức](https://multigravity.app/vi-quota-widget.html) · [Bảo mật & E2EE](https://multigravity.app/vi-security.html)
 
-## 🔔 Phê duyệt Lệnh trên Màn hình khóa & Dynamic Island + Giám sát `/swarm` (iPhone & iPad)
+## 🔔 Multigravity: Phê duyệt Lệnh Màn hình khóa & Dynamic Island + Giám sát Google Antigravity `/swarm`
 
 Theo dõi tác vụ đa tác nhân `/swarm` của Google Antigravity và phê duyệt lệnh terminal từ **iPhone, iPad, Apple Watch và Android** mà không cần mở VNC/RDP hay SSH/tmux:
 
@@ -161,7 +161,7 @@ Dùng bản ổn định hằng ngày. Xem tệp của từng đợt thử nghi�
 - **Android** · Bản Google Play cập nhật qua cửa hàng, dùng trình chọn ảnh hệ thống và thông báo FCM tiêu chuẩn. Direct có cập nhật trong ứng dụng, trình chọn tích hợp và dịch vụ chạy trước dataSync. APK Beta thuộc Direct. Hai gói độc lập, chỉ cập nhật đè khi cùng kênh, chữ ký tương thích và mã phiên bản cho phép. Direct v1.2.6 trở về trước có chữ ký khác. Hãy sao lưu rồi gỡ và cài lại một lần.
 - **Beta** · Tính năng làm nóng hạn mức 5 giờ mặc định tắt. Khi bật sẽ gửi yêu cầu có thể tiêu tốn hạn mức.
 
-## Nên chọn ứng dụng di động nào?
+## Google Antigravity Mobile & Remote Control Chính thức vs Multigravity (iPhone & Android)
 
 So sánh ứng dụng di động gốc. Khả năng truy cập còn tùy vào mạng, khu vực cửa hàng và chính sách tổ chức. · 2026-12-26
 

@@ -121,7 +121,7 @@ Zaprojektowane specjalnie dla **iPhone Duo** i iOS 27.1+: kompaktowy ekran zewn�
 
 </details>
 
-## 📊 Widżety Limitów dla iOS i Androida (Okno 5-Godzinne i Limit Tygodniowy)
+## 📊 Multigravity: Widżety Limitów Google Antigravity dla iOS i Androida (5h i Tygodniowy)
 
 Multigravity udostępnia natywne **widżety ekranu głównego i ekranu blokady** na **iOS** (`WidgetKit`: ekran blokady, StandBy, iPad, CarPlay oraz komplikacje Apple Watch) i **Android**:
 
@@ -129,7 +129,7 @@ Multigravity udostępnia natywne **widżety ekranu głównego i ekranu blokady**
 - **Proaktywne powiadomienia push:** Otrzymuj po polsku alerty o niskim limicie (`≤20%` / `≤5%`) i wcześniejszych resetach.
 - **Model local-first:** W domyślnym użyciu brama `mgy` łączy się bezpośrednio z lokalnym Antigravity na Twoim komputerze przez LAN, Tailscale, IPv6 lub przekaźnik z szyfrowaniem end-to-end (`mgy-e2ee-v1`) — bez logowania Google na telefonie. [Przewodnik po Widżetach Limitów](https://multigravity.app/pl-quota-widget.html) · [Bezpieczeństwo i E2EE](https://multigravity.app/pl-security.html)
 
-## 🔔 Zatwierdzanie Poleceń z Ekranu Blokady i Dynamic Island + Monitoring `/swarm` na iPhonie i iPadzie
+## 🔔 Multigravity: Zatwierdzanie z Ekranu Blokady i Dynamic Island + Google Antigravity `/swarm`
 
 Monitoruj wieloagentowe zadania `/swarm` Google Antigravity i zatwierdzaj polecenia terminala z **iPhone’a, iPada, Apple Watcha i Androida** bez pulpitu zdalnego (VNC/RDP) ani mobilnego SSH/tmux:
 
@@ -161,7 +161,7 @@ Na co dzień wybierz wersję stabilną. Pliki testowe znajdziesz na stronie Beta
 - **Android** · Wersja Google Play korzysta z aktualizacji sklepu, systemowego wyboru zdjęć i standardowych powiadomień FCM. Direct ma aktualizacje i wybór zdjęć w aplikacji oraz usługę pierwszoplanową dataSync. Beta APK należy do Direct. Pakiety są oddzielne. Aktualizacja wymaga tego samego kanału, zgodnego podpisu i dozwolonego kodu wersji. Direct v1.2.6 i starsze mają inny podpis. Zrób kopię zapasową przed jednorazowym odinstalowaniem i ponowną instalacją.
 - **Beta** · Wstępne uruchomienie pięciogodzinnego okna jest domyślnie wyłączone. Po włączeniu wysyła żądanie, które może zużyć część limitu.
 
-## Którą aplikację mobilną wybrać?
+## Oficjalne Google Antigravity Mobile i Remote Control vs Multigravity
 
 Porównanie aplikacji natywnych. Dostęp zależy również od sieci, regionu sklepu i zasad organizacji. · 2026-12-26
 

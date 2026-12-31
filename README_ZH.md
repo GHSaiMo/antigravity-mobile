@@ -121,7 +121,7 @@ https://github.com/user-attachments/assets/dc8c53d1-d073-4f67-8588-2b6677cc88f5
 
 </details>
 
-## 📊 iOS / Android 5 小时与 7 天额度小组件（桌面与锁屏）
+## 📊 Multigravity iOS / Android Google Antigravity 5 小时与每周额度小组件（桌面与锁屏）
 
 Multigravity 原生提供 **iOS**（WidgetKit：锁屏单行/圆形/矩形、桌面 Small–ExtraLarge、待机显示 StandBy、iPad、CarPlay 与 Apple Watch 表盘组件）与 **Android**（桌面小组件）双端额度监控：
 
@@ -129,7 +129,7 @@ Multigravity 原生提供 **iOS**（WidgetKit：锁屏单行/圆形/矩形、桌
 - **主动预警推送：** 支持低额度预警（默认 `≤20%` 警告、`≤5%` 危急并附 60 分钟耗尽预计时间）、官方提前重置提醒与 Prompt Cache 命中率波动提示。
 - **本地直连架构：** 日常聊天、审批与 5h/7d 额度小组件均由本机 `mgy` 网关直连已登录的桌面 Antigravity（支持局域网、Tailscale、IPv6 或 `mgy-e2ee-v1` 端到端加密中继），手机端无需登录 Google 账号。 [5h/7d 额度小组件与审批指南](https://multigravity.app/zh-quota-widget.html) · [安全与加密架构](https://multigravity.app/zh-security.html)
 
-## 🔔 手机远程审批终端命令（不断连推送）与 iPhone / iPad `/swarm` 多智能体监控
+## 🔔 Multigravity 手机远程审批 Google Antigravity 终端命令（灵动岛不断连）与 `/swarm` 监控
 
 离开工位时无需打开远程桌面（VNC/RDP）或手机 SSH/tmux，即可在 **iPhone、iPad、Apple Watch 和 Android** 上实现终端命令远程审批、切后台不断连推送与 `/swarm` 多智能体监控：
 
@@ -161,7 +161,7 @@ Multigravity 原生提供 **iOS**（WidgetKit：锁屏单行/圆形/矩形、桌
 - **Android** · Google Play 版通过商店更新，使用系统相册和标准 FCM 通知。Direct 直装版支持应用内更新、内联相册和 dataSync 前台服务。Beta APK 属于 Direct。两版包名独立，同渠道、签名一致且版本号允许时才能覆盖安装。 从 Direct v1.2.6 及更早版本迁移时，旧签名不兼容，请先备份，再卸载重装一次。
 - **Beta** · 可选的 5 小时额度预热默认关闭，开启后会主动发起请求，可能消耗额度。
 
-## 我适合用哪款移动端？
+## Google Antigravity 官方 App / 网页 Remote Control vs Multigravity（iOS / 安卓）
 
 以下比较原生移动端。实际可用性还取决于网络、商店地区和组织授权。 · 2026-12-26
 

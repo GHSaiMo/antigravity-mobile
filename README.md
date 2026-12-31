@@ -121,7 +121,7 @@ Purpose-built for **iPhone Duo** and iOS 27.1+: the compact cover display embrac
 
 </details>
 
-## 📊 iOS & Android Quota Tracker Widgets (5-Hour & Weekly Limit)
+## 📊 Multigravity iOS & Android Quota Tracker Widgets for Google Antigravity (5-Hour & Weekly Limit)
 
 Multigravity includes native **Home Screen and Lock Screen quota tracker widgets** for both **iOS** (`WidgetKit`: Inline, Circular, Rectangular, Small–ExtraLarge, StandBy, iPad, CarPlay, and Apple Watch complications) and **Android** (Jetpack Compose Home Screen widgets):
 
@@ -129,7 +129,7 @@ Multigravity includes native **Home Screen and Lock Screen quota tracker widgets
 - **Proactive mobile alerts:** Receive localized push alerts for low quota (default `≤20%` warning / `≤5%` critical with 60-minute depletion ETA), official **Early Bonus Resets**, **Banked Quota Reset** cards, and 5-minute Prompt Cache hit drops.
 - **Local-first trust model:** In default usage (chat, approvals, and 5-hour/weekly quota tracker widgets), the `mgy` gateway talks directly to the Antigravity instance already signed in on your own host over LAN, Tailscale, IPv6, or end-to-end encrypted relay (`mgy-e2ee-v1`)—requiring no Google sign-in on your phone and no third-party cloud credential store. Optional multi-account switching is opt-in, off by default for auto-switching, and stays strictly on your own machine. [Quota Tracker Widgets Guide](https://multigravity.app/quota-widget.html) · [Security](https://multigravity.app/security.html)
 
-## 🔔 Lock-Screen & Dynamic Island Approvals + `/swarm` Monitoring on iPhone & iPad
+## 🔔 Multigravity Lock-Screen & Dynamic Island Approvals + Google Antigravity `/swarm` Monitoring
 
 Monitor long-running Google Antigravity `/swarm` multi-agent tasks and approve terminal commands from **iPhone, iPad, Apple Watch, and Android** without keeping a remote desktop (VNC/RDP) or mobile SSH/tmux session open:
 
@@ -161,7 +161,7 @@ Use Stable for everyday work. Check the rolling Beta release for available build
 - **Android** · Google Play handles updates, uses the system picker and standard notifications via FCM. Direct includes in-app updates, an inline picker and a dataSync foreground service. Beta APKs belong to Direct. The packages are separate. In-place updates require the same channel, compatible signatures and an allowed version code. Back up before migrating from Direct v1.2.6 or earlier. The old signature requires a one-time uninstall and reinstall.
 - **Beta** · Optional five-hour quota warm-up sends a request that may consume quota. It is off by default.
 
-## Which app fits my workflow?
+## Official Google Antigravity Mobile & Remote Control PWA vs Multigravity
 
 Compare the native apps. Availability also depends on your network, store region and organization’s policy. · 2026-12-26
 
