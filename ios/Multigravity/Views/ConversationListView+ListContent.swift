@@ -1445,7 +1445,7 @@ extension ConversationListView {
         compactBackgroundTasksPillView(iconOnlyCount: false)
     }
 
-    func compactBackgroundTasksPillView(iconOnlyCount: Bool) -> some View {
+    func compactBackgroundTasksPillView(iconOnlyCount: Bool, fixedHeight: CGFloat? = nil) -> some View {
         let total = viewModel.globalBackgroundTasks.count
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1459,8 +1459,9 @@ extension ConversationListView {
                     .lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, iconOnlyCount ? 7 : 8.5)
-            .padding(.vertical, 5)
+            .padding(.horizontal, iconOnlyCount ? 7.5 : 8.5)
+            .padding(.vertical, fixedHeight == nil ? 5 : 0)
+            .frame(height: fixedHeight)
             .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.11), in: Capsule())
             .overlay(
                 Capsule()
@@ -1774,36 +1775,138 @@ extension ConversationListView {
         }
     }
 
+    @ViewBuilder
+    func groupByDirectMenuContent() -> some View {
+        let currentGroupBy = settings.conversationGroupBy
+        let isArchivedOnly = viewModel.selectedWorkspaceFilter == .archived
+
+        Section(String(localized: "分组依据")) {
+            ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
+                Button {
+                    guard settings.conversationGroupBy != mode else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    conversationDragState.reset()
+                    if let active = viewModel.selectedWorkspaceFilter, !active.isArchived {
+                        clearWorkspaceFilter()
+                    }
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.conversationGroupBy = mode
+                    }
+                } label: {
+                    Label(
+                        mode.displayName,
+                        systemImage: currentGroupBy == mode ? "checkmark" : mode.iconName
+                    )
+                }
+            }
+        }
+
+        Divider()
+
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if isArchivedOnly {
+                clearWorkspaceFilter()
+            } else {
+                selectWorkspaceFilter(.archived)
+            }
+        } label: {
+            Label(
+                String(localized: "仅已归档"),
+                systemImage: isArchivedOnly ? "checkmark.circle.fill" : "archivebox"
+            )
+        }
+    }
+
+    @ViewBuilder
+    func sortOrderDirectMenuContent() -> some View {
+        let currentGroupBy = settings.conversationGroupBy
+        let currentSortOrder = settings.conversationSortOrder
+        let isCreation = settings.conversationListOrder == .creationTime
+
+        Section(String(localized: "排序方式")) {
+            ForEach(AppSettings.ConversationSortOrder.allCases) { sortMode in
+                Button {
+                    guard settings.conversationSortOrder != sortMode else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.conversationSortOrder = sortMode
+                    }
+                    viewModel.handleLocalOrderModeChanged()
+                } label: {
+                    Label(
+                        sortMode.displayName,
+                        systemImage: currentSortOrder == sortMode ? "checkmark" : sortMode.iconName
+                    )
+                }
+            }
+        }
+
+        if currentGroupBy == .project && !isCreation {
+            let projectsFollowActivity = settings.sortProjectFoldersByRecentActivity
+            Divider()
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                conversationDragState.reset()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    settings.sortProjectFoldersByRecentActivity.toggle()
+                }
+            } label: {
+                Label(
+                    String(localized: "项目按最近活动排序"),
+                    systemImage: projectsFollowActivity ? "checkmark.circle.fill" : "arrow.up.arrow.down"
+                )
+            }
+        }
+    }
+
+    enum ToolbarCollapseButtonMode {
+        case full
+        case short
+        case iconOnly
+    }
+
     func workspaceSectionsToolbar(sections: [ConversationListViewModel.WorkspaceSection]) -> some View {
         let isGrouped = viewModel.isGroupedByWorkspace
         let groupBy = settings.conversationGroupBy
+        let sortOrder = settings.conversationSortOrder
         let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
-        let sortShortLabel = settings.conversationSortOrder.shortDisplayName
+        let sortFullLabel = sortOrder.displayName
+        let sortShortLabel = sortOrder.shortDisplayName
+        let groupLabel = (groupBy == .repo && settings.isRTLLanguage)
+            ? "\u{2066}\(groupBy.displayName)\u{2069}"
+            : groupBy.displayName
         let projectDisplayCount = groupBy == .project
             ? sections.filter { !$0.isPinnedSection }.count
             : sections.count
         let countSummary: String = (groupBy == .project && projectDisplayCount == 0 && sections.first?.isPinnedSection == true)
             ? String(localized: "已固定")
             : groupCountSummaryText(count: projectDisplayCount, groupBy: groupBy)
+        let hasBackgroundTasks = !viewModel.globalBackgroundTasks.isEmpty
+        // Unified height locked across EVERY pill in the toolbar (drawer, 3-state collapse incl. icon-only,
+        // split/merged group+sort, and full/compact background tasks) so shrinking to an icon or count never
+        // causes vertical height jitter.
+        let toolbarPillHeight: CGFloat = 26
 
-        let leadingControl = Group {
+        @ViewBuilder
+        func leadingControlView(compact: Bool) -> some View {
             if isGrouped && sections.count > 1 {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     workspaceDrawer.open(animated: true)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: compact ? 4 : 5) {
                         Image(systemName: "sidebar.leading")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.indigo)
-                        Text(countSummary)
+                        Text(compact ? "\(projectDisplayCount)" : countSummary)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary.opacity(0.88))
                             .lineLimit(1)
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 9.5)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, compact ? 7.5 : 9.5)
+                    .frame(height: toolbarPillHeight)
                     .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                     .overlay(
                         Capsule()
@@ -1812,6 +1915,7 @@ extension ConversationListView {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel(countSummary)
                 .accessibilityHint(String(localized: "打开左侧分组快速定位抽屉，也可从屏幕左边缘右滑唤出"))
             } else {
                 HStack(spacing: 5) {
@@ -1824,12 +1928,21 @@ extension ConversationListView {
                         .lineLimit(1)
                 }
                 .fixedSize(horizontal: true, vertical: false)
+                .frame(height: toolbarPillHeight)
             }
         }
 
         @ViewBuilder
-        func collapseControlView(iconOnly: Bool) -> some View {
+        func collapseControlView(mode: ToolbarCollapseButtonMode) -> some View {
             if isGrouped && sections.count > 1 && viewModel.selectedStatusFilter == .all {
+                let isIconOnly = (mode == .iconOnly)
+                let labelText: String = {
+                    switch mode {
+                    case .full: return allCollapsed ? String(localized: "全部展开") : String(localized: "全部收起")
+                    case .short: return allCollapsed ? String(localized: "展开") : String(localized: "收起")
+                    case .iconOnly: return ""
+                    }
+                }()
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     conversationDragState.reset()
@@ -1839,17 +1952,17 @@ extension ConversationListView {
                 } label: {
                     HStack(spacing: 3.5) {
                         Image(systemName: allCollapsed ? MgySymbol.expandAll : MgySymbol.collapseAll)
-                            .font(.system(size: 9.5, weight: .bold))
-                        if !iconOnly {
-                            Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
+                            .font(.system(size: isIconOnly ? 10.5 : 9.5, weight: .bold))
+                        if !isIconOnly {
+                            Text(labelText)
                                 .font(.system(size: 11.5, weight: .medium))
                                 .lineLimit(1)
                         }
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, iconOnly ? 7.5 : 8.5)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, isIconOnly ? 0 : 8.5)
+                    .frame(width: isIconOnly ? toolbarPillHeight : nil, height: toolbarPillHeight)
                     .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                     .overlay(
                         Capsule()
@@ -1862,23 +1975,23 @@ extension ConversationListView {
             }
         }
 
-        func sortMenuView(compact: Bool) -> some View {
+        func groupByMenuView() -> some View {
             Menu {
-                groupingDisplayMenuContent()
+                groupByDirectMenuContent()
             } label: {
-                HStack(spacing: compact ? 3.5 : 4) {
+                HStack(spacing: 4) {
                     Image(systemName: groupBy.iconName)
                         .font(.system(size: 10, weight: .semibold))
-                    Text("\(groupBy.displayName) · \(sortShortLabel)")
-                        .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
+                    Text(groupLabel)
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, compact ? 7.5 : 9)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 8.5)
+                .frame(height: toolbarPillHeight)
                 .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
                 .overlay(
                     Capsule()
@@ -1889,52 +2002,110 @@ extension ConversationListView {
             .buttonStyle(.borderless)
         }
 
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                leadingControl
-                if !viewModel.globalBackgroundTasks.isEmpty {
-                    compactBackgroundTasksPillView(iconOnlyCount: false)
+        func sortOrderMenuView(shortLabel: Bool) -> some View {
+            Menu {
+                sortOrderDirectMenuContent()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: sortOrder.iconName)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(shortLabel ? sortShortLabel : sortFullLabel)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
                 }
-                Spacer(minLength: 4)
-                collapseControlView(iconOnly: false)
-                sortMenuView(compact: false)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8.5)
+                .frame(height: toolbarPillHeight)
+                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
+                )
+                .contentShape(Capsule())
             }
-            .padding(.vertical, 1)
-
-            HStack(spacing: 5) {
-                leadingControl
-                if !viewModel.globalBackgroundTasks.isEmpty {
-                    compactBackgroundTasksPillView(iconOnlyCount: false)
-                }
-                Spacer(minLength: 4)
-                collapseControlView(iconOnly: true)
-                sortMenuView(compact: false)
-            }
-            .padding(.vertical, 1)
-
-            HStack(spacing: 5) {
-                leadingControl
-                if !viewModel.globalBackgroundTasks.isEmpty {
-                    compactBackgroundTasksPillView(iconOnlyCount: true)
-                }
-                Spacer(minLength: 4)
-                collapseControlView(iconOnly: true)
-                sortMenuView(compact: true)
-            }
-            .padding(.vertical, 1)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    leadingControl
-                    if !viewModel.globalBackgroundTasks.isEmpty {
-                        compactBackgroundTasksPillView(iconOnlyCount: true)
-                    }
-                    collapseControlView(iconOnly: true)
-                    sortMenuView(compact: true)
-                }
-                .padding(.vertical, 1)
-            }
+            .buttonStyle(.borderless)
         }
+
+        func sortMenuView(compact: Bool, allowShrink: Bool = false) -> some View {
+            Menu {
+                groupingDisplayMenuContent()
+            } label: {
+                HStack(spacing: compact ? 3.5 : 4) {
+                    Image(systemName: groupBy.iconName)
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("\(groupLabel) · \(sortShortLabel)")
+                        .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(allowShrink ? 0.75 : 1.0)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                .fixedSize(horizontal: !allowShrink, vertical: false)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, compact ? 7.5 : 9)
+                .frame(height: toolbarPillHeight)
+                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.borderless)
+        }
+
+        @ViewBuilder
+        func tierRow(
+            spacing: CGFloat,
+            collapseMode: ToolbarCollapseButtonMode,
+            splitMenus: Bool,
+            shortSplitSort: Bool,
+            compactDrawer: Bool,
+            compactBg: Bool,
+            compactMerged: Bool,
+            allowShrink: Bool = false
+        ) -> some View {
+            HStack(spacing: spacing) {
+                leadingControlView(compact: compactDrawer)
+                collapseControlView(mode: collapseMode)
+                if splitMenus {
+                    groupByMenuView()
+                    sortOrderMenuView(shortLabel: shortSplitSort)
+                } else {
+                    sortMenuView(compact: compactMerged, allowShrink: allowShrink)
+                }
+                if hasBackgroundTasks {
+                    compactBackgroundTasksPillView(iconOnlyCount: compactBg, fixedHeight: toolbarPillHeight)
+                }
+            }
+            .padding(.vertical, 1)
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            // T0: Full collapse + Split full sort
+            tierRow(spacing: 6, collapseMode: .full, splitMenus: true, shortSplitSort: false, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T1: Short collapse + Split full sort
+            tierRow(spacing: 6, collapseMode: .short, splitMenus: true, shortSplitSort: false, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T2: Short collapse + Split short sort
+            tierRow(spacing: 6, collapseMode: .short, splitMenus: true, shortSplitSort: true, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T3: Full collapse + Merged group·sort
+            tierRow(spacing: 6, collapseMode: .full, splitMenus: false, shortSplitSort: false, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T4: Short collapse + Merged group·sort
+            tierRow(spacing: 6, collapseMode: .short, splitMenus: false, shortSplitSort: false, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T5: Icon-only collapse + Merged group·sort
+            tierRow(spacing: 5, collapseMode: .iconOnly, splitMenus: false, shortSplitSort: false, compactDrawer: false, compactBg: false, compactMerged: false)
+            // T6: Icon-only collapse + Merged + count-only bg
+            tierRow(spacing: 5, collapseMode: .iconOnly, splitMenus: false, shortSplitSort: false, compactDrawer: false, compactBg: true, compactMerged: false)
+            // T7: Icon-only collapse + Compact merged + count-only bg
+            tierRow(spacing: 5, collapseMode: .iconOnly, splitMenus: false, shortSplitSort: false, compactDrawer: false, compactBg: true, compactMerged: true)
+            // T8: Count-only drawer + Icon-only + Compact shrink/ellipsis merged + count-only bg (zero scroll)
+            tierRow(spacing: 4, collapseMode: .iconOnly, splitMenus: false, shortSplitSort: false, compactDrawer: true, compactBg: true, compactMerged: true, allowShrink: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

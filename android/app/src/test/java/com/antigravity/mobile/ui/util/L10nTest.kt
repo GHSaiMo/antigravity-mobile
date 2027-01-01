@@ -3203,4 +3203,59 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testWorkspaceToolbarSortShortLabelsAndCollapseKeysAll20Locales() {
+        val prevLocale = Locale.getDefault()
+        try {
+            val sortOrders = listOf(
+                com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT,
+                com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_LAST_PROMPT,
+                com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED
+            )
+            // Every one of the 20 locales must return a non-blank short label for all 3 sort modes.
+            for (lang in L10n.AppLang.entries) {
+                for (order in sortOrders) {
+                    val label = com.antigravity.mobile.ui.components.sortOrderShortLabel(order, lang)
+                    assertTrue("sortOrderShortLabel($order, $lang) must be non-blank", label.isNotBlank())
+                }
+            }
+
+            // Parity check with iOS Localizable.xcstrings (`sort.short.*`) and no verb/noun key collision.
+            assertEquals("更新", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.ZH))
+            assertEquals("提问", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_LAST_PROMPT, L10n.AppLang.ZH))
+            assertEquals("手动", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED, L10n.AppLang.ZH))
+
+            assertEquals("Updated", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.EN))
+            assertEquals("Prompt", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_LAST_PROMPT, L10n.AppLang.EN))
+            assertEquals("Manual", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED, L10n.AppLang.EN))
+
+            assertEquals("Aktual.", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.DE))
+            assertEquals("Mis à jour", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.FR))
+            assertEquals("Actualiz.", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.ES))
+            assertEquals("محدّث", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.AR))
+            assertEquals("עודכן", com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.HE))
+
+            L10n.setLanguagePreference("en")
+            assertNotEquals("Short sort label must not reuse verb 更新 -> Update", "更新".loc, com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.EN))
+            L10n.setLanguagePreference("de")
+            assertNotEquals("Short sort label must not reuse verb 更新 -> Aktualisieren", "更新".loc, com.antigravity.mobile.ui.components.sortOrderShortLabel(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT, L10n.AppLang.DE))
+
+            // 3-state collapse button labels ("全部展开" / "全部收起" / "展开" / "收起") exist across all 19 non-ZH packs.
+            for (pref in listOf("en", "zh-Hant", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms")) {
+                L10n.setLanguagePreference(pref)
+                assertTrue("$pref 全部展开 must be non-blank", "全部展开".loc.isNotBlank())
+                assertTrue("$pref 全部收起 must be non-blank", "全部收起".loc.isNotBlank())
+                assertTrue("$pref 展开 must be non-blank", "展开".loc.isNotBlank())
+                assertTrue("$pref 收起 must be non-blank", "收起".loc.isNotBlank())
+                if (pref != "zh-Hant") {
+                    assertNotEquals("$pref must translate 全部展开", "全部展开", "全部展开".loc)
+                    assertNotEquals("$pref must translate 全部收起", "全部收起", "全部收起".loc)
+                }
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

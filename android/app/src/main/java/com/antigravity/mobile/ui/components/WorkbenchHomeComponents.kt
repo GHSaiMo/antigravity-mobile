@@ -83,10 +83,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import com.antigravity.mobile.ui.viewmodel.BranchGroup
@@ -253,16 +255,21 @@ fun CompactBackgroundTasksPill(
     count: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    fixedHeight: Dp? = null
 ) {
     val colors = AntigravityTheme.colors
     Row(
         modifier = modifier
+            .then(if (fixedHeight != null) Modifier.height(fixedHeight) else Modifier)
             .clip(CircleShape)
             .background(colors.accentIndigo.copy(alpha = if (colors.isDark) 0.16f else 0.11f))
             .border(0.7.dp, colors.accentIndigo.copy(alpha = 0.28f), CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 7.5.dp else 9.dp, vertical = 5.dp),
+            .padding(
+                horizontal = if (compact) 8.dp else 9.dp,
+                vertical = if (fixedHeight != null) 0.dp else 5.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -515,9 +522,92 @@ fun PendingUnreadActionBar(
     }
 }
 
+internal enum class CollapseButtonMode {
+    FULL,
+    SHORT,
+    ICON_ONLY
+}
+
 /**
- * G2: Top workbench toolbar with workspace drawer pill (`N 个工作区`), compact background tasks pill,
- * collapse/expand-all button, and sort/grouping menu.
+ * Short sort-order label aligned 1:1 with iOS `Localizable.xcstrings` (`sort.short.*`) across all 20
+ * locales, avoiding collisions with existing verb/noun keys ("更新" / "提问") in `assets/i18n/<lang>.json`.
+ */
+internal fun sortOrderShortLabel(
+    sortOrder: String,
+    lang: L10n.AppLang = L10n.currentLang
+): String = when (sortOrder) {
+    PreferencesManager.SORT_ORDER_CREATED -> when (lang) {
+        L10n.AppLang.ZH -> "手动"
+        L10n.AppLang.ZH_HANT -> "手動"
+        L10n.AppLang.EN -> "Manual"
+        L10n.AppLang.JA -> "手動"
+        L10n.AppLang.TR -> "Manuel"
+        L10n.AppLang.VI -> "Thủ công"
+        L10n.AppLang.KO -> "수동"
+        L10n.AppLang.PT_BR -> "Manual"
+        L10n.AppLang.RU -> "Вручную"
+        L10n.AppLang.ES -> "Manual"
+        L10n.AppLang.DE -> "Manuell"
+        L10n.AppLang.FR -> "Manuel"
+        L10n.AppLang.ID -> "Manual"
+        L10n.AppLang.TH -> "ด้วยตนเอง"
+        L10n.AppLang.IT -> "Manuale"
+        L10n.AppLang.PL -> "Ręcznie"
+        L10n.AppLang.AR -> "يدوي"
+        L10n.AppLang.UK -> "Вручну"
+        L10n.AppLang.HE -> "ידני"
+        L10n.AppLang.MS -> "Manual"
+    }
+    PreferencesManager.SORT_ORDER_LAST_PROMPT -> when (lang) {
+        L10n.AppLang.ZH -> "提问"
+        L10n.AppLang.ZH_HANT -> "提問"
+        L10n.AppLang.EN -> "Prompt"
+        L10n.AppLang.JA -> "プロンプト"
+        L10n.AppLang.TR -> "İstem"
+        L10n.AppLang.VI -> "Prompt"
+        L10n.AppLang.KO -> "프롬프트"
+        L10n.AppLang.PT_BR -> "Prompt"
+        L10n.AppLang.RU -> "Запрос"
+        L10n.AppLang.ES -> "Prompt"
+        L10n.AppLang.DE -> "Prompt"
+        L10n.AppLang.FR -> "Prompt"
+        L10n.AppLang.ID -> "Prompt"
+        L10n.AppLang.TH -> "พรอมต์"
+        L10n.AppLang.IT -> "Prompt"
+        L10n.AppLang.PL -> "Prompt"
+        L10n.AppLang.AR -> "موجّه"
+        L10n.AppLang.UK -> "Запит"
+        L10n.AppLang.HE -> "הנחיה"
+        L10n.AppLang.MS -> "Prompt"
+    }
+    else -> when (lang) {
+        L10n.AppLang.ZH -> "更新"
+        L10n.AppLang.ZH_HANT -> "更新"
+        L10n.AppLang.EN -> "Updated"
+        L10n.AppLang.JA -> "更新"
+        L10n.AppLang.TR -> "Güncel"
+        L10n.AppLang.VI -> "Cập nhật"
+        L10n.AppLang.KO -> "업데이트"
+        L10n.AppLang.PT_BR -> "Atualizado"
+        L10n.AppLang.RU -> "Обновл."
+        L10n.AppLang.ES -> "Actualiz."
+        L10n.AppLang.DE -> "Aktual."
+        L10n.AppLang.FR -> "Mis à jour"
+        L10n.AppLang.ID -> "Diperbarui"
+        L10n.AppLang.TH -> "อัปเดต"
+        L10n.AppLang.IT -> "Aggiorn."
+        L10n.AppLang.PL -> "Aktual."
+        L10n.AppLang.AR -> "محدّث"
+        L10n.AppLang.UK -> "Оновл."
+        L10n.AppLang.HE -> "עודכן"
+        L10n.AppLang.MS -> "Dikemas kini"
+    }
+}
+
+/**
+ * G2: Top workbench toolbar with leading-aligned sequential pills:
+ * `[workspace drawer] → [3-state elastic collapse] → [adaptive split/merged group + sort] → [trailing bg tasks]`.
+ * Zero horizontal scrolling; every capsule locks to a single font-scale-aware height measured once per pass.
  */
 @Composable
 fun WorkspaceSectionsToolbar(
@@ -543,156 +633,335 @@ fun WorkspaceSectionsToolbar(
     val isCreation = conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
     val isLastPrompt = conversationSortOrder == PreferencesManager.SORT_ORDER_LAST_PROMPT
     val isRecent = !isCreation && !isLastPrompt
+    var groupMenuExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var mergedMenuExpanded by remember { mutableStateOf(false) }
+
     val countLabel = if (conversationGroupBy == ConversationGroupBy.PROJECT) {
         if (sectionCount == 0) "已固定".loc else "%d 个工作区".loc(sectionCount)
     } else {
         "%d 个分组".loc(sectionCount)
     }
+    val groupLabel = if (conversationGroupBy == ConversationGroupBy.REPO && L10n.isRtl) {
+        "\u2066${conversationGroupBy.displayName}\u2069"
+    } else {
+        conversationGroupBy.displayName
+    }
+    val sortFullLabel = when {
+        isCreation -> "手动排序".loc
+        isLastPrompt -> "最近提问".loc
+        else -> "最近更新".loc
+    }
+    val sortShortLabel = sortOrderShortLabel(conversationSortOrder)
+    val sortIcon = when {
+        isCreation -> Icons.Default.SwapVert
+        isLastPrompt -> Icons.Default.ChatBubbleOutline
+        else -> Icons.Default.Schedule
+    }
+    val canSplitMenus = onSelectGroupBy != null
+
+    @Composable
+    fun GroupByDropdownItems(onDismiss: () -> Unit) {
+        if (onSelectGroupBy != null) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "分组依据".loc,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary
+                    )
+                },
+                enabled = false,
+                onClick = {}
+            )
+            ConversationGroupBy.entries.forEach { mode ->
+                val selected = conversationGroupBy == mode
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = mode.displayName,
+                            color = if (selected) colors.accentIndigo else colors.textPrimary,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 14.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (selected) Icons.Default.Check else groupByIcon(mode),
+                            contentDescription = null,
+                            tint = if (selected) colors.accentIndigo else colors.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onSelectGroupBy(mode)
+                    }
+                )
+            }
+        } else {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "按工作区折叠分组".loc,
+                        color = if (isGroupedByWorkspace) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (isGroupedByWorkspace) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isGroupedByWorkspace) Icons.Default.Check else Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = if (isGroupedByWorkspace) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onToggleGrouping()
+                }
+            )
+        }
+    }
+
+    @Composable
+    fun SortOrderDropdownItems(onDismiss: () -> Unit) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = "排序方式".loc,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary
+                )
+            },
+            enabled = false,
+            onClick = {}
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = "最近更新".loc,
+                    color = if (isRecent) colors.accentIndigo else colors.textPrimary,
+                    fontWeight = if (isRecent) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 14.sp
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (isRecent) Icons.Default.Check else Icons.Default.Schedule,
+                    contentDescription = null,
+                    tint = if (isRecent) colors.accentIndigo else colors.textSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            },
+            onClick = {
+                onDismiss()
+                onSelectSortOrder(PreferencesManager.SORT_ORDER_RECENT)
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = "最近提问".loc,
+                    color = if (isLastPrompt) colors.accentIndigo else colors.textPrimary,
+                    fontWeight = if (isLastPrompt) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 14.sp
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (isLastPrompt) Icons.Default.Check else Icons.Default.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = if (isLastPrompt) colors.accentIndigo else colors.textSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            },
+            onClick = {
+                onDismiss()
+                onSelectSortOrder(PreferencesManager.SORT_ORDER_LAST_PROMPT)
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = "手动排序".loc,
+                    color = if (isCreation) colors.accentIndigo else colors.textPrimary,
+                    fontWeight = if (isCreation) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 14.sp
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (isCreation) Icons.Default.Check else Icons.Default.SwapVert,
+                    contentDescription = null,
+                    tint = if (isCreation) colors.accentIndigo else colors.textSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            },
+            onClick = {
+                onDismiss()
+                onSelectSortOrder(PreferencesManager.SORT_ORDER_CREATED)
+            }
+        )
+        if (conversationGroupBy == ConversationGroupBy.PROJECT && !isCreation && onToggleSortProjectsByRecentActivity != null) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "项目按最近活动排序".loc,
+                        color = if (sortProjectFoldersByRecentActivity) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (sortProjectFoldersByRecentActivity) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (sortProjectFoldersByRecentActivity) Icons.Default.Check else Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = if (sortProjectFoldersByRecentActivity) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onToggleSortProjectsByRecentActivity()
+                }
+            )
+        }
+    }
 
     @Composable
     fun ToolbarRow(
+        pillHeight: Dp,
+        collapseMode: CollapseButtonMode,
+        splitMenus: Boolean,
+        shortSplitSort: Boolean,
         compactDrawer: Boolean,
         compactBg: Boolean,
-        iconOnlyCollapse: Boolean,
-        scrollable: Boolean,
+        compactMerged: Boolean,
+        allowSortEllipsis: Boolean,
+        itemGap: Dp,
         attachMenu: Boolean
     ) {
-        val rowModifier = if (scrollable) {
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        } else {
-            Modifier
-        }
         Row(
-            modifier = rowModifier,
+            modifier = Modifier.padding(vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (scrollable) Arrangement.spacedBy(6.dp) else Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(itemGap)
         ) {
-            Row(
-                modifier = Modifier.padding(end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isGroupedByWorkspace && hasMultipleSections) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.surface)
-                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                            .clickable(onClick = onOpenDrawer)
-                            .padding(horizontal = if (compactDrawer) 8.dp else 9.5.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = countLabel,
-                            tint = colors.accentIndigo,
-                            modifier = Modifier.size(13.dp)
-                        )
+            // 1. Workspace / group count drawer trigger (or plain summary for single section)
+            if (isGroupedByWorkspace && hasMultipleSections) {
+                Row(
+                    modifier = Modifier
+                        .height(pillHeight)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                        .clickable(onClick = onOpenDrawer)
+                        .padding(horizontal = if (compactDrawer) 8.dp else 9.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = countLabel,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (compactDrawer) "$sectionCount" else countLabel,
+                        color = colors.textPrimary.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.height(pillHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = groupByIcon(conversationGroupBy),
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (isGroupedByWorkspace) countLabel else "全部会话".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // 2. 3-state elastic Collapse/Expand-All toggle (height locked across all 3 states)
+            if (showCollapseToggle) {
+                val isIconOnly = collapseMode == CollapseButtonMode.ICON_ONLY
+                val collapseText = when (collapseMode) {
+                    CollapseButtonMode.FULL -> if (allCollapsed) "全部展开".loc else "全部收起".loc
+                    CollapseButtonMode.SHORT -> if (allCollapsed) "展开".loc else "收起".loc
+                    CollapseButtonMode.ICON_ONLY -> ""
+                }
+                Row(
+                    modifier = Modifier
+                        .height(pillHeight)
+                        .then(if (isIconOnly) Modifier.widthIn(min = pillHeight) else Modifier)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                        .clickable(onClick = onToggleAllCollapse)
+                        .padding(horizontal = if (isIconOnly) 6.dp else 8.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (isIconOnly) Arrangement.Center else Arrangement.spacedBy(3.5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (allCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                        contentDescription = if (allCollapsed) "全部展开".loc else "全部收起".loc,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(if (isIconOnly) 14.dp else 12.dp)
+                    )
+                    if (!isIconOnly) {
                         Text(
-                            text = if (compactDrawer) "$sectionCount" else countLabel,
-                            color = colors.textPrimary.copy(alpha = 0.9f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = collapseText,
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false
                         )
                     }
-                } else {
+                }
+            }
+
+            // 3. Adaptive Split ([Group ▾] [Sort ▾]) or Merged ([Group · ShortSort ▾]) menus
+            if (splitMenus && canSplitMenus) {
+                Box {
                     Row(
+                        modifier = Modifier
+                            .height(pillHeight)
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable { groupMenuExpanded = true }
+                            .padding(horizontal = 8.5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = groupByIcon(conversationGroupBy),
                             contentDescription = null,
                             tint = colors.textSecondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = if (isGroupedByWorkspace) countLabel else "全部会话".loc,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                if (backgroundTaskCount > 0) {
-                    CompactBackgroundTasksPill(
-                        count = backgroundTaskCount,
-                        onClick = onBackgroundTasksTap,
-                        compact = compactBg
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (showCollapseToggle) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.surface)
-                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                            .clickable(onClick = onToggleAllCollapse)
-                            .padding(horizontal = if (iconOnlyCollapse) 7.5.dp else 8.5.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (allCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
-                            contentDescription = if (allCollapsed) "全部展开".loc else "全部收起".loc,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        if (!iconOnlyCollapse) {
-                            Text(
-                                text = if (allCollapsed) "展开".loc else "收起".loc,
-                                color = colors.textSecondary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.surface)
-                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                            .clickable { sortMenuExpanded = true }
-                            .padding(horizontal = 8.5.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                isCreation -> Icons.Default.SwapVert
-                                isLastPrompt -> Icons.Default.ChatBubbleOutline
-                                else -> Icons.Default.Schedule
-                            },
-                            contentDescription = null,
-                            tint = colors.textSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = when {
-                                isCreation -> "手动排序".loc
-                                isLastPrompt -> "最近提问".loc
-                                else -> "最近更新".loc
-                            },
+                            text = groupLabel,
                             color = colors.textSecondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -706,188 +975,130 @@ fun WorkspaceSectionsToolbar(
                             modifier = Modifier.size(13.dp)
                         )
                     }
+                    if (attachMenu) {
+                        DropdownMenu(
+                            expanded = groupMenuExpanded,
+                            onDismissRequest = { groupMenuExpanded = false },
+                            containerColor = colors.surface
+                        ) {
+                            GroupByDropdownItems(onDismiss = { groupMenuExpanded = false })
+                        }
+                    }
+                }
 
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .height(pillHeight)
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable { sortMenuExpanded = true }
+                            .padding(horizontal = 8.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = sortIcon,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (shortSplitSort) sortShortLabel else sortFullLabel,
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     if (attachMenu) {
                         DropdownMenu(
                             expanded = sortMenuExpanded,
                             onDismissRequest = { sortMenuExpanded = false },
                             containerColor = colors.surface
                         ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "排序方式".loc,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textSecondary
-                                    )
-                                },
-                                enabled = false,
-                                onClick = {}
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "最近更新".loc,
-                                        color = if (isRecent) colors.accentIndigo else colors.textPrimary,
-                                        fontWeight = if (isRecent) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 14.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isRecent) Icons.Default.Check else Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        tint = if (isRecent) colors.accentIndigo else colors.textSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuExpanded = false
-                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_RECENT)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "最近提问".loc,
-                                        color = if (isLastPrompt) colors.accentIndigo else colors.textPrimary,
-                                        fontWeight = if (isLastPrompt) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 14.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isLastPrompt) Icons.Default.Check else Icons.Default.ChatBubbleOutline,
-                                        contentDescription = null,
-                                        tint = if (isLastPrompt) colors.accentIndigo else colors.textSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuExpanded = false
-                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_LAST_PROMPT)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "手动排序".loc,
-                                        color = if (isCreation) colors.accentIndigo else colors.textPrimary,
-                                        fontWeight = if (isCreation) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 14.sp
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isCreation) Icons.Default.Check else Icons.Default.SwapVert,
-                                        contentDescription = null,
-                                        tint = if (isCreation) colors.accentIndigo else colors.textSecondary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuExpanded = false
-                                    onSelectSortOrder(PreferencesManager.SORT_ORDER_CREATED)
-                                }
-                            )
-                            if (conversationGroupBy == ConversationGroupBy.PROJECT && !isCreation && onToggleSortProjectsByRecentActivity != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "项目按最近活动排序".loc,
-                                            color = if (sortProjectFoldersByRecentActivity) colors.accentIndigo else colors.textPrimary,
-                                            fontWeight = if (sortProjectFoldersByRecentActivity) FontWeight.SemiBold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (sortProjectFoldersByRecentActivity) Icons.Default.Check else Icons.Default.Schedule,
-                                            contentDescription = null,
-                                            tint = if (sortProjectFoldersByRecentActivity) colors.accentIndigo else colors.textSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        sortMenuExpanded = false
-                                        onToggleSortProjectsByRecentActivity()
-                                    }
-                                )
-                            }
+                            SortOrderDropdownItems(onDismiss = { sortMenuExpanded = false })
+                        }
+                    }
+                }
+            } else {
+                val mergedModifier = if (allowSortEllipsis) Modifier.weight(1f, fill = false) else Modifier
+                Box(modifier = mergedModifier) {
+                    Row(
+                        modifier = Modifier
+                            .height(pillHeight)
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable { mergedMenuExpanded = true }
+                            .padding(horizontal = if (compactMerged) 7.5.dp else 8.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compactMerged) 3.5.dp else 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = groupByIcon(conversationGroupBy),
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(if (compactMerged) 11.5.dp else 12.dp)
+                        )
+                        Text(
+                            text = "$groupLabel · $sortShortLabel",
+                            color = colors.textSecondary,
+                            fontSize = if (compactMerged) 11.sp else 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = if (allowSortEllipsis) TextOverflow.Ellipsis else TextOverflow.Clip,
+                            modifier = if (allowSortEllipsis) Modifier.weight(1f, fill = false) else Modifier
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(if (compactMerged) 12.dp else 13.dp)
+                        )
+                    }
+
+                    if (attachMenu) {
+                        DropdownMenu(
+                            expanded = mergedMenuExpanded,
+                            onDismissRequest = { mergedMenuExpanded = false },
+                            containerColor = colors.surface
+                        ) {
+                            SortOrderDropdownItems(onDismiss = { mergedMenuExpanded = false })
                             HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-                            if (onSelectGroupBy != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "分组依据".loc,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.textSecondary
-                                        )
-                                    },
-                                    enabled = false,
-                                    onClick = {}
-                                )
-                                ConversationGroupBy.entries.forEach { mode ->
-                                    val selected = conversationGroupBy == mode
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = mode.displayName,
-                                                color = if (selected) colors.accentIndigo else colors.textPrimary,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                fontSize = 14.sp
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (selected) Icons.Default.Check else groupByIcon(mode),
-                                                contentDescription = null,
-                                                tint = if (selected) colors.accentIndigo else colors.textSecondary,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            sortMenuExpanded = false
-                                            onSelectGroupBy(mode)
-                                        }
-                                    )
-                                }
-                            } else {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "按工作区折叠分组".loc,
-                                            color = if (isGroupedByWorkspace) colors.accentIndigo else colors.textPrimary,
-                                            fontWeight = if (isGroupedByWorkspace) FontWeight.SemiBold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (isGroupedByWorkspace) Icons.Default.Check else Icons.Default.Folder,
-                                            contentDescription = null,
-                                            tint = if (isGroupedByWorkspace) colors.accentIndigo else colors.textSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        sortMenuExpanded = false
-                                        onToggleGrouping()
-                                    }
-                                )
-                            }
+                            GroupByDropdownItems(onDismiss = { mergedMenuExpanded = false })
                         }
                     }
                 }
             }
+
+            // 4. Trailing background tasks pill (height locked to `pillHeight` in both full & compact modes)
+            if (backgroundTaskCount > 0) {
+                CompactBackgroundTasksPill(
+                    count = backgroundTaskCount,
+                    onClick = onBackgroundTasksTap,
+                    compact = compactBg,
+                    fixedHeight = pillHeight
+                )
+            }
         }
     }
 
-    // Progressive compaction so all 4 controls fit unclipped across all 14 languages:
-    // Tier 0: full labels -> Tier 1: icon-only collapse -> Tier 2: + count-only bg pill
-    // -> Tier 3: + count-only workspace pill -> Tier 4: horizontal scroll fallback (XXL font).
+    // 9-tier left-aligned adaptive ladder (strictly zero horizontal scroll):
+    // T0: Full collapse + Split full sort        -> T1: Short collapse + Split full sort
+    // T2: Short collapse + Split short sort      -> T3: Full collapse + Merged
+    // T4: Short collapse + Merged                -> T5: Icon-only collapse + Merged
+    // T6: Icon-only collapse + Merged + compact bg -> T7: Icon-only + compact Merged + compact bg
+    // T8: Count-only drawer + Icon-only + compact Ellipsis Merged + compact bg (final guard).
     SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
         val maxW = constraints.maxWidth
         val unbounded = Constraints(
@@ -896,30 +1107,73 @@ fun WorkspaceSectionsToolbar(
             minHeight = constraints.minHeight,
             maxHeight = constraints.maxHeight
         )
-        data class Tier(val id: Int, val compactDrawer: Boolean, val compactBg: Boolean, val iconOnlyCollapse: Boolean)
+        // Measure canonical text capsule height once per layout pass so icon-only & compact pills
+        // maintain exact 0px height parity across all font scales (85%-200%) and 20 locales.
+        val canonicalHeightPx = maxOf(
+            28.dp.roundToPx(),
+            subcompose("height_ref") {
+                Row(
+                    modifier = Modifier.padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$countLabel $sortFullLabel",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }.first().measure(unbounded).height
+        )
+        val pillHeightDp = canonicalHeightPx.toDp()
+
+        data class Tier(
+            val id: Int,
+            val collapseMode: CollapseButtonMode,
+            val splitMenus: Boolean,
+            val shortSplitSort: Boolean,
+            val compactDrawer: Boolean,
+            val compactBg: Boolean,
+            val compactMerged: Boolean,
+            val itemGap: Dp
+        )
         val candidates = buildList {
-            add(Tier(0, compactDrawer = false, compactBg = false, iconOnlyCollapse = false))
+            if (canSplitMenus) {
+                add(Tier(0, CollapseButtonMode.FULL, true, false, false, false, false, 6.dp))
+                if (showCollapseToggle) {
+                    add(Tier(1, CollapseButtonMode.SHORT, true, false, false, false, false, 6.dp))
+                }
+                if (sortShortLabel != sortFullLabel) {
+                    add(Tier(2, if (showCollapseToggle) CollapseButtonMode.SHORT else CollapseButtonMode.FULL, true, true, false, false, false, 6.dp))
+                }
+            }
+            add(Tier(3, CollapseButtonMode.FULL, false, false, false, false, false, 6.dp))
             if (showCollapseToggle) {
-                add(Tier(1, compactDrawer = false, compactBg = false, iconOnlyCollapse = true))
+                add(Tier(4, CollapseButtonMode.SHORT, false, false, false, false, false, 6.dp))
+                add(Tier(5, CollapseButtonMode.ICON_ONLY, false, false, false, false, false, 5.dp))
             }
             if (backgroundTaskCount > 0) {
-                add(Tier(2, compactDrawer = false, compactBg = true, iconOnlyCollapse = showCollapseToggle))
+                add(Tier(6, if (showCollapseToggle) CollapseButtonMode.ICON_ONLY else CollapseButtonMode.FULL, false, false, false, true, false, 5.dp))
             }
-            if (isGroupedByWorkspace && hasMultipleSections && backgroundTaskCount > 0) {
-                add(Tier(3, compactDrawer = true, compactBg = false, iconOnlyCollapse = showCollapseToggle))
-            }
+            add(Tier(7, if (showCollapseToggle) CollapseButtonMode.ICON_ONLY else CollapseButtonMode.FULL, false, false, false, backgroundTaskCount > 0, true, 5.dp))
             if (isGroupedByWorkspace && hasMultipleSections) {
-                add(Tier(4, compactDrawer = true, compactBg = backgroundTaskCount > 0, iconOnlyCollapse = showCollapseToggle))
+                add(Tier(8, if (showCollapseToggle) CollapseButtonMode.ICON_ONLY else CollapseButtonMode.FULL, false, false, true, backgroundTaskCount > 0, true, 4.dp))
             }
         }
         var chosen: Tier? = null
         for (tier in candidates) {
             val probe = subcompose("probe_${tier.id}") {
                 ToolbarRow(
+                    pillHeight = pillHeightDp,
+                    collapseMode = tier.collapseMode,
+                    splitMenus = tier.splitMenus,
+                    shortSplitSort = tier.shortSplitSort,
                     compactDrawer = tier.compactDrawer,
                     compactBg = tier.compactBg,
-                    iconOnlyCollapse = tier.iconOnlyCollapse,
-                    scrollable = false,
+                    compactMerged = tier.compactMerged,
+                    allowSortEllipsis = false,
+                    itemGap = tier.itemGap,
                     attachMenu = false
                 )
             }.first().measure(unbounded)
@@ -929,13 +1183,18 @@ fun WorkspaceSectionsToolbar(
             }
         }
         val finalTier = chosen ?: candidates.last()
-        val needsScroll = chosen == null
+        val allowEllipsis = chosen == null
         val placeable = subcompose("active") {
             ToolbarRow(
+                pillHeight = pillHeightDp,
+                collapseMode = finalTier.collapseMode,
+                splitMenus = finalTier.splitMenus,
+                shortSplitSort = finalTier.shortSplitSort,
                 compactDrawer = finalTier.compactDrawer,
                 compactBg = finalTier.compactBg,
-                iconOnlyCollapse = finalTier.iconOnlyCollapse,
-                scrollable = needsScroll,
+                compactMerged = finalTier.compactMerged,
+                allowSortEllipsis = allowEllipsis,
+                itemGap = finalTier.itemGap,
                 attachMenu = true
             )
         }.first().measure(constraints.copy(minWidth = maxW, maxWidth = maxW))
