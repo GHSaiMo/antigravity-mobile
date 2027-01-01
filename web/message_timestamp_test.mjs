@@ -164,9 +164,13 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   assert.ok(!agentHtml.includes("msg-action-time"), "agent actions must not include msg-action-time button");
 
   // turn_outline.js preserves timestamp and renders .mgy-outline-turn-time
+  // Use current calendar year so outlineLabel()'s same-year minute-precision branch stays deterministic across year rollovers.
+  const curYear = new Date().getFullYear();
+  const outlineT1 = new Date(curYear, 5, 15, 16, 20, 5).toISOString();
+  const outlineT3 = new Date(curYear, 5, 15, 16, 27, 10).toISOString();
   sandbox.MgyTurnOutline.update("cid-ts-1", [
-    { turnNumber: 1, stepIndex: 0, prompt: "First turn", timestamp: t1 },
-    { turnNumber: 2, stepIndex: 2, prompt: "Second turn", timestamp: t3 },
+    { turnNumber: 1, stepIndex: 0, prompt: "First turn", timestamp: outlineT1 },
+    { turnNumber: 2, stepIndex: 2, prompt: "Second turn", timestamp: outlineT3 },
   ]);
   sandbox.MgyTurnOutline.openSheet();
   assert.ok(mockListEl.innerHTML.includes("mgy-outline-turn-time"), "turn outline must render timestamp");
