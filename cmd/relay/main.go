@@ -72,6 +72,8 @@ func main() {
 	ipDailyHardGB := flag.Float64("ip-daily-hard-gb", envFloatAllowDisable("MGY_RELAY_PER_IP_DAILY_HARD_GB", 20), "Rolling 24h per-gateway-IP GiB triggering hard 429 cutoff across all SIDs (<=0 disables)")
 	throttleKBps := flag.Int("throttle-kbps", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS", 256), "Downgraded per-tunnel rate in KiB/s when soft-throttled")
 	perTunnelRPS := flag.Float64("per-tunnel-rps", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_RPS", 120), "Sustained per-tunnel HTTP requests per second (<=0 disables)")
+	idleEvictAfter := flag.Duration("idle-evict-after", envDurationAllowDisable("MGY_RELAY_IDLE_EVICT_AFTER", 7*24*time.Hour), "Evict zero-business-stream eco tunnels with close code 4000 after this duration (<=0 disables)")
+	idleEvictHighWaterPct := flag.Int("idle-evict-high-water-pct", envIntAllowDisable("MGY_RELAY_IDLE_EVICT_HIGH_WATER_PCT", 75), "Tenant max-tunnels percentage triggering LRU eviction of idle eco tunnels (<=0 disables)")
 	pushHostsRaw := flag.String("push-hosts", strings.TrimSpace(os.Getenv("MGY_PUSH_HOSTS")), "Comma-separated hostnames serving the opt-in stateless APNs/FCM push relay (empty disables)")
 	pushTLSCert := flag.String("push-tls-cert", strings.TrimSpace(os.Getenv("MGY_PUSH_TLS_CERT")), "Optional dedicated TLS certificate path for -push-hosts (served via SNI)")
 	pushTLSKey := flag.String("push-tls-key", strings.TrimSpace(os.Getenv("MGY_PUSH_TLS_KEY")), "Optional dedicated TLS private key path for -push-hosts (served via SNI)")
@@ -96,6 +98,14 @@ func main() {
 	rpsVal := *perTunnelRPS
 	if rpsVal <= 0 {
 		rpsVal = -1
+	}
+	idleEvictVal := *idleEvictAfter
+	if idleEvictVal <= 0 {
+		idleEvictVal = -1
+	}
+	highWaterVal := *idleEvictHighWaterPct
+	if highWaterVal <= 0 {
+		highWaterVal = -1
 	}
 
 	trustedProxyCIDRs, err := parseTrustedProxyCIDRs(*trustedProxyCIDRsRaw)
@@ -140,6 +150,8 @@ func main() {
 		PerIPDailyHardBytes:           toBytesOrDisable(*ipDailyHardGB, 1<<30),
 		PerTunnelThrottledBytesPerSec: toBytesOrDisable(float64(*throttleKBps), 1<<10),
 		PerTunnelRPS:                  rpsVal,
+		IdleEvictTimeout:              idleEvictVal,
+		IdleEvictHighWaterPct:         highWaterVal,
 		Logger:                        logger,
 	})
 	if err != nil {
@@ -264,6 +276,8 @@ func main() {
 				"ip_daily_soft_gb", *ipDailySoftGB,
 				"ip_daily_hard_gb", *ipDailyHardGB,
 				"per_tunnel_rps", *perTunnelRPS,
+				"idle_evict_after", idleEvictAfter.String(),
+				"idle_evict_high_water_pct", *idleEvictHighWaterPct,
 			)
 			srvErr = httpSrv.ListenAndServeTLS("", "")
 		} else {
@@ -285,6 +299,8 @@ func main() {
 				"ip_daily_soft_gb", *ipDailySoftGB,
 				"ip_daily_hard_gb", *ipDailyHardGB,
 				"per_tunnel_rps", *perTunnelRPS,
+				"idle_evict_after", idleEvictAfter.String(),
+				"idle_evict_high_water_pct", *idleEvictHighWaterPct,
 			)
 			srvErr = httpSrv.ListenAndServe()
 		}
@@ -349,6 +365,8 @@ Server Flags:
   -ip-daily-hard-gb   Rolling 24h per-gateway-IP GiB triggering hard 429 cutoff (default 20, env: MGY_RELAY_PER_IP_DAILY_HARD_GB)
   -throttle-kbps      Soft-throttled rate in KiB/s (default 256, env: MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS)
   -per-tunnel-rps     Per-tunnel HTTP req/s limit (default 120, env: MGY_RELAY_PER_TUNNEL_RPS)
+  -idle-evict-after   Evict idle eco tunnels with WS close 4000 after duration (default 168h, env: MGY_RELAY_IDLE_EVICT_AFTER)
+  -idle-evict-high-water-pct  Tenant capacity % triggering LRU eviction of idle eco tunnels (default 75, env: MGY_RELAY_IDLE_EVICT_HIGH_WATER_PCT)
   -push-hosts         Comma-separated hostnames for opt-in stateless APNs/FCM push relay (env: MGY_PUSH_HOSTS)
   -push-tls-cert      Optional SNI TLS cert for -push-hosts (env: MGY_PUSH_TLS_CERT)
   -push-tls-key       Optional SNI TLS private key for -push-hosts (env: MGY_PUSH_TLS_KEY)

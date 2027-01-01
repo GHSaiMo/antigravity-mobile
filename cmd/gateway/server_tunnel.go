@@ -137,6 +137,7 @@ type gatewayTunnelAsyncParams struct {
 	initialQRHost        string
 	printedInitialQR     bool
 	shouldPrintQR        bool
+	lifecycle            *tunnelLifecycleController
 }
 
 func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
@@ -156,6 +157,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 	initialQRHost := tp.initialQRHost
 	printedInitialQR := tp.printedInitialQR
 	shouldPrintQR := tp.shouldPrintQR
+	lifecycle := tp.lifecycle
 
 	// Start public tunnel asynchronously after local HTTP server is already bound and serving (P1-5).
 	// Supports:
@@ -168,10 +170,20 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 	//     to E2EE, automatically retires legacy Cloudflare Tunnel after a 30s drain grace window.
 	if customRelayRes != nil {
 		go func(res *tunnel.CFTunnelResult) {
-			prov, err := tunnel.NewProviderWithOptions(watcherCtx, res, &cfCfg, tunnel.ProviderOptions{
+			customOpts := tunnel.ProviderOptions{
 				RelayListener: relayListener,
 				LocalAddr:     localWSAddr,
-			})
+			}
+			if lifecycle != nil {
+				customOpts.EnableEcoProtocol = lifecycle.EnableEcoProtocol()
+				customOpts.IdleEcoDelay = lifecycle.EcoIdleDelay()
+				customOpts.EcoRefreshInterval = lifecycle.EcoRefreshInterval()
+				customOpts.OnServerIdleStandby = lifecycle.HandleServerIdleStandby
+				if startDormant, _ := lifecycle.ShouldStartDormant(); startDormant {
+					customOpts.StartDormant = true
+				}
+			}
+			prov, err := tunnel.NewProviderWithOptions(watcherCtx, res, &cfCfg, customOpts)
 			if err != nil {
 				if watcherCtx.Err() == nil {
 					slog.Warn(i18n.Cat("gateway.server_tunnel.failed_to_prepare_self_hosted_e2ee_r"), "err", err)
@@ -190,6 +202,11 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 			}
 			ts.active = prov
 			ts.mu.Unlock()
+			if lifecycle != nil {
+				if poolProv, ok := prov.(*relay.PoolProvider); ok {
+					lifecycle.AttachProvider(poolProv)
+				}
+			}
 			slog.Info("✅ [BYO-Relay] 自建 E2EE 中继隧道已连接", "endpoint", res.RelayEndpoint, "url", res.URL)
 		}(customRelayRes)
 	} else if cfCfg.Enabled {
@@ -247,8 +264,13 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 			}
 
 			var dualTrackRetired atomic.Bool
+			startDormantBoot := false
+			startDormantReason := ""
+			if lifecycle != nil {
+				startDormantBoot, startDormantReason = lifecycle.ShouldStartDormant()
+			}
 			makeRelayOpts := func(isDualTrack bool) tunnel.ProviderOptions {
-				return tunnel.ProviderOptions{
+				opts := tunnel.ProviderOptions{
 					RelayListener: relayListener,
 					LocalAddr:     localWSAddr,
 					RefreshFunc: func(ctx context.Context) ([]relay.NodeConfig, error) {
@@ -368,6 +390,16 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						})
 					},
 				}
+				if lifecycle != nil {
+					opts.EnableEcoProtocol = lifecycle.EnableEcoProtocol()
+					opts.IdleEcoDelay = lifecycle.EcoIdleDelay()
+					opts.EcoRefreshInterval = lifecycle.EcoRefreshInterval()
+					opts.OnServerIdleStandby = lifecycle.HandleServerIdleStandby
+					if !isDualTrack && startDormantBoot {
+						opts.StartDormant = true
+					}
+				}
+				return opts
 			}
 
 			hasLegacy := authStore.HasLegacyNonE2EEDevices()
@@ -403,20 +435,24 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						return
 					}
 				} else if cfRes.EffectiveMode() == tunnel.ModeRelayV1 && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
-					// Refresh RELAY_POOL dynamically on boot so newly added VPS nodes take effect immediately.
-					refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 6*time.Second)
-					freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
-						ClientVersion: Version,
-						Capabilities:  tunnel.SupportedCapabilities(),
-						SkipCache:     true,
-					})
-					cancelRefresh()
-					if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
-						cfRes = freshRes
-						if len(freshRes.RelayNodes) > 0 {
-							_ = tunnel.UpdateCachedRelayPool(nil, freshRes.RelayNodes, nil)
-						} else {
-							_ = tunnel.UpdateCachedRelayPool(nil, nil, freshRes)
+					if startDormantBoot && len(cfRes.RelayNodes) > 0 {
+						slog.Info("🌙 [TunnelLifecycle] 检测到休眠态冷启动，跳过开机 Worker 刷新与 VPS 探测", "reason", startDormantReason)
+					} else {
+						// Refresh RELAY_POOL dynamically on boot so newly added VPS nodes take effect immediately.
+						refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 6*time.Second)
+						freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
+							ClientVersion: Version,
+							Capabilities:  tunnel.SupportedCapabilities(),
+							SkipCache:     true,
+						})
+						cancelRefresh()
+						if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
+							cfRes = freshRes
+							if len(freshRes.RelayNodes) > 0 {
+								_ = tunnel.UpdateCachedRelayPool(nil, freshRes.RelayNodes, nil)
+							} else {
+								_ = tunnel.UpdateCachedRelayPool(nil, nil, freshRes)
+							}
 						}
 					}
 				} else if cfRes.EffectiveMode() == tunnel.ModeCloudflare && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
@@ -482,9 +518,14 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 					authHandler.SetPrimary(sub, pubPort, true)
 				}
 			}
-			if poolProv, ok := prov.(*relay.PoolProvider); ok && cfgCopy.Token == "" {
-				activeNode := poolProv.ActiveNode()
-				_ = tunnel.UpdateCachedRelayPool(&activeNode, cfRes.RelayNodes, cfRes)
+			if poolProv, ok := prov.(*relay.PoolProvider); ok {
+				if lifecycle != nil {
+					lifecycle.AttachProvider(poolProv)
+				}
+				if cfgCopy.Token == "" && !poolProv.IsDormant() {
+					activeNode := poolProv.ActiveNode()
+					_ = tunnel.UpdateCachedRelayPool(&activeNode, cfRes.RelayNodes, cfRes)
+				}
 			}
 			// For relay_v1, defer QR re-print until OnConnected fires so the scanned node actually has a live tunnel.
 			if prov.Mode() != tunnel.ModeRelayV1 {
@@ -541,8 +582,13 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						authHandler.SetPrimary(relayProv.Subdomain(), 443, true)
 						_ = tunnel.InvalidateTunnelCache()
 						if poolProv, ok := relayProv.(*relay.PoolProvider); ok {
-							activeNode := poolProv.ActiveNode()
-							_ = tunnel.UpdateCachedRelayPool(&activeNode, freshRes.RelayNodes, freshRes)
+							if lifecycle != nil {
+								lifecycle.AttachProvider(poolProv)
+							}
+							if cfgCopy.Token == "" {
+								activeNode := poolProv.ActiveNode()
+								_ = tunnel.UpdateCachedRelayPool(&activeNode, freshRes.RelayNodes, freshRes)
+							}
 						}
 						announcePortalURLIfNew(relayProv.Subdomain())
 						slog.Info("✅ [RelayPool] 后台重试成功：已从缓存 Cloudflare Tunnel 自动迁移至 E2EE 中继节点池", "url", relayProv.PublicURL())
@@ -624,9 +670,14 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 								authHandler.SetDualTrackRelayURL("")
 								oldCF.Stop()
 								_ = tunnel.InvalidateTunnelCache()
-								if poolProv, ok := newPrimary.(*relay.PoolProvider); ok && cfgCopy.Token == "" {
-									activeNode := poolProv.ActiveNode()
-									_ = tunnel.UpdateCachedRelayPool(&activeNode, relayRes.RelayNodes, relayRes)
+								if poolProv, ok := newPrimary.(*relay.PoolProvider); ok {
+									if lifecycle != nil {
+										lifecycle.AttachProvider(poolProv)
+									}
+									if cfgCopy.Token == "" {
+										activeNode := poolProv.ActiveNode()
+										_ = tunnel.UpdateCachedRelayPool(&activeNode, relayRes.RelayNodes, relayRes)
+									}
 								}
 								slog.Info("✅ [DualTrack] 已平滑退役旧版 Cloudflare Tunnel，全面切换至 E2EE 中继节点池", "reason", r)
 								return true

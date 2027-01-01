@@ -27,7 +27,7 @@ import (
 
 const (
 	TunnelUpgradePath                = "/_mgy_tunnel"
-	RelayVersion                     = "1.3.0"
+	RelayVersion                     = "1.4.0"
 	HeaderPoolMaxConns               = "X-Mgy-Relay-Pool-Max"
 	defaultMaxConnsPerTunnel         = 4
 	relayWSReadBufferSize            = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
@@ -46,16 +46,16 @@ const (
 // relayBufferPool implements httputil.BufferPool using a sync.Pool of fixed-size byte slices.
 type ServerConfig struct {
 	SigningSecret            string
-	ExtraSigningSecrets      []string      // optional legacy/transition HMAC secrets accepted for verify-only zero-downtime rotation
-	ControlHosts             []string      // hosts that serve /healthz and /_mgy_tunnel (e.g. "relay.jiuge.space")
-	AllowedSuffixes          []string      // allowed tunnel domain suffixes (e.g. ".jiuge.space")
-	ReservedHosts            []string      // domains forbidden from being claimed as user tunnels
-	MaxTunnels               int           // global concurrent tunnel ceiling (default 10000)
-	MaxStreamsPerTunnel      int           // concurrent HTTP/WS streams per tunnel (default 64)
-	MaxStreamsPerIPPerTunnel int           // concurrent HTTP/WS streams per client IP per tunnel (default 32; <0 disables)
-	MaxConnsPerTunnel        int           // max parallel yamux connections per gateway domain (default 4)
-	TokenMaxAge              time.Duration // 0 = no expiry (tokens are long-lived until rotated)
-	TrustedProxyCIDRs        []*net.IPNet  // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
+	ExtraSigningSecrets      []string       // optional legacy/transition HMAC secrets accepted for verify-only zero-downtime rotation
+	ControlHosts             []string       // hosts that serve /healthz and /_mgy_tunnel (e.g. "relay.jiuge.space")
+	AllowedSuffixes          []string       // allowed tunnel domain suffixes (e.g. ".jiuge.space")
+	ReservedHosts            []string       // domains forbidden from being claimed as user tunnels
+	MaxTunnels               int            // global concurrent tunnel ceiling (default 10000)
+	MaxStreamsPerTunnel      int            // concurrent HTTP/WS streams per tunnel (default 64)
+	MaxStreamsPerIPPerTunnel int            // concurrent HTTP/WS streams per client IP per tunnel (default 32; <0 disables)
+	MaxConnsPerTunnel        int            // max parallel yamux connections per gateway domain (default 4)
+	TokenMaxAge              time.Duration  // 0 = no expiry (tokens are long-lived until rotated)
+	TrustedProxyCIDRs        []*net.IPNet   // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
 	Tenants                  []TenantConfig // optional isolated secondary tenants sharing this relay process
 	Logger                   *slog.Logger
 
@@ -71,6 +71,14 @@ type ServerConfig struct {
 	PerTunnelRPS                  float64       // sustained per-SID HTTP request rate limit (default 120 req/s)
 	PerTunnelRPSBurst             int           // per-SID request burst allowance (default 300)
 	SIDStatsSweepInterval         time.Duration // optional background idle sidStats eviction cadence (default 10m; <0 disables background ticker)
+
+	// Server-side idle tunnel governance (applies ONLY to eco-capable clients announcing ?eco=1;
+	// legacy clients are never forcefully evicted to avoid failover storms / CF fallback surges).
+	IdleEvictTimeout       time.Duration    // zero-business-stream eviction threshold (default 7d; <0 disables)
+	IdleEvictSweepInterval time.Duration    // background eviction ticker cadence (default 5m; <0 disables background ticker)
+	IdleEvictHighWaterPct  int              // tenant maxTunnels percentage triggering LRU eviction of idle eco tunnels (default 75; <0 disables)
+	HighWaterMinIdle       time.Duration    // minimum idle duration before high-water LRU may evict an eco tunnel (default 10m)
+	NowFunc                func() time.Time // optional clock override for deterministic tests
 }
 
 var errGatewayOffline = errors.New("gateway_offline")
@@ -151,6 +159,12 @@ type Server struct {
 	ipStatsMu   sync.Mutex
 	ipStats     map[string]*ipQuotaState
 	lastIPSweep time.Time
+
+	idleEvictTimeout       time.Duration
+	idleEvictSweepInterval time.Duration
+	idleEvictHighWaterPct  int
+	highWaterMinIdle       time.Duration
+	nowFunc                func() time.Time
 
 	closeOnce sync.Once
 	stopCh    chan struct{}
@@ -333,10 +347,38 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		sidSweepInterval = defaultSIDStatsSweepInterval
 	}
 
+	idleEvictTimeout := cfg.IdleEvictTimeout
+	if idleEvictTimeout == 0 {
+		idleEvictTimeout = defaultIdleEvictTimeout
+	} else if idleEvictTimeout < 0 {
+		idleEvictTimeout = 0
+	}
+	idleEvictSweepInterval := cfg.IdleEvictSweepInterval
+	if idleEvictSweepInterval == 0 {
+		idleEvictSweepInterval = defaultIdleEvictSweepInterval
+	}
+	idleEvictHighWaterPct := cfg.IdleEvictHighWaterPct
+	if idleEvictHighWaterPct == 0 {
+		idleEvictHighWaterPct = defaultIdleEvictHighWaterPct
+	} else if idleEvictHighWaterPct < 0 {
+		idleEvictHighWaterPct = 0
+	}
+	if idleEvictHighWaterPct > 100 {
+		idleEvictHighWaterPct = 100
+	}
+	highWaterMinIdle := cfg.HighWaterMinIdle
+	if highWaterMinIdle <= 0 {
+		highWaterMinIdle = defaultHighWaterMinIdle
+	}
+	nowFn := cfg.NowFunc
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
 	srv := &Server{
 		cfg:                 cfg,
 		logger:              logger,
-		startedAt:           time.Now(),
+		startedAt:           nowFn(),
 		defaultTenant:       defaultTenant,
 		tenants:             tenants,
 		controlHostToTenant: ctrlToTenant,
@@ -353,19 +395,27 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 				return true
 			},
 		},
-		proxyBufPool:     newRelayBufferPool(relayProxyCopyBufferSize),
-		tunnels:          make(map[string]*tunnelGroup),
-		tunnelChanged:    make(chan struct{}),
-		ipRates:          make(map[string]*ipBucket),
-		quotaCfg:         quotaCfg,
-		sidStats:         make(map[string]*sidQuotaState),
-		sidSweepInterval: sidSweepInterval,
-		ipQuotaCfg:       ipQuotaCfg,
-		ipStats:          make(map[string]*ipQuotaState),
-		stopCh:           make(chan struct{}),
+		proxyBufPool:           newRelayBufferPool(relayProxyCopyBufferSize),
+		tunnels:                make(map[string]*tunnelGroup),
+		tunnelChanged:          make(chan struct{}),
+		ipRates:                make(map[string]*ipBucket),
+		quotaCfg:               quotaCfg,
+		sidStats:               make(map[string]*sidQuotaState),
+		sidSweepInterval:       sidSweepInterval,
+		ipQuotaCfg:             ipQuotaCfg,
+		ipStats:                make(map[string]*ipQuotaState),
+		idleEvictTimeout:       idleEvictTimeout,
+		idleEvictSweepInterval: idleEvictSweepInterval,
+		idleEvictHighWaterPct:  idleEvictHighWaterPct,
+		highWaterMinIdle:       highWaterMinIdle,
+		nowFunc:                nowFn,
+		stopCh:                 make(chan struct{}),
 	}
 	if sidSweepInterval > 0 {
 		go srv.runSIDStatsSweeper(sidSweepInterval)
+	}
+	if idleEvictSweepInterval > 0 && (idleEvictTimeout > 0 || idleEvictHighWaterPct > 0) {
+		go srv.runIdleEvictor(idleEvictSweepInterval)
 	}
 	return srv, nil
 }
@@ -932,11 +982,196 @@ func (s *Server) quotaMetricsForTenant(tenant *relayTenant, now time.Time) relay
 	return snap
 }
 
+func (s *Server) now() time.Time {
+	if s != nil && s.nowFunc != nil {
+		return s.nowFunc()
+	}
+	return time.Now()
+}
+
+func (s *Server) runIdleEvictor(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+			s.SweepIdleTunnels(s.now())
+		}
+	}
+}
+
+type idleTunnelMetrics struct {
+	ecoCapable  int
+	legacyProto int
+	ecoStandby  int
+	active1h    int
+	idle24h     int
+	idle7d      int
+	idleEvicted int64
+}
+
+func (s *Server) idleMetricsForTenant(t *relayTenant, now time.Time) idleTunnelMetrics {
+	nowUnix := now.Unix()
+	s.mu.RLock()
+	groups := make([]*tunnelGroup, 0, len(s.tunnels))
+	for _, g := range s.tunnels {
+		if g != nil && g.tenant == t {
+			groups = append(groups, g)
+		}
+	}
+	s.mu.RUnlock()
+
+	var m idleTunnelMetrics
+	m.idleEvicted = t.idleEvictedTotal.Load()
+	for _, g := range groups {
+		liveConns, ecoCapable, allEcoMode := g.snapshotConnState()
+		if liveConns == 0 {
+			continue
+		}
+		if ecoCapable {
+			m.ecoCapable++
+		} else {
+			m.legacyProto++
+		}
+		lastAct := g.lastActivityUnix()
+		idleSec := int64(0)
+		if lastAct > 0 && nowUnix > lastAct {
+			idleSec = nowUnix - lastAct
+		}
+		if ecoCapable && liveConns == 1 && (allEcoMode || idleSec >= 15*60) {
+			m.ecoStandby++
+		}
+		lastBiz := g.lastStreamUnix.Load()
+		if lastBiz > 0 && nowUnix-lastBiz <= 3600 {
+			m.active1h++
+		}
+		if idleSec >= 24*3600 {
+			m.idle24h++
+		}
+		if idleSec >= 7*24*3600 {
+			m.idle7d++
+		}
+	}
+	return m
+}
+
+// SweepIdleTunnels evaluates idle eviction policies across all tenants and gently evicts
+// qualifying eco-capable tunnels with CloseCodeIdleStandby (4000). Legacy clients that do
+// not advertise ?eco=1 are never evicted so they cannot trigger failover storms.
+func (s *Server) SweepIdleTunnels(now time.Time) int {
+	if s == nil {
+		return 0
+	}
+	nowUnix := now.Unix()
+	s.mu.RLock()
+	if s.closed {
+		s.mu.RUnlock()
+		return 0
+	}
+	byTenant := make(map[*relayTenant][]*tunnelGroup, len(s.tenants))
+	for _, g := range s.tunnels {
+		if g == nil || g.tenant == nil {
+			continue
+		}
+		byTenant[g.tenant] = append(byTenant[g.tenant], g)
+	}
+	s.mu.RUnlock()
+
+	type evictCandidate struct {
+		group      *tunnelGroup
+		lastActive int64
+		reason     string
+	}
+	evictedTotal := 0
+
+	for tenant, groups := range byTenant {
+		evictedInTenant := make(map[*tunnelGroup]struct{})
+
+		// Pass 1: Hard idle timeout eviction for eco-capable tunnels with zero active streams.
+		if s.idleEvictTimeout > 0 {
+			timeoutSec := int64(s.idleEvictTimeout.Seconds())
+			if timeoutSec < 1 {
+				timeoutSec = 1
+			}
+			for _, g := range groups {
+				if !g.ecoCapable.Load() {
+					continue
+				}
+				if g.activeStreamCount() > 0 {
+					continue
+				}
+				lastAct := g.lastActivityUnix()
+				if lastAct <= 0 || nowUnix-lastAct < timeoutSec {
+					continue
+				}
+				if g.closeWithIdleStandby("idle_timeout") {
+					evictedInTenant[g] = struct{}{}
+					tenant.idleEvictedTotal.Add(1)
+					evictedTotal++
+					s.logger.Info("evicted idle eco tunnel", "tenant", tenant.id, "sid", g.shortID, "reason", "idle_timeout", "idle_sec", nowUnix-lastAct)
+				}
+			}
+		}
+
+		// Pass 2: High-water LRU eviction when active tunnels reach IdleEvictHighWaterPct of tenant maxTunnels.
+		if s.idleEvictHighWaterPct > 0 && tenant.maxTunnels > 0 {
+			remaining := len(groups) - len(evictedInTenant)
+			highWater := (tenant.maxTunnels * s.idleEvictHighWaterPct) / 100
+			if highWater < 1 {
+				highWater = 1
+			}
+			if remaining >= highWater {
+				target := highWater - 1
+				if target < 0 {
+					target = 0
+				}
+				needEvict := remaining - target
+				minIdleSec := int64(s.highWaterMinIdle.Seconds())
+				if minIdleSec < 1 {
+					minIdleSec = 1
+				}
+				var cands []evictCandidate
+				for _, g := range groups {
+					if _, done := evictedInTenant[g]; done {
+						continue
+					}
+					if !g.ecoCapable.Load() || g.activeStreamCount() > 0 {
+						continue
+					}
+					lastAct := g.lastActivityUnix()
+					if lastAct <= 0 || nowUnix-lastAct < minIdleSec {
+						continue
+					}
+					cands = append(cands, evictCandidate{group: g, lastActive: lastAct, reason: "high_water_lru"})
+				}
+				sort.Slice(cands, func(i, j int) bool {
+					if cands[i].lastActive != cands[j].lastActive {
+						return cands[i].lastActive < cands[j].lastActive
+					}
+					return cands[i].group.domain < cands[j].group.domain
+				})
+				for i := 0; i < len(cands) && i < needEvict; i++ {
+					g := cands[i].group
+					if g.closeWithIdleStandby(cands[i].reason) {
+						tenant.idleEvictedTotal.Add(1)
+						evictedTotal++
+						s.logger.Info("evicted idle eco tunnel", "tenant", tenant.id, "sid", g.shortID, "reason", cands[i].reason, "idle_sec", nowUnix-cands[i].lastActive)
+					}
+				}
+			}
+		}
+	}
+
+	return evictedTotal
+}
+
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *relayTenant) {
 	if tenant == nil {
 		tenant = s.defaultTenant
 	}
-	now := time.Now()
+	now := s.now()
 	curGen := tenant.healthzGen.Load()
 	tenant.healthzMu.Lock()
 	if len(tenant.healthzBody) > 0 && tenant.healthzCachedGen == curGen && now.Sub(tenant.healthzCachedAt) < relayHealthzCacheWindow {
@@ -951,6 +1186,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *r
 	tenant.healthzMu.Unlock()
 
 	qm := s.quotaMetricsForTenant(tenant, now)
+	im := s.idleMetricsForTenant(tenant, now)
 	payload := map[string]any{
 		"status":                         "ok",
 		"service":                        tenant.serviceName,
@@ -959,7 +1195,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *r
 		"active_conns":                   s.activeConnsForTenant(tenant),
 		"active_streams":                 tenant.activeStreams.Load(),
 		"total_streams":                  tenant.totalStreams.Load(),
-		"uptime_sec":                     int64(time.Since(s.startedAt).Seconds()),
+		"uptime_sec":                     int64(now.Sub(s.startedAt).Seconds()),
 		"throttled_tunnels":              qm.throttledTunnels,
 		"top_tunnel_bytes_24h_mb":        qm.topTunnelMB,
 		"active_throttled_tunnels":       qm.activeThrottledTunnels,
@@ -967,6 +1203,13 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *r
 		"throttled_ips":                  qm.throttledIPs,
 		"active_throttled_ips":           qm.activeThrottledIPs,
 		"top_ip_bytes_24h_mb":            qm.topIPMB,
+		"eco_capable_tunnels":            im.ecoCapable,
+		"legacy_protocol_tunnels":        im.legacyProto,
+		"eco_standby_tunnels":            im.ecoStandby,
+		"active_1h_tunnels":              im.active1h,
+		"idle_24h_tunnels":               im.idle24h,
+		"idle_7d_tunnels":                im.idle7d,
+		"idle_evicted_total":             im.idleEvicted,
 	}
 	if tenant.isDefault {
 		payload["legacy_cf_tunnels"] = s.legacyCFTunnelsForTenant(tenant)
@@ -982,7 +1225,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *r
 	tenant.healthzMu.Lock()
 	if tenant.healthzGen.Load() == curGen {
 		tenant.healthzBody = raw
-		tenant.healthzCachedAt = time.Now()
+		tenant.healthzCachedAt = s.now()
 		tenant.healthzCachedGen = curGen
 	}
 	tenant.healthzMu.Unlock()
@@ -1050,9 +1293,29 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 	if len(gen) > 32 {
 		gen = gen[:32]
 	}
+	ecoCapable := strings.TrimSpace(r.URL.Query().Get("eco")) == "1"
+	ecoMode := ecoCapable && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "eco")
+	viaCFProxy := (s.isTrustedProxyPeer(r.RemoteAddr) && strings.TrimSpace(r.Header.Get("CF-Ray")) != "") || isLegacyCFTunnelDomain(claims.Domain)
+
+	wsOpts := wsConnOptions{}
+	keepAliveSec := 0
+	if ecoCapable {
+		if viaCFProxy {
+			wsOpts.pingInterval = ecoCFWSPingInterval
+			wsOpts.pongWait = ecoCFWSPongWait
+			keepAliveSec = int(ecoCFWSPingInterval / time.Second)
+		} else {
+			wsOpts.pingInterval = ecoDirectWSPingInterval
+			wsOpts.pongWait = ecoDirectWSPongWait
+			keepAliveSec = int(ecoDirectWSPingInterval / time.Second)
+		}
+	}
 
 	respHeader := http.Header{
 		tenant.poolMaxHeader: []string{strconv.Itoa(s.cfg.MaxConnsPerTunnel)},
+	}
+	if ecoCapable && tenant.isDefault && keepAliveSec > 0 {
+		respHeader.Set(HeaderKeepAliveSec, strconv.Itoa(keepAliveSec))
 	}
 	ws, err := s.upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
@@ -1062,8 +1325,13 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 		ds.upgraded.Store(true)
 	}
 
-	wsc := newWSNetConn(ws)
-	ycfg := defaultYamuxConfig()
+	wsc := newWSNetConnWithOptions(ws, wsOpts)
+	var ycfg *yamux.Config
+	if ecoCapable {
+		ycfg = ecoYamuxConfig()
+	} else {
+		ycfg = defaultYamuxConfig()
+	}
 	backlog := tenant.maxStreamsPerTunnel
 	if backlog < 16 {
 		backlog = 16
@@ -1078,11 +1346,15 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 		return
 	}
 
+	connectedAt := s.now()
 	tc := &tunnelConn{
 		slotID:      slotID,
 		gen:         gen,
+		wsc:         wsc,
 		session:     sess,
-		connectedAt: time.Now(),
+		connectedAt: connectedAt,
+		ecoCapable:  ecoCapable,
+		ecoMode:     ecoMode,
 	}
 
 	// Pre-fetch SID and IP quota buckets OUTSIDE s.mu.Lock() so quota map sweeps never stall
@@ -1119,7 +1391,12 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 			return
 		}
 		g = s.newTunnelGroupForTenant(tenant, claims, sidQuota)
+		g.connectedAtUnix.Store(connectedAt.Unix())
 		s.tunnels[claims.Domain] = g
+	} else if g.evicted.Load() {
+		// Reconnecting after an eviction starts a fresh group lifecycle so it is not stuck marked evicted.
+		g.evicted.Store(false)
+		g.connectedAtUnix.Store(connectedAt.Unix())
 	}
 	g.ipQuota.Store(ipQuota)
 	g.mu.Lock()
@@ -1146,6 +1423,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 		}
 		g.conns = kept
 	}
+	g.refreshEcoFlagsLocked()
 	groupConns := len(g.conns)
 	g.mu.Unlock()
 	total := s.tenantTunnelCountLocked(tenant)
@@ -1186,6 +1464,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 		}
 		clear(g.conns[len(filtered):])
 		g.conns = filtered
+		g.refreshEcoFlagsLocked()
 		remainingConns = len(g.conns)
 		g.mu.Unlock()
 		if remainingConns == 0 {
@@ -1540,6 +1819,10 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		// Enforce handshake deadlines until the upstream confirms 101 Switching Protocols in ModifyResponse.
 		_ = rc.SetReadDeadline(time.Now().Add(nonWSProxyReadTimeout))
 		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
+	}
+
+	if isBusinessProxyPath(r.URL.Path) {
+		g.recordBusinessStream(s.now().Unix())
 	}
 
 	s.activeStreams.Add(1)

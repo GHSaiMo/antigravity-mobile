@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -85,13 +86,17 @@ type wsNetConn struct {
 	yamuxBodyRem  uint32
 	hdrFlushTimer *time.Timer
 	closed        atomic.Bool
-	done           chan struct{}
-	once           sync.Once
+	done          chan struct{}
+	once          sync.Once
 
 	readRefreshInterval  time.Duration
 	writeRefreshInterval time.Duration
 	lastReadDeadlineNs   atomic.Int64
 	lastWriteDeadlineNs  atomic.Int64
+
+	pingIntervalNs atomic.Int64
+	closeCode      atomic.Int32
+	closeText      atomic.Value // string
 }
 
 func deadlineThrottleInterval(timeout time.Duration) time.Duration {
@@ -173,6 +178,7 @@ func newWSNetConnWithOptions(ws *websocket.Conn, opts wsConnOptions) *wsNetConn 
 		readRefreshInterval:  deadlineThrottleInterval(opts.pongWait),
 		writeRefreshInterval: deadlineThrottleInterval(opts.writeWait),
 	}
+	c.pingIntervalNs.Store(int64(opts.pingInterval))
 	now := time.Now()
 	c.lastReadDeadlineNs.Store(now.UnixNano())
 	ws.SetReadLimit(wsMaxReadMessageBytes)
@@ -270,14 +276,26 @@ func (c *wsNetConn) sendPing(writeTimeout time.Duration) error {
 }
 
 func (c *wsNetConn) pingLoop(initialNow time.Time) {
+	curPingInterval := func() time.Duration {
+		if ns := c.pingIntervalNs.Load(); ns > 0 {
+			return time.Duration(ns)
+		}
+		return c.opts.pingInterval
+	}
+
 	if !c.opts.enableWakeDetect {
-		ticker := time.NewTicker(c.opts.pingInterval)
+		interval := curPingInterval()
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-c.done:
 				return
 			case <-ticker.C:
+				if next := curPingInterval(); next != interval {
+					interval = next
+					ticker.Reset(interval)
+				}
 				if err := c.sendPing(c.opts.writeWait); err != nil {
 					_ = c.Close()
 					return
@@ -287,8 +305,8 @@ func (c *wsNetConn) pingLoop(initialNow time.Time) {
 	}
 
 	checkInterval := c.opts.wakeCheckInterval
-	if checkInterval > c.opts.pingInterval {
-		checkInterval = c.opts.pingInterval
+	if p := curPingInterval(); checkInterval > p {
+		checkInterval = p
 	}
 	ticker := time.NewTicker(checkInterval)
 	defer ticker.Stop()
@@ -323,7 +341,7 @@ func (c *wsNetConn) pingLoop(initialNow time.Time) {
 
 			lastMono = now
 			lastWall = now.Round(0)
-			if now.Sub(lastPingAt) >= c.opts.pingInterval {
+			if now.Sub(lastPingAt) >= curPingInterval() {
 				lastPingAt = now
 				if err := c.sendPing(c.opts.writeWait); err != nil {
 					_ = c.Close()
@@ -334,6 +352,41 @@ func (c *wsNetConn) pingLoop(initialNow time.Time) {
 	}
 }
 
+// SetPingInterval dynamically updates the WebSocket keepalive cadence on a live tunnel
+// (used when transitioning between active and eco-standby modes).
+func (c *wsNetConn) SetPingInterval(d time.Duration) {
+	if c == nil || d <= 0 {
+		return
+	}
+	c.pingIntervalNs.Store(int64(d))
+}
+
+// CloseCode returns the WebSocket close code and reason received from the peer (0 if none).
+func (c *wsNetConn) CloseCode() (int, string) {
+	if c == nil {
+		return 0, ""
+	}
+	code := int(c.closeCode.Load())
+	if code == 0 {
+		return 0, ""
+	}
+	txt, _ := c.closeText.Load().(string)
+	return code, txt
+}
+
+// CloseWithCode sends a best-effort WebSocket Close control frame with a custom RFC 6455
+// status code (such as CloseCodeIdleStandby = 4000) before tearing down the socket.
+func (c *wsNetConn) CloseWithCode(code int, reason string) error {
+	if c == nil {
+		return nil
+	}
+	if !c.closed.Load() {
+		payload := websocket.FormatCloseMessage(code, reason)
+		_ = c.ws.WriteControl(websocket.CloseMessage, payload, time.Now().Add(wsCloseControlTimeout))
+	}
+	return c.Close()
+}
+
 func (c *wsNetConn) Read(p []byte) (int, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
@@ -342,6 +395,11 @@ func (c *wsNetConn) Read(p []byte) (int, error) {
 		if c.reader == nil {
 			msgType, r, err := c.ws.NextReader()
 			if err != nil {
+				var ce *websocket.CloseError
+				if errors.As(err, &ce) && ce != nil && ce.Code > 0 {
+					c.closeCode.Store(int32(ce.Code))
+					c.closeText.Store(ce.Text)
+				}
 				return 0, err
 			}
 			if msgType != websocket.BinaryMessage {

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/relay"
@@ -36,12 +37,17 @@ type RegisterOptions struct {
 
 // ProviderOptions carries optional runtime callbacks and listeners for constructing tunnel providers.
 type ProviderOptions struct {
-	RelayListener     *relay.StreamListener
-	LocalAddr         string
-	RefreshFunc       func(ctx context.Context) ([]relay.NodeConfig, error)
-	OnEndpointChanged func(node relay.NodeConfig)
-	OnConnected       func(node relay.NodeConfig)
-	OnAllFailed       func()
+	RelayListener       *relay.StreamListener
+	LocalAddr           string
+	EnableEcoProtocol   bool
+	IdleEcoDelay        time.Duration
+	EcoRefreshInterval  time.Duration
+	StartDormant        bool
+	OnServerIdleStandby func(node relay.NodeConfig, reason string) time.Duration
+	RefreshFunc         func(ctx context.Context) ([]relay.NodeConfig, error)
+	OnEndpointChanged   func(node relay.NodeConfig)
+	OnConnected         func(node relay.NodeConfig)
+	OnAllFailed         func()
 }
 
 var (
@@ -171,13 +177,18 @@ func NewProviderWithOptions(ctx context.Context, res *CFTunnelResult, cfCfg *con
 			}}
 		}
 		return relay.NewPoolProvider(relay.PoolConfig{
-			Nodes:             nodes,
-			Listener:          opts.RelayListener,
-			LocalAddr:         opts.LocalAddr,
-			RefreshFunc:       opts.RefreshFunc,
-			OnEndpointChanged: opts.OnEndpointChanged,
-			OnConnected:       opts.OnConnected,
-			OnAllFailed:       opts.OnAllFailed,
+			Nodes:               nodes,
+			Listener:            opts.RelayListener,
+			LocalAddr:           opts.LocalAddr,
+			EnableEcoProtocol:   opts.EnableEcoProtocol,
+			IdleEcoDelay:        opts.IdleEcoDelay,
+			EcoRefreshInterval:  opts.EcoRefreshInterval,
+			StartDormant:        opts.StartDormant,
+			OnServerIdleStandby: opts.OnServerIdleStandby,
+			RefreshFunc:         opts.RefreshFunc,
+			OnEndpointChanged:   opts.OnEndpointChanged,
+			OnConnected:         opts.OnConnected,
+			OnAllFailed:         opts.OnAllFailed,
 		})
 	default:
 		return nil, fmt.Errorf("unsupported tunnel mode %q", mode)

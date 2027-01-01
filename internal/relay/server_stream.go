@@ -65,8 +65,11 @@ var (
 type tunnelConn struct {
 	slotID      string
 	gen         string
+	wsc         *wsNetConn
 	session     *yamux.Session
 	connectedAt time.Time
+	ecoCapable  bool
+	ecoMode     bool
 	active      atomic.Int64
 
 	// Slot health tracking prevents openStream's least-loaded sort from repeatedly
@@ -429,12 +432,100 @@ type tunnelGroup struct {
 	proxy        *httputil.ReverseProxy
 	maxStreamsIP int
 
+	connectedAtUnix atomic.Int64
+	lastStreamUnix  atomic.Int64
+	businessStreams atomic.Int64
+	ecoCapable      atomic.Bool
+	evicted         atomic.Bool
+
 	ipSemMu   sync.Mutex
 	ipStreams map[string]int
 
 	mu    sync.RWMutex
 	conns []*tunnelConn
 	rr    atomic.Uint64
+}
+
+func (g *tunnelGroup) lastActivityUnix() int64 {
+	if last := g.lastStreamUnix.Load(); last > 0 {
+		return last
+	}
+	return g.connectedAtUnix.Load()
+}
+
+func (g *tunnelGroup) recordBusinessStream(nowUnix int64) {
+	g.lastStreamUnix.Store(nowUnix)
+	g.businessStreams.Add(1)
+}
+
+func (g *tunnelGroup) activeStreamCount() int64 {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	var total int64
+	for _, c := range g.conns {
+		if c != nil && !c.session.IsClosed() {
+			total += c.active.Load() + int64(c.session.NumStreams())
+		}
+	}
+	return total
+}
+
+func (g *tunnelGroup) refreshEcoFlagsLocked() {
+	eco := false
+	for _, c := range g.conns {
+		if c != nil && !c.session.IsClosed() && c.ecoCapable {
+			eco = true
+			break
+		}
+	}
+	g.ecoCapable.Store(eco)
+}
+
+// snapshotConnState returns live connection count, eco capability, and whether all live
+// connections explicitly declared eco standby mode.
+func (g *tunnelGroup) snapshotConnState() (liveConns int, ecoCapable bool, allEcoMode bool) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	allEcoMode = true
+	for _, c := range g.conns {
+		if c == nil || c.session.IsClosed() {
+			continue
+		}
+		liveConns++
+		if c.ecoCapable {
+			ecoCapable = true
+		}
+		if !c.ecoMode {
+			allEcoMode = false
+		}
+	}
+	if liveConns == 0 {
+		allEcoMode = false
+	}
+	return liveConns, ecoCapable, allEcoMode
+}
+
+// closeWithIdleStandby gently evicts an eco-capable idle tunnel by sending RFC 6455
+// close code 4000 (CloseCodeIdleStandby) before tearing down each yamux session.
+func (g *tunnelGroup) closeWithIdleStandby(reason string) bool {
+	if g == nil || !g.evicted.CompareAndSwap(false, true) {
+		return false
+	}
+	g.mu.RLock()
+	conns := append([]*tunnelConn(nil), g.conns...)
+	g.mu.RUnlock()
+	for _, c := range conns {
+		if c == nil {
+			continue
+		}
+		if c.wsc != nil {
+			_ = c.wsc.CloseWithCode(CloseCodeIdleStandby, reason)
+		}
+		if c.session != nil {
+			_ = c.session.Close()
+		}
+	}
+	return true
 }
 
 func (g *tunnelGroup) acquireIPSlot(ipKey string) bool {

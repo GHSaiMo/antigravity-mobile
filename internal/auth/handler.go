@@ -92,7 +92,8 @@ type AuthHandler struct {
 	gatewayName          string
 	e2eeIdentity         *e2ee.Identity
 	onDeviceE2EEUpgraded func(allUpgraded bool)
-	onDevicePaired       func(device PairedDevice, totalDevices int)
+	onDevicePaired          func(device PairedDevice, totalDevices int)
+	onPairingSessionCreated func()
 	policy               AuthPolicy
 	limiter          *RateLimiter // unauthenticated ws-ticket fallback limiter
 	endpointsLimiter *RateLimiter // isolated limiter for GET /api/v1/auth/endpoints
@@ -550,6 +551,14 @@ func (h *AuthHandler) SetOnDevicePaired(fn func(device PairedDevice, totalDevice
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onDevicePaired = fn
+}
+
+// SetOnPairingSessionCreated registers an optional callback invoked asynchronously when an
+// authorized admin creates a new pairing session (e.g. `mgy pair` waking a dormant tunnel).
+func (h *AuthHandler) SetOnPairingSessionCreated(fn func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onPairingSessionCreated = fn
 }
 
 // SetOnDeviceE2EEUpgraded registers a callback fired whenever a paired device completes E2EE key negotiation.
@@ -1705,6 +1714,13 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
+	}
+
+	h.mu.RLock()
+	sessCb := h.onPairingSessionCreated
+	h.mu.RUnlock()
+	if sessCb != nil {
+		go sessCb()
 	}
 
 	artifacts := h.buildPairingSessionArtifacts(session)
