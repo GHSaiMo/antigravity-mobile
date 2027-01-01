@@ -4104,5 +4104,7 @@
   "首页功能开关": "Menu vista Home",
   "首页底栏": "Barra inferiore Home",
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "La modalità \"Compatto\" predefinita occupa una riga e si espande al tocco; \"Espanso\" mostra sempre le barre 5h e settimanali. Nascosta automaticamente con un solo account.",
-  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Disattivato di default per mantenere pulita la barra di inserimento. Puoi comunque avviare la dettatura da Comandi Rapidi."
+  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Disattivato di default per mantenere pulita la barra di inserimento. Puoi comunque avviare la dettatura da Comandi Rapidi.",
+  "消息气泡": "Bolle messaggi",
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Regola aspetto chiaro/scuro, tema icone della Home, colore delle bolle messaggi e dimensione globale del testo."
 }

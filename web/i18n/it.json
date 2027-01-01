@@ -3727,7 +3727,9 @@
     "并发子智能体": "Sub-agenti paralleli",
     "分配指令": "Prompt iniziale",
     "子智能体详情": "Dettagli sub-agente",
-    "阶段": "Fase"
+    "阶段": "Fase",
+    "消息气泡": "Bolle messaggi",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto, lingua, bolle messaggi e dimensione caratteri, e personalizza separatamente Schermata Home, Vista chat e Inserimento e interazione."
   },
   "rules": [
     [

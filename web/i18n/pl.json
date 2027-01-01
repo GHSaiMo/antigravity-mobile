@@ -3727,7 +3727,9 @@
     "并发子智能体": "Równoległe subagenty",
     "分配指令": "Prompt początkowy",
     "子智能体详情": "Szczegóły subagenta",
-    "阶段": "Etap"
+    "阶段": "Etap",
+    "消息气泡": "Dymki wiadomości",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj tryb wyglądu, język, dymki wiadomości i rozmiar czcionki oraz osobno skonfiguruj Ekran główny, Widok czatu i Wprowadzanie."
   },
   "rules": [
     [

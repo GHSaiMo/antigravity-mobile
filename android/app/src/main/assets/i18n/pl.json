@@ -4104,5 +4104,7 @@
   "首页功能开关": "Menu widoku głównego",
   "首页底栏": "Dolny pasek główny",
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "Domyślny „Skrót” zajmuje jeden wiersz i rozwija się po stuknięciu; „Pełna” stale pokazuje paski 5h i tygodniowe. Automatycznie ukrywane dla jednego konta.",
-  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Domyślnie wyłączone, aby pasek wpisywania pozostał czysty. Nadal możesz uruchamiać dyktowanie przez Skróty."
+  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Domyślnie wyłączone, aby pasek wpisywania pozostał czysty. Nadal możesz uruchamiać dyktowanie przez Skróty.",
+  "消息气泡": "Dymki wiadomości",
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Dostosuj jasny/ciemny motyw, motyw ikon ekranu głównego, kolor dymków wiadomości i globalny rozmiar tekstu."
 }

@@ -3727,7 +3727,9 @@
     "并发子智能体": "Parallel Sub-Agents",
     "分配指令": "Initial Prompt",
     "子智能体详情": "Subagent Details",
-    "阶段": "Phase"
+    "阶段": "Phase",
+    "消息气泡": "Message Bubble",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, language, message bubble color, and font size, and customize Home View, Chat View, and Input & Interaction separately."
   },
   "rules": [
     [

@@ -4104,5 +4104,7 @@
   "首页功能开关": "Home View Menu",
   "首页底栏": "Home Bottom Bar",
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "Default \"Compact\" takes one row and expands on tap; \"Expanded\" keeps full 5h and weekly per-account bars visible. Hidden automatically for single-account setups.",
-  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Off by default to keep the composer clean. You can still start dictation via Shortcuts."
+  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Off by default to keep the composer clean. You can still start dictation via Shortcuts.",
+  "消息气泡": "Message Bubble",
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Adjust light/dark appearance, Home icon theme, message bubble color, and global text size."
 }

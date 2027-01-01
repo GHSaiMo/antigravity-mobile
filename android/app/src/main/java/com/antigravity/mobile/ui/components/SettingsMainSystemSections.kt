@@ -572,6 +572,9 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val currentLang = L10n.currentLang
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
     val userBubbleStyle by prefs.userBubbleStyleFlow.collectAsState()
+    val selectedBubbleStyle = remember(userBubbleStyle) {
+        com.antigravity.mobile.ui.theme.UserBubbleStyle.fromId(userBubbleStyle)
+    }
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
@@ -632,7 +635,6 @@ internal fun ColumnScope.SettingsMainSystemSections(
 
     val chatInterfaceSummary = remember(
         taskAssistMode,
-        userBubbleStyle,
         showToolDetails,
         showAlwaysContextMeter,
         newChatLaunchpadEnabled,
@@ -640,8 +642,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
         pickerQuotaWeekly,
         currentLang
     ) {
-        val otherCustomized = userBubbleStyle != "indigo" ||
-            !showToolDetails ||
+        val otherCustomized = !showToolDetails ||
             !showAlwaysContextMeter ||
             newChatLaunchpadEnabled ||
             !pickerQuotaEnabled ||
@@ -687,7 +688,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
     // MARK: - 5a. 外观与样式
     SettingsSection(
         title = "外观与样式".loc,
-        footer = "调整深浅色主题、首页图标配色与全局文字字号缩放。".loc
+        footer = "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。".loc
     ) {
         Column(
             modifier = Modifier
@@ -754,6 +755,15 @@ internal fun ColumnScope.SettingsMainSystemSections(
                     }
                 }
             }
+            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+            UserBubbleStylePickerRow(
+                selected = selectedBubbleStyle,
+                isDark = colors.isDark,
+                onSelect = { style ->
+                    haptic.light()
+                    prefs.userBubbleStyle = style.id
+                }
+            )
             HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
             Row(
                 modifier = Modifier

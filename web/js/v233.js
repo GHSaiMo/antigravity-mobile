@@ -337,9 +337,7 @@
     if (prevSubpage === "aiAssistDictation" && activeSettingsSubpage !== "aiAssistDictation") {
       window.AIAssist?.unmountDictationSubpage?.();
     }
-    if (activeSettingsSubpage !== "chatInterface") {
-      closeBubbleStyleMenu();
-    }
+    closeBubbleStyleMenu();
 
     if (mainBody) {
       mainBody.style.transition = "";

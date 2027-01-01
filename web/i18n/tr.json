@@ -3727,7 +3727,9 @@
     "并发子智能体": "Paralel Subagent'lar",
     "分配指令": "Başlangıç İstemi",
     "子智能体详情": "Alt Ajan Detayları",
-    "阶段": "Aşama"
+    "阶段": "Aşama",
+    "消息气泡": "Mesaj Balonu",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, dil, mesaj balonu ve yazı tipi ölçeğini ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin."
   },
   "rules": [
     [

@@ -4104,5 +4104,7 @@
   "首页功能开关": "Menu hiển thị trang chủ",
   "首页底栏": "Thanh đáy trang chủ",
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "Mặc định \"Gọn\" chỉ chiếm 1 dòng và chạm để mở rộng; \"Đầy đủ\" luôn hiển thị thanh 5h và tuần. Tự ẩn khi chỉ có một tài khoản.",
-  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Mặc định tắt để giữ thanh nhập gọn gàng. Bạn vẫn có thể mở đọc chính tả qua Phím tắt."
+  "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Mặc định tắt để giữ thanh nhập gọn gàng. Bạn vẫn có thể mở đọc chính tả qua Phím tắt.",
+  "消息气泡": "Bong bóng tin nhắn",
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Điều chỉnh giao diện sáng/tối, chủ đề biểu tượng Trang chủ, màu bong bóng tin nhắn và cỡ chữ toàn cục."
 }

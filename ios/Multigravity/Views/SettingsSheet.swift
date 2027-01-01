@@ -13,6 +13,7 @@ public enum SettingsInitialDestination: Hashable, Sendable {
 
 public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.openURL) private var openURL
     @State private var settings = AppSettings.shared
@@ -680,7 +681,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与样式
                 Section(
                     header: Text("外观与样式"),
-                    footer: Text("调整深浅色主题、首页图标配色与全局文字字号缩放。")
+                    footer: Text("调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -701,6 +702,8 @@ public struct SettingsSheet: View {
                     .onChange(of: settings.homeIconTheme) { _, _ in
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
+
+                    userBubbleStyleMenuRow
 
                     NavigationLink {
                         FontSizeSettingsView()
@@ -1487,9 +1490,48 @@ public struct SettingsSheet: View {
         return isDefault ? String(localized: "默认") : String(localized: "自定义")
     }
 
+    private var userBubbleStyleMenuRow: some View {
+        HStack(spacing: 12) {
+            Text("消息气泡")
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            Menu {
+                Picker("消息气泡", selection: $settings.userBubbleStyle) {
+                    ForEach(UserBubbleStyle.allCases) { style in
+                        Label {
+                            Text(style.displayName)
+                        } icon: {
+                            Image(uiImage: style.menuSwatchImage(for: colorScheme))
+                                .renderingMode(.original)
+                        }
+                        .tag(style)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    UserBubbleSwatchBadge(style: settings.userBubbleStyle)
+                    Text(settings.userBubbleStyle.displayName)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("mgy.userBubbleStyleMenu")
+            .onChange(of: settings.userBubbleStyle) { _, _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        }
+    }
+
     private var chatInterfaceSummary: String {
-        let otherCustomized = settings.userBubbleStyle != .indigo
-            || !settings.showToolExecutionDetails
+        let otherCustomized = !settings.showToolExecutionDetails
             || !settings.showAlwaysContextMeter
             || settings.newChatLaunchpadEnabled
             || !settings.modelPickerQuotaEnabled
@@ -1726,10 +1768,11 @@ extension SettingsSheet {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
+                ("userBubbleStyle", String(localized: "消息气泡"), "message bubble color style indigo gray blue iceblue sage teal warm appearance 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 外观"),
                 ("fontSize", String(localized: "字号缩放"), "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小"),
                 ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon archived 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标 已归档"),
                 ("homeBottomBar", String(localized: "首页底栏"), "home bottom bar dock toolbar search new chat plugin skill archived automation task mcp notification host custom entrypoint global 首页 底栏 底部菜单 搜索框 新建对话 插件 技能 已归档 定时 任务 通知中心 主机 自定义 入口"),
-                ("chatInterface", String(localized: "对话界面"), "chat interface bubble color style indigo gray blue iceblue sage teal warm task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
+                ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
                 ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认"),
                 ("perm", String(localized: "Agent 权限模式"), "permission permission chip preset request review auto turbo sandbox 权限 权限胶囊 审批 沙箱 全自动"),
                 ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
@@ -1781,6 +1824,8 @@ extension SettingsSheet {
                         .onChange(of: settings.tabletDesktopWorkbenchEnabled) { _, _ in
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
+                    case "userBubbleStyle":
+                        userBubbleStyleMenuRow
                     case "fontSize":
                         NavigationLink(item.title) {
                             FontSizeSettingsView()

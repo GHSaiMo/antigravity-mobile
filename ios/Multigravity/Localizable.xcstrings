@@ -533006,6 +533006,256 @@
           }
         }
       }
+    },
+    "消息气泡": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فقاعات الرسائل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachrichtenblasen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message Bubble"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burbuja de mensaje"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bulles de message"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בועות הודעה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelembung Pesan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolle messaggi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ吹き出し"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메시지 말풍선"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelembung Mesej"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dymki wiadomości"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balão de mensagem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачка сообщений"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ฟองข้อความ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesaj Balonu"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бульбашки повідомлень"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bong bóng tin nhắn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息气泡"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訊息氣泡"
+          }
+        }
+      }
+    },
+    "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضبط المظهر الفاتح/الداكن وسمة أيقونات الشاشة الرئيسية ولون فقاعات الرسائل وحجم النص العام."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passe helles/dunkles Erscheinungsbild, Startseiten-Symboldesign, Nachrichtenblasen-Farbe und globale Textgröße an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust light/dark appearance, Home icon theme, message bubble color, and global text size."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajusta la apariencia clara/oscura, el tema de iconos de Inicio, el color de las burbujas de mensaje y el tamaño global del texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglez l'apparence claire/sombre, le thème d'icônes d'accueil, la couleur des bulles et la taille globale du texte."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התאם מצב בהיר/כהה, ערכת סמלים במסך הבית, צבע בועות הודעה וגודל טקסט כללי."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atur tampilan terang/gelap, tema ikon Beranda, warna gelembung pesan, dan ukuran teks global."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regola aspetto chiaro/scuro, tema icone della Home, colore delle bolle messaggi e dimensione globale del testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライト／ダーク外観、ホームのアイコンテーマ、メッセージ吹き出し色、全体の文字サイズを調整します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이트/다크 외관, 홈 아이콘 테마, 메시지 말풍선 색상, 전체 텍스트 크기를 조절합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laras penampilan cerah/gelap, tema ikon Utama, warna gelembung mesej dan saiz teks global."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostosuj jasny/ciemny motyw, motyw ikon ekranu głównego, kolor dymków wiadomości i globalny rozmiar tekstu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajuste a aparência clara/escura, o tema de ícones da tela inicial, a cor dos balões de mensagem e o tamanho global do texto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройте светлую/тёмную тему, тему значков главного экрана, цвет облачков сообщений и общий размер текста."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปรับโหมดสว่าง/มืด ธีมไอคอนหน้าหลัก สีฟองข้อความ และขนาดข้อความทั้งแอป"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açık/koyu görünümü, Ana Ekran simge temasını, mesaj balonu rengini ve genel metin boyutunu ayarlayın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштуйте світлу/темну тему, тему значків головного екрана, колір бульбашок повідомлень та загальний розмір тексту."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điều chỉnh giao diện sáng/tối, chủ đề biểu tượng Trang chủ, màu bong bóng tin nhắn và cỡ chữ toàn cục."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整深淺色主題、首頁圖示、訊息氣泡配色與全域文字字號縮放。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=44"></script>
+  <script src="/js/boot.js?v=45"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=154" />
+  <link rel="stylesheet" href="/style.css?v=155" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -875,7 +875,7 @@
 
           <!-- 外观与界面 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">外观与界面</div>
-          <div class="ios-grouped-section">
+          <div class="ios-grouped-section has-bubble-style-menu">
             <div class="ios-cell between settings-mode-row">
               <span class="cell-label">外观模式</span>
               <div id="settings-theme-mode-seg" class="settings-segmented" role="radiogroup" aria-label="外观模式">
@@ -910,6 +910,56 @@
                 <option value="ms" data-i18n-skip="1">Bahasa Melayu</option>
               </select>
             </div>
+            <div id="settings-bubble-style-row" class="ios-cell between bubble-style-row" data-search-keywords="message bubble color style indigo gray blue iceblue sage teal warm appearance 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 外观">
+              <span class="cell-label" data-i18n="消息气泡">消息气泡</span>
+              <div class="bubble-style-picker-wrap">
+                <button type="button" id="settings-bubble-style-trigger" class="bubble-style-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="settings-bubble-style-menu" aria-label="消息气泡" data-i18n-aria="消息气泡">
+                  <span id="settings-bubble-style-trigger-swatch" class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
+                  <span id="settings-bubble-style-trigger-label" class="bubble-style-trigger-label">经典靛蓝</span>
+                  <svg class="bubble-style-trigger-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m7 15 5 5 5-5"></path>
+                    <path d="m7 9 5-5 5 5"></path>
+                  </svg>
+                </button>
+                <div id="settings-bubble-style-menu" class="bubble-style-menu hidden" role="listbox" aria-label="消息气泡" data-i18n-aria="消息气泡">
+                  <button type="button" class="bubble-style-option active" role="option" aria-selected="true" data-bubble-style="indigo">
+                    <span class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="经典靛蓝">经典靛蓝</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="gray">
+                    <span class="bubble-style-swatch" data-swatch-style="gray" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="柔和灰">柔和灰</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="blue">
+                    <span class="bubble-style-swatch" data-swatch-style="blue" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="沉稳蓝">沉稳蓝</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="iceblue">
+                    <span class="bubble-style-swatch" data-swatch-style="iceblue" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="雾蓝灰">雾蓝灰</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="sage">
+                    <span class="bubble-style-swatch" data-swatch-style="sage" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="松雾绿">松雾绿</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="teal">
+                    <span class="bubble-style-swatch" data-swatch-style="teal" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="深松石">深松石</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                  <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="warm">
+                    <span class="bubble-style-swatch" data-swatch-style="warm" aria-hidden="true"></span>
+                    <span class="bubble-style-option-label" data-i18n="暖沙纸">暖沙纸</span>
+                    <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                  </button>
+                </div>
+              </div>
+            </div>
             <button id="btn-open-font-size-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小">
               <span class="cell-label" data-i18n="字号缩放">字号缩放</span>
               <span class="settings-nav-trailing">
@@ -924,7 +974,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-open-chat-interface-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="chat interface bubble color theme indigo gray blue iceblue sage teal warm tool details context meter launchpad model picker quota window 对话 界面 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 工具 详情 上下文 胶囊 启动台 模型 余量 窗口">
+            <button id="btn-open-chat-interface-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="chat interface tool details context meter launchpad model picker quota window 对话 界面 工具 详情 上下文 胶囊 启动台 模型 余量 窗口">
               <span class="cell-label" data-i18n="对话界面">对话界面</span>
               <span class="settings-nav-trailing">
                 <span id="settings-chat-interface-summary" class="cell-value">默认</span>
@@ -939,7 +989,7 @@
               </span>
             </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。</div>
 
           <!-- 文件与存储 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件与存储">文件与存储</div>
@@ -1112,60 +1162,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
 
           <div id="settings-sub-chat-interface" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="消息与顶栏">消息与顶栏</div>
-            <div class="ios-grouped-section compact-subpanel has-bubble-style-menu">
-              <div id="settings-bubble-style-row" class="ios-cell between compact-subcell-page bubble-style-row">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="消息气泡配色">消息气泡配色</span>
-                  <span class="compact-subdesc" data-i18n="切换自己发出消息的气泡背景色（深浅模式自动适配）">切换自己发出消息的气泡背景色（深浅模式自动适配）</span>
-                </div>
-                <div class="bubble-style-picker-wrap">
-                  <button type="button" id="settings-bubble-style-trigger" class="bubble-style-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="settings-bubble-style-menu" aria-label="消息气泡配色">
-                    <span id="settings-bubble-style-trigger-swatch" class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
-                    <span id="settings-bubble-style-trigger-label" class="bubble-style-trigger-label">经典靛蓝</span>
-                    <svg class="bubble-style-trigger-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m7 15 5 5 5-5"></path>
-                      <path d="m7 9 5-5 5 5"></path>
-                    </svg>
-                  </button>
-                  <div id="settings-bubble-style-menu" class="bubble-style-menu hidden" role="listbox" aria-label="消息气泡配色">
-                    <button type="button" class="bubble-style-option active" role="option" aria-selected="true" data-bubble-style="indigo">
-                      <span class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="经典靛蓝">经典靛蓝</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="gray">
-                      <span class="bubble-style-swatch" data-swatch-style="gray" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="柔和灰">柔和灰</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="blue">
-                      <span class="bubble-style-swatch" data-swatch-style="blue" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="沉稳蓝">沉稳蓝</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="iceblue">
-                      <span class="bubble-style-swatch" data-swatch-style="iceblue" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="雾蓝灰">雾蓝灰</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="sage">
-                      <span class="bubble-style-swatch" data-swatch-style="sage" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="松雾绿">松雾绿</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="teal">
-                      <span class="bubble-style-swatch" data-swatch-style="teal" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="深松石">深松石</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="warm">
-                      <span class="bubble-style-swatch" data-swatch-style="warm" aria-hidden="true"></span>
-                      <span class="bubble-style-option-label" data-i18n="暖沙纸">暖沙纸</span>
-                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+            <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-tool-details" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">工具执行详情</span>
@@ -2892,7 +2889,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
     <div id="sched-detail-foot" class="sched-detail-foot"></div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=87"></script>
+  <script defer src="/js/i18n.js?v=88"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=5"></script>
   <script defer src="/js/shared/browser_alerts.js?v=8"></script>
@@ -2919,10 +2916,10 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/subagents.js?v=10"></script>
   <script defer src="/js/swarm.js?v=17"></script>
   <script defer src="/js/phase3.js?v=55"></script>
-  <script defer src="/js/v233.js?v=38"></script>
+  <script defer src="/js/v233.js?v=39"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=122"></script>
+  <script defer src="/js/init.js?v=123"></script>
 </body>
 </html>

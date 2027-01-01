@@ -3727,7 +3727,9 @@
     "并发子智能体": "Sous-agents parallèles",
     "分配指令": "Instruction initiale",
     "子智能体详情": "Détails du sous-agent",
-    "阶段": "Phase"
+    "阶段": "Phase",
+    "消息气泡": "Bulles de message",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la langue, les bulles de message et la taille de police, et personnalisez séparément Vue d'accueil, Vue de chat et Saisie et interaction."
   },
   "rules": [
     [

@@ -3727,7 +3727,9 @@
     "并发子智能体": "Sub-ejen Selari",
     "分配指令": "Gesaan Awal",
     "子智能体详情": "Butiran Sub-ejen",
-    "阶段": "Fasa"
+    "阶段": "Fasa",
+    "消息气泡": "Gelembung Mesej",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Laraskan penampilan, bahasa, gelembung mesej dan saiz fon, serta sesuaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan."
   },
   "rules": [
     [

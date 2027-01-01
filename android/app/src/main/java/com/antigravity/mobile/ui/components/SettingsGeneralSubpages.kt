@@ -748,8 +748,6 @@ internal fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
-    val userBubbleStyleId by prefs.userBubbleStyleFlow.collectAsState()
-    val selectedBubbleStyle = remember(userBubbleStyleId) { UserBubbleStyle.fromId(userBubbleStyleId) }
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
@@ -832,19 +830,6 @@ internal fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                UserBubbleStylePickerRow(
-                    selected = selectedBubbleStyle,
-                    isDark = colors.isDark,
-                    onSelect = { style ->
-                        haptic.light()
-                        prefs.userBubbleStyle = style.id
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
                 CompactSubpageToggleRow(
                     title = "工具执行详情".loc,
                     subtitle = "展开检索与命令步骤；关闭后收起为单行摘要".loc,
@@ -998,7 +983,7 @@ private fun UserBubbleSwatchPill(
 }
 
 @Composable
-private fun UserBubbleStylePickerRow(
+internal fun UserBubbleStylePickerRow(
     selected: UserBubbleStyle,
     isDark: Boolean,
     onSelect: (UserBubbleStyle) -> Unit
@@ -1014,24 +999,15 @@ private fun UserBubbleStylePickerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-        ) {
-            Text(
-                text = "消息气泡配色".loc,
-                color = colors.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "切换自己发出消息的气泡背景色（深浅模式自动适配）".loc,
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-        }
+        Text(
+            text = "消息气泡".loc,
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+        )
         Box {
             Row(
                 modifier = Modifier

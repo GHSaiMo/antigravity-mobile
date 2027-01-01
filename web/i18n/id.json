@@ -3727,7 +3727,9 @@
     "并发子智能体": "Subagent Paralel",
     "分配指令": "Prompt Awal",
     "子智能体详情": "Detail Subagent",
-    "阶段": "Tahap"
+    "阶段": "Tahap",
+    "消息气泡": "Gelembung Pesan",
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, bahasa, gelembung pesan, dan ukuran font, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah."
   },
   "rules": [
     [

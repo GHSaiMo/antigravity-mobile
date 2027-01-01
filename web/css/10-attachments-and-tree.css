@@ -707,9 +707,20 @@
   --user-bubble-voice-ai-bg: color-mix(in srgb, var(--user-bubble-text) 8%, transparent);
 }
 
-/* User Bubble Color Picker Menu in Settings -> Chat Interface */
+/* User Bubble Color Picker Menu in Settings -> Appearance */
 .ios-grouped-section.has-bubble-style-menu {
+  position: relative;
+  z-index: 2;
   overflow: visible;
+}
+
+.ios-grouped-section.has-bubble-style-menu:has(.bubble-style-menu:not(.hidden)) {
+  z-index: 30;
+}
+
+.ios-grouped-section.has-bubble-style-menu > .ios-cell-button:last-child {
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 18px;
 }
 
 .bubble-style-row {

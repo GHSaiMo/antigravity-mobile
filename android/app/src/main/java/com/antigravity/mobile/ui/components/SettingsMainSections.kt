@@ -454,9 +454,12 @@ internal fun MainSettingsContent(
                     add(SearchTarget("图标主题".loc, "icon theme indigo monochrome black white color home appearance 图标 主题 纯黑白 配色 外观 首页") {
                         searchScrollScope.launch { mainScrollState.animateScrollTo((mainScrollState.maxValue * 3) / 4) }
                     })
+                    add(SearchTarget("消息气泡".loc, "message bubble color style indigo gray blue iceblue sage teal warm appearance 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 外观") {
+                        searchScrollScope.launch { mainScrollState.animateScrollTo((mainScrollState.maxValue * 3) / 4) }
+                    })
                     add(SearchTarget("首页界面".loc, "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名") { onOpenHomeList() })
                     add(SearchTarget("首页底栏".loc, "home bottom bar slot preset search new chat plugin custom shortcut 首页 底栏 槽位 预设 搜索 新对话 插件 快捷") { onOpenHomeBottomBar() })
-                    add(SearchTarget("对话界面".loc, "chat interface bubble color style indigo gray blue iceblue sage teal warm task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
+                    add(SearchTarget("对话界面".loc, "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
                     add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover voice call voice name dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 语音 通话 音色 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
                     add(SearchTarget("语音输入（听写）".loc, "voice dictation mic microphone hold to talk always mic tap lock 语音 输入 听写 麦克风 按住长条 常驻麦克风 说话") { onOpenInputInteraction() })
                     add(SearchTarget("Agent 权限模式".loc, "permission permission chip sandbox turbo auto strict review 权限 权限胶囊 沙箱 审批 全自动") { onOpenAgentPermissions() })
