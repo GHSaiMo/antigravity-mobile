@@ -1288,7 +1288,7 @@ function initApp() {
     });
   }
 
-  // Font Size Scale in Settings (9-tier 5% stepped preview slider: 90%..130%)
+  // Font Size Scale in Settings (11-tier stepped preview slider: 90%..130% in 5% steps + 150% / 175%)
   const FONT_SCALE_STEPS = [
     { key: "compact", percent: 90, body: 0.90, code: 0.88, bodyClass: "font-compact", labelKey: "紧凑 (90%)" },
     { key: "scale95", percent: 95, body: 0.95, code: 0.94, bodyClass: "font-scale-95", labelKey: null },
@@ -1298,10 +1298,12 @@ function initApp() {
     { key: "comfortable", percent: 115, body: 1.15, code: 1.12, bodyClass: "font-comfortable", labelKey: "舒适 (115%)" },
     { key: "scale120", percent: 120, body: 1.20, code: 1.16, bodyClass: "font-scale-120", labelKey: null },
     { key: "scale125", percent: 125, body: 1.25, code: 1.20, bodyClass: "font-scale-125", labelKey: null },
-    { key: "large", percent: 130, body: 1.30, code: 1.24, bodyClass: "font-large", labelKey: "大号 (130%)" }
+    { key: "large", percent: 130, body: 1.30, code: 1.24, bodyClass: "font-large", labelKey: "大号 (130%)" },
+    { key: "scale150", percent: 150, body: 1.50, code: 1.40, bodyClass: "font-scale-150", labelKey: null },
+    { key: "scale175", percent: 175, body: 1.75, code: 1.60, bodyClass: "font-scale-175", labelKey: null }
   ];
   const FONT_SCALE_BASELINE_IDX = 2;
-  const FONT_SCALE_ALL_CLASSES = ["font-scaled", "font-compact", "font-scale-95", "font-scale-105", "font-scale-110", "font-comfortable", "font-scale-120", "font-scale-125", "font-large"];
+  const FONT_SCALE_ALL_CLASSES = ["font-scaled", "font-compact", "font-scale-95", "font-scale-105", "font-scale-110", "font-comfortable", "font-scale-120", "font-scale-125", "font-large", "font-scale-150", "font-scale-175"];
 
   const normalizeFontScaleKey = (raw) => {
     const val = String(raw || "").trim();

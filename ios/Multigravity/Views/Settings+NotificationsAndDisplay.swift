@@ -1451,7 +1451,7 @@ struct ChatInterfaceSettingsView: View {
     }
 }
 
-// MARK: - 字号缩放实时预览二级页（9 档 5% 离散刻度滑块）
+// MARK: - 字号缩放实时预览二级页（11 档离散刻度滑块：90%–130% 每 5% + 150% / 175%）
 
 struct FontSizeSettingsView: View {
     @Environment(\.layoutDirection) private var layoutDirection
@@ -1649,12 +1649,13 @@ struct FontSizeSettingsView: View {
                             (0, "90%"),
                             (baselineIndex, String(localized: "标准")),
                             (5, "115%"),
-                            (steps.count - 1, "130%")
+                            (8, "130%"),
+                            (steps.count - 1, "175%")
                         ]
                         ZStack(alignment: .topLeading) {
                             ForEach(anchors, id: \.0) { idx, label in
                                 // SwiftUI automatically mirrors .position(x:) in RTL layoutDirection,
-                                // so logical fraction [0..1] aligns 90% under small A and 130% under large A.
+                                // so logical fraction [0..1] aligns 90% under small A and 175% under large A.
                                 let frac = CGFloat(idx) / maxStep
                                 let x = thumbInset + usable * frac
                                 Text(label)

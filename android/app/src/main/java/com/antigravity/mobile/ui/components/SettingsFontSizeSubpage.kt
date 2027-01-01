@@ -175,7 +175,7 @@ internal fun FontSizeSubpageContent(
             thickness = 0.5.dp
         )
 
-        // Bottom 9-step discrete slider dock; consumes horizontal drags so SettingsSheet swipe-back cannot steal gestures
+        // Bottom 11-step discrete slider dock; consumes horizontal drags so SettingsSheet swipe-back cannot steal gestures
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,7 +292,7 @@ internal fun FontSizeSubpageContent(
                 }
             }
 
-            // Key tick anchors aligned under tick indices 0, 2 (100% standard), 5 (115%), 8 (130%)
+            // Key tick anchors aligned under tick indices 0 (90%), 2 (100% standard), 5 (115%), 8 (130%), 10 (175%)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,14 +306,15 @@ internal fun FontSizeSubpageContent(
                     0 to "90%",
                     baselineIndex to "标准".loc,
                     5 to "115%",
-                    steps.lastIndex to "130%"
+                    8 to "130%",
+                    steps.lastIndex to "175%"
                 )
                 anchors.forEach { (idx, label) ->
                     val rawFrac = idx / maxStep
                     // Modifier.offset(x) is already layout-direction-aware (moves start -> end),
                     // so use logical rawFrac directly to avoid double-mirroring in RTL.
                     val centerX = thumbInset + usable * rawFrac
-                    val boxW = if (idx == baselineIndex) 68.dp else 44.dp
+                    val boxW = if (idx == baselineIndex) 68.dp else 38.dp
                     val targetX = (centerX - boxW / 2).coerceIn(0.dp, (maxWidth - boxW).coerceAtLeast(0.dp))
                     Box(
                         modifier = Modifier

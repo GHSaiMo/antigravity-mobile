@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=155" />
+  <link rel="stylesheet" href="/style.css?v=156" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -960,7 +960,7 @@
                 </div>
               </div>
             </div>
-            <button id="btn-open-font-size-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小">
+            <button id="btn-open-font-size-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 150 175 字号 字体 缩放 滑块 预览 大小">
               <span class="cell-label" data-i18n="字号缩放">字号缩放</span>
               <span class="settings-nav-trailing">
                 <span id="settings-font-size-summary" class="cell-value">标准 (100%)</span>
@@ -1097,7 +1097,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
                     id="settings-font-size-slider"
                     class="font-scale-range-input"
                     min="0"
-                    max="8"
+                    max="10"
                     step="1"
                     value="2"
                     aria-label="字号缩放"
@@ -1110,6 +1110,7 @@ const codeSize = 13.0 * codeScale;</code></pre>
                 <button type="button" class="font-scale-anchor is-baseline" data-step-index="2" style="--anchor-idx: 2;" data-i18n="标准">标准</button>
                 <button type="button" class="font-scale-anchor" data-step-index="5" style="--anchor-idx: 5;" data-i18n-skip="1">115%</button>
                 <button type="button" class="font-scale-anchor" data-step-index="8" style="--anchor-idx: 8;" data-i18n-skip="1">130%</button>
+                <button type="button" class="font-scale-anchor" data-step-index="10" style="--anchor-idx: 10;" data-i18n-skip="1">175%</button>
               </div>
             </div>
           </div>
@@ -2920,6 +2921,6 @@ const codeSize = 13.0 * codeScale;</code></pre>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=8"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=123"></script>
+  <script defer src="/js/init.js?v=124"></script>
 </body>
 </html>

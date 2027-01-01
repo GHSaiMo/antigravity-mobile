@@ -1979,7 +1979,9 @@ class PreferencesManager internal constructor(
             FontScaleStep("comfortable", 115, 1.15f, 1.12f),
             FontScaleStep("scale120", 120, 1.20f, 1.16f),
             FontScaleStep("scale125", 125, 1.25f, 1.20f),
-            FontScaleStep("large", 130, 1.30f, 1.24f)
+            FontScaleStep("large", 130, 1.30f, 1.24f),
+            FontScaleStep("scale150", 150, 1.50f, 1.40f),
+            FontScaleStep("scale175", 175, 1.75f, 1.60f)
         )
 
         const val FONT_SIZE_BASELINE_INDEX: Int = 2

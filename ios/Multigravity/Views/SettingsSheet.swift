@@ -1769,7 +1769,7 @@ extension SettingsSheet {
         let entries: [(id: String, title: String, keywords: String)] = {
             var list: [(id: String, title: String, keywords: String)] = [
                 ("userBubbleStyle", String(localized: "消息气泡"), "message bubble color style indigo gray blue iceblue sage teal warm appearance 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 外观"),
-                ("fontSize", String(localized: "字号缩放"), "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小"),
+                ("fontSize", String(localized: "字号缩放"), "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 150 175 字号 字体 缩放 滑块 预览 大小"),
                 ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host aggregate project icon archived 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名 项目聚合 聚合 卡片 图标 已归档"),
                 ("homeBottomBar", String(localized: "首页底栏"), "home bottom bar dock toolbar search new chat plugin skill archived automation task mcp notification host custom entrypoint global 首页 底栏 底部菜单 搜索框 新建对话 插件 技能 已归档 定时 任务 通知中心 主机 自定义 入口"),
                 ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub top bar badge floating pill bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 顶栏徽标 悬浮胶囊 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),

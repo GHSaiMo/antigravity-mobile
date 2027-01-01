@@ -450,7 +450,7 @@ internal fun MainSettingsContent(
                 }
                 data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
                 val allTargets = buildList {
-                    add(SearchTarget("字号缩放".loc, "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 字号 字体 缩放 滑块 预览 大小") { onOpenFontSize() })
+                    add(SearchTarget("字号缩放".loc, "font size text scale zoom slider preview 90 95 100 105 110 115 120 125 130 150 175 字号 字体 缩放 滑块 预览 大小") { onOpenFontSize() })
                     add(SearchTarget("图标主题".loc, "icon theme indigo monochrome black white color home appearance 图标 主题 纯黑白 配色 外观 首页") {
                         searchScrollScope.launch { mainScrollState.animateScrollTo((mainScrollState.maxValue * 3) / 4) }
                     })

@@ -1,8 +1,8 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v273";
+const CACHE_NAME = "antigravity-mobile-v274";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=155",
+  "/style.css?v=156",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
@@ -53,7 +53,7 @@ const ASSETS = [
   "/js/phase4.js?v=21",
   "/js/push_channels.js?v=8",
   "/js/guest_share_host.js?v=8",
-  "/js/init.js?v=123",
+  "/js/init.js?v=124",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",

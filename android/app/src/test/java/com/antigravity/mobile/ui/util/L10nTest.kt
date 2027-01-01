@@ -1741,8 +1741,8 @@ class L10nTest {
             assertEquals("Agente", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.ES))
             assertEquals("Worker", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.DE))
 
-            // 9-tier font scale options (90%..130% in 5% steps) and localized labels
-            assertEquals(9, com.antigravity.mobile.data.service.PreferencesManager.FONT_SIZE_SCALE_STEPS.size)
+            // 11-tier font scale options (90%..130% in 5% steps + 150% / 175%) and localized labels
+            assertEquals(11, com.antigravity.mobile.data.service.PreferencesManager.FONT_SIZE_SCALE_STEPS.size)
             assertEquals(0.90f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("compact"), 0.0001f)
             assertEquals(0.88f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("compact"), 0.0001f)
             assertEquals(0.95f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("scale95"), 0.0001f)
@@ -1761,6 +1761,12 @@ class L10nTest {
             assertEquals(1.20f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("scale125"), 0.0001f)
             assertEquals(1.30f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("large"), 0.0001f)
             assertEquals(1.24f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("large"), 0.0001f)
+            assertEquals(1.50f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("scale150"), 0.0001f)
+            assertEquals(1.40f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("scale150"), 0.0001f)
+            assertEquals(1.75f, com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor("scale175"), 0.0001f)
+            assertEquals(1.60f, com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor("scale175"), 0.0001f)
+            assertEquals("150%", com.antigravity.mobile.ui.components.localizedFontSizeSummary("scale150"))
+            assertEquals("175%", com.antigravity.mobile.ui.components.localizedFontSizeSummary("scale175"))
             L10n.setLanguagePreference("en")
             assertEquals("Large (130%)", "大号 (130%)".loc)
             L10n.setLanguagePreference("ja")

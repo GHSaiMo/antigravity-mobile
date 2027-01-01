@@ -1668,7 +1668,7 @@ automation-card, .automation-card-view {
   border-radius: 6px;
 }
 
-/* Nine-tier 5% Stepped Font Size Scaling (90% / 95% / 100% / 105% / 110% / 115% / 120% / 125% / 130%) */
+/* Eleven-tier Stepped Font Size Scaling (90%..130% in 5% steps + 150% / 175%) */
 body.font-compact { --mgy-body-scale: 0.90; --mgy-code-scale: 0.88; }
 body.font-scale-95 { --mgy-body-scale: 0.95; --mgy-code-scale: 0.94; }
 body.font-scale-105 { --mgy-body-scale: 1.05; --mgy-code-scale: 1.04; }
@@ -1677,6 +1677,8 @@ body.font-comfortable { --mgy-body-scale: 1.15; --mgy-code-scale: 1.12; }
 body.font-scale-120 { --mgy-body-scale: 1.20; --mgy-code-scale: 1.16; }
 body.font-scale-125 { --mgy-body-scale: 1.25; --mgy-code-scale: 1.20; }
 body.font-large { --mgy-body-scale: 1.30; --mgy-code-scale: 1.24; }
+body.font-scale-150 { --mgy-body-scale: 1.50; --mgy-code-scale: 1.40; }
+body.font-scale-175 { --mgy-body-scale: 1.75; --mgy-code-scale: 1.60; }
 
 body.font-scaled {
   font-size: calc(15.5px * var(--mgy-body-scale, 1));
@@ -1874,7 +1876,7 @@ body.font-scaled .markdown-body code:not(.code-block-pre code) {
 }
 .font-scale-track-fill {
   inset-inline-start: var(--thumb-half);
-  width: calc((100% - var(--thumb-size)) * var(--slider-frac, 0.25));
+  width: calc((100% - var(--thumb-size)) * var(--slider-frac, 0.2));
   background: #5e5ce6;
 }
 .font-scale-ticks {
@@ -1909,7 +1911,7 @@ html[dir="rtl"] .font-scale-tick {
 .font-scale-thumb {
   position: absolute;
   top: 50%;
-  inset-inline-start: calc(var(--thumb-half) + (100% - var(--thumb-size)) * var(--slider-frac, 0.25));
+  inset-inline-start: calc(var(--thumb-half) + (100% - var(--thumb-size)) * var(--slider-frac, 0.2));
   transform: translate(-50%, -50%);
   width: var(--thumb-size);
   height: var(--thumb-size);
@@ -1942,7 +1944,7 @@ html[dir="rtl"] .font-scale-thumb {
 .font-scale-anchor {
   position: absolute;
   top: 0;
-  inset-inline-start: calc(100% * (var(--anchor-idx, 0) / 8));
+  inset-inline-start: calc(100% * (var(--anchor-idx, 0) / 10));
   transform: translateX(-50%);
   border: none;
   background: transparent;

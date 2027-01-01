@@ -946,6 +946,8 @@ public final class AppSettings {
         case scale120 = "scale120"
         case scale125 = "scale125"
         case large = "large"
+        case scale150 = "scale150"
+        case scale175 = "scale175"
 
         public var id: String { rawValue }
 
@@ -960,6 +962,8 @@ public final class AppSettings {
             case .scale120: return 120
             case .scale125: return 125
             case .large: return 130
+            case .scale150: return 150
+            case .scale175: return 175
             }
         }
 
@@ -987,7 +991,7 @@ public final class AppSettings {
             case .standard: return String(localized: "标准 (100%)")
             case .comfortable: return String(localized: "舒适 (115%)")
             case .large: return String(localized: "大号 (130%)")
-            case .scale95, .scale105, .scale110, .scale120, .scale125:
+            case .scale95, .scale105, .scale110, .scale120, .scale125, .scale150, .scale175:
                 return "\(percent)%"
             }
         }
@@ -1007,6 +1011,8 @@ public final class AppSettings {
             case .scale120: return 1.16
             case .scale125: return 1.20
             case .large: return 1.24
+            case .scale150: return 1.40
+            case .scale175: return 1.60
             }
         }
     }
