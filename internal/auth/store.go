@@ -97,10 +97,11 @@ type AuthStore struct {
 	guestShares *GuestShareStore
 
 	// Optional lifecycle hooks (e.g. purging APNs push tokens and closing active WebSockets
-	// when a device is unpaired, cleared, or re-paired/rotated).
-	onDeviceRemoved func(deviceID string)
-	onDeviceRotated func(deviceID string)
-	onClearAll      func()
+	// when a device is unpaired, cleared, or re-paired/rotated; waking dormant tunnels on device activity).
+	onDeviceRemoved  func(deviceID string)
+	onDeviceRotated  func(deviceID string)
+	onDeviceActivity func(deviceID, remoteAddr string)
+	onClearAll       func()
 }
 
 // SetOnDeviceRemoved registers a callback invoked after RemoveDevice succeeds.
@@ -123,6 +124,14 @@ func (s *AuthStore) SetOnClearAll(fn func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onClearAll = fn
+}
+
+// SetOnDeviceActivity registers a callback invoked asynchronously whenever an authenticated
+// paired device makes a request (including LAN direct requests).
+func (s *AuthStore) SetOnDeviceActivity(fn func(deviceID, remoteAddr string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onDeviceActivity = fn
 }
 
 func ensureTokenSalt(storePath string) (string, error) {
@@ -736,14 +745,27 @@ func (s *AuthStore) UpdateLastSeen(deviceID, remoteAddr string) {
 	cleanIP := CleanIP(remoteAddr)
 	now := time.Now()
 
-	// Fast read check: if last seen was updated within the last 30s with unchanged IP, skip
+	// Fast read check: if last seen was updated within the last 30s with unchanged IP, skip disk work
+	// while still firing the lightweight device-activity hook so dormant tunnels can wake immediately.
 	s.mu.RLock()
 	dev, ok := s.devices[deviceID]
-	if !ok || (now.Sub(dev.LastSeenAt) < 30*time.Second && dev.LastSeenIP == cleanIP) {
+	actCb := s.onDeviceActivity
+	if !ok {
 		s.mu.RUnlock()
 		return
 	}
+	if now.Sub(dev.LastSeenAt) < 30*time.Second && dev.LastSeenIP == cleanIP {
+		s.mu.RUnlock()
+		if actCb != nil {
+			actCb(deviceID, cleanIP)
+		}
+		return
+	}
 	s.mu.RUnlock()
+
+	if actCb != nil {
+		actCb(deviceID, cleanIP)
+	}
 
 	s.mu.Lock()
 	dev, ok = s.devices[deviceID]

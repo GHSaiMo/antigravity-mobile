@@ -309,7 +309,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		nativeTLSPort = *tlsPortFlag
 		authHandler.SetNativeTLSPort(nativeTLSPort)
 	}
+	var tunnelLifecycleRef atomic.Pointer[tunnelLifecycleController]
 	authHandler.SetOnDevicePaired(func(_ auth.PairedDevice, _ int) {
+		if lc := tunnelLifecycleRef.Load(); lc != nil {
+			lc.Wake("device_paired")
+		}
 		maybePrintFirstPairCommunityHint(
 			os.Stdout,
 			updater.RepoFromEnv(),
@@ -1081,10 +1085,49 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		}
 	}
 
+	var tunnelLifecycle *tunnelLifecycleController
+	if customRelayRes != nil || cfCfg.Enabled {
+		tunnelLifecycle = newTunnelLifecycleController(tunnelLifecycleDeps{
+			StatePath: filepath.Join(activeDataDir, tunnelActivityFilename),
+			Config:    loadTunnelLifecycleConfig(hubCfg.Headless, customRelayRes != nil),
+			AuthStore: authStore,
+			IsAGRunning: func() bool {
+				if cur := insp.Current(); cur != nil && cur.IsHealthy {
+					return true
+				}
+				if cliInsp != nil {
+					if cur := cliInsp.Current(); cur != nil && cur.IsHealthy {
+						return true
+					}
+				}
+				return false
+			},
+			HasActivePushDevices: func() bool {
+				return pushStore != nil && pushStore.ActiveDeviceCount() > 0
+			},
+			HasOnlineHubNodes: func() bool {
+				hm := hubMgrRef.Load()
+				return hm != nil && hm.HasAnyHealthyNode()
+			},
+		})
+		tunnelLifecycleRef.Store(tunnelLifecycle)
+		authStore.SetOnDeviceActivity(func(_, _ string) {
+			tunnelLifecycle.NoteDeviceActivity()
+		})
+		authHandler.SetOnPairingSessionCreated(func() {
+			tunnelLifecycle.Wake("pair_session")
+		})
+		go tunnelLifecycle.Run(watcherCtx)
+	}
+
 	// Dedicated in-process HTTP server for relay_v1 yamux streams: strictly enforces zero-knowledge E2EE
 	// via RelayGuardMiddleware + unspoofable ConnContext tagging (never bypassable via HTTP headers).
+	relayGuardHandler := e2ee.RelayGuardMiddlewareWithOptions(router, e2ee.RelayGuardOptions{DisableWeb: relayDisableWeb})
+	if tunnelLifecycle != nil {
+		relayGuardHandler = wrapRelayBusinessActivityHandler(relayGuardHandler, tunnelLifecycle.NoteRemoteActivity)
+	}
 	relayServer := &http.Server{
-		Handler:           e2ee.RelayGuardMiddlewareWithOptions(router, e2ee.RelayGuardOptions{DisableWeb: relayDisableWeb}),
+		Handler:           relayGuardHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 		ReadTimeout:       0,
@@ -1255,6 +1298,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		initialQRHost:        bannerRes.initialQRHost,
 		printedInitialQR:     bannerRes.printedInitialQR,
 		shouldPrintQR:        bannerRes.shouldPrintQR,
+		lifecycle:            tunnelLifecycle,
 	})
 
 	// Non-blocking background check for newer gateway releases (rate-limited to once per 12h)

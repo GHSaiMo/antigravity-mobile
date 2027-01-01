@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +19,15 @@ import (
 
 // ClientConfig configures the embedded mgy reverse-tunnel client.
 type ClientConfig struct {
-	RelayEndpoint string // e.g. "wss://relay.jiuge.space/_mgy_tunnel"
-	Token         string // signed mgyr1 token
-	LocalAddr     string // local gateway address, e.g. "127.0.0.1:58900"
-	PublicURL     string
-	Subdomain     string
-	Logger        *slog.Logger
-	OnConnected   func()
+	RelayEndpoint       string // e.g. "wss://relay.jiuge.space/_mgy_tunnel"
+	Token               string // signed mgyr1 token
+	LocalAddr           string // local gateway address, e.g. "127.0.0.1:58900"
+	PublicURL           string
+	Subdomain           string
+	EnableEcoProtocol   bool
+	OnServerIdleStandby func(reason string) time.Duration
+	Logger              *slog.Logger
+	OnConnected         func()
 }
 
 // Client maintains a persistent multiplexed WSS reverse tunnel to mgy-relay
@@ -126,6 +129,24 @@ func (c *Client) runLoop(ctx context.Context, done chan struct{}) {
 		if ctx.Err() != nil {
 			return
 		}
+		if reason, isStandby := isIdleStandbyErr(err); isStandby {
+			failures = 0
+			delay := 60 * time.Minute
+			if c.cfg.OnServerIdleStandby != nil {
+				if custom := c.cfg.OnServerIdleStandby(reason); custom > 0 {
+					delay = custom
+				}
+			}
+			c.logger.Info("🌙 [Relay] 服务端温和下线空闲隧道（4000），暂停重连", "reason", reason, "retry_in", delay.Round(time.Second))
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			continue
+		}
 		if time.Since(startedAt) >= 30*time.Second {
 			failures = 0
 		}
@@ -155,11 +176,25 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 	}
 	hdr := http.Header{}
 	hdr.Set("Authorization", "Bearer "+c.cfg.Token)
-	hdr.Set("User-Agent", "Multigravity-RelayClient/1.0")
+	if c.cfg.EnableEcoProtocol {
+		hdr.Set("User-Agent", "Multigravity-RelayClient/1.1")
+	} else {
+		hdr.Set("User-Agent", "Multigravity-RelayClient/1.0")
+	}
 
-	ws, resp, err := dialer.DialContext(ctx, c.cfg.RelayEndpoint, hdr)
-	if err != nil && ctx.Err() == nil && (resp == nil || resp.StatusCode != http.StatusUnauthorized) && !hasEnvProxyForURL(c.cfg.RelayEndpoint) {
-		if proxyURL := resolveRelayFallbackProxy(c.cfg.RelayEndpoint); proxyURL != nil {
+	dialURL := c.cfg.RelayEndpoint
+	if c.cfg.EnableEcoProtocol {
+		if u, uErr := url.Parse(dialURL); uErr == nil {
+			q := u.Query()
+			q.Set("eco", "1")
+			u.RawQuery = q.Encode()
+			dialURL = u.String()
+		}
+	}
+
+	ws, resp, err := dialer.DialContext(ctx, dialURL, hdr)
+	if err != nil && ctx.Err() == nil && (resp == nil || resp.StatusCode != http.StatusUnauthorized) && !hasEnvProxyForURL(dialURL) {
+		if proxyURL := resolveRelayFallbackProxy(dialURL); proxyURL != nil {
 			if resp != nil {
 				_ = resp.Body.Close()
 			}
@@ -175,7 +210,7 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 				WriteBufferPool:   relayClientWSWriteBufferPool,
 				EnableCompression: false,
 			}
-			ws, resp, err = proxyDialer.DialContext(ctx, c.cfg.RelayEndpoint, hdr)
+			ws, resp, err = proxyDialer.DialContext(ctx, dialURL, hdr)
 		}
 	}
 	if err != nil {
@@ -187,19 +222,34 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 		}
 		return fmt.Errorf("dial relay: %w", safeErr)
 	}
+	serverKeepAliveSec := parseKeepAliveSecHeader(resp)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
 
-	wsc := newWSNetConnWithOptions(ws, wsConnOptions{
+	wsOpts := wsConnOptions{
 		enableWakeDetect: true,
 		onWake: func(gap time.Duration) {
 			if c.logger != nil {
 				c.logger.Info("⏰ [Relay] 检测到主机休眠唤醒，立即探活中继隧道", "sleep_gap", gap.Round(time.Second))
 			}
 		},
-	})
-	sess, err := yamux.Client(wsc, defaultYamuxConfig())
+	}
+	var ycfg *yamux.Config
+	if c.cfg.EnableEcoProtocol && serverKeepAliveSec > 0 {
+		pingDur := time.Duration(serverKeepAliveSec) * time.Second
+		pongWait := pingDur*2 + 25*time.Second
+		if pongWait < 90*time.Second {
+			pongWait = 90 * time.Second
+		}
+		wsOpts.pingInterval = pingDur
+		wsOpts.pongWait = pongWait
+		ycfg = ecoYamuxConfig()
+	} else {
+		ycfg = defaultYamuxConfig()
+	}
+	wsc := newWSNetConnWithOptions(ws, wsOpts)
+	sess, err := yamux.Client(wsc, ycfg)
 	if err != nil {
 		_ = wsc.Close()
 		return fmt.Errorf("init yamux client: %w", err)
@@ -236,6 +286,9 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 	for {
 		stream, err := sess.AcceptStream()
 		if err != nil {
+			if code, reason := wsc.CloseCode(); code == CloseCodeIdleStandby {
+				return &idleStandbyError{Reason: reason}
+			}
 			return err
 		}
 		go c.pipeToLocal(ctx, stream)

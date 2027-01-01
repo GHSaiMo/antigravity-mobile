@@ -50,8 +50,9 @@ type relayTenant struct {
 	tokenMaxAge         time.Duration
 	disableOfflineHTML  bool
 
-	activeStreams atomic.Int64
-	totalStreams  atomic.Int64
+	activeStreams    atomic.Int64
+	totalStreams     atomic.Int64
+	idleEvictedTotal atomic.Int64
 
 	healthzMu        sync.Mutex
 	healthzCachedAt  time.Time

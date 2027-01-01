@@ -66,22 +66,28 @@ type NodeConfig struct {
 
 // PoolConfig configures a multi-VPS relay pool client with concurrent RTT race,
 // loss-aware scoring, hysteresis pinning, automatic failover, periodic local reprobe,
-// runtime ping degradation escape, and periodic pool refresh.
+// runtime ping degradation escape, periodic pool refresh, and optional L0/L1/L2 eco-idle governance.
 type PoolConfig struct {
 	Nodes                 []NodeConfig
 	Listener              *StreamListener // preferred: direct in-process E2EE-guarded HTTP listener
 	LocalAddr             string          // fallback if Listener is nil
 	ConnsPerNode          int             // parallel yamux connections per node (default 3, max 4; negotiated with server)
 	RefreshInterval       time.Duration   // Worker pool/token refresh interval (default 6h)
+	EcoRefreshInterval    time.Duration   // Worker pool/token refresh interval while in L1 eco standby (default 24h)
 	AuthRefreshCooldown   time.Duration   // minimum interval between reactive 401 token refreshes (default 2m)
-	ReprobeInterval       time.Duration   // local RTT reprobe interval across cached nodes (default 45m)
-	HealthPingInterval    time.Duration   // runtime yamux ping interval to detect congestion (default 2m)
+	ReprobeInterval       time.Duration   // local RTT reprobe interval across cached nodes (default 20m)
+	HealthPingInterval    time.Duration   // runtime yamux ping interval to detect congestion (default 1m)
 	DegradedPingThreshold time.Duration   // yamux ping RTT treated as degraded (default 450ms)
+	EnableEcoProtocol     bool            // advertise ?eco=1 for single-layer keepalive and CloseCodeIdleStandby (4000) support
+	IdleEcoDelay          time.Duration   // zero-business-activity idle threshold to downscale L0->L1 single-slot (<=0 disables)
+	StartDormant          bool            // start in L2 dormant standby (0 TCP, 0 probes, 0 Worker refresh) until Wake()
+	OnServerIdleStandby   func(node NodeConfig, reason string) time.Duration
 	RefreshFunc           func(ctx context.Context) ([]NodeConfig, error)
 	OnEndpointChanged     func(node NodeConfig)
 	OnConnected           func(node NodeConfig)
 	OnAllFailed           func()
 	ProbeClient           *http.Client
+	NowFunc               func() time.Time
 	Logger                *slog.Logger
 }
 
@@ -90,24 +96,58 @@ type PoolProvider struct {
 	cfg                   PoolConfig
 	logger                *slog.Logger
 	connsPerNode          int
+	ecoRefreshInterval    time.Duration
 	authRefreshCooldown   time.Duration
 	reprobeInterval       time.Duration
 	healthPingInterval    time.Duration
 	degradedPingThreshold time.Duration
+	nowFunc               func() time.Time
 
-	mu          sync.RWMutex
-	nodes       []NodeConfig
-	activeNode  NodeConfig
-	activeRTT   time.Duration
-	running     bool
-	cancel      context.CancelFunc
-	epochCancel context.CancelFunc
-	done        chan struct{}
-	degradeCh   chan struct{}
-	sessions    map[*yamux.Session]struct{}
+	mu                sync.RWMutex
+	nodes             []NodeConfig
+	activeNode        NodeConfig
+	activeRTT         time.Duration
+	running           bool
+	needsInitialProbe bool
+	cancel            context.CancelFunc
+	epochCancel       context.CancelFunc
+	done              chan struct{}
+	degradeCh         chan struct{}
+	scaleCh           chan struct{}
+	wakeCh            chan struct{}
+	sessions          map[*yamux.Session]struct{}
+
+	lastBizActivityUnix atomic.Int64
+	ecoStandby          atomic.Bool
+	dormant             atomic.Bool
+	dormantReason       atomic.Value // string
 
 	authRefreshMu   sync.Mutex
 	lastAuthRefresh time.Time
+}
+
+type idleStandbyError struct {
+	Reason string
+}
+
+func (e *idleStandbyError) Error() string {
+	if e.Reason == "" {
+		return ErrIdleStandby.Error()
+	}
+	return fmt.Sprintf("%s (%s)", ErrIdleStandby.Error(), e.Reason)
+}
+
+func (e *idleStandbyError) Unwrap() error { return ErrIdleStandby }
+
+func isIdleStandbyErr(err error) (string, bool) {
+	if !errors.Is(err, ErrIdleStandby) {
+		return "", false
+	}
+	var ise *idleStandbyError
+	if errors.As(err, &ise) && ise != nil {
+		return ise.Reason, true
+	}
+	return "", true
 }
 
 type dialHTTPError struct {
@@ -137,8 +177,19 @@ func NewPoolProvider(cfg PoolConfig) (*PoolProvider, error) {
 	if cfg.RefreshInterval <= 0 {
 		cfg.RefreshInterval = defaultRefreshInterval
 	}
+	ecoRefreshInterval := cfg.EcoRefreshInterval
+	if ecoRefreshInterval <= 0 {
+		ecoRefreshInterval = defaultEcoRefreshInterval
+	}
+	if ecoRefreshInterval < cfg.RefreshInterval {
+		ecoRefreshInterval = cfg.RefreshInterval
+	}
 	if cfg.AuthRefreshCooldown <= 0 {
 		cfg.AuthRefreshCooldown = defaultAuthRefreshCooldown
+	}
+	nowFn := cfg.NowFunc
+	if nowFn == nil {
+		nowFn = time.Now
 	}
 	reprobeInterval := cfg.ReprobeInterval
 	if reprobeInterval <= 0 {
@@ -180,19 +231,129 @@ func NewPoolProvider(cfg PoolConfig) (*PoolProvider, error) {
 			break
 		}
 	}
-	return &PoolProvider{
+	pp := &PoolProvider{
 		cfg:                   cfg,
 		logger:                logger,
 		connsPerNode:          connsPerNode,
+		ecoRefreshInterval:    ecoRefreshInterval,
 		authRefreshCooldown:   cfg.AuthRefreshCooldown,
 		reprobeInterval:       reprobeInterval,
 		healthPingInterval:    healthPingInterval,
 		degradedPingThreshold: degradedPingThreshold,
+		nowFunc:               nowFn,
 		nodes:                 valid,
 		activeNode:            initialActive,
 		degradeCh:             make(chan struct{}, 1),
+		scaleCh:               make(chan struct{}, 1),
+		wakeCh:                make(chan struct{}, 1),
 		sessions:              make(map[*yamux.Session]struct{}),
-	}, nil
+	}
+	pp.lastBizActivityUnix.Store(nowFn().UnixNano())
+	pp.dormantReason.Store("")
+	return pp, nil
+}
+
+func (p *PoolProvider) now() time.Time {
+	if p != nil && p.nowFunc != nil {
+		return p.nowFunc()
+	}
+	return time.Now()
+}
+
+// IsEcoStandby reports whether the relay pool is currently downscaled to L1 single-slot eco mode.
+func (p *PoolProvider) IsEcoStandby() bool {
+	if p == nil {
+		return false
+	}
+	return p.ecoStandby.Load()
+}
+
+// IsDormant reports whether the relay pool is currently suspended in L2 dormant mode (0 connections).
+func (p *PoolProvider) IsDormant() bool {
+	if p == nil {
+		return false
+	}
+	return p.dormant.Load()
+}
+
+// DormantReason returns the reason the relay pool entered L2 dormant mode, if any.
+func (p *PoolProvider) DormantReason() string {
+	if p == nil {
+		return ""
+	}
+	r, _ := p.dormantReason.Load().(string)
+	return r
+}
+
+func (p *PoolProvider) signalScale() {
+	select {
+	case p.scaleCh <- struct{}{}:
+	default:
+	}
+}
+
+func (p *PoolProvider) signalWake() {
+	select {
+	case p.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+// NoteBusinessActivity records real client/mobile/web traffic (excluding health probes).
+// If the pool was downscaled to L1 single-slot eco standby, it asynchronously scales back
+// up to full parallel connections without blocking the first request.
+func (p *PoolProvider) NoteBusinessActivity() {
+	if p == nil {
+		return
+	}
+	p.lastBizActivityUnix.Store(p.now().UnixNano())
+	if p.ecoStandby.Swap(false) {
+		p.logger.Info("⚡ [RelayPool] 检测到业务流，从 L1 节能单槽异步恢复满血并发连接")
+		p.signalScale()
+	}
+}
+
+// EnterDormant suspends all relay connections, probing, and periodic Worker refreshes until Wake() is called.
+func (p *PoolProvider) EnterDormant(reason string) bool {
+	if p == nil {
+		return false
+	}
+	cleanReason := strings.TrimSpace(reason)
+	if cleanReason == "" {
+		cleanReason = "idle_dormant"
+	}
+	if !p.dormant.CompareAndSwap(false, true) {
+		return false
+	}
+	p.dormantReason.Store(cleanReason)
+	p.ecoStandby.Store(false)
+	p.logger.Info("🌙 [RelayPool] 进入 L2 深度休眠（已释放全部 VPS 连接、暂停探测与 Worker 刷新）", "reason", cleanReason)
+	p.closeAllSessions()
+	return true
+}
+
+// Wake resumes a dormant relay pool (or scales an eco-standby pool back to full speed) immediately.
+func (p *PoolProvider) Wake(reason string) bool {
+	if p == nil {
+		return false
+	}
+	p.lastBizActivityUnix.Store(p.now().UnixNano())
+	wasEco := p.ecoStandby.Swap(false)
+	wasDormant := p.dormant.CompareAndSwap(true, false)
+	if wasDormant {
+		p.dormantReason.Store("")
+		p.logger.Info("☀️  [RelayPool] 已从 L2 深度休眠唤醒，立即重连中继节点池", "reason", strings.TrimSpace(reason))
+		p.signalWake()
+		return true
+	}
+	if wasEco {
+		p.logger.Info("⚡ [RelayPool] 主动唤醒，从 L1 节能单槽恢复满血并发连接", "reason", strings.TrimSpace(reason))
+		p.signalScale()
+		return true
+	}
+	// Also interrupt any server-requested idle backoff sleep inside supervise().
+	p.signalWake()
+	return false
 }
 
 func (p *PoolProvider) PublicURL() string {
@@ -230,27 +391,38 @@ func (p *PoolProvider) Start(ctx context.Context) error {
 	p.cancel = cancel
 	p.done = done
 	p.running = true
+	p.lastBizActivityUnix.Store(p.now().UnixNano())
 	nodesSnap := append([]NodeConfig(nil), p.nodes...)
-	p.mu.Unlock()
-
-	// Pick lowest-RTT healthy node before establishing initial tunnel
-	bestNode, bestRTT := p.selectFastestNode(runCtx, nodesSnap)
-
-	p.mu.Lock()
-	if !p.running || p.done != done || runCtx.Err() != nil {
-		if p.done == done {
-			p.running = false
-		}
-		p.mu.Unlock()
-		close(done)
-		if err := runCtx.Err(); err != nil {
-			return err
-		}
-		return context.Canceled
+	startDormant := p.cfg.StartDormant
+	if startDormant {
+		p.dormant.Store(true)
+		p.dormantReason.Store("startup_dormant")
+		p.needsInitialProbe = true
 	}
 	p.mu.Unlock()
 
-	p.setActiveNode(bestNode, bestRTT)
+	if !startDormant {
+		// Pick lowest-RTT healthy node before establishing initial tunnel
+		bestNode, bestRTT := p.selectFastestNode(runCtx, nodesSnap)
+
+		p.mu.Lock()
+		if !p.running || p.done != done || runCtx.Err() != nil {
+			if p.done == done {
+				p.running = false
+			}
+			p.mu.Unlock()
+			close(done)
+			if err := runCtx.Err(); err != nil {
+				return err
+			}
+			return context.Canceled
+		}
+		p.mu.Unlock()
+
+		p.setActiveNode(bestNode, bestRTT)
+	} else {
+		p.logger.Info("🌙 [RelayPool] 冷启动直接进入 L2 深度休眠（0 VPS 连接 / 0 测速 / 0 Worker 刷新），等待本地或设备唤醒")
+	}
 
 	go p.supervise(runCtx, done)
 	if p.cfg.RefreshFunc != nil {
@@ -358,13 +530,13 @@ func (p *PoolProvider) setActiveNode(node NodeConfig, rtt time.Duration) {
 }
 
 type nodeProbeResult struct {
-	node         NodeConfig
-	rtt          time.Duration // loss- and jitter-adjusted effective score for ranking
-	medianRTT    time.Duration // raw median of successful probes
-	successes    int
-	attempts     int
-	ok           bool
-	idx          int
+	node      NodeConfig
+	rtt       time.Duration // loss- and jitter-adjusted effective score for ranking
+	medianRTT time.Duration // raw median of successful probes
+	successes int
+	attempts  int
+	ok        bool
+	idx       int
 }
 
 func (r nodeProbeResult) hadLoss() bool {
@@ -793,11 +965,88 @@ func (p *PoolProvider) supervise(ctx context.Context, done chan struct{}) {
 		if ctx.Err() != nil {
 			return
 		}
+		if p.dormant.Load() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-p.wakeCh:
+			}
+			continue
+		}
+
+		p.mu.Lock()
+		doInitialProbe := p.needsInitialProbe
+		p.needsInitialProbe = false
+		nodesSnap := append([]NodeConfig(nil), p.nodes...)
+		p.mu.Unlock()
+		if doInitialProbe {
+			// Refresh cached pool nodes once on cold-dormant wakeup (best-effort short timeout).
+			if p.cfg.RefreshFunc != nil {
+				rCtx, rCancel := context.WithTimeout(ctx, 4*time.Second)
+				fresh, rErr := p.cfg.RefreshFunc(rCtx)
+				rCancel()
+				if rErr == nil && len(fresh) > 0 {
+					p.mu.Lock()
+					p.nodes = fresh
+					nodesSnap = append([]NodeConfig(nil), fresh...)
+					p.mu.Unlock()
+				}
+			}
+			if len(nodesSnap) > 0 {
+				bestNode, bestRTT := p.selectFastestNode(ctx, nodesSnap)
+				if ctx.Err() != nil {
+					return
+				}
+				p.setActiveNode(bestNode, bestRTT)
+			}
+		}
+
 		node := p.ActiveNode()
 		startedAt := time.Now()
 		allDownOutage, err := p.runNodeEpoch(ctx, node)
 		if ctx.Err() != nil {
 			return
+		}
+		if p.dormant.Load() {
+			consecutiveOnNode = 0
+			totalConsecutiveFailures = 0
+			backoffStep = 0
+			clear(failedNodes)
+			continue
+		}
+
+		// Server gently evicted this idle tunnel via CloseCodeIdleStandby (4000):
+		// NEVER fail over across sibling VPS nodes and NEVER trigger Cloudflare fallback.
+		if standbyReason, ok := isIdleStandbyErr(err); ok {
+			consecutiveOnNode = 0
+			totalConsecutiveFailures = 0
+			backoffStep = 0
+			clear(failedNodes)
+
+			retryAfter := 60 * time.Minute
+			if p.cfg.OnServerIdleStandby != nil {
+				retryAfter = p.cfg.OnServerIdleStandby(node, standbyReason)
+			}
+			if p.dormant.Load() {
+				continue
+			}
+			if retryAfter <= 0 {
+				p.EnterDormant("server_idle_standby")
+				continue
+			}
+			p.ecoStandby.Store(true)
+			p.logger.Info("🌙 [RelayPool] 服务端温和下线空闲隧道（4000），暂停重连等待退避或唤醒",
+				"node", node.ID, "reason", standbyReason, "retry_in", retryAfter.Round(time.Second))
+			timer := time.NewTimer(retryAfter)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-p.wakeCh:
+				timer.Stop()
+			case <-timer.C:
+			}
+			continue
 		}
 
 		// If refreshLoop explicitly switched activeNode or rotated its token while this epoch was running, reconnect immediately.
@@ -1103,16 +1352,24 @@ func (p *PoolProvider) refreshOnAuthRejected(ctx context.Context, rejectedNode N
 func (p *PoolProvider) refreshLoop(ctx context.Context) {
 	ticker := time.NewTicker(p.cfg.RefreshInterval)
 	defer ticker.Stop()
+	lastRefreshedAt := p.now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if p.dormant.Load() {
+				continue
+			}
+			if p.ecoStandby.Load() && p.now().Sub(lastRefreshedAt) < p.ecoRefreshInterval {
+				continue
+			}
 			fresh, err := p.cfg.RefreshFunc(ctx)
 			if err != nil || len(fresh) == 0 {
 				continue
 			}
-			p.applyRefreshedNodes(ctx, fresh, "pool_refresh", true)
+			lastRefreshedAt = p.now()
+			p.applyRefreshedNodes(ctx, fresh, "pool_refresh", !p.ecoStandby.Load())
 		}
 	}
 }
@@ -1139,6 +1396,10 @@ func (p *PoolProvider) reprobeLoop(ctx context.Context) {
 			lastDegradedProbe = time.Now()
 			degraded = true
 			reason = "runtime_degraded"
+		}
+
+		if p.dormant.Load() || (p.ecoStandby.Load() && !degraded) {
+			continue
 		}
 
 		p.mu.RLock()
@@ -1182,6 +1443,10 @@ func (p *PoolProvider) healthWatchdogLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if p.dormant.Load() || p.ecoStandby.Load() {
+				consecutiveBad = 0
+				continue
+			}
 			p.mu.RLock()
 			nodeCount := len(p.nodes)
 			curID := p.activeNode.ID
@@ -1228,7 +1493,7 @@ func generateEpochGen() string {
 	return fmt.Sprintf("%x", time.Now().UnixNano()&0xffffffff)
 }
 
-func appendTunnelSlotQuery(endpoint, gen string, slot int) string {
+func appendTunnelSlotQuery(endpoint, gen string, slot int, ecoCapable, ecoMode bool) string {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return endpoint
@@ -1236,8 +1501,29 @@ func appendTunnelSlotQuery(endpoint, gen string, slot int) string {
 	q := u.Query()
 	q.Set("gen", gen)
 	q.Set("conn", strconv.Itoa(slot))
+	if ecoCapable {
+		q.Set("eco", "1")
+		if ecoMode {
+			q.Set("mode", "eco")
+		}
+	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+func parseKeepAliveSecHeader(resp *http.Response) int {
+	if resp == nil {
+		return 0
+	}
+	raw := strings.TrimSpace(resp.Header.Get(HeaderKeepAliveSec))
+	if raw == "" {
+		return 0
+	}
+	sec, err := strconv.Atoi(raw)
+	if err != nil || sec < 10 || sec > 300 {
+		return 0
+	}
+	return sec
 }
 
 func parsePoolMaxConns(resp *http.Response) int {
@@ -1261,9 +1547,14 @@ func parsePoolMaxConns(resp *http.Response) int {
 func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string, slot int) (*wsNetConn, *yamux.Session, int, error) {
 	hdr := http.Header{}
 	hdr.Set("Authorization", "Bearer "+node.Token)
-	hdr.Set("User-Agent", "Multigravity-RelayPool/1.1")
+	if p.cfg.EnableEcoProtocol {
+		hdr.Set("User-Agent", "Multigravity-RelayPool/1.2")
+	} else {
+		hdr.Set("User-Agent", "Multigravity-RelayPool/1.1")
+	}
 
-	targetEndpoint := appendTunnelSlotQuery(node.Endpoint, gen, slot)
+	ecoMode := p.cfg.EnableEcoProtocol && p.ecoStandby.Load()
+	targetEndpoint := appendTunnelSlotQuery(node.Endpoint, gen, slot, p.cfg.EnableEcoProtocol, ecoMode)
 
 	// Try direct connection first (bypassing local dev proxies like Clash/V2Ray so the
 	// tunnel follows the physical low-latency route and survives proxy restarts), falling
@@ -1311,19 +1602,34 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		return nil, nil, 1, fmt.Errorf("dial %s:slot%d: %w", node.ID, slot, safeErr)
 	}
 	serverMax := parsePoolMaxConns(resp)
+	serverKeepAliveSec := parseKeepAliveSecHeader(resp)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
 
-	wsc := newWSNetConnWithOptions(ws, wsConnOptions{
+	wsOpts := wsConnOptions{
 		enableWakeDetect: true,
 		onWake: func(gap time.Duration) {
 			if p.logger != nil {
 				p.logger.Info("⏰ [RelayPool] 检测到主机休眠唤醒，立即探活节点隧道", "node", node.ID, "slot", slot, "sleep_gap", gap.Round(time.Second))
 			}
 		},
-	})
-	sess, err := yamux.Client(wsc, defaultYamuxConfig())
+	}
+	var ycfg *yamux.Config
+	if p.cfg.EnableEcoProtocol && serverKeepAliveSec > 0 {
+		pingDur := time.Duration(serverKeepAliveSec) * time.Second
+		pongWait := pingDur*2 + 25*time.Second
+		if pongWait < 90*time.Second {
+			pongWait = 90 * time.Second
+		}
+		wsOpts.pingInterval = pingDur
+		wsOpts.pongWait = pongWait
+		ycfg = ecoYamuxConfig()
+	} else {
+		ycfg = defaultYamuxConfig()
+	}
+	wsc := newWSNetConnWithOptions(ws, wsOpts)
+	sess, err := yamux.Client(wsc, ycfg)
 	if err != nil {
 		_ = wsc.Close()
 		return nil, nil, serverMax, fmt.Errorf("yamux init: %w", err)
@@ -1352,6 +1658,9 @@ func (p *PoolProvider) serveSession(ctx context.Context, wsc *wsNetConn, sess *y
 	for {
 		stream, err := sess.AcceptStream()
 		if err != nil {
+			if code, reason := wsc.CloseCode(); code == CloseCodeIdleStandby {
+				return &idleStandbyError{Reason: reason}
+			}
 			return err
 		}
 		if p.cfg.Listener != nil {
@@ -1411,23 +1720,27 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 		outageTriggered atomic.Bool
 		lastErrMu       sync.Mutex
 		lastErr         error
-		wg              sync.WaitGroup
+		slot0Done       = make(chan struct{})
+		auxMgrDone      = make(chan struct{})
 	)
 	recordErr := func(e error) {
 		if e == nil {
 			return
 		}
 		lastErrMu.Lock()
-		lastErr = e
+		// Preserve server idle-standby sentinel so sibling slot close errors cannot mask Close 4000.
+		if _, alreadyStandby := isIdleStandbyErr(lastErr); !alreadyStandby || errors.Is(e, ErrIdleStandby) {
+			lastErr = e
+		}
 		lastErrMu.Unlock()
 	}
 
-	runSlot := func(slot int, initWSC *wsNetConn, initSess *yamux.Session) {
-		defer wg.Done()
+	runSlot := func(slotCtx context.Context, slot int, initWSC *wsNetConn, initSess *yamux.Session, onDone func()) {
+		defer onDone()
 		if slot > 0 {
 			stagger := time.NewTimer(time.Duration(slot) * 80 * time.Millisecond)
 			select {
-			case <-epochCtx.Done():
+			case <-slotCtx.Done():
 				stagger.Stop()
 				return
 			case <-stagger.C:
@@ -1439,7 +1752,7 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 		sess := initSess
 
 		for {
-			if epochCtx.Err() != nil {
+			if slotCtx.Err() != nil {
 				return
 			}
 			if sess == nil {
@@ -1449,9 +1762,9 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 					dialNode = cur
 				}
 				var dialErr error
-				wsc, sess, _, dialErr = p.dialSlot(epochCtx, dialNode, gen, slot)
+				wsc, sess, _, dialErr = p.dialSlot(slotCtx, dialNode, gen, slot)
 				if dialErr != nil {
-					if epochCtx.Err() != nil {
+					if slotCtx.Err() != nil {
 						return
 					}
 					recordErr(dialErr)
@@ -1469,7 +1782,7 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 					delay := nextClientBackoff(backoff)
 					timer := time.NewTimer(delay)
 					select {
-					case <-epochCtx.Done():
+					case <-slotCtx.Done():
 						timer.Stop()
 						return
 					case <-timer.C:
@@ -1482,15 +1795,20 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 			// so a broken node that accepts HTTP 101 WS upgrades and drops immediately still triggers failover.
 			connectedAt := time.Now()
 			stableTimer := time.AfterFunc(30*time.Second, func() {
-				if epochCtx.Err() == nil {
+				if slotCtx.Err() == nil {
 					allDownFailures.Store(0)
 				}
 			})
-			serveErr := p.serveSession(epochCtx, wsc, sess)
+			serveErr := p.serveSession(slotCtx, wsc, sess)
 			stableTimer.Stop()
 			wsc = nil
 			sess = nil
-			if epochCtx.Err() != nil {
+			if _, isStandby := isIdleStandbyErr(serveErr); isStandby {
+				recordErr(serveErr)
+				epochCancel()
+				return
+			}
+			if slotCtx.Err() != nil {
 				return
 			}
 			recordErr(serveErr)
@@ -1514,7 +1832,7 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 			}
 			timer := time.NewTimer(delay)
 			select {
-			case <-epochCtx.Done():
+			case <-slotCtx.Done():
 				timer.Stop()
 				return
 			case <-timer.C:
@@ -1522,12 +1840,95 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 		}
 	}
 
-	wg.Add(targetConns)
-	go runSlot(0, wsc0, sess0)
-	for slot := 1; slot < targetConns; slot++ {
-		go runSlot(slot, nil, nil)
-	}
-	wg.Wait()
+	// Single-owner goroutine managing auxiliary slots (1..targetConns-1) for L0 <-> L1 eco downscaling.
+	// Keeping all auxWG Add/Wait calls inside this goroutine eliminates WaitGroup reuse races by design.
+	go func() {
+		defer close(auxMgrDone)
+		var (
+			auxCancel  context.CancelFunc
+			auxRunning bool
+			auxWG      sync.WaitGroup
+		)
+		startAux := func() {
+			if auxRunning || epochCtx.Err() != nil {
+				return
+			}
+			auxCtx, cancel := context.WithCancel(epochCtx)
+			auxCancel = cancel
+			auxRunning = true
+			for slot := 1; slot < targetConns; slot++ {
+				auxWG.Add(1)
+				go runSlot(auxCtx, slot, nil, nil, auxWG.Done)
+			}
+		}
+		stopAux := func() {
+			if !auxRunning {
+				return
+			}
+			if auxCancel != nil {
+				auxCancel()
+				auxCancel = nil
+			}
+			auxWG.Wait()
+			auxRunning = false
+		}
+		defer stopAux()
+
+		if !p.ecoStandby.Load() {
+			startAux()
+		}
+
+		var ecoTicker *time.Ticker
+		var ecoTickCh <-chan time.Time
+		if p.cfg.IdleEcoDelay > 0 {
+			checkEvery := p.cfg.IdleEcoDelay / 2
+			if checkEvery > time.Minute {
+				checkEvery = time.Minute
+			}
+			if checkEvery < 20*time.Millisecond {
+				checkEvery = 20 * time.Millisecond
+			}
+			ecoTicker = time.NewTicker(checkEvery)
+			defer ecoTicker.Stop()
+			ecoTickCh = ecoTicker.C
+		}
+
+		for {
+			select {
+			case <-epochCtx.Done():
+				return
+			case <-slot0Done:
+				return
+			case <-p.scaleCh:
+				if p.ecoStandby.Load() {
+					stopAux()
+				} else {
+					startAux()
+				}
+			case <-ecoTickCh:
+				if p.ecoStandby.Load() || p.cfg.IdleEcoDelay <= 0 {
+					continue
+				}
+				if p.totalNumStreams() > 0 {
+					p.lastBizActivityUnix.Store(p.now().UnixNano())
+					continue
+				}
+				lastNs := p.lastBizActivityUnix.Load()
+				if lastNs > 0 && p.now().Sub(time.Unix(0, lastNs)) >= p.cfg.IdleEcoDelay {
+					if p.ecoStandby.CompareAndSwap(false, true) {
+						p.logger.Info("🍃 [RelayPool] 空闲超时，自动切换至 L1 节能单槽模式（仅保留 1 条热连接，0ms 唤醒）",
+							"node", node.ID, "idle_delay", p.cfg.IdleEcoDelay)
+						stopAux()
+					}
+				}
+			}
+		}
+	}()
+
+	go runSlot(epochCtx, 0, wsc0, sess0, func() { close(slot0Done) })
+	<-slot0Done
+	epochCancel()
+	<-auxMgrDone
 
 	lastErrMu.Lock()
 	retErr := lastErr
