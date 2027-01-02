@@ -336,6 +336,76 @@ func writeTrajAggSnapshot(w http.ResponseWriter, r *http.Request, snap *trajAggS
 	_, _ = w.Write(snap.respBytes)
 }
 
+func (h *Hub) saveNodeLastGood(nodeID string, excludeArchived bool, nodeName string, respBytes []byte, archivedCount *int) {
+	if nodeID == "" || len(respBytes) == 0 {
+		return
+	}
+	cp := make([]byte, len(respBytes))
+	copy(cp, respBytes)
+	var archCopy *int
+	if archivedCount != nil {
+		v := *archivedCount
+		archCopy = &v
+	}
+	h.nodeLastGoodMu.Lock()
+	if h.nodeLastGood == nil {
+		h.nodeLastGood = make(map[hubNodeGoodKey]*hubNodeGoodSnapshot)
+	}
+	h.nodeLastGood[hubNodeGoodKey{nodeID: nodeID, excludeArchived: excludeArchived}] = &hubNodeGoodSnapshot{
+		nodeName:      nodeName,
+		respBytes:     cp,
+		archivedCount: archCopy,
+		savedAt:       time.Now(),
+	}
+	h.nodeLastGoodMu.Unlock()
+}
+
+func (h *Hub) loadNodeLastGood(nodeID string, excludeArchived bool) (string, map[string]map[string]any, *int, bool) {
+	if nodeID == "" || hubNodeGraceTTL <= 0 {
+		return "", nil, nil, false
+	}
+	key := hubNodeGoodKey{nodeID: nodeID, excludeArchived: excludeArchived}
+	h.nodeLastGoodMu.Lock()
+	entry := h.nodeLastGood[key]
+	if entry == nil {
+		h.nodeLastGoodMu.Unlock()
+		return "", nil, nil, false
+	}
+	if time.Since(entry.savedAt) > hubNodeGraceTTL {
+		delete(h.nodeLastGood, key)
+		h.nodeLastGoodMu.Unlock()
+		return "", nil, nil, false
+	}
+	respBytes := entry.respBytes
+	nodeName := entry.nodeName
+	var archCopy *int
+	if entry.archivedCount != nil {
+		v := *entry.archivedCount
+		archCopy = &v
+	}
+	h.nodeLastGoodMu.Unlock()
+
+	var env struct {
+		TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+	}
+	if json.Unmarshal(respBytes, &env) != nil || env.TrajectorySummaries == nil {
+		return "", nil, nil, false
+	}
+	return nodeName, env.TrajectorySummaries, archCopy, true
+}
+
+func (h *Hub) clearNodeLastGood(nodeID string) {
+	if nodeID == "" {
+		return
+	}
+	h.nodeLastGoodMu.Lock()
+	if h.nodeLastGood != nil {
+		delete(h.nodeLastGood, hubNodeGoodKey{nodeID: nodeID, excludeArchived: false})
+		delete(h.nodeLastGood, hubNodeGoodKey{nodeID: nodeID, excludeArchived: true})
+	}
+	h.nodeLastGoodMu.Unlock()
+}
+
 func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	// Single-node fast path: zero fan-out / JSON re-marshal overhead when running locally with no enabled remotes.
 	if !h.opts.Headless && len(h.enabledRemoteNodes()) == 0 && local != nil {
@@ -449,6 +519,27 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
+	recordNodeFailure := func(nodeID string, allowGraceBackfill bool) {
+		var fallbackRes *trajSourceResult
+		if allowGraceBackfill && bodyKey == "" {
+			if name, sums, arch, ok := h.loadNodeLastGood(nodeID, excludeArchived); ok {
+				fallbackRes = &trajSourceResult{
+					nodeID:        nodeID,
+					nodeName:      name,
+					summaries:     sums,
+					archivedCount: arch,
+					ok:            true,
+				}
+			}
+		}
+		mu.Lock()
+		failedNodes = append(failedNodes, nodeID)
+		if fallbackRes != nil {
+			results = append(results, *fallbackRes)
+		}
+		mu.Unlock()
+	}
+
 	// Local source
 	if includeLocal && local != nil {
 		wg.Add(1)
@@ -462,23 +553,36 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			localReq.Header.Del("If-Modified-Since")
 			local.ServeHTTP(rec, localReq)
 			if rec.Code != http.StatusOK {
+				// Symmetric to virtual CLI node in LocalDualMode: 502/503 means Desktop isn't running.
+				if h.opts.LocalDualMode && (rec.Code == http.StatusBadGateway || rec.Code == http.StatusServiceUnavailable) {
+					h.clearNodeLastGood(LocalNodeID)
+					return
+				}
+				recordNodeFailure(LocalNodeID, true)
 				return
 			}
 			var env struct {
 				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
 				ArchivedCount       *int                      `json:"archivedCount"`
 			}
-			if json.Unmarshal(rec.Body.Bytes(), &env) == nil && env.TrajectorySummaries != nil {
-				mu.Lock()
-				results = append(results, trajSourceResult{
-					nodeID:        LocalNodeID,
-					nodeName:      h.localNodeDisplayName(),
-					summaries:     env.TrajectorySummaries,
-					archivedCount: env.ArchivedCount,
-					ok:            true,
-				})
-				mu.Unlock()
+			rawResp := rec.Body.Bytes()
+			if json.Unmarshal(rawResp, &env) != nil || env.TrajectorySummaries == nil {
+				recordNodeFailure(LocalNodeID, true)
+				return
 			}
+			localName := h.localNodeDisplayName()
+			if bodyKey == "" {
+				h.saveNodeLastGood(LocalNodeID, excludeArchived, localName, rawResp, env.ArchivedCount)
+			}
+			mu.Lock()
+			results = append(results, trajSourceResult{
+				nodeID:        LocalNodeID,
+				nodeName:      localName,
+				summaries:     env.TrajectorySummaries,
+				archivedCount: env.ArchivedCount,
+				ok:            true,
+			})
+			mu.Unlock()
 		}()
 	}
 
@@ -501,9 +605,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			)
 			if reqErr != nil {
 				h.markNodeError(node.ID, reqErr)
-				mu.Lock()
-				failedNodes = append(failedNodes, node.ID)
-				mu.Unlock()
+				recordNodeFailure(node.ID, h.isCurrentEnabledNode(node))
 				return
 			}
 			if code != http.StatusOK {
@@ -511,11 +613,10 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				// 502/503 simply means that local upstream is not started yet — never treat it
 				// as a remote network failure or trigger partial-sync warning banners.
 				if node.Virtual && (code == http.StatusBadGateway || code == http.StatusServiceUnavailable) {
+					h.clearNodeLastGood(node.ID)
 					return
 				}
-				mu.Lock()
-				failedNodes = append(failedNodes, node.ID)
-				mu.Unlock()
+				recordNodeFailure(node.ID, h.isCurrentEnabledNode(node))
 				return
 			}
 			var env struct {
@@ -523,13 +624,12 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				ArchivedCount       *int                      `json:"archivedCount"`
 			}
 			if json.Unmarshal(respBody, &env) != nil || env.TrajectorySummaries == nil {
-				mu.Lock()
-				failedNodes = append(failedNodes, node.ID)
-				mu.Unlock()
+				recordNodeFailure(node.ID, h.isCurrentEnabledNode(node))
 				return
 			}
 			h.stateMu.Lock()
-			if h.isCurrentEnabledNode(node) {
+			enabled := h.isCurrentEnabledNode(node)
+			if enabled {
 				st := h.nodeStates[node.ID]
 				st.ID = node.ID
 				st.Name = node.Name
@@ -542,6 +642,9 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				h.nodeStates[node.ID] = st
 			}
 			h.stateMu.Unlock()
+			if bodyKey == "" && enabled {
+				h.saveNodeLastGood(node.ID, excludeArchived, node.Name, respBody, env.ArchivedCount)
+			}
 
 			mu.Lock()
 			results = append(results, trajSourceResult{

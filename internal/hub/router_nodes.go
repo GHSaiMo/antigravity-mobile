@@ -248,6 +248,7 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 		h.stateMu.Lock()
 		delete(h.nodeStates, canonicalID)
 		h.stateMu.Unlock()
+		h.clearNodeLastGood(canonicalID)
 		h.purgeNodeIndices(canonicalID)
 		h.BumpEvents()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "removed": canonicalID})

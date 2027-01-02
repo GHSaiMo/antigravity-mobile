@@ -41,6 +41,23 @@ const (
 	hubTrajAggCacheTTL      = 15 * time.Second
 )
 
+// hubNodeGraceTTL bounds how long a Hub node's last-known-good summary list is softly
+// retained during a transient single-poll timeout/5xx so that node's conversations do not
+// flash out of the aggregated list. Still sets X-Hub-Partial-Nodes and skips agg cache.
+var hubNodeGraceTTL = 45 * time.Second
+
+type hubNodeGoodKey struct {
+	nodeID          string
+	excludeArchived bool
+}
+
+type hubNodeGoodSnapshot struct {
+	nodeName      string
+	respBytes     []byte
+	archivedCount *int
+	savedAt       time.Time
+}
+
 type localAttachmentEntry struct {
 	local      proxy.Attachment
 	replicated map[string]proxy.Attachment // nodeID -> remote attachment metadata
@@ -134,6 +151,9 @@ type Hub struct {
 	trajAggCache   map[trajAggCacheKey]*trajAggSnapshot
 	trajAggFlights map[trajAggCacheKey]*trajAggFlight
 
+	nodeLastGoodMu sync.Mutex
+	nodeLastGood   map[hubNodeGoodKey]*hubNodeGoodSnapshot
+
 	refreshMu     sync.Mutex
 	refreshFlight *refreshIndexFlight
 
@@ -216,6 +236,7 @@ func NewHub(opts Options) (*Hub, error) {
 		attachments:    make(map[string]*localAttachmentEntry),
 		trajAggCache:   make(map[trajAggCacheKey]*trajAggSnapshot),
 		trajAggFlights: make(map[trajAggCacheKey]*trajAggFlight),
+		nodeLastGood:   make(map[hubNodeGoodKey]*hubNodeGoodSnapshot),
 		probeFlights:   make(map[string]*probeOwnerFlight),
 		probeNeg:       make(map[string]probeNegEntry),
 		nodeWatchers:   make(map[string]nodeWatcherEntry),

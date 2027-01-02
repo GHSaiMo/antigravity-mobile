@@ -388,12 +388,70 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 	defer availTimer.Stop()
 
 	var (
-		burstMu        sync.Mutex
-		burstCommitted bool
-		burstTimer     *time.Timer
-		staging        = make(map[string]json.RawMessage)
+		burstMu         sync.Mutex
+		burstCommitted  bool
+		burstTimer      *time.Timer
+		evictTimer      *time.Timer
+		staging         = make(map[string]json.RawMessage)
+		explicitDeletes = make(map[string]struct{})
+		pendingEvict    map[string]struct{}
+		sawFullChunk    bool
 	)
-	commitBurstLocked := func() {
+	hasPriorRemoteBaseline := func() bool {
+		h.mu.Lock()
+		n := len(h.entriesByBackend[backend])
+		h.mu.Unlock()
+		return n > 0
+	}
+	finalizePendingRemoteEvict := func() {
+		burstMu.Lock()
+		if ctx.Err() != nil || len(pendingEvict) == 0 {
+			evictTimer = nil
+			burstMu.Unlock()
+			return
+		}
+		candidates := make([]string, 0, len(pendingEvict))
+		for id := range pendingEvict {
+			candidates = append(candidates, id)
+		}
+		pendingEvict = nil
+		evictTimer = nil
+		burstMu.Unlock()
+
+		var actualEvicted []string
+		h.mu.Lock()
+		if h.port == port && h.runGen == gen && h.entriesByBackend != nil {
+			remoteMap := h.entriesByBackend[backend]
+			for _, oldID := range candidates {
+				if _, stillPresent := remoteMap[oldID]; !stillPresent {
+					continue
+				}
+				delete(remoteMap, oldID)
+				if isCloudBackendType(backend) && h.cloudIDs != nil && h.cloudIDs[oldID] == backend {
+					delete(h.cloudIDs, oldID)
+				}
+				actualEvicted = append(actualEvicted, oldID)
+			}
+			if len(actualEvicted) > 0 {
+				h.rebuildMergedEntriesLocked()
+			}
+		}
+		h.mu.Unlock()
+
+		if len(actualEvicted) > 0 {
+			p.purgeExternallyDeletedCascadeCaches(actualEvicted)
+			if deletedAny, observedSig, hasSig := p.removeCascadesFromAllTrajectories(port, token, actualEvicted); deletedAny {
+				p.invalidateEnrichedListCache()
+				if hasSig {
+					p.observeListSignature(context.Background(), observedSig)
+				} else {
+					p.events.requestCheck()
+				}
+			}
+			h.broadcast()
+		}
+	}
+	commitBurstLocked := func(fromEOF bool) {
 		if burstCommitted {
 			return
 		}
@@ -404,6 +462,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		}
 		h.setRemoteBackendAvailable(p, port, gen, backend, true)
 		var prevRemoteIDs []string
+		var deferredMissing []string
 		var mergedSnap map[string]json.RawMessage
 		var rcSample map[string]json.RawMessage
 		stagingLen := len(staging)
@@ -414,12 +473,40 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			if h.entriesByBackend == nil {
 				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
 			}
-			for oldID := range h.entriesByBackend[backend] {
-				if _, kept := staging[oldID]; !kept {
-					prevRemoteIDs = append(prevRemoteIDs, oldID)
-				}
+			existing := h.entriesByBackend[backend]
+			priorCount := len(existing)
+			// Guard against empty keepalive frames or mid-stream drops wiping an existing baseline,
+			// while still allowing clean EOF empty-burst eviction when the last single remote
+			// cascade was genuinely deleted externally (priorCount == 1).
+			if priorCount > 0 && stagingLen == 0 && len(explicitDeletes) == 0 && !(fromEOF && !sawFullChunk && priorCount == 1) {
+				h.mu.Unlock()
+				return
 			}
-			h.entriesByBackend[backend] = staging
+			evictNow := priorCount == 0 || (fromEOF && !sawFullChunk && priorCount < summariesInitialChunkSize && (stagingLen > 0 || priorCount == 1))
+			if evictNow {
+				for oldID := range existing {
+					if _, kept := staging[oldID]; !kept {
+						prevRemoteIDs = append(prevRemoteIDs, oldID)
+					}
+				}
+				h.entriesByBackend[backend] = staging
+			} else {
+				mergedRemote := make(map[string]json.RawMessage, priorCount+stagingLen)
+				for oldID, oldRaw := range existing {
+					if _, explicitDel := explicitDeletes[oldID]; explicitDel {
+						prevRemoteIDs = append(prevRemoteIDs, oldID)
+						continue
+					}
+					mergedRemote[oldID] = oldRaw
+					if _, kept := staging[oldID]; !kept && !fromEOF {
+						deferredMissing = append(deferredMissing, oldID)
+					}
+				}
+				for id, raw := range staging {
+					mergedRemote[id] = raw
+				}
+				h.entriesByBackend[backend] = mergedRemote
+			}
 			if backend == backendTypeRemoteControl && stagingLen > 0 {
 				// Snapshot before unlocking h.mu because staging is now live in entriesByBackend[backend]
 				// and may be mutated concurrently by DeleteEntry / PatchEntry* / subsequent stream frames.
@@ -448,6 +535,17 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			}
 		}
 		h.mu.Unlock()
+		if len(deferredMissing) > 0 && ctx.Err() == nil {
+			pendingEvict = make(map[string]struct{}, len(deferredMissing))
+			for _, id := range deferredMissing {
+				pendingEvict[id] = struct{}{}
+			}
+			grace := summariesReconnectEvictGrace.Load()
+			if grace <= 0 {
+				grace = 2 * time.Second
+			}
+			evictTimer = time.AfterFunc(grace, finalizePendingRemoteEvict)
+		}
 		if genMatched && (stagingLen > 0 || len(prevRemoteIDs) > 0) {
 			if len(prevRemoteIDs) > 0 {
 				p.purgeExternallyDeletedCascadeCaches(prevRemoteIDs)
@@ -477,8 +575,13 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			burstTimer.Stop()
 			burstTimer = nil
 		}
+		if evictTimer != nil {
+			evictTimer.Stop()
+			evictTimer = nil
+		}
+		pendingEvict = nil
 		if !burstCommitted && frames > 0 && ctx.Err() == nil {
-			commitBurstLocked()
+			commitBurstLocked(true)
 		}
 		burstMu.Unlock()
 	}()
@@ -561,29 +664,39 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 
 		burstMu.Lock()
 		if !burstCommitted {
+			hasPrior := hasPriorRemoteBaseline()
+			if len(env.Updates) == 0 && hasPrior {
+				burstMu.Unlock()
+				continue
+			}
+			if len(env.Updates) >= summariesInitialChunkSize {
+				sawFullChunk = true
+			}
 			for id, raw := range env.Updates {
 				trimmed := bytes.TrimSpace(raw)
 				if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 					delete(staging, id)
+					explicitDeletes[id] = struct{}{}
 					continue
 				}
+				delete(explicitDeletes, id)
 				cp := make(json.RawMessage, len(trimmed))
 				copy(cp, trimmed)
 				staging[id] = cp
 			}
-			if len(env.Updates) < summariesInitialChunkSize {
-				commitBurstLocked()
+			if !hasPrior && len(env.Updates) < summariesInitialChunkSize {
+				commitBurstLocked(false)
 			} else {
 				delay := summariesBurstIdleDelay.Load()
 				if delay <= 0 {
-					delay = 120 * time.Millisecond
+					delay = 350 * time.Millisecond
 				}
 				if burstTimer == nil {
 					burstTimer = time.AfterFunc(delay, func() {
 						burstMu.Lock()
 						defer burstMu.Unlock()
 						if !burstCommitted && ctx.Err() == nil {
-							commitBurstLocked()
+							commitBurstLocked(false)
 						}
 					})
 				} else {
@@ -592,6 +705,31 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			}
 			burstMu.Unlock()
 			continue
+		}
+		if len(pendingEvict) > 0 && len(env.Updates) > 0 {
+			canceledAny := false
+			for id, raw := range env.Updates {
+				if _, waiting := pendingEvict[id]; !waiting {
+					continue
+				}
+				delete(pendingEvict, id)
+				trimmed := bytes.TrimSpace(raw)
+				if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+					canceledAny = true
+				}
+			}
+			if len(pendingEvict) == 0 {
+				if evictTimer != nil {
+					evictTimer.Stop()
+					evictTimer = nil
+				}
+			} else if canceledAny && evictTimer != nil {
+				grace := summariesReconnectEvictGrace.Load()
+				if grace <= 0 {
+					grace = 2 * time.Second
+				}
+				evictTimer.Reset(grace)
+			}
 		}
 		burstMu.Unlock()
 

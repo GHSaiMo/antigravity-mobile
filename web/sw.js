@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v274";
+const CACHE_NAME = "antigravity-mobile-v275";
 const ASSETS = [
   "/index.html",
   "/style.css?v=156",
@@ -32,7 +32,7 @@ const ASSETS = [
   "/js/e2ee.js?v=19",
   "/js/error_diagnostics.js?v=17",
   "/js/core.js?v=93",
-  "/js/nav.js?v=109",
+  "/js/nav.js?v=110",
   "/js/wechat_archive.js?v=5",
   "/js/chat.js?v=102",
   "/js/actions.js?v=79",

@@ -243,8 +243,14 @@ public nonisolated struct TrajectoryMetadata: Codable, Sendable {
         self.isBattleModeFork = try container.decodeIfPresent(Bool.self, forKey: .isBattleModeFork)
         
         let hasSpec = container.contains(.subagentSpec)
-        let hasScript = container.contains(.agentScript)
+        let scriptProbe = try? container.decodeIfPresent(AgentScriptSubagentProbe.self, forKey: .agentScript)
+        let hasScript = (scriptProbe?.hidden == true) || (scriptProbe?.subagent == true)
         self.hasSubagentSpec = hasSpec || hasScript
+    }
+
+    private nonisolated struct AgentScriptSubagentProbe: Decodable {
+        let hidden: Bool?
+        let subagent: Bool?
     }
     
     public func encode(to encoder: Encoder) throws {

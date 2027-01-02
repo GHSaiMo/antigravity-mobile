@@ -1633,7 +1633,13 @@ nonisolated private struct TrajectoryWireMetadata: Decodable, Sendable {
         parentConversationId = try c.decodeIfPresent(String.self, forKey: .parentConversationId)
         nestingDepth = try c.decodeIfPresent(Int.self, forKey: .nestingDepth)
         isBattleModeFork = try c.decodeIfPresent(Bool.self, forKey: .isBattleModeFork)
-        hasSubagentSpec = c.contains(.subagentSpec) || c.contains(.agentScript)
+        let scriptProbe = try? c.decodeIfPresent(AgentScriptSubagentProbe.self, forKey: .agentScript)
+        hasSubagentSpec = c.contains(.subagentSpec) || (scriptProbe?.hidden == true) || (scriptProbe?.subagent == true)
+    }
+
+    private nonisolated struct AgentScriptSubagentProbe: Decodable {
+        let hidden: Bool?
+        let subagent: Bool?
     }
 }
 

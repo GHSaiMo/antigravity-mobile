@@ -1221,7 +1221,7 @@ function isSubagentSummary(info) {
   if (typeof meta.parentConversationId === "string" && meta.parentConversationId.trim()) return true;
   if (meta.isBattleModeFork === true) return true;
   if (meta.subagentSpec) return true;
-  if (meta.agentScript) return true;
+  if (meta.agentScript && typeof meta.agentScript === "object" && (meta.agentScript.hidden === true || meta.agentScript.subagent === true)) return true;
   if (typeof meta.nestingDepth === "number" && meta.nestingDepth > 0) return true;
   return false;
 }

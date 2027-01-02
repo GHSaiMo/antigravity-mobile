@@ -29,7 +29,8 @@ const (
 )
 
 var (
-	summariesBurstIdleDelay = newAtomicDuration(120 * time.Millisecond)
+	summariesBurstIdleDelay      = newAtomicDuration(350 * time.Millisecond)
+	summariesReconnectEvictGrace = newAtomicDuration(2 * time.Second)
 	// remoteSummaryBackends lists cloud conversation backends subscribed alongside BACKEND_TYPE_LOCAL.
 	// BACKEND_TYPE_REMOTE_CONTROL is deliberately excluded: it mirrors conversations executing on
 	// peer machines under the same Google account (Antigravity Remote Control). Multigravity monitors
@@ -1104,12 +1105,74 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 	}
 
 	var (
-		burstMu        sync.Mutex
-		burstCommitted bool
-		burstTimer     *time.Timer
-		staging        = make(map[string]json.RawMessage)
+		burstMu         sync.Mutex
+		burstCommitted  bool
+		burstTimer      *time.Timer
+		evictTimer      *time.Timer
+		staging         = make(map[string]json.RawMessage)
+		explicitDeletes = make(map[string]struct{})
+		pendingEvict    map[string]struct{}
+		sawFullChunk    bool
 	)
-	commitBurstLocked := func() {
+	hasPriorLocalBaseline := func() bool {
+		h.mu.Lock()
+		n := len(h.entriesByBackend[backendTypeLocal])
+		h.mu.Unlock()
+		return n > 0
+	}
+	finalizePendingEvict := func() {
+		burstMu.Lock()
+		if ctx.Err() != nil || len(pendingEvict) == 0 {
+			evictTimer = nil
+			burstMu.Unlock()
+			return
+		}
+		candidates := make([]string, 0, len(pendingEvict))
+		for id := range pendingEvict {
+			candidates = append(candidates, id)
+		}
+		pendingEvict = nil
+		evictTimer = nil
+		burstMu.Unlock()
+
+		var actualEvicted []string
+		h.mu.Lock()
+		if h.port == port && h.runGen == gen && h.entriesByBackend != nil {
+			localMap := h.entriesByBackend[backendTypeLocal]
+			for _, oldID := range candidates {
+				oldRaw, stillPresent := localMap[oldID]
+				if !stillPresent {
+					continue
+				}
+				if h.gatOnlyIDs != nil {
+					if _, isGATOnly := h.gatOnlyIDs[oldID]; isGATOnly && !IsCascadeDeletedOrEvicted(oldID) && isSideQuestionRawSummary(oldID, oldRaw) {
+						continue
+					}
+					delete(h.gatOnlyIDs, oldID)
+				}
+				delete(localMap, oldID)
+				actualEvicted = append(actualEvicted, oldID)
+			}
+			if len(actualEvicted) > 0 {
+				h.rebuildMergedEntriesLocked()
+			}
+		}
+		h.mu.Unlock()
+
+		if len(actualEvicted) > 0 {
+			p.purgeExternallyDeletedCascadeCaches(actualEvicted)
+			if removedAny, observedSig, hasSig := p.removeCascadesFromAllTrajectories(port, token, actualEvicted); removedAny {
+				p.invalidateEnrichedListCache()
+				if hasSig {
+					p.observeListSignature(context.Background(), observedSig)
+				} else {
+					p.events.requestCheck()
+				}
+			}
+			h.broadcast()
+		}
+	}
+	commitBurstLocked := func(fromEOF bool) {
 		if burstCommitted {
 			return
 		}
@@ -1121,35 +1184,79 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		var snapCopy map[string]json.RawMessage
 		var prevLocalIDs []string
 		var committedIDs []string
+		var deferredMissing []string
 		committed := false
+		authoritativeLocal := true
 		h.mu.Lock()
 		if h.port == port && h.runGen == gen {
 			if h.entriesByBackend == nil {
 				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+			}
+			existing := h.entriesByBackend[backendTypeLocal]
+			priorCount := len(existing)
+			if priorCount > 0 && len(staging) == 0 && len(explicitDeletes) == 0 {
+				// Empty reconnect frame / drop with an existing local baseline must never
+				// wipe out previously known conversations.
+				h.signalReadyLocked(true, false)
+				h.mu.Unlock()
+				return
 			}
 			if h.gatOnlyIDs != nil {
 				for id := range staging {
 					delete(h.gatOnlyIDs, id)
 				}
 			}
-			for oldID, oldRaw := range h.entriesByBackend[backendTypeLocal] {
-				if _, kept := staging[oldID]; kept {
-					continue
-				}
-				if h.gatOnlyIDs != nil {
-					if _, isGATOnly := h.gatOnlyIDs[oldID]; isGATOnly && !IsCascadeDeletedOrEvicted(oldID) && isSideQuestionRawSummary(oldID, oldRaw) {
-						staging[oldID] = oldRaw
+			evictNow := priorCount == 0 || (fromEOF && !sawFullChunk && len(staging) > 0 && priorCount < summariesInitialChunkSize)
+			if evictNow {
+				for oldID, oldRaw := range existing {
+					if _, kept := staging[oldID]; kept {
 						continue
 					}
-					delete(h.gatOnlyIDs, oldID)
+					if _, explicitDel := explicitDeletes[oldID]; !explicitDel && h.gatOnlyIDs != nil {
+						if _, isGATOnly := h.gatOnlyIDs[oldID]; isGATOnly && !IsCascadeDeletedOrEvicted(oldID) && isSideQuestionRawSummary(oldID, oldRaw) {
+							staging[oldID] = oldRaw
+							continue
+						}
+						delete(h.gatOnlyIDs, oldID)
+					}
+					prevLocalIDs = append(prevLocalIDs, oldID)
 				}
-				prevLocalIDs = append(prevLocalIDs, oldID)
+				h.entriesByBackend[backendTypeLocal] = staging
+			} else {
+				// Reconnect merge-first commit: apply received chunks + explicit tombstones immediately,
+				// but preserve not-yet-seen sessions while later chunks may still be arriving.
+				authoritativeLocal = false
+				mergedLocal := make(map[string]json.RawMessage, priorCount+len(staging))
+				for oldID, oldRaw := range existing {
+					if _, explicitDel := explicitDeletes[oldID]; explicitDel {
+						if h.gatOnlyIDs != nil {
+							delete(h.gatOnlyIDs, oldID)
+						}
+						prevLocalIDs = append(prevLocalIDs, oldID)
+						continue
+					}
+					mergedLocal[oldID] = oldRaw
+					if _, kept := staging[oldID]; !kept && !fromEOF {
+						isProtectedSideQ := false
+						if h.gatOnlyIDs != nil {
+							if _, isGATOnly := h.gatOnlyIDs[oldID]; isGATOnly && !IsCascadeDeletedOrEvicted(oldID) && isSideQuestionRawSummary(oldID, oldRaw) {
+								isProtectedSideQ = true
+							}
+						}
+						if !isProtectedSideQ {
+							deferredMissing = append(deferredMissing, oldID)
+						}
+					}
+				}
+				for id, raw := range staging {
+					mergedLocal[id] = raw
+				}
+				h.entriesByBackend[backendTypeLocal] = mergedLocal
 			}
 			committedIDs = make([]string, 0, len(staging))
 			for id := range staging {
 				committedIDs = append(committedIDs, id)
 			}
-			h.entriesByBackend[backendTypeLocal] = staging
 			merged := h.rebuildMergedEntriesLocked()
 			snapCopy = make(map[string]json.RawMessage, len(merged))
 			for k, v := range merged {
@@ -1159,15 +1266,29 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			committed = true
 		}
 		h.mu.Unlock()
+		if len(deferredMissing) > 0 && ctx.Err() == nil {
+			pendingEvict = make(map[string]struct{}, len(deferredMissing))
+			for _, id := range deferredMissing {
+				pendingEvict[id] = struct{}{}
+			}
+			grace := summariesReconnectEvictGrace.Load()
+			if grace <= 0 {
+				grace = 2 * time.Second
+			}
+			evictTimer = time.AfterFunc(grace, finalizePendingEvict)
+		}
 		if committed {
 			for _, id := range committedIDs {
 				ClearExternallyEvictedCascade(id)
 			}
 			if len(prevLocalIDs) > 0 {
 				p.purgeExternallyDeletedCascadeCaches(prevLocalIDs)
+				if !authoritativeLocal {
+					_, _, _ = p.removeCascadesFromAllTrajectories(port, token, prevLocalIDs)
+				}
 			}
 			if len(snapCopy) > 0 {
-				p.applyReactiveSummarySnapshotWithAuth(port, token, snapCopy, true)
+				p.applyReactiveSummarySnapshotWithAuth(port, token, snapCopy, authoritativeLocal)
 			} else if len(prevLocalIDs) > 0 {
 				if removedAny, observedSig, hasSig := p.removeCascadesFromAllTrajectories(port, token, prevLocalIDs); removedAny {
 					p.invalidateEnrichedListCache()
@@ -1187,8 +1308,13 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			burstTimer.Stop()
 			burstTimer = nil
 		}
+		if evictTimer != nil {
+			evictTimer.Stop()
+			evictTimer = nil
+		}
+		pendingEvict = nil
 		if !burstCommitted && frames > 0 && ctx.Err() == nil {
-			commitBurstLocked()
+			commitBurstLocked(true)
 		}
 		burstMu.Unlock()
 	}()
@@ -1232,29 +1358,40 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 
 		burstMu.Lock()
 		if !burstCommitted {
+			hasPrior := hasPriorLocalBaseline()
+			if len(env.Updates) == 0 && hasPrior {
+				// Ignore empty keepalive / heartbeat frames during reconnect burst collection.
+				burstMu.Unlock()
+				continue
+			}
+			if len(env.Updates) >= summariesInitialChunkSize {
+				sawFullChunk = true
+			}
 			for id, raw := range env.Updates {
 				trimmed := bytes.TrimSpace(raw)
 				if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 					delete(staging, id)
+					explicitDeletes[id] = struct{}{}
 					continue
 				}
+				delete(explicitDeletes, id)
 				cp := make(json.RawMessage, len(trimmed))
 				copy(cp, trimmed)
 				staging[id] = cp
 			}
-			if len(env.Updates) < summariesInitialChunkSize {
-				commitBurstLocked()
+			if !hasPrior && len(env.Updates) < summariesInitialChunkSize {
+				commitBurstLocked(false)
 			} else {
 				delay := summariesBurstIdleDelay.Load()
 				if delay <= 0 {
-					delay = 120 * time.Millisecond
+					delay = 350 * time.Millisecond
 				}
 				if burstTimer == nil {
 					burstTimer = time.AfterFunc(delay, func() {
 						burstMu.Lock()
 						defer burstMu.Unlock()
 						if !burstCommitted && ctx.Err() == nil {
-							commitBurstLocked()
+							commitBurstLocked(false)
 						}
 					})
 				} else {
@@ -1263,6 +1400,31 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			}
 			burstMu.Unlock()
 			continue
+		}
+		if len(pendingEvict) > 0 && len(env.Updates) > 0 {
+			canceledAny := false
+			for id, raw := range env.Updates {
+				if _, waiting := pendingEvict[id]; !waiting {
+					continue
+				}
+				delete(pendingEvict, id)
+				trimmed := bytes.TrimSpace(raw)
+				if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+					canceledAny = true
+				}
+			}
+			if len(pendingEvict) == 0 {
+				if evictTimer != nil {
+					evictTimer.Stop()
+					evictTimer = nil
+				}
+			} else if canceledAny && evictTimer != nil {
+				grace := summariesReconnectEvictGrace.Load()
+				if grace <= 0 {
+					grace = 2 * time.Second
+				}
+				evictTimer.Reset(grace)
+			}
 		}
 		burstMu.Unlock()
 

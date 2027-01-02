@@ -18,7 +18,45 @@ import (
 var (
 	getAllTrajectoriesListBudget           = 6 * time.Second
 	getAllTrajectoriesSQLiteFallbackBudget = 2 * time.Second
+	warmFallbackOverlayMaxAge              = 5 * time.Minute
 )
+
+// warmSameUpstreamFallbackOverlay collects non-evicted summaries from the same upstream's
+// warm in-memory caches (reactive summaries hub + recent allTrajectories snapshot) so a
+// transient SQLite fallback never drops cloud sessions or not-yet-flushed local sessions.
+// Account switches and upstream changes clear both caches, so cross-account leakage cannot occur.
+func (p *Proxy) warmSameUpstreamFallbackOverlay(port int, token string) map[string]json.RawMessage {
+	if port <= 0 {
+		return nil
+	}
+	var overlay map[string]json.RawMessage
+	addFrom := func(src map[string]json.RawMessage) {
+		if len(src) == 0 {
+			return
+		}
+		if overlay == nil {
+			overlay = make(map[string]json.RawMessage, len(src))
+		}
+		for id, raw := range src {
+			if len(raw) == 0 || IsCascadeDeletedOrEvicted(id) {
+				continue
+			}
+			overlay[id] = raw
+		}
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	if s.port == port && s.token == token && len(s.entries) > 0 && !s.fetchedAt.IsZero() && time.Since(s.fetchedAt) <= warmFallbackOverlayMaxAge {
+		addFrom(s.entries)
+	}
+	s.mu.Unlock()
+	if hubEntries, hasHub := p.summariesHub.SnapshotEntries(port); hasHub && len(hubEntries) > 0 {
+		if activePort, activeToken := p.ActiveUpstream(); activePort == port && activeToken == token {
+			addFrom(hubEntries)
+		}
+	}
+	return overlay
+}
 
 type enrichedListFlightResult struct {
 	respBytes     []byte
@@ -105,6 +143,16 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 						rawEntries[id] = b
 					}
 				}
+				// Preserve cloud sessions (absent from local SQLite) and not-yet-flushed
+				// recent sessions from the same upstream's warm in-memory snapshot so a
+				// transient 6s upstream timeout does not flash cloud/new chats out of the list.
+				if warmOverlay := p.warmSameUpstreamFallbackOverlay(port, token); len(warmOverlay) > 0 {
+					for id, raw := range warmOverlay {
+						if _, inSQLite := rawEntries[id]; !inSQLite || summaryJSONHasCloudFlag(raw) {
+							rawEntries[id] = raw
+						}
+					}
+				}
 				w.Header().Set("X-Gateway-Fallback", "sqlite")
 				usedFallback = true
 			} else {
@@ -179,6 +227,16 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 				for id, item := range localSummaries {
 					if b, merr := json.Marshal(item); merr == nil {
 						rawEntries[id] = b
+					}
+				}
+				// Preserve cloud sessions (absent from local SQLite) and not-yet-flushed
+				// recent sessions from the same upstream's warm in-memory snapshot so a
+				// transient 6s upstream timeout does not flash cloud/new chats out of the list.
+				if warmOverlay := p.warmSameUpstreamFallbackOverlay(port, token); len(warmOverlay) > 0 {
+					for id, raw := range warmOverlay {
+						if _, inSQLite := rawEntries[id]; !inSQLite || summaryJSONHasCloudFlag(raw) {
+							rawEntries[id] = raw
+						}
 					}
 				}
 				w.Header().Set("X-Gateway-Fallback", "sqlite")

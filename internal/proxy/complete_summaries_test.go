@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/testutil"
 )
 
@@ -439,6 +440,318 @@ func TestSyncHistoricalTrajectoriesSkipsArchivedSessions(t *testing.T) {
 	for _, id := range archivedIDs {
 		if loaded[id] {
 			t.Fatalf("archived session %s must not consume preload slots", id)
+		}
+	}
+}
+
+func TestJetboxReconnectPartialChunkAndEmptyFrameDoNotEvictOrFlicker(t *testing.T) {
+	origDelay := summariesBurstIdleDelay.Swap(35 * time.Millisecond)
+	origGrace := summariesReconnectEvictGrace.Swap(140 * time.Millisecond)
+	t.Cleanup(func() {
+		summariesBurstIdleDelay.Store(origDelay)
+		summariesReconnectEvictGrace.Store(origGrace)
+	})
+
+	chunk2Gate := make(chan struct{})
+	doneStream := make(chan struct{})
+	t.Cleanup(func() { close(doneStream) })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/connect+json")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+
+		// 1. Empty heartbeat frame on reconnect must never wipe prior baseline.
+		_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{}}`)))
+		if flusher != nil {
+			flusher.Flush()
+		}
+
+		// 2. First chunk of 100 items arrives, then pauses longer than summariesBurstIdleDelay.
+		chunk1 := make(map[string]interface{}, 100)
+		for i := 0; i < 100; i++ {
+			id := fmt.Sprintf("rec-%03d", i)
+			chunk1[id] = map[string]interface{}{"summary": id, "stepCount": 2, "status": "CASCADE_RUN_STATUS_IDLE"}
+		}
+		p1, _ := json.Marshal(map[string]interface{}{"updates": chunk1})
+		_, _ = w.Write(encodeConnectEnvelope(p1))
+		if flusher != nil {
+			flusher.Flush()
+		}
+
+		select {
+		case <-chunk2Gate:
+		case <-r.Context().Done():
+			return
+		case <-doneStream:
+			return
+		}
+
+		// 3. Delayed second chunk delivers rec-100..148 (rec-149 was genuinely deleted externally).
+		chunk2 := make(map[string]interface{}, 49)
+		for i := 100; i < 149; i++ {
+			id := fmt.Sprintf("rec-%03d", i)
+			chunk2[id] = map[string]interface{}{"summary": id, "stepCount": 2, "status": "CASCADE_RUN_STATUS_IDLE"}
+		}
+		p2, _ := json.Marshal(map[string]interface{}{"updates": chunk2})
+		_, _ = w.Write(encodeConnectEnvelope(p2))
+		if flusher != nil {
+			flusher.Flush()
+		}
+
+		select {
+		case <-r.Context().Done():
+		case <-doneStream:
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	p := &Proxy{
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+
+	// Seed prior warm local baseline of 150 conversations (rec-000..149).
+	prior := make(map[string]json.RawMessage, 150)
+	for i := 0; i < 150; i++ {
+		id := fmt.Sprintf("rec-%03d", i)
+		prior[id] = json.RawMessage(fmt.Sprintf(`{"summary":%q,"stepCount":1,"status":"CASCADE_RUN_STATUS_IDLE"}`, id))
+	}
+	p.summariesHub.mu.Lock()
+	p.summariesHub.port = port
+	p.summariesHub.runGen = 7
+	p.summariesHub.ready = true
+	p.summariesHub.entriesByBackend = map[string]map[string]json.RawMessage{
+		backendTypeLocal: cloneRawEntriesMap(prior),
+	}
+	p.summariesHub.rebuildMergedEntriesLocked()
+	p.summariesHub.mu.Unlock()
+
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.port = port
+	p.allTrajectories.token = "tok"
+	p.allTrajectories.entries = cloneRawEntriesMap(prior)
+	p.allTrajectories.parsed = buildTrajectoriesIndexFromMap(p.allTrajectories.entries)
+	p.allTrajectories.fetchedAt = time.Now()
+	p.allTrajectories.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	streamDone := make(chan struct{})
+	go func() {
+		defer close(streamDone)
+		_, _ = p.summariesHub.streamSummariesOnce(ctx, p, port, "tok", 7)
+	}()
+
+	// Wait past summariesBurstIdleDelay (35ms) so chunk 1 commits while chunk 2 is still gated.
+	time.Sleep(85 * time.Millisecond)
+
+	snapMid, ok := p.summariesHub.SnapshotEntries(port)
+	if !ok || len(snapMid) != 150 {
+		t.Fatalf("expected all 150 entries preserved after partial chunk 1 commit, ok=%v len=%d", ok, len(snapMid))
+	}
+	p.allTrajectories.mu.Lock()
+	allMidLen := len(p.allTrajectories.entries)
+	p.allTrajectories.mu.Unlock()
+	if allMidLen != 150 {
+		t.Fatalf("expected allTrajectories to preserve all 150 entries without flicker, got %d", allMidLen)
+	}
+
+	// Release delayed chunk 2 (rec-100..148); rec-149 remains absent and should be evicted only after grace.
+	close(chunk2Gate)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		snap, ok := p.summariesHub.SnapshotEntries(port)
+		if ok && len(snap) == 149 {
+			if _, hasDeleted := snap["rec-149"]; !hasDeleted {
+				if _, has148 := snap["rec-148"]; has148 {
+					cancel()
+					<-streamDone
+					return
+				}
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	snapEnd, _ := p.summariesHub.SnapshotEntries(port)
+	cancel()
+	<-streamDone
+	t.Fatalf("expected 149 entries with rec-148 kept and rec-149 evicted after grace, got len=%d has148=%v has149=%v",
+		len(snapEnd), snapEnd["rec-148"] != nil, snapEnd["rec-149"] != nil)
+}
+
+func TestWaitReadyTimeoutBackfillsSQLiteHistory(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	dataDir := filepath.Join(tmpHome, ".gemini", "antigravity")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", dataDir)
+	setActiveAntigravityDataDir("")
+	t.Cleanup(func() { setActiveAntigravityDataDir("") })
+	tmpDB := filepath.Join(dataDir, "conversation_summaries.db")
+	if err := os.WriteFile(tmpDB, []byte("mock-sqlite"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origPureGo := readConversationSummariesPureGo
+	readConversationSummariesPureGo = func(dbPath string) ([]cockpit.PureConversationSummaryRow, error) {
+		nowStr := time.Now().UTC().Format(time.RFC3339)
+		return []cockpit.PureConversationSummaryRow{
+			{ConversationID: "ram-001", Title: "RAM 1", StepCount: 2, LastModifiedTime: nowStr, Status: "IDLE"},
+			{ConversationID: "hist-001", Title: "Hist 1", StepCount: 3, LastModifiedTime: nowStr, Status: "IDLE"},
+			{ConversationID: "hist-002", Title: "Hist 2", StepCount: 4, LastModifiedTime: nowStr, Status: "IDLE"},
+		}, nil
+	}
+	localStoreMu.Lock()
+	cachedSummariesMap = nil
+	clear(cachedSummariesByPath)
+	localStoreMu.Unlock()
+	t.Cleanup(func() {
+		readConversationSummariesPureGo = origPureGo
+		localStoreMu.Lock()
+		cachedSummariesMap = nil
+		clear(cachedSummariesByPath)
+		localStoreMu.Unlock()
+	})
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries"):
+			// Stay open without committing so WaitReady times out while Jetbox is still warming up.
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.WriteHeader(http.StatusOK)
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			<-r.Context().Done()
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					"ram-001": map[string]interface{}{"summary": "RAM 1", "stepCount": 2, "status": "CASCADE_RUN_STATUS_IDLE"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	p := &Proxy{
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+	t.Cleanup(func() { p.summariesHub.StopAll() })
+
+	entries, _, err := p.fetchAllTrajectoriesComplete(context.Background(), port, "tok")
+	if err != nil {
+		t.Fatalf("fetchAllTrajectoriesComplete failed: %v", err)
+	}
+	if len(entries) != 3 || entries["ram-001"] == nil || entries["hist-001"] == nil || entries["hist-002"] == nil {
+		t.Fatalf("expected SQLite historical backfill on WaitReady timeout (3 entries), got len=%d keys=%v", len(entries), entries)
+	}
+}
+
+func TestSQLiteFallbackPreservesWarmSameUpstreamCloudAndUnflushedSessions(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	dataDir := filepath.Join(tmpHome, ".gemini", "antigravity")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", dataDir)
+	setActiveAntigravityDataDir("")
+	t.Cleanup(func() { setActiveAntigravityDataDir("") })
+	tmpDB := filepath.Join(dataDir, "conversation_summaries.db")
+	if err := os.WriteFile(tmpDB, []byte("mock-sqlite"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origPureGo := readConversationSummariesPureGo
+	readConversationSummariesPureGo = func(dbPath string) ([]cockpit.PureConversationSummaryRow, error) {
+		nowStr := time.Now().UTC().Format(time.RFC3339)
+		return []cockpit.PureConversationSummaryRow{
+			{ConversationID: "local-disk-1", Title: "Local Disk", StepCount: 3, LastModifiedTime: nowStr, Status: "IDLE"},
+		}, nil
+	}
+	localStoreMu.Lock()
+	cachedSummariesMap = nil
+	clear(cachedSummariesByPath)
+	localStoreMu.Unlock()
+	t.Cleanup(func() {
+		readConversationSummariesPureGo = origPureGo
+		localStoreMu.Lock()
+		cachedSummariesMap = nil
+		clear(cachedSummariesByPath)
+		localStoreMu.Unlock()
+	})
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+	p := &Proxy{
+		mediumClient: srv.Client(),
+		shortClient:  srv.Client(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+
+	// Seed a warm same-upstream snapshot containing a cloud session and an un-flushed local session.
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.port = port
+	p.allTrajectories.token = "tok"
+	p.allTrajectories.fetchedAt = time.Now().Add(-5 * time.Second)
+	p.allTrajectories.entries = map[string]json.RawMessage{
+		"local-disk-1": json.RawMessage(fmt.Sprintf(`{"summary":"Local Disk","stepCount":3,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":%q}`, nowStr)),
+		"cloud-live-1": json.RawMessage(fmt.Sprintf(`{"summary":"Cloud Chat","cloud":true,"stepCount":2,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":%q}`, nowStr)),
+		"fresh-mem-1":  json.RawMessage(fmt.Sprintf(`{"summary":"Unflushed Local","stepCount":1,"status":"CASCADE_RUN_STATUS_RUNNING","lastModifiedTime":%q}`, nowStr)),
+	}
+	p.allTrajectories.parsed = buildTrajectoriesIndexFromMap(p.allTrajectories.entries)
+	p.allTrajectories.mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader("{}"))
+	rec := httptest.NewRecorder()
+	p.handleGetAllCascadeTrajectories(rec, req, port, "tok")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 sqlite fallback, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("X-Gateway-Fallback") != "sqlite" {
+		t.Fatalf("expected X-Gateway-Fallback=sqlite, got %q", rec.Header().Get("X-Gateway-Fallback"))
+	}
+	var resp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	for _, want := range []string{"local-disk-1", "cloud-live-1", "fresh-mem-1"} {
+		if _, ok := resp.TrajectorySummaries[want]; !ok {
+			t.Fatalf("expected %s preserved during sqlite fallback, got keys=%v", want, resp.TrajectorySummaries)
 		}
 	}
 }

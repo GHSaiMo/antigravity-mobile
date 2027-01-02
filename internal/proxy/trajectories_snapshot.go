@@ -1186,7 +1186,7 @@ func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMes
 func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, token string) (map[string]json.RawMessage, []byte, error) {
 	if activePort, _ := p.ActiveUpstream(); activePort == port && port > 0 && p.streamingHTTPClient() != nil {
 		p.summariesHub.EnsureStarted(p, port)
-		p.summariesHub.WaitReady(ctx, port, 450*time.Millisecond)
+		p.summariesHub.WaitReady(ctx, port, 650*time.Millisecond)
 	}
 
 	hubEntries, hasHub := p.summariesHub.SnapshotEntries(port)
@@ -1274,16 +1274,21 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 		return nil, nil, gatErr
 	}
 
-	// Fallback for Antigravity builds where JetboxSubscribeToSummaries is explicitly unsupported:
-	// merge unloaded historical summaries from local conversation_summaries.db underneath RAM entries,
-	// ONLY when localSummaries shares at least one conversation ID with upstream (confirming upstream
-	// is backed by the same local data dir rather than an isolated mock/remote instance).
-	if p.summariesHub.IsUnsupportedForPort(port) {
+	// Fallback when JetboxSubscribeToSummaries is unsupported OR still warming up (e.g. WaitReady
+	// timed out right after reconnect/account switch): merge unloaded historical summaries from local
+	// conversation_summaries.db underneath RAM-only GetAllCascadeTrajectories entries, ONLY when
+	// localSummaries shares at least one conversation ID with upstream (confirming upstream is backed
+	// by the same local data dir rather than an isolated mock/remote instance). This prevents a
+	// transient collapse to ~20 RAM-loaded conversations while Jetbox is warming up.
+	{
 		var env struct {
 			TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
 		}
 		if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
-			if localSummaries, lerr := FetchLocalConversationSummariesForDB(ctx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
+			dbCtx, dbCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			localSummaries, lerr := FetchLocalConversationSummariesForDB(dbCtx, p.getAntigravityDBPath())
+			dbCancel()
+			if lerr == nil && len(localSummaries) > 0 {
 				hasOverlap := false
 				for id := range env.TrajectorySummaries {
 					if _, ok := localSummaries[id]; ok {
