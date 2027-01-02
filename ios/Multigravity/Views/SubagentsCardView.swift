@@ -10,6 +10,7 @@ public struct SubagentsCardView: View {
 
     @State private var isExpanded: Bool
     @State private var userToggledExpand: Bool = false
+    @State private var visibleLimit: Int = SubagentListPartitionPolicy.initialPageSize
     @State private var pendingStop: SubagentItem? = nil
     @State private var translatedTexts: [String: String] = [:]
     @State private var headerHeight: CGFloat = 28
@@ -31,6 +32,26 @@ public struct SubagentsCardView: View {
     }
 
     private var runningCount: Int { items.filter(\.isRunning).count }
+
+    private var orderedItems: [SubagentItem] {
+        let entries = items.enumerated().map { idx, item in
+            SubagentListPartitionPolicy.Entry(
+                id: item.id,
+                isRunning: item.isRunning,
+                isWaiting: item.isWaiting,
+                stepIndex: item.stepIndex,
+                originalIndex: idx
+            )
+        }
+        let part = SubagentListPartitionPolicy.partition(entries)
+        return (part.runningIndices + part.finishedIndices).map { items[$0] }
+    }
+
+    private var visibleItems: [SubagentItem] {
+        let ordered = orderedItems
+        let cap = SubagentListPartitionPolicy.visibleCount(total: ordered.count, limit: visibleLimit)
+        return Array(ordered.prefix(cap))
+    }
 
     public var body: some View {
         let effectiveMaxCardHeight: CGFloat = {
@@ -126,11 +147,29 @@ public struct SubagentsCardView: View {
             }
 
             if isExpanded {
+                let shown = visibleItems
+                let remaining = SubagentListPartitionPolicy.remainingCount(total: items.count, limit: visibleLimit)
                 ScrollView(.vertical, showsIndicators: needsScroll) {
-                    VStack(spacing: 6) {
-                        ForEach(items) { item in
+                    LazyVStack(spacing: 6) {
+                        ForEach(shown) { item in
                             row(item)
-                            if item.id != items.last?.id { Divider().opacity(0.5) }
+                            if item.id != shown.last?.id { Divider().opacity(0.5) }
+                        }
+                        if remaining > 0 {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                visibleLimit = SubagentListPartitionPolicy.nextLimit(current: visibleLimit, total: items.count)
+                            } label: {
+                                Text("\(String(localized: "加载更多")) (\(remaining))")
+                                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.indigo.opacity(0.11))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 4)
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { proxy in
@@ -183,11 +222,13 @@ public struct SubagentsCardView: View {
         } message: { _ in
             Text("它正在进行的工作会被中断，已完成的内容会保留。")
         }
-        .task(id: "\(items.map { "\($0.id):\($0.displayName):\($0.prompt ?? "")" }.joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isSubagentTranslateActive)") {
+        .task(id: "\(isExpanded)|\(visibleLimit)|\(visibleItems.map { "\($0.id):\($0.displayName):\($0.prompt ?? "")" }.joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isSubagentTranslateActive)") {
             let assist = AIAssistManager.shared
             guard assist.isSubagentTranslateActive else { return }
+            let targetItems: [SubagentItem] = isExpanded ? visibleItems : (items.count == 1 ? items : [])
+            guard !targetItems.isEmpty else { return }
             var reqItems: [(id: String, kind: String, text: String)] = []
-            for item in items {
+            for item in targetItems {
                 if AIAssistManager.needsStepDetailTranslation(item.displayName) {
                     reqItems.append((id: "n:\(item.id)", kind: "subagent", text: item.displayName))
                 }

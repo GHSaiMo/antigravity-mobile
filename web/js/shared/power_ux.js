@@ -328,10 +328,20 @@
     }
 
     const runningTasksCount = document.querySelectorAll("#tasks-items-list > *").length;
-    const subagentsRunning =
+    const subagentList =
       typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list)
-        ? SubagentManager.list.filter((s) => s.status === "running").length
-        : 0;
+        ? SubagentManager.list
+        : [];
+    const subagentsRunning = subagentList.filter((s) => s && s.status === "running").length;
+    const subagentsFinished = subagentList.length - subagentsRunning;
+    const subagentsBadge =
+      subagentsRunning > 0 && subagentsFinished > 0
+        ? `${subagentsRunning} ${tr("运行中")} · ${subagentsFinished} ${tr("已结束")}`
+        : subagentsRunning > 0
+        ? `${subagentsRunning} ${tr("运行中")}`
+        : subagentsFinished > 0
+        ? `${subagentsFinished} ${tr("已结束")}`
+        : tr("空闲");
     const hasSwarm = !document.getElementById("swarm-header-pill")?.classList.contains("hidden");
     const hasChanges = !document.getElementById("btn-changes")?.classList.contains("hidden");
     const hasGit = !document.getElementById("btn-commit-push")?.classList.contains("hidden");
@@ -360,14 +370,18 @@
       },
       {
         id: "hub-act-subagents",
-        label: tr("活跃子智能体"),
-        badge: subagentsRunning > 0 ? `${subagentsRunning}` : tr("空闲"),
+        label: tr("子智能体"),
+        badge: subagentsBadge,
         onClick: () => {
-          const card = document.getElementById("subagents-card");
-          if (card && !card.classList.contains("hidden")) {
-            card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          if (subagentList.length > 0 && typeof SubagentManager !== "undefined" && typeof SubagentManager.openListSheet === "function") {
+            SubagentManager.openListSheet();
           } else {
-            window.showToast?.(tr("当前会话暂无运行中的子智能体"));
+            const card = document.getElementById("subagents-card");
+            if (card && !card.classList.contains("hidden")) {
+              card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            } else {
+              window.showToast?.(tr("当前会话暂无运行中的子智能体"));
+            }
           }
         },
       },

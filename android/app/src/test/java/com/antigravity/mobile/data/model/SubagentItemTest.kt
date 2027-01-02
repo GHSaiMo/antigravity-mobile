@@ -129,4 +129,35 @@ class SubagentItemTest {
             .formattedModelRoute("Gemini 4 Neon (XHigh)")
         assertEquals("Gemini 4 Neon (XHigh)" to false, direct)
     }
+
+    @Test
+    fun partitionSubagentsSeparatesRunningAndFinishedNewestFirstAtScale() {
+        val items = (0 until 220).map { i ->
+            val running = i == 5 || i == 150 || i == 219
+            SubagentItem(
+                conversationId = "sa-$i",
+                role = "Worker $i",
+                stepIndex = i * 10,
+                status = if (running) "running" else "done",
+                waiting = (i == 5)
+            )
+        }
+        val part = partitionSubagents(items)
+        assertEquals(listOf("sa-5", "sa-219", "sa-150"), part.running.map { it.conversationId })
+        assertEquals(217, part.finished.size)
+        assertEquals("sa-218", part.finished.first().conversationId)
+        assertEquals("sa-0", part.finished.last().conversationId)
+        assertEquals(SubagentListCategory.RUNNING, part.defaultCategory)
+
+        assertEquals(
+            SubagentListCategory.FINISHED,
+            resolveSubagentCategory(SubagentListCategory.RUNNING, userSelected = true, runningCount = 0, finishedCount = 217)
+        )
+        assertEquals(
+            SubagentListCategory.FINISHED,
+            resolveSubagentCategory(SubagentListCategory.FINISHED, userSelected = true, runningCount = 3, finishedCount = 217)
+        )
+        assertEquals(50, nextSubagentVisibleLimit(20, 217))
+        assertEquals(217, nextSubagentVisibleLimit(200, 217))
+    }
 }

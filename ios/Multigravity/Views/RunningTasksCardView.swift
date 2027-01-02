@@ -771,6 +771,9 @@ public struct ChatActivityFloatingHubView: View {
     @State private var showTerminalPanel: Bool = false
     @State private var isSubagentsCollapsed: Bool = true
     @State private var userToggledSubagents: Bool = false
+    @State private var subagentCategory: SubagentListCategory = .running
+    @State private var userSelectedSubagentCategory: Bool = false
+    @State private var subagentVisibleLimit: Int = SubagentListPartitionPolicy.initialPageSize
     @State private var isSideQuestionsCollapsed: Bool = false
     @State private var isTasksCollapsed: Bool = false
     @State private var isDeliverablesCollapsed: Bool = false
@@ -862,17 +865,52 @@ public struct ChatActivityFloatingHubView: View {
         self.onStopTask = onStopTask
         self.onSendTaskToBackground = onSendTaskToBackground
         self.onStopSubagent = onStopSubagent
-        self._isSubagentsCollapsed = State(initialValue: !subagents.contains(where: \.isRunning))
+        let hasRunning = subagents.contains(where: \.isRunning)
+        self._isSubagentsCollapsed = State(initialValue: !hasRunning)
+        self._subagentCategory = State(initialValue: hasRunning ? .running : .finished)
+    }
+
+    private var subagentPartition: SubagentListPartitionPolicy.PartitionResult {
+        let entries = subagents.enumerated().map { idx, item in
+            SubagentListPartitionPolicy.Entry(
+                id: item.id,
+                isRunning: item.isRunning,
+                isWaiting: item.isWaiting,
+                stepIndex: item.stepIndex,
+                originalIndex: idx
+            )
+        }
+        return SubagentListPartitionPolicy.partition(entries)
     }
 
     private var runningSubagents: [SubagentItem] {
-        subagents.filter(\.isRunning)
+        subagentPartition.runningIndices.map { subagents[$0] }
     }
 
-    private var orderedSubagents: [SubagentItem] {
-        let running = subagents.filter(\.isRunning)
-        let others = subagents.filter { !$0.isRunning }
-        return running + others
+    private var finishedSubagents: [SubagentItem] {
+        subagentPartition.finishedIndices.map { subagents[$0] }
+    }
+
+    private var effectiveSubagentCategory: SubagentListCategory {
+        SubagentListPartitionPolicy.resolveCategory(
+            current: subagentCategory,
+            userSelected: userSelectedSubagentCategory,
+            runningCount: runningSubagents.count,
+            finishedCount: finishedSubagents.count
+        )
+    }
+
+    private var activeCategorySubagents: [SubagentItem] {
+        switch effectiveSubagentCategory {
+        case .running: return runningSubagents
+        case .finished: return finishedSubagents
+        }
+    }
+
+    private var visibleSubagents: [SubagentItem] {
+        let list = activeCategorySubagents
+        let cap = SubagentListPartitionPolicy.visibleCount(total: list.count, limit: subagentVisibleLimit)
+        return Array(list.prefix(cap))
     }
 
     private var hasLiveCollapsedIndicator: Bool {
@@ -1063,10 +1101,12 @@ public struct ChatActivityFloatingHubView: View {
 
     private var labelTranslationSignature: String {
         let taskTitles = runningTasks.compactMap { $0.toolSummary }.joined(separator: "|")
-        let subRoles = subagents.map(\.displayName).joined(separator: "|")
-        let artTitles = deliverables.map(\.title).joined(separator: "|")
-        let btwTitles = sideQuestions.compactMap { $0.title ?? $0.question }.joined(separator: "|")
-        return "\(cascadeId)#\(isExpanded)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(taskTitles)#\(subRoles)#\(artTitles)#\(btwTitles)"
+        let subRoles = (isExpanded && !isSubagentsCollapsed)
+            ? visibleSubagents.map(\.displayName).joined(separator: "|")
+            : ""
+        let artTitles = isExpanded ? deliverables.map(\.title).joined(separator: "|") : ""
+        let btwTitles = isExpanded ? sideQuestions.compactMap { $0.title ?? $0.question }.joined(separator: "|") : ""
+        return "\(cascadeId)#\(isExpanded)#\(isSubagentsCollapsed)#\(effectiveSubagentCategory.rawValue)#\(subagentVisibleLimit)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(taskTitles)#\(subRoles)#\(artTitles)#\(btwTitles)"
     }
 
     private var diffFetchSignature: String {
@@ -1109,7 +1149,11 @@ public struct ChatActivityFloatingHubView: View {
                 isExpanded = false
                 showTerminalPanel = false
                 userToggledSubagents = false
-                isSubagentsCollapsed = runningSubagents.isEmpty
+                let hasRunning = !runningSubagents.isEmpty
+                isSubagentsCollapsed = !hasRunning
+                userSelectedSubagentCategory = false
+                subagentCategory = hasRunning ? .running : .finished
+                subagentVisibleLimit = SubagentListPartitionPolicy.initialPageSize
                 expandedCommandIds.removeAll()
                 liveDiffStats = nil
                 lastDiffFetchedForKey = ""
@@ -1117,6 +1161,10 @@ public struct ChatActivityFloatingHubView: View {
             .onChange(of: runningSubagents.isEmpty) { _, isEmpty in
                 if !userToggledSubagents {
                     isSubagentsCollapsed = isEmpty
+                }
+                if !userSelectedSubagentCategory {
+                    subagentCategory = isEmpty ? .finished : .running
+                    subagentVisibleLimit = SubagentListPartitionPolicy.initialPageSize
                 }
             }
             .onChange(of: isExpanded) { _, expanded in
@@ -1346,26 +1394,92 @@ public struct ChatActivityFloatingHubView: View {
                         .padding(.vertical, 9)
                     }
 
-                    // 4. Subagents Section (子智能体)
-                    if !orderedSubagents.isEmpty {
+                    // 4. Subagents Section (子智能体 · 运行中 / 已结束分类 + 懒加载分页)
+                    if !subagents.isEmpty {
+                        let runningList = runningSubagents
+                        let finishedList = finishedSubagents
+                        let activeCategory = effectiveSubagentCategory
+                        let categoryItems = activeCategory == .running ? runningList : finishedList
+                        let shownItems = Array(categoryItems.prefix(SubagentListPartitionPolicy.visibleCount(total: categoryItems.count, limit: subagentVisibleLimit)))
+                        let remaining = SubagentListPartitionPolicy.remainingCount(total: categoryItems.count, limit: subagentVisibleLimit)
+
                         Divider().opacity(0.4)
                         VStack(alignment: .leading, spacing: 6) {
                             collapsibleSectionHeader(
                                 title: String(localized: "子智能体"),
-                                count: orderedSubagents.count,
+                                count: subagents.count,
                                 isCollapsed: $isSubagentsCollapsed,
                                 onToggle: { userToggledSubagents = true }
                             )
                             if !isSubagentsCollapsed {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    ForEach(orderedSubagents) { item in
+                                HStack(spacing: 6) {
+                                    hubSubagentCategoryPill(
+                                        category: .running,
+                                        title: String(localized: "运行中"),
+                                        count: runningList.count,
+                                        isSelected: activeCategory == .running,
+                                        showLiveDot: !runningList.isEmpty
+                                    )
+                                    hubSubagentCategoryPill(
+                                        category: .finished,
+                                        title: String(localized: "已结束"),
+                                        count: finishedList.count,
+                                        isSelected: activeCategory == .finished,
+                                        showLiveDot: false
+                                    )
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.top, 1)
+
+                                LazyVStack(alignment: .leading, spacing: 4) {
+                                    ForEach(shownItems) { item in
                                         hubSubagentRow(item)
-                                        if item.id != orderedSubagents.last?.id {
+                                        if item.id != shownItems.last?.id {
                                             Divider().opacity(0.25)
                                         }
                                     }
                                 }
                                 .padding(.top, 2)
+
+                                if remaining > 0 || subagentVisibleLimit > SubagentListPartitionPolicy.initialPageSize {
+                                    HStack(spacing: 8) {
+                                        if remaining > 0 {
+                                            Button {
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                subagentVisibleLimit = SubagentListPartitionPolicy.nextLimit(
+                                                    current: subagentVisibleLimit,
+                                                    total: categoryItems.count
+                                                )
+                                            } label: {
+                                                Text("\(String(localized: "加载更多")) (\(remaining))")
+                                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                                    .foregroundColor(.indigo)
+                                                    .padding(.horizontal, 9)
+                                                    .padding(.vertical, 4)
+                                                    .background(Color.indigo.opacity(0.11))
+                                                    .clipShape(Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        if subagentVisibleLimit > SubagentListPartitionPolicy.initialPageSize {
+                                            Button {
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                subagentVisibleLimit = SubagentListPartitionPolicy.initialPageSize
+                                            } label: {
+                                                Text(String(localized: "收起"))
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundColor(.secondary)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 4)
+                                                    .background(Color(uiColor: .tertiarySystemFill))
+                                                    .clipShape(Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.top, 4)
+                                }
                             }
                         }
                         .padding(.horizontal, 14)
@@ -2035,6 +2149,43 @@ public struct ChatActivityFloatingHubView: View {
     }
 
     @ViewBuilder
+    private func hubSubagentCategoryPill(
+        category: SubagentListCategory,
+        title: String,
+        count: Int,
+        isSelected: Bool,
+        showLiveDot: Bool
+    ) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            userSelectedSubagentCategory = true
+            subagentCategory = category
+            subagentVisibleLimit = SubagentListPartitionPolicy.initialPageSize
+        } label: {
+            HStack(spacing: 4) {
+                if showLiveDot {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 5.5, height: 5.5)
+                }
+                Text(title)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .opacity(isSelected ? 0.9 : 0.72)
+            }
+            .foregroundColor(isSelected ? .indigo : .secondary)
+            .padding(.horizontal, 8.5)
+            .padding(.vertical, 4)
+            .background(isSelected ? Color.indigo.opacity(0.13) : Color(uiColor: .tertiarySystemFill).opacity(0.85))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(count == 0 && !isSelected)
+        .opacity(count == 0 && !isSelected ? 0.55 : 1)
+    }
+
+    @ViewBuilder
     private func hubSubagentRow(_ item: SubagentItem) -> some View {
         let displayRole = resolvedLabel(item.displayName)
         let rowBody = HStack(spacing: 8) {
@@ -2147,13 +2298,15 @@ public struct ChatActivityFloatingHubView: View {
                 candidates.append(s)
             }
         }
-        for sa in subagents {
-            let s = sa.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !s.isEmpty {
-                candidates.append(s)
-            }
-        }
         if isExpanded {
+            if !isSubagentsCollapsed {
+                for sa in visibleSubagents {
+                    let s = sa.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !s.isEmpty {
+                        candidates.append(s)
+                    }
+                }
+            }
             for art in deliverables {
                 let s = art.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !s.isEmpty {

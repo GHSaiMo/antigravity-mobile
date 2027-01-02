@@ -10,8 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ModelDefaults
+import com.antigravity.mobile.data.model.SUBAGENT_INITIAL_PAGE_SIZE
 import com.antigravity.mobile.data.model.SubagentItem
+import com.antigravity.mobile.data.model.nextSubagentVisibleLimit
+import com.antigravity.mobile.data.model.partitionSubagents
 import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -79,18 +82,30 @@ fun SubagentsCard(
         }
     }
 
+    val orderedItems = remember(items) {
+        val part = partitionSubagents(items)
+        part.running + part.finished
+    }
+    var visibleLimit by remember { mutableStateOf(SUBAGENT_INITIAL_PAGE_SIZE) }
+    val visibleItems = remember(orderedItems, visibleLimit) {
+        orderedItems.take(visibleLimit.coerceAtLeast(1))
+    }
+
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     val contentTranslateActive = AIAssistCache.isSubagentTranslateActive(aiAssistStatus)
     val currentCascadeId = LocalCurrentCascadeId.current
     var translatedTexts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val itemsSignature = remember(items) {
-        items.joinToString("\u001F") { "${it.conversationId}:${it.displayName}:${it.prompt.orEmpty()}" }
+    val translateTargetItems = remember(isExpanded, visibleItems, orderedItems) {
+        if (isExpanded) visibleItems else orderedItems.take(1)
+    }
+    val itemsSignature = remember(translateTargetItems) {
+        translateTargetItems.joinToString("\u001F") { "${it.conversationId}:${it.displayName}:${it.prompt.orEmpty()}" }
     }
 
     LaunchedEffect(itemsSignature, contentTranslateActive, currentCascadeId) {
-        if (!contentTranslateActive) return@LaunchedEffect
+        if (!contentTranslateActive || translateTargetItems.isEmpty()) return@LaunchedEffect
         val reqItems = buildList {
-            for (item in items) {
+            for (item in translateTargetItems) {
                 val rawName = item.displayName.trim()
                 if (rawName.isNotEmpty() && AIAssistCache.needsStepDetailTranslation(rawName)) {
                     add(AIAssistTranslateItem(id = "n:${item.conversationId}", kind = "subagent", text = rawName))
@@ -211,15 +226,18 @@ fun SubagentsCard(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                Column(
+                val remaining = (orderedItems.size - visibleItems.size).coerceAtLeast(0)
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState())
                         .padding(top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items.forEachIndexed { index, item ->
+                    itemsIndexed(
+                        items = visibleItems,
+                        key = { index, item -> "${item.conversationId}#$index" }
+                    ) { index, item ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -274,8 +292,33 @@ fun SubagentsCard(
                                 }
                             }
                         }
-                        if (index < items.size - 1) {
+                        if (index < visibleItems.lastIndex) {
                             HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.4f))
+                        }
+                    }
+                    if (remaining > 0) {
+                        item(key = "__load_more__") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 2.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = "${"加载更多".loc} ($remaining)",
+                                    color = colors.accentIndigo,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentIndigo.copy(alpha = 0.11f))
+                                        .clickable {
+                                            haptic.light()
+                                            visibleLimit = nextSubagentVisibleLimit(visibleLimit, orderedItems.size)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }

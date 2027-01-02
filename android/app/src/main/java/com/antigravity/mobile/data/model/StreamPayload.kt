@@ -455,6 +455,71 @@ data class SubagentItem(
         }
 }
 
+enum class SubagentListCategory {
+    RUNNING,
+    FINISHED
+}
+
+const val SUBAGENT_INITIAL_PAGE_SIZE = 20
+const val SUBAGENT_PAGE_STEP = 30
+
+data class SubagentListPartition(
+    val running: List<SubagentItem>,
+    val finished: List<SubagentItem>
+) {
+    val defaultCategory: SubagentListCategory
+        get() = if (running.isNotEmpty()) SubagentListCategory.RUNNING else SubagentListCategory.FINISHED
+
+    fun itemsFor(category: SubagentListCategory): List<SubagentItem> = when (category) {
+        SubagentListCategory.RUNNING -> running
+        SubagentListCategory.FINISHED -> finished
+    }
+}
+
+/**
+ * Splits subagents into Running vs Finished, ordered newest-first (with waiting running agents
+ * prioritized at the top) using a strict total order on (stepIndex ?: Int.MIN_VALUE, originalIndex).
+ */
+fun partitionSubagents(items: List<SubagentItem>): SubagentListPartition {
+    if (items.isEmpty()) return SubagentListPartition(emptyList(), emptyList())
+    val indexed = items.mapIndexed { idx, item -> idx to item }
+    val newestFirst = Comparator<Pair<Int, SubagentItem>> { a, b ->
+        val stepA = a.second.stepIndex ?: Int.MIN_VALUE
+        val stepB = b.second.stepIndex ?: Int.MIN_VALUE
+        if (stepA != stepB) stepB.compareTo(stepA) else b.first.compareTo(a.first)
+    }
+    val runningComparator = Comparator<Pair<Int, SubagentItem>> { a, b ->
+        if (a.second.isWaiting != b.second.isWaiting) {
+            if (a.second.isWaiting) -1 else 1
+        } else {
+            newestFirst.compare(a, b)
+        }
+    }
+    val running = indexed.filter { it.second.isRunning }.sortedWith(runningComparator).map { it.second }
+    val finished = indexed.filter { !it.second.isRunning }.sortedWith(newestFirst).map { it.second }
+    return SubagentListPartition(running = running, finished = finished)
+}
+
+fun resolveSubagentCategory(
+    current: SubagentListCategory,
+    userSelected: Boolean,
+    runningCount: Int,
+    finishedCount: Int
+): SubagentListCategory {
+    if (!userSelected) {
+        return if (runningCount > 0) SubagentListCategory.RUNNING else SubagentListCategory.FINISHED
+    }
+    return when (current) {
+        SubagentListCategory.RUNNING ->
+            if (runningCount == 0 && finishedCount > 0) SubagentListCategory.FINISHED else SubagentListCategory.RUNNING
+        SubagentListCategory.FINISHED ->
+            if (finishedCount == 0 && runningCount > 0) SubagentListCategory.RUNNING else SubagentListCategory.FINISHED
+    }
+}
+
+fun nextSubagentVisibleLimit(current: Int, total: Int): Int =
+    (maxOf(SUBAGENT_INITIAL_PAGE_SIZE, current) + SUBAGENT_PAGE_STEP).coerceAtMost(total)
+
 @Serializable
 data class TurnOutlineItem(
     val turnIndex: Int = 1,

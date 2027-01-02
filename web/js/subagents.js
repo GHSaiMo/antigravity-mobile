@@ -8,6 +8,31 @@
 //   - 子会话：只读（隐藏输入栏，换成提示条），返回回到父会话
 // 关停走 POST /gateway/subagent/stop，网关只接受子代理会话，不会误停主会话。
 
+const SUBAGENT_INITIAL_PAGE_SIZE = 20;
+const SUBAGENT_PAGE_STEP = 30;
+
+function partitionSubagents(list) {
+  if (!Array.isArray(list) || list.length === 0) {
+    return { running: [], finished: [] };
+  }
+  const indexed = list.map((item, idx) => ({ item, idx }));
+  const cmpNewest = (a, b) => {
+    const stepA = typeof a.item?.stepIndex === "number" ? a.item.stepIndex : Number.MIN_SAFE_INTEGER;
+    const stepB = typeof b.item?.stepIndex === "number" ? b.item.stepIndex : Number.MIN_SAFE_INTEGER;
+    if (stepA !== stepB) return stepB - stepA;
+    return b.idx - a.idx;
+  };
+  const cmpRunning = (a, b) => {
+    const wA = a.item?.waiting === true ? 1 : 0;
+    const wB = b.item?.waiting === true ? 1 : 0;
+    if (wA !== wB) return wB - wA;
+    return cmpNewest(a, b);
+  };
+  const running = indexed.filter((x) => x.item && x.item.status === "running").sort(cmpRunning).map((x) => x.item);
+  const finished = indexed.filter((x) => x.item && x.item.status !== "running").sort(cmpNewest).map((x) => x.item);
+  return { running, finished };
+}
+
 const SubagentManager = {
   list: [], // 网关补全后的子代理（含 status / stepCount）
   byId: new Map(),
@@ -17,6 +42,10 @@ const SubagentManager = {
   _lastFloatingSig: "",
   _lastReadOnlySig: "",
   _syncGen: 0,
+  _floatingLimit: SUBAGENT_INITIAL_PAGE_SIZE,
+  _sheetTab: "running",
+  _sheetUserSelectedTab: false,
+  _sheetLimit: SUBAGENT_INITIAL_PAGE_SIZE,
 
   // 用 stream / messages 响应里的 subagents、parentConversationId、subagentRole、subagentModel 同步状态
   sync(data) {
@@ -34,10 +63,21 @@ const SubagentManager = {
     this.model = this.parentId ? resolvedModel : "";
     this.renderFloating();
     this.applyReadOnly(data && data.status === "CASCADE_RUN_STATUS_RUNNING");
+    if (document.getElementById("mgy-subagents-sheet-overlay")) {
+      this._renderListSheetBody();
+    }
   },
 
   reset() {
+    this._floatingLimit = SUBAGENT_INITIAL_PAGE_SIZE;
+    this._sheetUserSelectedTab = false;
+    this._sheetLimit = SUBAGENT_INITIAL_PAGE_SIZE;
+    this.closeListSheet();
     this.sync(null);
+  },
+
+  partition() {
+    return partitionSubagents(this.list);
   },
 
   statusOf(conversationId) {
@@ -48,10 +88,11 @@ const SubagentManager = {
   renderFloating() {
     const card = document.getElementById("subagents-card");
     if (!card) return;
-    const running = this.list.filter((s) => s.status === "running");
+    const { running } = this.partition();
     const lang = window.I18n?.getLanguage?.() || "";
     if (running.length === 0 || this.parentId) {
       const emptySig = "empty";
+      this._floatingLimit = SUBAGENT_INITIAL_PAGE_SIZE;
       if (this._lastFloatingSig === emptySig && card.classList.contains("hidden")) {
         return;
       }
@@ -60,7 +101,9 @@ const SubagentManager = {
       if (card.innerHTML !== "") card.innerHTML = "";
       return;
     }
-    const sig = `${lang}|` + running
+    const visibleRunning = running.slice(0, Math.max(1, this._floatingLimit));
+    const remaining = Math.max(0, running.length - visibleRunning.length);
+    const sig = `${lang}|${running.length}|${visibleRunning.length}|` + visibleRunning
       .map((s) => `${s.conversationId || ""}:${s.role || ""}:${s.typeName || ""}:${s.runtimeModel || ""}:${s.modelTier || ""}:${s.stepCount || 0}`)
       .join(";");
     if (this._lastFloatingSig === sig && !card.classList.contains("hidden")) {
@@ -76,7 +119,7 @@ const SubagentManager = {
       tr(`${running.length} 个子代理运行中`) + (running.length === 1 ? ` · ${tr("点击查看 ›")}` : "");
     card.innerHTML =
       `<div class="subagents-header"${singleHeaderAttrs}><div class="ios-spinner subagents-spinner"></div><span>${escapeHtml(runningHeaderText)}</span></div>` +
-      running
+      visibleRunning
         .map((s) => {
           const rawName = subagentDisplayName(s);
           const dispName = window.AIAssist?.getCachedSubagentText?.(rawName) || rawName;
@@ -88,7 +131,145 @@ const SubagentManager = {
             <button type="button" class="subagents-stop" data-act="stop" data-id="${escapeHtml(s.conversationId)}" data-feature="subagents" aria-label="${escapeHtml(tr("关停子代理"))}" title="${escapeHtml(tr("关停子代理"))}"><i></i></button>
           </div>`;
         })
-        .join("");
+        .join("") +
+      (remaining > 0
+        ? `<div class="subagents-more-bar"><button type="button" class="subagents-more-btn" data-act="more-floating">${escapeHtml(tr("加载更多"))} (${remaining})</button></div>`
+        : "");
+    window.AIAssist?.hydrateSubagentElements?.(card, false);
+  },
+
+  closeListSheet() {
+    const existing = document.getElementById("mgy-subagents-sheet-overlay");
+    if (existing) existing.remove();
+    if (this._sheetEscHandler) {
+      document.removeEventListener("keydown", this._sheetEscHandler);
+      this._sheetEscHandler = null;
+    }
+  },
+
+  openListSheet(initialTab) {
+    this.closeListSheet();
+    const { running, finished } = this.partition();
+    if (initialTab === "running" || initialTab === "finished") {
+      this._sheetTab = initialTab;
+      this._sheetUserSelectedTab = true;
+    } else {
+      this._sheetTab = running.length > 0 ? "running" : "finished";
+      this._sheetUserSelectedTab = false;
+    }
+    this._sheetLimit = SUBAGENT_INITIAL_PAGE_SIZE;
+
+    const overlay = document.createElement("div");
+    overlay.id = "mgy-subagents-sheet-overlay";
+    overlay.className = "subagents-sheet-overlay";
+    overlay.innerHTML = `<div class="subagents-sheet-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(typeof t === "function" ? t("子智能体") : "子智能体")}"></div>`;
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) {
+        this.closeListSheet();
+        return;
+      }
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const act = btn.getAttribute("data-act");
+      const id = btn.getAttribute("data-id") || "";
+      if (act === "close-sheet") {
+        this.closeListSheet();
+      } else if (act === "tab-running" || act === "tab-finished") {
+        this._sheetUserSelectedTab = true;
+        this._sheetTab = act === "tab-running" ? "running" : "finished";
+        this._sheetLimit = SUBAGENT_INITIAL_PAGE_SIZE;
+        this._renderListSheetBody();
+      } else if (act === "more-sheet") {
+        this._sheetLimit = Math.max(SUBAGENT_INITIAL_PAGE_SIZE, this._sheetLimit) + SUBAGENT_PAGE_STEP;
+        this._renderListSheetBody();
+      } else if (act === "collapse-sheet") {
+        this._sheetLimit = SUBAGENT_INITIAL_PAGE_SIZE;
+        this._renderListSheetBody();
+      } else if (act === "open-sheet-item" && id) {
+        const live = this.byId.get(id) || { conversationId: id };
+        if (live.status === "gone") return;
+        this.closeListSheet();
+        if (window.Phase3?.openSubagentDetail) window.Phase3.openSubagentDetail(live);
+        else navigateTo(`#c=${id}`);
+      } else if (act === "stop-sheet-item" && id) {
+        this.stop(id);
+      }
+    });
+    document.body.appendChild(overlay);
+    this._sheetEscHandler = (e) => {
+      if (e.key === "Escape") this.closeListSheet();
+    };
+    document.addEventListener("keydown", this._sheetEscHandler);
+    this._renderListSheetBody();
+  },
+
+  _renderListSheetBody() {
+    const card = document.querySelector("#mgy-subagents-sheet-overlay .subagents-sheet-card");
+    if (!card) return;
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const { running, finished } = this.partition();
+    const total = running.length + finished.length;
+    if (!this._sheetUserSelectedTab) {
+      this._sheetTab = running.length > 0 ? "running" : "finished";
+    } else if (this._sheetTab === "running" && running.length === 0 && finished.length > 0) {
+      this._sheetTab = "finished";
+    } else if (this._sheetTab === "finished" && finished.length === 0 && running.length > 0) {
+      this._sheetTab = "running";
+    }
+    const items = this._sheetTab === "running" ? running : finished;
+    const shown = items.slice(0, Math.max(1, this._sheetLimit));
+    const remaining = Math.max(0, items.length - shown.length);
+
+    card.innerHTML = `
+      <div class="subagents-sheet-head">
+        <div class="subagents-sheet-title-wrap">
+          <span class="subagents-sheet-title">${escapeHtml(tr("子智能体"))}</span>
+          <span class="subagents-sheet-count">${total}</span>
+        </div>
+        <button type="button" class="subagents-sheet-close" data-act="close-sheet" aria-label="${escapeHtml(tr("关闭"))}">×</button>
+      </div>
+      <div class="subagents-sheet-tabs" role="tablist">
+        <button type="button" role="tab" class="subagents-tab${this._sheetTab === "running" ? " active" : ""}" data-act="tab-running"${running.length === 0 && this._sheetTab !== "running" ? " disabled" : ""}>
+          ${running.length > 0 ? '<span class="subagents-dot running"></span>' : ""}
+          <span>${escapeHtml(tr("运行中"))}</span>
+          <span class="subagents-tab-count">${running.length}</span>
+        </button>
+        <button type="button" role="tab" class="subagents-tab${this._sheetTab === "finished" ? " active" : ""}" data-act="tab-finished"${finished.length === 0 && this._sheetTab !== "finished" ? " disabled" : ""}>
+          <span>${escapeHtml(tr("已结束"))}</span>
+          <span class="subagents-tab-count">${finished.length}</span>
+        </button>
+      </div>
+      <div class="subagents-list-body">
+        ${shown.map((s) => {
+          const rawName = subagentDisplayName(s);
+          const dispName = window.AIAssist?.getCachedSubagentText?.(rawName) || rawName;
+          const isRunning = s.status === "running";
+          const isGone = s.status === "gone";
+          const metaParts = [
+            s.typeName && s.typeName !== rawName ? tr(s.typeName) : "",
+            subagentModelBadge(s),
+            subagentStatusText(s.status || ""),
+            s.stepCount ? tr(`${s.stepCount} 步`) : "",
+          ].filter(Boolean);
+          return `<div class="subagents-row" data-id="${escapeHtml(s.conversationId)}">
+            <button type="button" class="subagents-open" data-act="open-sheet-item" data-id="${escapeHtml(s.conversationId)}"${isGone ? " disabled" : ""}>
+              <span class="subagents-row-head">
+                <span class="subagents-dot ${isRunning ? "running" : "done"}"></span>
+                <span class="subagents-name" data-raw-text="${escapeHtml(rawName)}" data-i18n-skip="1">${escapeHtml(dispName)}</span>
+              </span>
+              ${metaParts.length ? `<span class="subagents-meta">${escapeHtml(metaParts.join(" · "))}</span>` : ""}
+            </button>
+            ${isRunning ? `<button type="button" class="subagents-stop" data-act="stop-sheet-item" data-id="${escapeHtml(s.conversationId)}" data-feature="subagents" aria-label="${escapeHtml(tr("关停子代理"))}" title="${escapeHtml(tr("关停子代理"))}"><i></i></button>` : ""}
+          </div>`;
+        }).join("")}
+        ${(remaining > 0 || this._sheetLimit > SUBAGENT_INITIAL_PAGE_SIZE) ? `
+          <div class="subagents-more-bar">
+            ${remaining > 0 ? `<button type="button" class="subagents-more-btn" data-act="more-sheet">${escapeHtml(tr("加载更多"))} (${remaining})</button>` : ""}
+            ${this._sheetLimit > SUBAGENT_INITIAL_PAGE_SIZE ? `<button type="button" class="subagents-more-btn secondary" data-act="collapse-sheet">${escapeHtml(tr("收起"))}</button>` : ""}
+          </div>
+        ` : ""}
+      </div>
+    `;
     window.AIAssist?.hydrateSubagentElements?.(card, false);
   },
 
@@ -143,6 +324,7 @@ const SubagentManager = {
     this.list = this.list.map((s) => (s.conversationId === conversationId ? { ...s, status: "done" } : s));
     this.byId = new Map(this.list.map((s) => [s.conversationId, s]));
     this.renderFloating();
+    if (document.getElementById("mgy-subagents-sheet-overlay")) this._renderListSheetBody();
     try {
       await postGatewayJson("/gateway/subagent/stop", { conversationId });
     } catch (err) {
@@ -150,6 +332,7 @@ const SubagentManager = {
         this.list = prev;
         this.byId = new Map(prev.map((s) => [s.conversationId, s]));
         this.renderFloating();
+        if (document.getElementById("mgy-subagents-sheet-overlay")) this._renderListSheetBody();
       }
       const tr = (s) => (typeof t === "function" ? t(s) : s);
       showToast(tr("关停子代理失败：") + (err.message || tr("请稍后重试")), 3200);
@@ -261,6 +444,9 @@ function initSubagents() {
       else navigateTo(`#c=${id}`);
     } else if (btn.getAttribute("data-act") === "stop") {
       SubagentManager.stop(id);
+    } else if (btn.getAttribute("data-act") === "more-floating") {
+      SubagentManager._floatingLimit = Math.max(SUBAGENT_INITIAL_PAGE_SIZE, SubagentManager._floatingLimit) + SUBAGENT_PAGE_STEP;
+      SubagentManager.renderFloating();
     }
   });
   document.getElementById("subagent-bar")?.addEventListener("click", (e) => {

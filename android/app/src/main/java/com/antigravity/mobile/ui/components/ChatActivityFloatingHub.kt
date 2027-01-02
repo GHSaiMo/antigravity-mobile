@@ -106,7 +106,12 @@ import com.antigravity.mobile.data.model.PendingInteraction
 import com.antigravity.mobile.data.model.PermissionStateResponse
 import com.antigravity.mobile.data.model.RunningTaskItem
 import com.antigravity.mobile.data.model.SideQuestionCardItem
+import com.antigravity.mobile.data.model.SUBAGENT_INITIAL_PAGE_SIZE
 import com.antigravity.mobile.data.model.SubagentItem
+import com.antigravity.mobile.data.model.SubagentListCategory
+import com.antigravity.mobile.data.model.nextSubagentVisibleLimit
+import com.antigravity.mobile.data.model.partitionSubagents
+import com.antigravity.mobile.data.model.resolveSubagentCategory
 import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.data.service.ApiClient
@@ -215,15 +220,38 @@ fun ChatActivityFloatingHub(
     val coroutineScope = rememberCoroutineScope()
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
 
-    val runningSubagents = remember(subagents) { subagents.filter { it.isRunning } }
-    val orderedSubagents = remember(subagents) {
-        subagents.filter { it.isRunning } + subagents.filter { !it.isRunning }
-    }
+    val subagentPartition = remember(subagents) { partitionSubagents(subagents) }
+    val runningSubagents = subagentPartition.running
+    val finishedSubagents = subagentPartition.finished
     val hasLiveCollapsedIndicator = showCollapsedPill && (runningTasks.isNotEmpty() || runningSubagents.isNotEmpty())
     val shouldRenderContainer = isExpanded || hasLiveCollapsedIndicator
 
     var isTasksCollapsed by remember(cascadeId) { mutableStateOf(false) }
-    var isSubagentsCollapsed by remember(cascadeId) { mutableStateOf(false) }
+    var isSubagentsCollapsed by remember(cascadeId) { mutableStateOf(runningSubagents.isEmpty()) }
+    var userToggledSubagents by remember(cascadeId) { mutableStateOf(false) }
+    var subagentCategory by remember(cascadeId) { mutableStateOf(subagentPartition.defaultCategory) }
+    var userSelectedSubagentCategory by remember(cascadeId) { mutableStateOf(false) }
+    var subagentVisibleLimit by remember(cascadeId) { mutableStateOf(SUBAGENT_INITIAL_PAGE_SIZE) }
+    val effectiveSubagentCategory = resolveSubagentCategory(
+        current = subagentCategory,
+        userSelected = userSelectedSubagentCategory,
+        runningCount = runningSubagents.size,
+        finishedCount = finishedSubagents.size
+    )
+    val activeCategorySubagents = subagentPartition.itemsFor(effectiveSubagentCategory)
+    val visibleSubagents = remember(activeCategorySubagents, subagentVisibleLimit) {
+        activeCategorySubagents.take(subagentVisibleLimit.coerceAtLeast(1))
+    }
+    LaunchedEffect(runningSubagents.isEmpty()) {
+        val empty = runningSubagents.isEmpty()
+        if (!userToggledSubagents) {
+            isSubagentsCollapsed = empty
+        }
+        if (!userSelectedSubagentCategory) {
+            subagentCategory = if (empty) SubagentListCategory.FINISHED else SubagentListCategory.RUNNING
+            subagentVisibleLimit = SUBAGENT_INITIAL_PAGE_SIZE
+        }
+    }
     var isSideQuestionsCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isDeliverablesCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isSidecarPanelsCollapsed by remember(cascadeId) { mutableStateOf(false) }
@@ -300,13 +328,20 @@ fun ChatActivityFloatingHub(
         }
     }
 
-    // Seamless AI Assist translation for Hub labels
-    val labelSig = remember(cascadeId, isExpanded, runningTasks, subagents, deliverables, sideQuestions, contentTranslateActive) {
+    // Seamless AI Assist translation for Hub labels (bounded strictly to currently visible rows)
+    val labelSig = remember(
+        cascadeId, isExpanded, isSubagentsCollapsed, effectiveSubagentCategory, subagentVisibleLimit,
+        runningTasks, visibleSubagents, deliverables, sideQuestions, contentTranslateActive
+    ) {
         buildString {
-            append(cascadeId).append('#').append(isExpanded).append('#').append(contentTranslateActive)
+            append(cascadeId).append('#').append(isExpanded).append('#').append(isSubagentsCollapsed)
+                .append('#').append(effectiveSubagentCategory.name).append('#').append(subagentVisibleLimit)
+                .append('#').append(contentTranslateActive)
             runningTasks.forEach { append('|').append(it.toolSummary.orEmpty()) }
-            subagents.forEach { append('|').append(it.displayName) }
             if (isExpanded) {
+                if (!isSubagentsCollapsed) {
+                    visibleSubagents.forEach { append('|').append(it.displayName) }
+                }
                 deliverables.forEach { append('|').append(it.title) }
                 sideQuestions.forEach { append('|').append(it.displayTitle) }
             }
@@ -316,8 +351,10 @@ fun ChatActivityFloatingHub(
         if (!contentTranslateActive) return@LaunchedEffect
         val candidates = LinkedHashSet<String>()
         runningTasks.forEach { t -> t.toolSummary?.trim()?.takeIf { it.isNotEmpty() }?.let { candidates.add(it) } }
-        subagents.forEach { sa -> sa.displayName.trim().takeIf { it.isNotEmpty() }?.let { candidates.add(it) } }
         if (isExpanded) {
+            if (!isSubagentsCollapsed) {
+                visibleSubagents.forEach { sa -> sa.displayName.trim().takeIf { it.isNotEmpty() }?.let { candidates.add(it) } }
+            }
             deliverables.forEach { art -> art.title.trim().takeIf { it.isNotEmpty() }?.let { candidates.add(it) } }
             sideQuestions.forEach { sq -> sq.displayTitle.trim().takeIf { it.isNotEmpty() }?.let { candidates.add(it) } }
         }
@@ -1398,8 +1435,9 @@ fun ChatActivityFloatingHub(
                             }
                         }
 
-                        // 6. Subagents Section (子智能体)
-                        if (orderedSubagents.isNotEmpty()) {
+                        // 6. Subagents Section (子智能体 · 运行中 / 已结束分类 + 分页懒加载)
+                        if (subagents.isNotEmpty()) {
+                            val remainingSubagents = (activeCategorySubagents.size - visibleSubagents.size).coerceAtLeast(0)
                             HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
                             Column(
                                 modifier = Modifier
@@ -1409,13 +1447,75 @@ fun ChatActivityFloatingHub(
                             ) {
                                 HubCollapsibleSectionHeader(
                                     title = "子智能体".loc,
-                                    count = orderedSubagents.size,
+                                    count = subagents.size,
                                     isCollapsed = isSubagentsCollapsed,
-                                    onToggle = { isSubagentsCollapsed = !isSubagentsCollapsed }
+                                    onToggle = {
+                                        userToggledSubagents = true
+                                        isSubagentsCollapsed = !isSubagentsCollapsed
+                                    }
                                 )
                                 if (!isSubagentsCollapsed) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        listOf(
+                                            Triple(SubagentListCategory.RUNNING, "运行中".loc, runningSubagents.size),
+                                            Triple(SubagentListCategory.FINISHED, "已结束".loc, finishedSubagents.size)
+                                        ).forEach { (cat, label, count) ->
+                                            val selected = effectiveSubagentCategory == cat
+                                            val enabled = count > 0 || selected
+                                            Row(
+                                                modifier = Modifier
+                                                    .alpha(if (enabled) 1f else 0.55f)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(
+                                                        if (selected) colors.accentIndigo.copy(alpha = 0.13f)
+                                                        else colors.surfaceVariant.copy(alpha = 0.85f)
+                                                    )
+                                                    .then(
+                                                        if (enabled) {
+                                                            Modifier.clickable {
+                                                                haptic.light()
+                                                                userSelectedSubagentCategory = true
+                                                                subagentCategory = cat
+                                                                subagentVisibleLimit = SUBAGENT_INITIAL_PAGE_SIZE
+                                                            }
+                                                        } else Modifier
+                                                    )
+                                                    .padding(horizontal = 8.5.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (cat == SubagentListCategory.RUNNING && count > 0) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(5.5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(colors.accentGreen)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    color = if (selected) colors.accentIndigo else colors.textSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    text = "$count",
+                                                    color = (if (selected) colors.accentIndigo else colors.textSecondary).copy(alpha = if (selected) 0.9f else 0.72f),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        orderedSubagents.forEachIndexed { idx, item ->
+                                        visibleSubagents.forEachIndexed { idx, item ->
                                             val displayRole = resolvedLabel(item.displayName)
                                             val typeBadge = localizeSubagentTypeBadge(item.typeName, displayRole)
                                             Row(
@@ -1566,8 +1666,53 @@ fun ChatActivityFloatingHub(
                                                     }
                                                 }
                                             }
-                                            if (idx < orderedSubagents.lastIndex) {
+                                            if (idx < visibleSubagents.lastIndex) {
                                                 HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.3f))
+                                            }
+                                        }
+                                    }
+
+                                    if (remainingSubagents > 0 || subagentVisibleLimit > SUBAGENT_INITIAL_PAGE_SIZE) {
+                                        Row(
+                                            modifier = Modifier.padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (remainingSubagents > 0) {
+                                                Text(
+                                                    text = "${"加载更多".loc} ($remainingSubagents)",
+                                                    color = colors.accentIndigo,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(colors.accentIndigo.copy(alpha = 0.11f))
+                                                        .clickable {
+                                                            haptic.light()
+                                                            subagentVisibleLimit = nextSubagentVisibleLimit(
+                                                                current = subagentVisibleLimit,
+                                                                total = activeCategorySubagents.size
+                                                            )
+                                                        }
+                                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            if (subagentVisibleLimit > SUBAGENT_INITIAL_PAGE_SIZE) {
+                                                Text(
+                                                    text = "收起".loc,
+                                                    color = colors.textSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(colors.surfaceVariant)
+                                                        .clickable {
+                                                            haptic.light()
+                                                            subagentVisibleLimit = SUBAGENT_INITIAL_PAGE_SIZE
+                                                        }
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
                                             }
                                         }
                                     }

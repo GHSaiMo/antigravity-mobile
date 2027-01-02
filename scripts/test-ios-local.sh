@@ -200,21 +200,28 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/home-bottom-bar-policy-tests"
 "$TMP_DIR/home-bottom-bar-policy-tests"
 
-echo "▶ [22/23] MarkdownMemoryPolicy regression tests"
+echo "▶ [22/24] MarkdownMemoryPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Views/MarkdownMemoryPolicy.swift \
   ios/Tests/MarkdownMemoryPolicyTests.swift \
   -o "$TMP_DIR/markdown-memory-policy-tests"
 "$TMP_DIR/markdown-memory-policy-tests"
 
+echo "▶ [23/24] SubagentListPartitionPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/SubagentListPartitionPolicy.swift \
+  ios/Tests/SubagentListPartitionPolicyTests.swift \
+  -o "$TMP_DIR/subagent-list-partition-policy-tests"
+"$TMP_DIR/subagent-list-partition-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 22 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 23 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [23/23] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [24/24] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -223,7 +230,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [23/23] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [24/24] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -233,4 +240,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (22 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (23 regression suites + unsigned xcodebuild, zero DerivedData retained)."
