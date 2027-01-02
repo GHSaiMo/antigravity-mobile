@@ -346,6 +346,12 @@ extension ChatView {
             showMcpSkillsSheet: $showMcpSkillsSheet,
             mcpSkillsInitialTabOverride: $mcpSkillsInitialTabOverride,
             showSwarmSheet: $showSwarmSheet,
+            isSwarmBannerVisible: isShowingSwarmBanner,
+            onToggleSwarmBanner: {
+                if let brief = viewModel.swarmBrief {
+                    toggleSwarmBannerVisibility(brief: brief, showToastOnHide: false)
+                }
+            },
             activeSidecarLaunch: $activeSidecarLaunch,
             activeDevPreviewLaunch: $activeDevPreviewLaunch,
             hostBrowserTakeoverURL: $hostBrowserTakeoverURL,
@@ -1614,6 +1620,8 @@ struct ChatSecondarySheetsModifier: ViewModifier {
     @Binding var showMcpSkillsSheet: Bool
     @Binding var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab?
     @Binding var showSwarmSheet: Bool
+    let isSwarmBannerVisible: Bool
+    let onToggleSwarmBanner: () -> Void
     @Binding var activeSidecarLaunch: SidecarPanelLaunch?
     @Binding var activeDevPreviewLaunch: DevPreviewLaunch?
     @Binding var hostBrowserTakeoverURL: IdentifiableURL?
@@ -1691,6 +1699,8 @@ struct ChatSecondarySheetsModifier: ViewModifier {
                     currentConversationId: viewModel.cascadeId,
                     browserConversationId: viewModel.rootBrowserCascadeId,
                     hasActiveSwarm: viewModel.isSwarmActive,
+                    swarmBrief: viewModel.swarmBrief,
+                    isSwarmBannerVisible: isSwarmBannerVisible,
                     onSelectConversation: { targetId in
                         NotificationCenter.default.post(
                             name: .openConversationFromTaskCenter,
@@ -1705,6 +1715,7 @@ struct ChatSecondarySheetsModifier: ViewModifier {
                             showSwarmSheet = true
                         }
                     },
+                    onToggleSwarmBanner: onToggleSwarmBanner,
                     onAddElementQuote: { snippet in
                         onAddElementQuote(snippet, 0.28)
                     }

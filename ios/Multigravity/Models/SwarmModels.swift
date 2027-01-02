@@ -59,6 +59,40 @@ public struct SwarmBrief: Codable, Sendable, Equatable {
         self.latestSeq = try c.decodeIfPresent(Int.self, forKey: .latestSeq) ?? 0
         self.attentionCount = try c.decodeIfPresent(Int.self, forKey: .attentionCount) ?? 0
     }
+
+    /// True when at least one swarm worker is actively running or needs user attention.
+    public var isLive: Bool {
+        active && (workingCount > 0 || attentionCount > 0)
+    }
+
+    /// True when the conversation owns a swarm record on disk, but all workers are idle and no attention is pending.
+    public var isIdle: Bool {
+        active && workingCount == 0 && attentionCount == 0
+    }
+
+    public var bannerActivitySnapshot: SwarmBannerActivitySnapshot {
+        SwarmBannerActivitySnapshot(
+            active: active,
+            workingCount: workingCount,
+            attentionCount: attentionCount,
+            latestSeq: latestSeq
+        )
+    }
+}
+
+public extension SwarmBannerVisibilityStore {
+    func peekHidden(cascadeId: String, brief: SwarmBrief?) -> Bool {
+        peekHidden(cascadeId: cascadeId, snapshot: brief?.bannerActivitySnapshot)
+    }
+
+    @discardableResult
+    func clearIfAutoWoken(cascadeId: String, brief: SwarmBrief?) -> Bool {
+        clearIfAutoWoken(cascadeId: cascadeId, snapshot: brief?.bannerActivitySnapshot)
+    }
+
+    func hide(cascadeId: String, brief: SwarmBrief, now: Double = Date().timeIntervalSince1970) {
+        hide(cascadeId: cascadeId, snapshot: brief.bannerActivitySnapshot, now: now)
+    }
 }
 
 public struct SwarmMemberInfo: Codable, Sendable, Identifiable, Equatable {

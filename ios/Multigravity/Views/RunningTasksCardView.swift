@@ -741,6 +741,9 @@ public struct ChatActivityFloatingHubView: View {
     public let isSwarmActive: Bool
     public let swarmWorkingCount: Int
     public let swarmTotalCount: Int
+    public let swarmAttentionCount: Int
+    public let isSwarmBannerVisible: Bool
+    public let onToggleSwarmBanner: (@MainActor @Sendable () -> Void)?
     public let permissionCompactLabel: String
     public let effectivePermissionMode: String
     public let isPermissionOverridden: Bool
@@ -802,6 +805,9 @@ public struct ChatActivityFloatingHubView: View {
         isSwarmActive: Bool = false,
         swarmWorkingCount: Int = 0,
         swarmTotalCount: Int = 0,
+        swarmAttentionCount: Int = 0,
+        isSwarmBannerVisible: Bool = true,
+        onToggleSwarmBanner: (@MainActor @Sendable () -> Void)? = nil,
         permissionCompactLabel: String = "",
         effectivePermissionMode: String = "auto",
         isPermissionOverridden: Bool = false,
@@ -841,6 +847,9 @@ public struct ChatActivityFloatingHubView: View {
         self.isSwarmActive = isSwarmActive
         self.swarmWorkingCount = swarmWorkingCount
         self.swarmTotalCount = swarmTotalCount
+        self.swarmAttentionCount = swarmAttentionCount
+        self.isSwarmBannerVisible = isSwarmBannerVisible
+        self.onToggleSwarmBanner = onToggleSwarmBanner
         self.permissionCompactLabel = permissionCompactLabel
         self.effectivePermissionMode = effectivePermissionMode
         self.isPermissionOverridden = isPermissionOverridden
@@ -913,8 +922,12 @@ public struct ChatActivityFloatingHubView: View {
         return Array(list.prefix(cap))
     }
 
+    private var hasHiddenLiveSwarm: Bool {
+        isSwarmActive && !isSwarmBannerVisible && (swarmWorkingCount > 0 || swarmAttentionCount > 0)
+    }
+
     private var hasLiveCollapsedIndicator: Bool {
-        showCollapsedPill && (!runningTasks.isEmpty || !runningSubagents.isEmpty)
+        showCollapsedPill && (!runningTasks.isEmpty || !runningSubagents.isEmpty || hasHiddenLiveSwarm)
     }
 
     private var shouldRenderContainer: Bool {
@@ -935,6 +948,12 @@ public struct ChatActivityFloatingHubView: View {
     private var collapsedSummaryText: String {
         let taskCount = runningTasks.count
         let activeSubCount = runningSubagents.count
+        if taskCount == 0 && activeSubCount == 0 && hasHiddenLiveSwarm {
+            if swarmAttentionCount > 0 {
+                return "\(String(localized: "蜂群协作")) · !\(swarmAttentionCount)"
+            }
+            return "\(String(localized: "蜂群协作")) \(swarmWorkingCount)/\(swarmTotalCount)"
+        }
         switch AppUILanguage.current {
         case .zhHans:
             if taskCount > 0 && activeSubCount > 0 {
@@ -1314,40 +1333,96 @@ public struct ChatActivityFloatingHubView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
 
-                    // 3. Swarm Section (when active)
+                    // 3. Swarm Section (when conversation has a swarm)
                     if isSwarmActive {
+                        let swarmLive = swarmWorkingCount > 0 || swarmAttentionCount > 0
+                        let hasAttention = swarmAttentionCount > 0
                         Divider().opacity(0.4)
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onOpenSwarm()
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "point.3.connected.trianglepath.dotted")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(.indigo)
-                                    .frame(width: 20)
-                                Text(String(localized: "蜂群协作"))
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(.primary)
-                                if swarmTotalCount > 0 {
-                                    Text("\(swarmWorkingCount)/\(swarmTotalCount)")
-                                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                        .foregroundColor(.indigo)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1.5)
-                                        .background(Color.indigo.opacity(0.12))
-                                        .clipShape(Capsule())
+                        HStack(spacing: 8) {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onOpenSwarm()
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: "hexagon.fill")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundColor(hasAttention ? .orange : (swarmLive ? .indigo : .secondary))
+                                        .frame(width: 20)
+                                    Text(String(localized: "蜂群协作"))
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    if hasAttention {
+                                        Text("!\(swarmAttentionCount)")
+                                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(.orange)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.orange.opacity(0.14))
+                                            .clipShape(Capsule())
+                                    } else if swarmLive && swarmTotalCount > 0 {
+                                        Text("\(swarmWorkingCount)/\(swarmTotalCount)")
+                                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(.indigo)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.indigo.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    } else {
+                                        let idleText = swarmTotalCount > 0
+                                            ? "\(String(localized: "已静默")) · \(swarmTotalCount)"
+                                            : String(localized: "已静默")
+                                        Text(idleText)
+                                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color(uiColor: .tertiarySystemFill))
+                                            .clipShape(Capsule())
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
                                 }
-                                Spacer()
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if let onToggleSwarmBanner {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    onToggleSwarmBanner()
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: isSwarmBannerVisible ? "eye.slash" : "eye")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text(isSwarmBannerVisible ? String(localized: "藏横幅") : String(localized: "显横幅"))
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundColor(isSwarmBannerVisible ? .secondary : .indigo)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 4)
+                                    .background(isSwarmBannerVisible ? Color(uiColor: .tertiarySystemFill) : Color.indigo.opacity(0.12))
+                                    .clipShape(Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onOpenSwarm()
+                            } label: {
                                 Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.secondary.opacity(0.65))
+                                    .frame(width: 18, height: 24)
+                                    .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
                     }
 
                     // 3.5. Plugin Sidecar Panels Section (插件面板)

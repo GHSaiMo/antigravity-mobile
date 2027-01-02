@@ -4106,5 +4106,14 @@
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "Default \"Ringkas\" hanya satu baris dan bisa diketuk untuk membuka detail; \"Penuh\" selalu menampilkan bar 5j & mingguan. Otomatis disembunyikan untuk satu akun.",
   "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Nonaktif secara default agar kolom input tetap ringkas. Anda tetap bisa memulai dikte lewat Pintasan.",
   "消息气泡": "Gelembung Pesan",
-  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Atur tampilan terang/gelap, tema ikon Beranda, warna gelembung pesan, dan ukuran teks global."
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Atur tampilan terang/gelap, tema ikon Beranda, warna gelembung pesan, dan ukuran teks global.",
+  "隐藏蜂群横幅": "Sembunyikan spanduk Swarm",
+  "已隐藏蜂群横幅 · 可在右上角重新打开": "Spanduk Swarm disembunyikan · Buka lagi dari kanan atas",
+  "已静默": "Siaga",
+  "显横幅": "Tampilkan",
+  "藏横幅": "Sembunyikan",
+  "打开蜂群看板": "Buka Papan Swarm",
+  "显示顶部蜂群横幅": "Tampilkan spanduk Swarm atas",
+  "隐藏顶部蜂群横幅": "Sembunyikan spanduk Swarm atas",
+  "当前会话蜂群": "Swarm Sesi Saat Ini"
 }

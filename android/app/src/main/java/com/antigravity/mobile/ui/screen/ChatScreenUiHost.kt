@@ -359,6 +359,7 @@ internal class ChatScreenUiHost(
     val showMcpSkillsSheetState: MutableState<Boolean>,
     val mcpSkillsInitialTabOverrideState: MutableState<McpSkillsTab?>,
     val showSwarmSheetState: MutableState<Boolean>,
+    val swarmBannerVisVersionState: MutableIntState,
     val showContextAuditSheetState: MutableState<Boolean>,
     val showErrorTroubleshootSheetState: MutableState<Boolean>,
     val showSendQueuedNowConfirmDialogState: MutableState<Boolean>,
@@ -421,6 +422,7 @@ internal class ChatScreenUiHost(
     var showMcpSkillsSheet by showMcpSkillsSheetState
     var mcpSkillsInitialTabOverride by mcpSkillsInitialTabOverrideState
     var showSwarmSheet by showSwarmSheetState
+    var swarmBannerVisVersion by swarmBannerVisVersionState
     var showContextAuditSheet by showContextAuditSheetState
     var showErrorTroubleshootSheet by showErrorTroubleshootSheetState
     var showSendQueuedNowConfirmDialog by showSendQueuedNowConfirmDialogState
@@ -474,4 +476,41 @@ internal class ChatScreenUiHost(
     var textCopiedHintNonce by textCopiedHintNonceState
     var hasAutoFocusedForSession by hasAutoFocusedForSessionState
     var initialKeyboardLatch by initialKeyboardLatchState
+
+    val effectiveSwarmCascadeId: String
+        get() = uiState.cascadeId.ifBlank { cascadeId }
+
+    val isSwarmBannerHidden: Boolean
+        get() {
+            val unusedVersion = swarmBannerVisVersion
+            if (unusedVersion < 0) return false
+            val brief = uiState.swarmBrief ?: return false
+            if (!brief.active) return false
+            return com.antigravity.mobile.data.service.SwarmBannerVisibilityStore
+                .shared(context)
+                .peekHidden(effectiveSwarmCascadeId, brief)
+        }
+
+    val isShowingSwarmBanner: Boolean
+        get() {
+            val brief = uiState.swarmBrief ?: return false
+            return brief.active && !isSwarmBannerHidden
+        }
+
+    fun toggleSwarmBannerVisibility(showToastOnHide: Boolean) {
+        val brief = uiState.swarmBrief ?: return
+        if (!brief.active) return
+        val store = com.antigravity.mobile.data.service.SwarmBannerVisibilityStore.shared(context)
+        val cid = effectiveSwarmCascadeId
+        val shouldShow = !isShowingSwarmBanner
+        if (shouldShow) {
+            store.show(cid)
+        } else {
+            store.hide(cid, brief)
+            if (showToastOnHide) {
+                phase3Notice = "已隐藏蜂群横幅 · 可在右上角重新打开".loc
+            }
+        }
+        swarmBannerVisVersion += 1
+    }
 }

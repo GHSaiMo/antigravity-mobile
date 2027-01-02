@@ -4106,5 +4106,14 @@
   "默认「摘要条」仅占一行且支持点按临时展开；选「展开卡片」则常驻显示完整 5h 与每周分段余量；单账号模式自动隐藏。": "Standard „Kompakt“ belegt eine Zeile und lässt sich per Tipp erweitern; „Erweitert“ zeigt 5h- und Wochenbalken dauerhaft. Bei nur einem Konto automatisch ausgeblendet.",
   "默认关闭，不额外占用输入栏空间；仍可通过快捷指令直接开启听写。": "Standardmäßig aus, um das Eingabefeld aufgeräumt zu halten. Diktieren per Kurzbefehl funktioniert weiterhin.",
   "消息气泡": "Nachrichtenblasen",
-  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Passe helles/dunkles Erscheinungsbild, Startseiten-Symboldesign, Nachrichtenblasen-Farbe und globale Textgröße an."
+  "调整深浅色主题、首页图标、消息气泡配色与全局文字字号缩放。": "Passe helles/dunkles Erscheinungsbild, Startseiten-Symboldesign, Nachrichtenblasen-Farbe und globale Textgröße an.",
+  "隐藏蜂群横幅": "Swarm-Banner ausblenden",
+  "已隐藏蜂群横幅 · 可在右上角重新打开": "Swarm-Banner ausgeblendet · Oben rechts wieder öffnen",
+  "已静默": "Inaktiv",
+  "显横幅": "Anzeigen",
+  "藏横幅": "Ausblenden",
+  "打开蜂群看板": "Swarm-Board öffnen",
+  "显示顶部蜂群横幅": "Oberes Swarm-Banner anzeigen",
+  "隐藏顶部蜂群横幅": "Oberes Swarm-Banner ausblenden",
+  "当前会话蜂群": "Swarm dieser Sitzung"
 }

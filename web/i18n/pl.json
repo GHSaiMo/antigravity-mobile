@@ -3729,7 +3729,17 @@
     "子智能体详情": "Szczegóły subagenta",
     "阶段": "Etap",
     "消息气泡": "Dymki wiadomości",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj tryb wyglądu, język, dymki wiadomości i rozmiar czcionki oraz osobno skonfiguruj Ekran główny, Widok czatu i Wprowadzanie."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj tryb wyglądu, język, dymki wiadomości i rozmiar czcionki oraz osobno skonfiguruj Ekran główny, Widok czatu i Wprowadzanie.",
+    "隐藏蜂群横幅": "Ukryj baner Swarm",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Ukryto baner Swarm · Otwórz ponownie w prawym górnym rogu",
+    "已静默": "Bezczynny",
+    "显横幅": "Pokaż",
+    "藏横幅": "Ukryj",
+    "打开蜂群看板": "Otwórz tablicę Swarm",
+    "显示顶部蜂群横幅": "Pokaż górny baner Swarm",
+    "隐藏顶部蜂群横幅": "Ukryj górny baner Swarm",
+    "当前会话蜂群": "Swarm bieżącej sesji",
+    "活跃": "aktywnych"
   },
   "rules": [
     [

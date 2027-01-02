@@ -1338,9 +1338,76 @@ extension McpSkillsSheet {
     }
 
     @ViewBuilder
+    var currentSessionSwarmSection: some View {
+        if hasActiveSwarm, let brief = swarmBrief {
+            let live = brief.isLive
+            Section(header: Text(String(localized: "当前会话蜂群"))) {
+                HStack(spacing: 11) {
+                    SwarmPixelBeeView(
+                        name: "coordinator",
+                        pose: brief.workingCount > 0 ? .working : .landed,
+                        size: 32
+                    )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(brief.title.isEmpty ? String(localized: "蜂群协作") : brief.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                        let statusPart: String = {
+                            if live {
+                                return "\(brief.workingCount)/\(brief.totalMembers) \(String(localized: "活跃"))"
+                            }
+                            return brief.totalMembers > 0
+                                ? "\(String(localized: "已静默")) · \(brief.totalMembers)"
+                                : String(localized: "已静默")
+                        }()
+                        Text("\(statusPart) · #\(brief.latestSeq)")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if let onToggleSwarmBanner {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onToggleSwarmBanner()
+                            dismiss()
+                        } label: {
+                            Text(isSwarmBannerVisible ? String(localized: "藏横幅") : String(localized: "显横幅"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(isSwarmBannerVisible ? .secondary : .indigo)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(isSwarmBannerVisible ? Color(uiColor: .tertiarySystemFill) : Color.indigo.opacity(0.12))
+                                .clipShape(Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if let onOpenSwarm {
+                        Button {
+                            dismiss()
+                            onOpenSwarm()
+                        } label: {
+                            Text(String(localized: "打开看板"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
     var backgroundTasksSection: some View {
         let list = filteredBackgroundTasks
         if searchText.isEmpty {
+            currentSessionSwarmSection
             localPreviewSection
         }
         if isLoading && backgroundTasks.isEmpty {

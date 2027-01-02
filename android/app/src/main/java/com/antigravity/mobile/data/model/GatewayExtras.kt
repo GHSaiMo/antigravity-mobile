@@ -1871,7 +1871,57 @@ data class SwarmBrief(
     val totalMembers: Int = 0,
     val latestSeq: Int = 0,
     val attentionCount: Int = 0
+) {
+    val isLive: Boolean
+        get() = active && (workingCount > 0 || attentionCount > 0)
+
+    val isIdle: Boolean
+        get() = active && workingCount == 0 && attentionCount == 0
+}
+
+data class SwarmBannerHideRecord(
+    val hiddenAtSeq: Int,
+    val allowAutoWakeOnActive: Boolean,
+    val updatedAt: Long
 )
+
+/**
+ * Pure policy governing manual hiding and auto-resurfacing of the top Swarm banner.
+ * Idle banners are never auto-hidden; they stay visible until the user manually dismisses them.
+ */
+object SwarmBannerVisibilityPolicy {
+    const val MAX_STORED_ENTRIES = 128
+
+    fun makeHideRecord(brief: SwarmBrief, nowMs: Long = System.currentTimeMillis()): SwarmBannerHideRecord =
+        SwarmBannerHideRecord(
+            hiddenAtSeq = brief.latestSeq,
+            allowAutoWakeOnActive = brief.isIdle,
+            updatedAt = nowMs
+        )
+
+    fun shouldAutoWake(record: SwarmBannerHideRecord, brief: SwarmBrief): Boolean {
+        if (!brief.active || !record.allowAutoWakeOnActive) return false
+        return brief.isLive || brief.latestSeq > record.hiddenAtSeq
+    }
+
+    fun isHidden(record: SwarmBannerHideRecord?, brief: SwarmBrief?): Boolean {
+        if (brief == null || !brief.active || record == null) return false
+        if (shouldAutoWake(record, brief)) return false
+        return true
+    }
+
+    fun pruned(
+        map: Map<String, SwarmBannerHideRecord>,
+        limit: Int = MAX_STORED_ENTRIES
+    ): Map<String, SwarmBannerHideRecord> {
+        if (map.size <= limit) return map
+        val cap = limit.coerceAtLeast(1)
+        return map.entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(cap)
+            .associate { it.key to it.value }
+    }
+}
 
 @Serializable
 data class SwarmMemberInfo(

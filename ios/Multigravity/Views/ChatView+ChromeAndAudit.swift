@@ -900,23 +900,30 @@ struct ChatTopBarOverviewLabelView: View {
     let showCompactLiveBadge: Bool
     let activeTasksCount: Int
     let totalActiveCount: Int
+    var showCompactSwarmBadge: Bool = false
+    var swarmWorkingCount: Int = 0
+    var swarmTotalCount: Int = 0
+    var swarmAttentionCount: Int = 0
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if showCompactLiveBadge {
-            let tint: Color = isTurboPermission ? .orange : .green
-            let contentColor: Color = isTurboPermission ? .orange : .primary
+        if showCompactLiveBadge || showCompactSwarmBadge {
+            let isSwarmOnly = !showCompactLiveBadge && showCompactSwarmBadge
+            let hasAttention = isSwarmOnly && swarmAttentionCount > 0
+            let tint: Color = hasAttention ? .orange : (isTurboPermission ? .orange : (isSwarmOnly ? .indigo : .green))
+            let dotColor: Color = hasAttention ? .orange : .green
+            let contentColor: Color = (isTurboPermission || hasAttention) ? .orange : .primary
             HStack(spacing: 4) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(dotColor)
                     .frame(width: 6.5, height: 6.5)
                     .pulsingOpacity(isActive: !reduceMotion, minOpacity: 0.42, period: 1.8)
-                Image(systemName: activeTasksCount > 0 ? "terminal" : "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(contentColor)
-                Text("\(totalActiveCount)")
+                Image(systemName: isSwarmOnly ? "hexagon.fill" : (activeTasksCount > 0 ? "terminal" : "point.3.connected.trianglepath.dotted"))
+                    .font(.system(size: isSwarmOnly ? 11 : 11.5, weight: .semibold))
+                    .foregroundColor(isSwarmOnly ? (hasAttention ? .orange : .indigo) : contentColor)
+                Text(isSwarmOnly ? (hasAttention ? "!\(swarmAttentionCount)" : "\(swarmWorkingCount)/\(swarmTotalCount)") : "\(totalActiveCount)")
                     .font(.system(size: 11.5, weight: .bold).monospacedDigit())
                     .foregroundColor(contentColor)
                     .lineLimit(1)
@@ -1027,16 +1034,18 @@ struct ChatToolbarPrincipalView: View {
     let scrollHUD: ChatScrollHUDState
     let containerWidth: CGFloat
     let isOverviewHubExpanded: Bool
+    let isSwarmBannerHidden: Bool
     let onOpenNavigator: () -> Void
     let onOpenContextAudit: () -> Void
     @Environment(\.isSplitDetail) private var isSplitDetail
     @State private var settings = AppSettings.shared
 
     private var hasCompactTrailingBadge: Bool {
-        settings.useFloatingOverviewHub
+        let hasHiddenLiveSwarm = isSwarmBannerHidden && (viewModel.swarmBrief?.isLive == true)
+        return settings.useFloatingOverviewHub
             && settings.taskAssistMode == .topBar
             && !isOverviewHubExpanded
-            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
+            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || hasHiddenLiveSwarm)
     }
 
     private var maxPrincipalWidth: CGFloat {

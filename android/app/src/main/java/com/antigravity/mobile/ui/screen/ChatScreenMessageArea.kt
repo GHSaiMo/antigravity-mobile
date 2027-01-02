@@ -284,10 +284,14 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
             }
 
             val swarm = uiState.swarmBrief
-            if (swarm != null && swarm.active) {
+            if (isShowingSwarmBanner && swarm != null) {
                 SwarmBanner(
                     brief = swarm,
                     onClick = { showSwarmSheet = true },
+                    onDismiss = {
+                        haptic.light()
+                        toggleSwarmBannerVisibility(showToastOnHide = true)
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
@@ -1883,6 +1887,12 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                         isSwarmActive = uiState.swarmBrief?.active == true,
                         swarmWorkingCount = uiState.swarmBrief?.workingCount ?: 0,
                         swarmTotalCount = uiState.swarmBrief?.totalMembers ?: 0,
+                        swarmAttentionCount = uiState.swarmBrief?.attentionCount ?: 0,
+                        isSwarmBannerVisible = isShowingSwarmBanner,
+                        onToggleSwarmBanner = {
+                            toggleSwarmBannerVisibility(showToastOnHide = false)
+                            isOverviewHubExpanded = false
+                        },
                         permissionCompactLabel = uiState.conversationPermissionCompactLabel,
                         effectivePermissionMode = uiState.effectiveConversationPermissionMode,
                         isPermissionOverridden = uiState.isConversationPermissionOverridden,

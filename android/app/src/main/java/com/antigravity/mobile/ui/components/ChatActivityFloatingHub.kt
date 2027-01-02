@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -187,6 +189,9 @@ fun ChatActivityFloatingHub(
     isSwarmActive: Boolean,
     swarmWorkingCount: Int,
     swarmTotalCount: Int,
+    swarmAttentionCount: Int = 0,
+    isSwarmBannerVisible: Boolean = true,
+    onToggleSwarmBanner: (() -> Unit)? = null,
     permissionCompactLabel: String,
     effectivePermissionMode: String,
     isPermissionOverridden: Boolean,
@@ -223,7 +228,8 @@ fun ChatActivityFloatingHub(
     val subagentPartition = remember(subagents) { partitionSubagents(subagents) }
     val runningSubagents = subagentPartition.running
     val finishedSubagents = subagentPartition.finished
-    val hasLiveCollapsedIndicator = showCollapsedPill && (runningTasks.isNotEmpty() || runningSubagents.isNotEmpty())
+    val hasHiddenLiveSwarm = isSwarmActive && !isSwarmBannerVisible && (swarmWorkingCount > 0 || swarmAttentionCount > 0)
+    val hasLiveCollapsedIndicator = showCollapsedPill && (runningTasks.isNotEmpty() || runningSubagents.isNotEmpty() || hasHiddenLiveSwarm)
     val shouldRenderContainer = isExpanded || hasLiveCollapsedIndicator
 
     var isTasksCollapsed by remember(cascadeId) { mutableStateOf(false) }
@@ -396,14 +402,15 @@ fun ChatActivityFloatingHub(
     val totalBackgroundTaskBadgeCount = maxOf(runningTasks.size, globalBackgroundTasksCount)
 
     val currentLang = L10n.currentLang
-    val collapsedSummary = remember(runningTasks.size, runningSubagents.size, isSwarmActive, pendingInteraction != null, currentLang) {
+    val collapsedSummary = remember(runningTasks.size, runningSubagents.size, hasHiddenLiveSwarm, swarmWorkingCount, swarmTotalCount, swarmAttentionCount, pendingInteraction != null, currentLang) {
         val taskCount = runningTasks.size
         val subCount = runningSubagents.size
         when {
             taskCount > 0 && subCount > 0 -> "终端 %1\$d · 子智能体 %2\$d".loc(taskCount, subCount)
             taskCount > 0 -> "终端运行 %d".loc(taskCount)
             subCount > 0 -> "子智能体 %d".loc(subCount)
-            isSwarmActive -> "蜂群协作".loc
+            hasHiddenLiveSwarm && swarmAttentionCount > 0 -> "${"蜂群协作".loc} · !$swarmAttentionCount"
+            hasHiddenLiveSwarm -> "${"蜂群协作".loc} $swarmWorkingCount/$swarmTotalCount"
             pendingInteraction != null -> "待审批".loc
             else -> "概览".loc
         }
@@ -453,7 +460,9 @@ fun ChatActivityFloatingHub(
                     label = "hubDotAlpha"
                 )
                 val dotColor = when {
-                    runningTasks.isNotEmpty() || runningSubagents.isNotEmpty() || isSwarmActive -> colors.accentGreen
+                    runningTasks.isNotEmpty() || runningSubagents.isNotEmpty() -> colors.accentGreen
+                    hasHiddenLiveSwarm && swarmAttentionCount > 0 -> colors.accentOrange
+                    hasHiddenLiveSwarm -> colors.accentGreen
                     else -> colors.accentOrange
                 }
                 Row(
@@ -837,54 +846,123 @@ fun ChatActivityFloatingHub(
                             }
                         }
 
-                        // 4. Swarm summary (when active)
+                        // 4. Swarm summary (when conversation has a swarm)
                         if (isSwarmActive) {
+                            val swarmLive = swarmWorkingCount > 0 || swarmAttentionCount > 0
+                            val hasAttention = swarmAttentionCount > 0
                             HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        haptic.light()
-                                        onOpenSwarm()
-                                    }
                                     .padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Hub,
-                                    contentDescription = null,
-                                    tint = colors.accentIndigo,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "蜂群协作".loc,
-                                    color = colors.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (swarmTotalCount > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            haptic.light()
+                                            onOpenSwarm()
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Hub,
+                                        contentDescription = null,
+                                        tint = when {
+                                            hasAttention -> colors.accentOrange
+                                            swarmLive -> colors.accentIndigo
+                                            else -> colors.textSecondary
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "蜂群协作".loc,
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val badgeText = when {
+                                        hasAttention -> "!$swarmAttentionCount"
+                                        swarmLive && swarmTotalCount > 0 -> "$swarmWorkingCount/$swarmTotalCount"
+                                        swarmTotalCount > 0 -> "${"已静默".loc} · $swarmTotalCount"
+                                        else -> "已静默".loc
+                                    }
+                                    val badgeBg = when {
+                                        hasAttention -> colors.accentOrange.copy(alpha = 0.14f)
+                                        swarmLive -> colors.accentIndigo.copy(alpha = 0.12f)
+                                        else -> colors.surfaceVariant
+                                    }
+                                    val badgeFg = when {
+                                        hasAttention -> colors.accentOrange
+                                        swarmLive -> colors.accentIndigo
+                                        else -> colors.textSecondary
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(colors.accentIndigo.copy(alpha = 0.12f))
+                                            .background(badgeBg)
                                             .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                     ) {
                                         Text(
-                                            text = "$swarmWorkingCount/$swarmTotalCount",
-                                            color = colors.accentIndigo,
-                                            fontSize = 11.sp,
+                                            text = badgeText,
+                                            color = badgeFg,
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             style = TextStyle(fontFeatureSettings = "tnum")
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.weight(1f))
+
+                                if (onToggleSwarmBanner != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (isSwarmBannerVisible) colors.surfaceVariant
+                                                else colors.accentIndigo.copy(alpha = 0.12f)
+                                            )
+                                            .clickable {
+                                                haptic.light()
+                                                onToggleSwarmBanner()
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 3.5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSwarmBannerVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            tint = if (isSwarmBannerVisible) colors.textSecondary else colors.accentIndigo,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = if (isSwarmBannerVisible) "藏横幅".loc else "显横幅".loc,
+                                            color = if (isSwarmBannerVisible) colors.textSecondary else colors.accentIndigo,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = colors.textMuted,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clickable {
+                                            haptic.light()
+                                            onOpenSwarm()
+                                        }
                                 )
                             }
                         }

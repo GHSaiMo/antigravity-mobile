@@ -3729,7 +3729,17 @@
     "子智能体详情": "Chi tiết Subagent",
     "阶段": "Giai đoạn",
     "消息气泡": "Bong bóng tin nhắn",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, ngôn ngữ, bong bóng tin nhắn và cỡ chữ, và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, ngôn ngữ, bong bóng tin nhắn và cỡ chữ, và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
+    "隐藏蜂群横幅": "Ẩn biểu ngữ Swarm",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Đã ẩn biểu ngữ Swarm · Mở lại ở góc trên bên phải",
+    "已静默": "Nhàn rỗi",
+    "显横幅": "Hiện thanh",
+    "藏横幅": "Ẩn thanh",
+    "打开蜂群看板": "Mở bảng Swarm",
+    "显示顶部蜂群横幅": "Hiển thị biểu ngữ Swarm trên cùng",
+    "隐藏顶部蜂群横幅": "Ẩn biểu ngữ Swarm trên cùng",
+    "当前会话蜂群": "Swarm của phiên hiện tại",
+    "活跃": "hoạt động"
   },
   "rules": [
     [

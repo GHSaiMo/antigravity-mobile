@@ -79,11 +79,14 @@ internal class McpSkillsSheetHost(
     val currentConversationId: String?,
     val rootConversationId: String? = null,
     val hasActiveSwarm: Boolean,
+    val swarmBrief: SwarmBrief? = null,
+    val isSwarmBannerVisible: Boolean = true,
     val confirmBeforeStop: Boolean,
     val onDismiss: () -> Unit,
     val onSelectConversation: ((cascadeId: String, title: String) -> Unit)?,
     val onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)?,
     val onOpenSwarm: (() -> Unit)?,
+    val onToggleSwarmBanner: (() -> Unit)? = null,
     val onOpenSidecarPanel: ((SidecarPanelLaunch) -> Unit)?,
     val onOpenGlobalMcpApp: ((PluginUIEntrypointItem) -> Unit)? = null,
     val globalUiEntrypoints: List<PluginUIEntrypointItem> = emptyList(),
@@ -1642,6 +1645,110 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
             contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp)
         ) {
             if (query.isEmpty()) {
+                val brief = swarmBrief
+                if (hasActiveSwarm && brief != null && brief.active) {
+                    item(key = "current_session_swarm_section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "当前会话蜂群".loc,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.surface)
+                                    .border(0.8.dp, colors.border.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SwarmPixelBee(
+                                    name = "coordinator",
+                                    pose = if (brief.workingCount > 0) SwarmBeePose.WORKING else SwarmBeePose.LANDED,
+                                    size = 32.dp
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = brief.title.ifBlank { "蜂群协作".loc },
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val statusText = when {
+                                        brief.isLive -> "${brief.workingCount}/${brief.totalMembers} ${"活跃".loc} · #${brief.latestSeq}"
+                                        brief.totalMembers > 0 -> "${"已静默".loc} · ${brief.totalMembers} · #${brief.latestSeq}"
+                                        else -> "${"已静默".loc} · #${brief.latestSeq}"
+                                    }
+                                    Text(
+                                        text = statusText,
+                                        fontSize = 11.5.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                if (onToggleSwarmBanner != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSwarmBannerVisible) colors.surfaceVariant
+                                                else colors.accentIndigo.copy(alpha = 0.12f)
+                                            )
+                                            .clickable {
+                                                haptic.light()
+                                                onToggleSwarmBanner.invoke()
+                                                onDismiss()
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isSwarmBannerVisible) "藏横幅".loc else "显横幅".loc,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSwarmBannerVisible) colors.textSecondary else colors.accentIndigo,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                if (onOpenSwarm != null) {
+                                    Button(
+                                        onClick = {
+                                            haptic.light()
+                                            onDismiss()
+                                            onOpenSwarm.invoke()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.accentIndigo,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier.heightIn(min = 28.dp)
+                                    ) {
+                                        Text(
+                                            text = "打开看板".loc,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 item(key = "local_dev_preview_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(

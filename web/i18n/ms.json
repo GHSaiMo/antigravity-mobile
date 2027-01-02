@@ -3729,7 +3729,17 @@
     "子智能体详情": "Butiran Sub-ejen",
     "阶段": "Fasa",
     "消息气泡": "Gelembung Mesej",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Laraskan penampilan, bahasa, gelembung mesej dan saiz fon, serta sesuaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Laraskan penampilan, bahasa, gelembung mesej dan saiz fon, serta sesuaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan.",
+    "隐藏蜂群横幅": "Sembunyikan sepanduk Swarm",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Sepanduk Swarm disembunyikan · Buka semula di penjuru kanan atas",
+    "已静默": "Melahu",
+    "显横幅": "Tunjuk sepanduk",
+    "藏横幅": "Sembunyi",
+    "打开蜂群看板": "Buka Papan Swarm",
+    "显示顶部蜂群横幅": "Tunjukkan sepanduk Swarm atas",
+    "隐藏顶部蜂群横幅": "Sembunyikan sepanduk Swarm atas",
+    "当前会话蜂群": "Swarm Sesi Semasa",
+    "活跃": "aktif"
   },
   "rules": [
     [

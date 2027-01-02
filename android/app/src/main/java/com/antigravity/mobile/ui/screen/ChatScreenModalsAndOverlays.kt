@@ -356,6 +356,8 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             currentConversationId = uiState.cascadeId,
             rootConversationId = rootBrowserCascadeId,
             hasActiveSwarm = uiState.swarmBrief?.active == true,
+            swarmBrief = uiState.swarmBrief,
+            isSwarmBannerVisible = isShowingSwarmBanner,
             onSelectConversation = { targetId, targetTitle ->
                 openSubagent(
                     com.antigravity.mobile.data.model.SubagentItem(
@@ -367,6 +369,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             },
             onTasksChanged = { viewModel.updateGlobalBackgroundTasks(it) },
             onOpenSwarm = { showSwarmSheet = true },
+            onToggleSwarmBanner = {
+                toggleSwarmBannerVisibility(showToastOnHide = false)
+            },
             onCreateAutomationWithPrompt = {
                 showMcpSkillsSheet = false
                 mcpSkillsInitialTabOverride = null

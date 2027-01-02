@@ -3729,7 +3729,17 @@
     "子智能体详情": "Alt Ajan Detayları",
     "阶段": "Aşama",
     "消息气泡": "Mesaj Balonu",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, dil, mesaj balonu ve yazı tipi ölçeğini ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, dil, mesaj balonu ve yazı tipi ölçeğini ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
+    "隐藏蜂群横幅": "Swarm Afişini Gizle",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Swarm afişi gizlendi · Sağ üstten yeniden açabilirsiniz",
+    "已静默": "Boşta",
+    "显横幅": "Afişi Göster",
+    "藏横幅": "Afişi Gizle",
+    "打开蜂群看板": "Swarm Panosunu Aç",
+    "显示顶部蜂群横幅": "Üst Swarm Afişini Göster",
+    "隐藏顶部蜂群横幅": "Üst Swarm Afişini Gizle",
+    "当前会话蜂群": "Mevcut Oturum Swarm'ı",
+    "活跃": "aktif"
   },
   "rules": [
     [

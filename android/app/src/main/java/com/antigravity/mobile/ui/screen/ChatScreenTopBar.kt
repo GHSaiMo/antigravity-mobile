@@ -68,8 +68,11 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
 import com.antigravity.mobile.data.model.hasBlockingTasks
@@ -492,7 +495,12 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                     val activeTasksCount = uiState.runningTasks.size
                     val activeSubagentsCount = uiState.subagents.count { it.isRunning }
                     val totalActiveTasksAndSubs = activeTasksCount + activeSubagentsCount
+                    val swarmBrief = uiState.swarmBrief
+                    val hasLiveSwarm = swarmBrief?.isLive == true
                     val showCompactTopBarBadge = useTopBarTaskBadge && !isOverviewHubExpanded && totalActiveTasksAndSubs > 0
+                    val showCompactSwarmBadge = useTopBarTaskBadge && !isOverviewHubExpanded &&
+                        !showCompactTopBarBadge && hasLiveSwarm && isSwarmBannerHidden
+                    val showAnyCompactTopBarBadge = showCompactTopBarBadge || showCompactSwarmBadge
                     val topBarBadgeDescription = when {
                         activeTasksCount > 0 && activeSubagentsCount > 0 ->
                             "终端 %1\$d · 子智能体 %2\$d".loc(activeTasksCount, activeSubagentsCount)
@@ -500,6 +508,7 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                             "终端运行 %d".loc(activeTasksCount)
                         activeSubagentsCount > 0 ->
                             "子智能体 %d".loc(activeSubagentsCount)
+                        showCompactSwarmBadge -> "蜂群协作".loc
                         else -> "打开会话概览".loc
                     }
                     Box {
@@ -513,7 +522,7 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
                                 .widthIn(min = 40.dp)
-                                .padding(end = if (showCompactTopBarBadge) 4.dp else 0.dp)
+                                .padding(end = if (showAnyCompactTopBarBadge) 4.dp else 0.dp)
                                 .animateContentSize()
                                 .onGloballyPositioned { coords ->
                                     val rect = coords.boundsInRoot()
@@ -541,9 +550,8 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                         ) {
                             if (useFloatingOverviewHub) {
                                 val isSessionTurbo = uiState.effectiveConversationPermissionMode == "turbo"
-                                val hasLiveHubActivity = totalActiveTasksAndSubs > 0 ||
-                                    uiState.swarmBrief?.active == true
-                                if (showCompactTopBarBadge) {
+                                val hasLiveHubActivity = totalActiveTasksAndSubs > 0 || hasLiveSwarm
+                                if (showAnyCompactTopBarBadge) {
                                     val pulseTransition = rememberInfiniteTransition(label = "topBarTaskBadgeDot")
                                     val dotAlphaState = pulseTransition.animateFloat(
                                         initialValue = 0.42f,
@@ -554,17 +562,26 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                         ),
                                         label = "topBarTaskBadgeDotAlpha"
                                     )
-                                    val badgeTint = if (isSessionTurbo) colors.accentOrange else colors.accentGreen
-                                    val badgeContentColor = if (isSessionTurbo) colors.accentOrange else colors.textPrimary
+                                    val isSwarmOnly = !showCompactTopBarBadge && showCompactSwarmBadge
+                                    val swarmAttn = swarmBrief?.attentionCount ?: 0
+                                    val swarmHasAttn = isSwarmOnly && swarmAttn > 0
+                                    val badgeTint = when {
+                                        swarmHasAttn -> colors.accentOrange
+                                        isSessionTurbo -> colors.accentOrange
+                                        isSwarmOnly -> colors.accentIndigo
+                                        else -> colors.accentGreen
+                                    }
+                                    val badgeDotColor = if (swarmHasAttn) colors.accentOrange else colors.accentGreen
+                                    val badgeContentColor = if (isSessionTurbo || swarmHasAttn) colors.accentOrange else colors.textPrimary
                                     com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.15f) {
                                         Row(
                                             modifier = Modifier
                                                 .height(28.dp)
                                                 .clip(CircleShape)
-                                                .background(badgeTint.copy(alpha = if (isSessionTurbo) 0.14f else 0.13f))
+                                                .background(badgeTint.copy(alpha = if (isSessionTurbo || swarmHasAttn) 0.14f else 0.13f))
                                                 .border(
                                                     width = 0.8.dp,
-                                                    color = badgeTint.copy(alpha = if (isSessionTurbo) 0.44f else 0.36f),
+                                                    color = badgeTint.copy(alpha = if (isSessionTurbo || swarmHasAttn) 0.44f else 0.36f),
                                                     shape = CircleShape
                                                 )
                                                 .padding(horizontal = 8.dp),
@@ -576,16 +593,25 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                                     .size(6.5.dp)
                                                     .graphicsLayer { alpha = dotAlphaState.value }
                                                     .clip(CircleShape)
-                                                    .background(colors.accentGreen)
+                                                    .background(badgeDotColor)
                                             )
                                             Icon(
-                                                imageVector = if (activeTasksCount > 0) Icons.Default.Terminal else Icons.Default.Hub,
+                                                imageVector = when {
+                                                    isSwarmOnly -> Icons.Default.Hub
+                                                    activeTasksCount > 0 -> Icons.Default.Terminal
+                                                    else -> Icons.Default.Hub
+                                                },
                                                 contentDescription = topBarBadgeDescription,
-                                                tint = badgeContentColor,
+                                                tint = if (isSwarmOnly) {
+                                                    if (swarmHasAttn) colors.accentOrange else colors.accentIndigo
+                                                } else badgeContentColor,
                                                 modifier = Modifier.size(13.dp)
                                             )
                                             Text(
-                                                text = totalActiveTasksAndSubs.toString(),
+                                                text = if (isSwarmOnly) {
+                                                    if (swarmHasAttn) "!$swarmAttn"
+                                                    else "${swarmBrief?.workingCount ?: 0}/${swarmBrief?.totalMembers ?: 0}"
+                                                } else totalActiveTasksAndSubs.toString(),
                                                 color = badgeContentColor,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -675,11 +701,102 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                             )
                         }
 
+                        var swarmSubmenuExpanded by remember(showPermissionMenu) { mutableStateOf(false) }
                         DropdownMenu(
                             expanded = showPermissionMenu,
-                            onDismissRequest = { showPermissionMenu = false },
+                            onDismissRequest = {
+                                showPermissionMenu = false
+                                swarmSubmenuExpanded = false
+                            },
                             containerColor = colors.surface
                         ) {
+                            if (swarmBrief != null && swarmBrief.active) {
+                                val swarmMenuLabel = when {
+                                    swarmBrief.attentionCount > 0 -> "${"蜂群协作".loc} · !${swarmBrief.attentionCount}"
+                                    swarmBrief.workingCount > 0 -> "${"蜂群协作".loc} · ${swarmBrief.workingCount}/${swarmBrief.totalMembers}"
+                                    else -> "${"蜂群协作".loc} · ${"已静默".loc}"
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = swarmMenuLabel,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Hub,
+                                            contentDescription = "蜂群协作".loc,
+                                            tint = if (swarmBrief.isLive) colors.accentIndigo else colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = if (swarmSubmenuExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        haptic.light()
+                                        swarmSubmenuExpanded = !swarmSubmenuExpanded
+                                    }
+                                )
+                                if (swarmSubmenuExpanded) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "打开蜂群看板".loc,
+                                                color = colors.textPrimary,
+                                                modifier = Modifier.padding(start = 12.dp)
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Hub,
+                                                contentDescription = "打开蜂群看板".loc,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showPermissionMenu = false
+                                            swarmSubmenuExpanded = false
+                                            pendingTurboModeConfirm = false
+                                            haptic.light()
+                                            showSwarmSheet = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (isShowingSwarmBanner) "隐藏顶部蜂群横幅".loc else "显示顶部蜂群横幅".loc,
+                                                color = colors.textPrimary,
+                                                modifier = Modifier.padding(start = 12.dp)
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isShowingSwarmBanner) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = null,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showPermissionMenu = false
+                                            swarmSubmenuExpanded = false
+                                            pendingTurboModeConfirm = false
+                                            haptic.light()
+                                            toggleSwarmBannerVisibility(showToastOnHide = false)
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+                            }
                             if (uiState.branchOrigin?.isSideQuestion == true) {
                                 val promoteDisabled = uiState.isRunning || uiState.isAwaitingResponse || uiState.isPromotingSideQuestion
                                 DropdownMenuItem(

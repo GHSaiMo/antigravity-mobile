@@ -88,9 +88,12 @@ public struct McpSkillsSheet: View {
     let currentConversationId: String?
     let browserConversationId: String?
     let hasActiveSwarm: Bool
+    let swarmBrief: SwarmBrief?
+    let isSwarmBannerVisible: Bool
     let onSelectConversation: ((String) -> Void)?
     let onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)?
     let onOpenSwarm: (() -> Void)?
+    let onToggleSwarmBanner: (() -> Void)?
     let onAddElementQuote: ((String) -> Void)?
 
     var effectiveBrowserConversationId: String? {
@@ -121,9 +124,12 @@ public struct McpSkillsSheet: View {
         currentConversationId: String? = nil,
         browserConversationId: String? = nil,
         hasActiveSwarm: Bool = false,
+        swarmBrief: SwarmBrief? = nil,
+        isSwarmBannerVisible: Bool = true,
         onSelectConversation: ((String) -> Void)? = nil,
         onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)? = nil,
         onOpenSwarm: (() -> Void)? = nil,
+        onToggleSwarmBanner: (() -> Void)? = nil,
         onAddElementQuote: ((String) -> Void)? = nil
     ) {
         self._selectedTab = State(initialValue: initialTab)
@@ -132,9 +138,12 @@ public struct McpSkillsSheet: View {
         self.currentConversationId = currentConversationId
         self.browserConversationId = browserConversationId
         self.hasActiveSwarm = hasActiveSwarm
+        self.swarmBrief = swarmBrief
+        self.isSwarmBannerVisible = isSwarmBannerVisible
         self.onSelectConversation = onSelectConversation
         self.onTasksChanged = onTasksChanged
         self.onOpenSwarm = onOpenSwarm
+        self.onToggleSwarmBanner = onToggleSwarmBanner
         self.onAddElementQuote = onAddElementQuote
     }
     

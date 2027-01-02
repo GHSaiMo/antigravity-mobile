@@ -17,6 +17,76 @@ const SwarmManager = (() => {
   const swarmBoardFailedUntil = new Map();
   const SWARM_TR_CACHE_MAX = 600;
   const SWARM_TR_FAIL_BACKOFF_MS = 5 * 60 * 1000;
+  const SWARM_HIDE_STORAGE_KEY = "mgy_swarm_banner_hide_v1";
+  const SWARM_HIDE_MAX_ENTRIES = 128;
+
+  function loadHideMap() {
+    try {
+      const raw = localStorage.getItem(SWARM_HIDE_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveHideMap(map) {
+    try {
+      const entries = Object.entries(map || {});
+      if (entries.length > SWARM_HIDE_MAX_ENTRIES) {
+        entries.sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0));
+        map = Object.fromEntries(entries.slice(0, SWARM_HIDE_MAX_ENTRIES));
+      }
+      localStorage.setItem(SWARM_HIDE_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function isBriefLive(brief) {
+    return Boolean(brief && brief.active && (Number(brief.workingCount || 0) > 0 || Number(brief.attentionCount || 0) > 0));
+  }
+
+  function isBriefIdle(brief) {
+    return Boolean(brief && brief.active && Number(brief.workingCount || 0) === 0 && Number(brief.attentionCount || 0) === 0);
+  }
+
+  function isBannerHiddenFor(cid, brief) {
+    const key = String(cid || "").trim();
+    if (!key || !brief || !brief.active) return false;
+    const map = loadHideMap();
+    const rec = map[key];
+    if (!rec || typeof rec !== "object") return false;
+    if (rec.allowAutoWakeOnActive && (isBriefLive(brief) || Number(brief.latestSeq || 0) > Number(rec.hiddenAtSeq || 0))) {
+      delete map[key];
+      saveHideMap(map);
+      return false;
+    }
+    return true;
+  }
+
+  function setBannerHidden(cid, brief, hidden, showToastOnHide = false) {
+    const key = String(cid || "").trim();
+    if (!key) return;
+    const map = loadHideMap();
+    if (hidden && brief && brief.active) {
+      map[key] = {
+        hiddenAtSeq: Number(brief.latestSeq || 0),
+        allowAutoWakeOnActive: isBriefIdle(brief),
+        updatedAt: Date.now(),
+      };
+      saveHideMap(map);
+      if (showToastOnHide) {
+        const tr = (s) => (typeof t === "function" ? t(s) : s);
+        if (typeof showToast === "function") {
+          showToast(tr("已隐藏蜂群横幅 · 可在右上角重新打开"), 2200);
+        }
+      }
+    } else if (key in map) {
+      delete map[key];
+      saveHideMap(map);
+    }
+    updateHeaderPill(Boolean(swarmBrief && swarmBrief.active));
+  }
 
   function init() {
     createSwarmUI();
@@ -54,16 +124,25 @@ const SwarmManager = (() => {
             chatView.prepend(bar);
           }
         }
-        const pill = document.createElement("button");
-        pill.type = "button";
+        const pill = document.createElement("div");
         pill.id = "swarm-header-pill";
         pill.className = "swarm-header-pill hidden";
+        pill.setAttribute("role", "group");
         pill.innerHTML = `
-          <span class="swarm-dot"></span>
-          <span class="swarm-pill-title">蜂群协作</span>
-          <span class="swarm-pill-badge" id="swarm-pill-badge">0</span>
+          <button type="button" class="swarm-pill-main" id="swarm-pill-main">
+            <span class="swarm-dot"></span>
+            <span class="swarm-pill-title">蜂群协作</span>
+            <span class="swarm-pill-badge" id="swarm-pill-badge">0</span>
+          </button>
+          <button type="button" class="swarm-pill-close hidden" id="swarm-pill-close" aria-label="隐藏蜂群横幅" title="隐藏蜂群横幅">&times;</button>
         `;
-        pill.onclick = () => toggleSwarmModal(true);
+        pill.querySelector("#swarm-pill-main").onclick = () => toggleSwarmModal(true);
+        pill.querySelector("#swarm-pill-close").onclick = (e) => {
+          e.stopPropagation();
+          if (activeCascadeId && swarmBrief) {
+            setBannerHidden(activeCascadeId, swarmBrief, true, true);
+          }
+        };
         bar.appendChild(pill);
       }
     }
@@ -187,7 +266,8 @@ const SwarmManager = (() => {
     const chatView = document.getElementById("view-chat");
     const inActiveChat = !chatView || chatView.classList.contains("active");
     if (!pill) return;
-    if (!visible || !swarmBrief || !inActiveChat) {
+    const manuallyHidden = Boolean(visible && swarmBrief && isBannerHiddenFor(activeCascadeId, swarmBrief));
+    if (!visible || !swarmBrief || !inActiveChat || manuallyHidden) {
       pill.classList.add("hidden");
       if (bar) bar.classList.add("hidden");
       if (chatView) chatView.classList.remove("has-swarm-pill");
@@ -196,23 +276,35 @@ const SwarmManager = (() => {
     pill.classList.remove("hidden");
     if (bar) bar.classList.remove("hidden");
     if (chatView) chatView.classList.add("has-swarm-pill");
+    const isIdle = isBriefIdle(swarmBrief);
+    pill.classList.toggle("is-idle", isIdle);
     const titleSpan = pill.querySelector(".swarm-pill-title");
     const badgeSpan = document.getElementById("swarm-pill-badge");
+    const closeBtn = document.getElementById("swarm-pill-close");
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     if (titleSpan) {
-      const tr = (s) => (typeof t === "function" ? t(s) : s);
       const fallbackTitle = tr("蜂群");
       const phaseText = swarmBrief.phase ? tr(swarmBrief.phase) : "";
-      const phase = phaseText ? ` · ${phaseText}` : "";
+      const phase = (!isIdle && phaseText) ? ` · ${phaseText}` : "";
       titleSpan.textContent = `${swarmBrief.title || fallbackTitle}${phase}`;
     }
     if (badgeSpan) {
       if (swarmBrief.attentionCount > 0) {
         badgeSpan.textContent = `!${swarmBrief.attentionCount}`;
         badgeSpan.style.background = "#ef4444";
+      } else if (isIdle) {
+        badgeSpan.textContent = `${swarmBrief.workingCount}/${swarmBrief.totalMembers}`;
+        badgeSpan.style.background = "var(--ios-secondary-label, #8e8e93)";
       } else {
         badgeSpan.textContent = `${swarmBrief.workingCount}/${swarmBrief.totalMembers}`;
         badgeSpan.style.background = "#6366f1";
       }
+    }
+    if (closeBtn) {
+      closeBtn.classList.toggle("hidden", !isIdle);
+      const hideLabel = tr("隐藏蜂群横幅");
+      closeBtn.setAttribute("aria-label", hideLabel);
+      closeBtn.setAttribute("title", hideLabel);
     }
   }
 
@@ -1500,6 +1592,15 @@ const SwarmManager = (() => {
     renderListBeeBadge,
     getQueenBeeSpriteURL: (isWorking = false) => getQueenBeeSpriteSheetURL(Boolean(isWorking)),
     onTranslatePrefChanged,
+    getBrief: () => (swarmBrief && swarmBrief.active ? { ...swarmBrief } : null),
+    isActive: () => Boolean(swarmBrief && swarmBrief.active),
+    isBannerVisible: () => Boolean(swarmBrief && swarmBrief.active && !isBannerHiddenFor(activeCascadeId, swarmBrief)),
+    toggleBannerVisible: (showToastOnHide = false) => {
+      if (!activeCascadeId || !swarmBrief || !swarmBrief.active) return false;
+      const currentlyHidden = isBannerHiddenFor(activeCascadeId, swarmBrief);
+      setBannerHidden(activeCascadeId, swarmBrief, !currentlyHidden, showToastOnHide);
+      return currentlyHidden;
+    },
   };
 })();
 

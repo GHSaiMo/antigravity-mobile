@@ -1023,7 +1023,7 @@ html[data-clipped] #view-conversations::after {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: min(100%, 360px);
   min-width: 0;
   background: color-mix(in srgb, var(--glass-bg-strong, rgba(28, 28, 30, 0.88)) 84%, #6366f1 16%);
@@ -1031,27 +1031,75 @@ html[data-clipped] #view-conversations::after {
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(99, 102, 241, 0.38);
   border-radius: 14px;
-  padding: 4px 10px;
+  padding: 2px 6px 2px 10px;
   color: #818cf8;
   font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
   transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.swarm-header-pill.is-idle {
+  background: var(--glass-bg-strong, rgba(28, 28, 30, 0.88));
+  border-color: var(--ios-separator-subtle, rgba(120, 120, 128, 0.28));
+  color: var(--ios-secondary-label, #8e8e93);
 }
 .swarm-header-pill.hidden {
   display: none !important;
 }
-:root[data-theme="light"] .swarm-header-pill {
+.swarm-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  background: transparent;
+  border: none;
+  padding: 2px 4px 2px 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.swarm-pill-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--ios-fill, rgba(120, 120, 128, 0.18));
+  color: var(--ios-secondary-label, #8e8e93);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.swarm-pill-close:hover {
+  background: var(--ios-fill-secondary, rgba(120, 120, 128, 0.30));
+  color: var(--ios-label, #ffffff);
+}
+.swarm-pill-close.hidden {
+  display: none !important;
+}
+.swarm-header-pill.is-idle .swarm-dot {
+  background: var(--ios-secondary-label, #8e8e93);
+  box-shadow: none;
+}
+:root[data-theme="light"] .swarm-header-pill:not(.is-idle) {
   color: #4338ca;
 }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .swarm-header-pill {
+  :root:not([data-theme="dark"]) .swarm-header-pill:not(.is-idle) {
     color: #4338ca;
   }
 }
 .swarm-header-pill:hover {
   background: color-mix(in srgb, var(--glass-bg-strong, rgba(28, 28, 30, 0.88)) 74%, #6366f1 26%);
+}
+.swarm-header-pill.is-idle:hover {
+  background: var(--glass-bg-strong, rgba(28, 28, 30, 0.94));
 }
 .swarm-header-pill .swarm-pill-title {
   overflow: hidden;

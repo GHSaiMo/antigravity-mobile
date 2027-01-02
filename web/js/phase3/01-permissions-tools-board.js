@@ -529,7 +529,34 @@
       const followSub = tr("同步桌面端全局默认权限");
 
       const effectiveCur = consolidated && cur === "default" ? "strict" : cur;
-      menu.innerHTML = `
+      const swarmMgr = window.SwarmManager || (typeof SwarmManager !== "undefined" ? SwarmManager : null);
+      const swarmBrief = menu.dataset.anchor === "tools" && swarmMgr?.getBrief ? swarmMgr.getBrief() : null;
+      const swarmBannerVisible = Boolean(swarmBrief && swarmMgr?.isBannerVisible?.());
+      const swarmStatusTag = swarmBrief
+        ? (Number(swarmBrief.attentionCount || 0) > 0
+            ? `!${swarmBrief.attentionCount}`
+            : (Number(swarmBrief.workingCount || 0) > 0
+                ? `${swarmBrief.workingCount}/${swarmBrief.totalMembers}`
+                : tr("已静默")))
+        : "";
+      const swarmSubmenuHtml = swarmBrief
+        ? `
+          <button type="button" class="p3-pop-item" id="p3-swarm-submenu-toggle" aria-expanded="false" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="p3-pop-label">${escapeHtml(`${tr("蜂群协作")} · ${swarmStatusTag}`)}</span>
+            <span id="p3-swarm-submenu-caret" style="font-size:12px;opacity:0.65;">▸</span>
+          </button>
+          <div id="p3-swarm-submenu-body" class="hidden" style="padding-inline-start:12px;">
+            <button type="button" class="p3-pop-item" data-swarm-act="open">
+              <div class="p3-pop-label">${escapeHtml(tr("打开蜂群看板"))}</div>
+            </button>
+            <button type="button" class="p3-pop-item" data-swarm-act="toggle-banner">
+              <div class="p3-pop-label">${escapeHtml(swarmBannerVisible ? tr("隐藏顶部蜂群横幅") : tr("显示顶部蜂群横幅"))}</div>
+            </button>
+          </div>
+          <div class="p3-pop-divider"></div>
+        `
+        : "";
+      menu.innerHTML = swarmSubmenuHtml + `
         <div class="p3-pop-title">${escapeHtml(tr("当前对话审核模式"))}${runningHint}</div>
         <button type="button" class="p3-pop-item ${!isOverridden ? "active" : ""}" data-conv-perm="">
           <div>
@@ -576,6 +603,26 @@
         menu.style.right = "12px";
       }
 
+      menu.querySelector("#p3-swarm-submenu-toggle")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sub = menu.querySelector("#p3-swarm-submenu-body");
+        const caret = menu.querySelector("#p3-swarm-submenu-caret");
+        if (!sub) return;
+        const expanded = sub.classList.toggle("hidden") === false;
+        e.currentTarget.setAttribute("aria-expanded", expanded ? "true" : "false");
+        if (caret) caret.textContent = expanded ? "▾" : "▸";
+      });
+      menu.querySelectorAll("[data-swarm-act]").forEach((el) => {
+        el.onclick = () => {
+          menu.classList.add("hidden");
+          const act = el.getAttribute("data-swarm-act");
+          if (act === "open") {
+            swarmMgr?.toggleSwarmModal?.(true);
+          } else if (act === "toggle-banner") {
+            swarmMgr?.toggleBannerVisible?.(false);
+          }
+        };
+      });
       menu.querySelectorAll("[data-conv-perm]").forEach((el) => {
         el.onclick = () => {
           menu.classList.add("hidden");
@@ -1755,7 +1802,36 @@
           if (isStaleTabRender()) return;
           const devPorts = Array.isArray(devPortsData.ports) ? devPortsData.ports : [];
 
-          body.innerHTML = `
+          const swarmMgr = window.SwarmManager || (typeof SwarmManager !== "undefined" ? SwarmManager : null);
+          const swarmBrief = swarmMgr?.getBrief ? swarmMgr.getBrief() : null;
+          const swarmBannerVisible = Boolean(swarmBrief && swarmMgr?.isBannerVisible?.());
+          const swarmLive = Boolean(swarmBrief && (Number(swarmBrief.workingCount || 0) > 0 || Number(swarmBrief.attentionCount || 0) > 0));
+          const swarmStatusLine = swarmBrief
+            ? (swarmLive
+                ? `${swarmBrief.workingCount}/${swarmBrief.totalMembers} ${tr("活跃")} · #${swarmBrief.latestSeq || 0}`
+                : `${tr("已静默")}${swarmBrief.totalMembers ? ` · ${swarmBrief.totalMembers}` : ""} · #${swarmBrief.latestSeq || 0}`)
+            : "";
+          const swarmSectionHtml = swarmBrief
+            ? `
+              <div class="p3-section-header">
+                <span>${escapeHtml(tr("当前会话蜂群"))}</span>
+              </div>
+              <div class="p3-list" style="margin-bottom:14px;">
+                <div class="p3-row">
+                  <div class="p3-row-main">
+                    <div class="p3-row-title">${escapeHtml(swarmBrief.title || tr("蜂群协作"))}</div>
+                    <div class="p3-row-sub">${escapeHtml(swarmStatusLine)}</div>
+                  </div>
+                  <div class="p3-row-actions">
+                    <button type="button" class="p3-mini-btn" id="btn-tasks-swarm-toggle-banner">${escapeHtml(swarmBannerVisible ? tr("藏横幅") : tr("显横幅"))}</button>
+                    <button type="button" class="p3-mini-btn primary" id="btn-tasks-swarm-open">${escapeHtml(tr("打开看板"))}</button>
+                  </div>
+                </div>
+              </div>
+            `
+            : "";
+
+          body.innerHTML = swarmSectionHtml + `
             <div class="p3-section-header">
               <span>${escapeHtml(tr("本地预览"))}</span>
               <button type="button" class="p3-mini-btn" id="btn-devprev-refresh">${escapeHtml(tr("刷新"))}</button>
@@ -1829,6 +1905,14 @@
               </div>`).join("") || `<div class="p3-empty">暂无后台任务</div>`}
             </div>`;
 
+          document.getElementById("btn-tasks-swarm-toggle-banner")?.addEventListener("click", () => {
+            swarmMgr?.toggleBannerVisible?.(false);
+            this.closeToolsBoard();
+          });
+          document.getElementById("btn-tasks-swarm-open")?.addEventListener("click", () => {
+            this.closeToolsBoard();
+            swarmMgr?.toggleSwarmModal?.(true);
+          });
           document.getElementById("btn-devprev-refresh")?.addEventListener("click", () => {
             this.renderToolsTab(true);
           });

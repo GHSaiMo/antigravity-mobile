@@ -3729,7 +3729,17 @@
     "子智能体详情": "Detail Subagent",
     "阶段": "Tahap",
     "消息气泡": "Gelembung Pesan",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, bahasa, gelembung pesan, dan ukuran font, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, bahasa, gelembung pesan, dan ukuran font, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah.",
+    "隐藏蜂群横幅": "Sembunyikan spanduk Swarm",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Spanduk Swarm disembunyikan · Buka lagi dari kanan atas",
+    "已静默": "Siaga",
+    "显横幅": "Tampilkan",
+    "藏横幅": "Sembunyikan",
+    "打开蜂群看板": "Buka Papan Swarm",
+    "显示顶部蜂群横幅": "Tampilkan spanduk Swarm atas",
+    "隐藏顶部蜂群横幅": "Sembunyikan spanduk Swarm atas",
+    "当前会话蜂群": "Swarm Sesi Saat Ini",
+    "活跃": "aktif"
   },
   "rules": [
     [

@@ -60,6 +60,7 @@ public struct ChatView: View {
     @State var showMcpSkillsSheet = false
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
+    @State var swarmBannerVisibilityVersion: Int = 0
     @State var activeSidecarLaunch: SidecarPanelLaunch? = nil
     @State var activeDevPreviewLaunch: DevPreviewLaunch? = nil
     @State var hostBrowserTakeoverURL: IdentifiableURL? = nil
@@ -407,10 +408,22 @@ public struct ChatView: View {
         )
     }
 
+    var isSwarmBannerHidden: Bool {
+        _ = swarmBannerVisibilityVersion
+        guard let brief = viewModel.swarmBrief, brief.active else { return false }
+        return SwarmBannerVisibilityStore.shared.peekHidden(cascadeId: viewModel.cascadeId, brief: brief)
+    }
+
+    var isShowingSwarmBanner: Bool {
+        guard let brief = viewModel.swarmBrief, brief.active else { return false }
+        return !isSwarmBannerHidden
+    }
+
     var showsCollapsedFloatingActivityPill: Bool {
-        AppSettings.shared.taskAssistMode == .floatingPill
+        let hasHiddenLiveSwarm = isSwarmBannerHidden && (viewModel.swarmBrief?.isLive == true)
+        return AppSettings.shared.taskAssistMode == .floatingPill
             && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
-            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
+            && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || hasHiddenLiveSwarm)
     }
 
     var shouldHideInputBarForInteraction: Bool {
@@ -423,11 +436,11 @@ public struct ChatView: View {
     }
 
     var floatingActivityHubTopInset: CGFloat {
-        guard let brief = viewModel.swarmBrief, brief.active else { return 0 }
+        guard isShowingSwarmBanner, let brief = viewModel.swarmBrief else { return 0 }
         if swarmBannerHeight > 1 {
             return swarmBannerHeight
         }
-        return brief.phase.isEmpty ? 61 : 80
+        return (brief.phase.isEmpty || brief.isIdle) ? 61 : 80
     }
 
     @ViewBuilder
@@ -502,12 +515,19 @@ public struct ChatView: View {
                                     .padding(.bottom, 4)
                                     .zIndex(3)
                                 }
-                                if let brief = viewModel.swarmBrief, brief.active {
-                                    SwarmBannerView(brief: brief) {
-                                        showSwarmSheet = true
-                                    }
+                                if isShowingSwarmBanner, let brief = viewModel.swarmBrief {
+                                    SwarmBannerView(
+                                        brief: brief,
+                                        onTap: {
+                                            showSwarmSheet = true
+                                        },
+                                        onDismiss: {
+                                            toggleSwarmBannerVisibility(brief: brief, showToastOnHide: true)
+                                        }
+                                    )
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 6)
+                                    .transition(.move(edge: .top).combined(with: .opacity))
                                     .onGeometryChange(for: CGFloat.self) { proxy in
                                         proxy.size.height.rounded()
                                     } action: { newHeight in
@@ -552,9 +572,17 @@ public struct ChatView: View {
                         }
                     }
                     .clipped()
-                    .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
-                        if !isActive && swarmBannerHeight != 0 {
+                    .onChange(of: isShowingSwarmBanner) { _, isVisible in
+                        if !isVisible && swarmBannerHeight != 0 {
                             swarmBannerHeight = 0
+                        }
+                    }
+                    .onChange(of: viewModel.swarmBrief) { _, newBrief in
+                        if SwarmBannerVisibilityStore.shared.clearIfAutoWoken(
+                            cascadeId: viewModel.cascadeId,
+                            brief: newBrief
+                        ) {
+                            swarmBannerVisibilityVersion &+= 1
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { proxy in
@@ -851,6 +879,7 @@ public struct ChatView: View {
                 scrollHUD: scrollHUD,
                 containerWidth: toolbarContainerWidth,
                 isOverviewHubExpanded: isOverviewHubExpanded,
+                isSwarmBannerHidden: isSwarmBannerHidden,
                 onOpenNavigator: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     showNavigatorSheet = true
@@ -871,6 +900,37 @@ public struct ChatView: View {
             let globalCompact = PermissionStateResponse.compactChipLabel(forMode: viewModel.permissionState.effectiveGlobalMode)
             let showSandbox = viewModel.permissionState.showSandboxLabels
             Menu {
+                if let brief = viewModel.swarmBrief, brief.active {
+                    let swarmSubmenuTitle: String = {
+                        if brief.attentionCount > 0 {
+                            return "\(String(localized: "蜂群协作")) · !\(brief.attentionCount)"
+                        }
+                        if brief.workingCount > 0 {
+                            return "\(String(localized: "蜂群协作")) · \(brief.workingCount)/\(brief.totalMembers)"
+                        }
+                        return "\(String(localized: "蜂群协作")) · \(String(localized: "已静默"))"
+                    }()
+                    Menu {
+                        Button {
+                            markChatToolsPermissionTipSeen()
+                            showSwarmSheet = true
+                        } label: {
+                            Label("打开蜂群看板", systemImage: "hexagon.fill")
+                        }
+                        Button {
+                            markChatToolsPermissionTipSeen()
+                            toggleSwarmBannerVisibility(brief: brief, showToastOnHide: false)
+                        } label: {
+                            Label(
+                                isShowingSwarmBanner ? String(localized: "隐藏顶部蜂群横幅") : String(localized: "显示顶部蜂群横幅"),
+                                systemImage: isShowingSwarmBanner ? "eye.slash" : "eye"
+                            )
+                        }
+                    } label: {
+                        Label(swarmSubmenuTitle, systemImage: "hexagon.fill")
+                    }
+                    Divider()
+                }
                 Section(String(localized: "当前对话审核模式 (\(viewModel.conversationPermissionCompactLabel))\(runningPermSuffix)")) {
                     Button {
                         markChatToolsPermissionTipSeen()
@@ -969,17 +1029,29 @@ public struct ChatView: View {
                     let activeTasksCount = viewModel.runningTasks.count
                     let activeSubagentsCount = viewModel.subagents.filter(\.isRunning).count
                     let totalActiveCount = activeTasksCount + activeSubagentsCount
-                    let hasLiveHubActivity = totalActiveCount > 0 || viewModel.isSwarmActive
+                    let swarmLiveCount = viewModel.swarmBrief?.workingCount ?? 0
+                    let swarmTotal = viewModel.swarmBrief?.totalMembers ?? 0
+                    let swarmAttn = viewModel.swarmBrief?.attentionCount ?? 0
+                    let hasLiveSwarm = viewModel.swarmBrief?.isLive == true
+                    let hasLiveHubActivity = totalActiveCount > 0 || hasLiveSwarm
                     let showCompactTopBarBadge = AppSettings.shared.taskAssistMode == .topBar
                         && !isOverviewHubExpanded
                         && totalActiveCount > 0
+                    let showCompactSwarmBadge = AppSettings.shared.taskAssistMode == .topBar
+                        && !isOverviewHubExpanded
+                        && hasLiveSwarm
+                        && isSwarmBannerHidden
                     ChatTopBarOverviewLabelView(
                         isExpanded: isOverviewHubExpanded,
                         isTurboPermission: isTurboPermission,
                         hasLiveHubActivity: hasLiveHubActivity,
                         showCompactLiveBadge: showCompactTopBarBadge,
                         activeTasksCount: activeTasksCount,
-                        totalActiveCount: totalActiveCount
+                        totalActiveCount: totalActiveCount,
+                        showCompactSwarmBadge: showCompactSwarmBadge,
+                        swarmWorkingCount: swarmLiveCount,
+                        swarmTotalCount: swarmTotal,
+                        swarmAttentionCount: swarmAttn
                     )
                 } else {
                     let iconName: String = {
@@ -1031,17 +1103,29 @@ public struct ChatView: View {
         }
     }
 
-    func copyCurrentCascadeId() {
-        let cid = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !viewModel.isDraftConversation, !cid.isEmpty else { return }
-        UIPasteboard.general.string = cid
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    func toggleSwarmBannerVisibility(brief: SwarmBrief, showToastOnHide: Bool) {
+        let shouldShow = !isShowingSwarmBanner
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+            if shouldShow {
+                SwarmBannerVisibilityStore.shared.show(cascadeId: viewModel.cascadeId)
+            } else {
+                SwarmBannerVisibilityStore.shared.hide(cascadeId: viewModel.cascadeId, brief: brief)
+                swarmBannerHeight = 0
+            }
+            swarmBannerVisibilityVersion &+= 1
+        }
+        if !shouldShow && showToastOnHide {
+            showTransientToast(String(localized: "已隐藏蜂群横幅 · 可在右上角重新打开"), durationNanoseconds: 2_200_000_000)
+        }
+    }
+
+    func showTransientToast(_ message: String, durationNanoseconds: UInt64 = 1_600_000_000) {
         copyToastTask?.cancel()
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            copyToastMessage = String(localized: "已复制会话 ID")
+            copyToastMessage = message
         }
         copyToastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            try? await Task.sleep(nanoseconds: durationNanoseconds)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -1049,6 +1133,14 @@ public struct ChatView: View {
                 }
             }
         }
+    }
+
+    func copyCurrentCascadeId() {
+        let cid = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !viewModel.isDraftConversation, !cid.isEmpty else { return }
+        UIPasteboard.general.string = cid
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showTransientToast(String(localized: "已复制会话 ID"))
     }
 
     func ensureFreshVisitPrepared() {

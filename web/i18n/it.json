@@ -3729,7 +3729,17 @@
     "子智能体详情": "Dettagli sub-agente",
     "阶段": "Fase",
     "消息气泡": "Bolle messaggi",
-    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto, lingua, bolle messaggi e dimensione caratteri, e personalizza separatamente Schermata Home, Vista chat e Inserimento e interazione."
+    "调整外观模式、语言、消息气泡与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto, lingua, bolle messaggi e dimensione caratteri, e personalizza separatamente Schermata Home, Vista chat e Inserimento e interazione.",
+    "隐藏蜂群横幅": "Nascondi banner Swarm",
+    "已隐藏蜂群横幅 · 可在右上角重新打开": "Banner Swarm nascosto · Riapri in alto a destra",
+    "已静默": "Inattivo",
+    "显横幅": "Mostra",
+    "藏横幅": "Nascondi",
+    "打开蜂群看板": "Apri bacheca Swarm",
+    "显示顶部蜂群横幅": "Mostra banner Swarm in alto",
+    "隐藏顶部蜂群横幅": "Nascondi banner Swarm in alto",
+    "当前会话蜂群": "Swarm della sessione corrente",
+    "活跃": "attivi"
   },
   "rules": [
     [

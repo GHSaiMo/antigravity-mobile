@@ -423,6 +423,16 @@ fun ChatScreen(
     var mcpSkillsInitialTabOverride by mcpSkillsInitialTabOverrideState
     val showSwarmSheetState = remember { mutableStateOf(false) }
     var showSwarmSheet by showSwarmSheetState
+    val swarmBannerVisVersionState = remember { mutableIntStateOf(0) }
+    LaunchedEffect(uiState.cascadeId, uiState.swarmBrief) {
+        val cid = uiState.cascadeId.ifBlank { cascadeId }
+        val cleared = com.antigravity.mobile.data.service.SwarmBannerVisibilityStore
+            .shared(context)
+            .clearIfAutoWoken(cid, uiState.swarmBrief)
+        if (cleared) {
+            swarmBannerVisVersionState.intValue += 1
+        }
+    }
     var activeSidecarLaunch by remember { mutableStateOf<SidecarPanelLaunch?>(null) }
     val showContextAuditSheetState = remember { mutableStateOf(false) }
     var showContextAuditSheet by showContextAuditSheetState
@@ -2236,6 +2246,7 @@ fun ChatScreen(
         showMcpSkillsSheetState = showMcpSkillsSheetState,
         mcpSkillsInitialTabOverrideState = mcpSkillsInitialTabOverrideState,
         showSwarmSheetState = showSwarmSheetState,
+        swarmBannerVisVersionState = swarmBannerVisVersionState,
         showContextAuditSheetState = showContextAuditSheetState,
         showErrorTroubleshootSheetState = showErrorTroubleshootSheetState,
         showSendQueuedNowConfirmDialogState = showSendQueuedNowConfirmDialogState,

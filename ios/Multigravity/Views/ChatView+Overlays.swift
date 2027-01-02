@@ -108,6 +108,14 @@ extension ChatView {
                 isSwarmActive: viewModel.isSwarmActive,
                 swarmWorkingCount: viewModel.swarmBrief?.workingCount ?? 0,
                 swarmTotalCount: viewModel.swarmBrief?.totalMembers ?? 0,
+                swarmAttentionCount: viewModel.swarmBrief?.attentionCount ?? 0,
+                isSwarmBannerVisible: isShowingSwarmBanner,
+                onToggleSwarmBanner: {
+                    if let brief = viewModel.swarmBrief {
+                        toggleSwarmBannerVisibility(brief: brief, showToastOnHide: false)
+                    }
+                    isOverviewHubExpanded = false
+                },
                 permissionCompactLabel: viewModel.conversationPermissionCompactLabel,
                 effectivePermissionMode: viewModel.effectiveConversationPermissionMode,
                 isPermissionOverridden: viewModel.isConversationPermissionOverridden,
