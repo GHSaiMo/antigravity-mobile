@@ -41,6 +41,7 @@ public struct MessageBubbleView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.chatStickyCollapseTracker) var stickyCollapseTracker
+    @Environment(\.chatOuterRailLayout) var outerRailLayout
     public let message: ChatMessage
     public let isActiveToolBatch: Bool
     public let isActivePlan: Bool
@@ -132,18 +133,23 @@ public struct MessageBubbleView: View {
         self.onShareFromHere = onShareFromHere
     }
     
+    var effectiveRailLayout: ChatOuterRailLayoutMetrics {
+        isShareExport ? .standard : outerRailLayout
+    }
+
     public var body: some View {
+        let railLayout = effectiveRailLayout
         Group {
             switch message.sender {
             case .user:
                 HStack(alignment: .bottom, spacing: 8) {
-                    Spacer(minLength: 40)
+                    Spacer(minLength: CGFloat(railLayout.userBubbleLeadingSpacerMin))
                     userBubble
                 }
             case .agent:
-                HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .bottom, spacing: CGFloat(railLayout.agentBubbleRowSpacing)) {
                     agentBubble
-                    Spacer(minLength: 20)
+                    Spacer(minLength: CGFloat(railLayout.agentBubbleTrailingSpacerMin))
                 }
             case .toolBatch(let count, let tools):
                 if isActiveToolBatch {
@@ -212,7 +218,7 @@ public struct MessageBubbleView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, CGFloat(railLayout.messageRowHorizontalPadding))
         .padding(.vertical, 4)
     }
 }

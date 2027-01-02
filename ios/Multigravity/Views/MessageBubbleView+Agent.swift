@@ -267,17 +267,17 @@ extension MessageBubbleView {
                     .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-
+        let innerHorizontalPadding = CGFloat(effectiveRailLayout.agentBubbleInnerHorizontalPadding)
         let previewMaxWidth: CGFloat = {
             if let avail = markdownAvailableWidth, avail.isFinite, avail > 0 {
-                return avail + 28
+                return avail + innerHorizontalPadding * 2
             }
             return min(520, max(240, UIScreen.main.bounds.width - 72))
         }()
 
         return coreBubble
+            .padding(.horizontal, innerHorizontalPadding)
+            .padding(.vertical, 12)
             .background(
                 Color(uiColor: .secondarySystemBackground)
                     .onTapGesture {

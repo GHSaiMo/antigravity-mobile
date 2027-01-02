@@ -211,7 +211,7 @@ extension ChatView {
             scrollHUD.didSuppressRenderDuringGesture = true
         }
         let resolvedListWidth = horizontalSizeClass == .regular ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth
-        let agentMarkdownWidth = max(resolvedListWidth - 88, 200)
+        let agentMarkdownWidth = CGFloat(outerRailLayout.agentMarkdownWidth(for: Double(resolvedListWidth)))
         stickyCollapseTracker.onRequestFastCollapse = { [weak stickyCollapseTracker, weak scrollHUD] stickyID, scrollAnchorID, forceScrollToTop, collapseMutation in
             guard let stickyCollapseTracker, let scrollHUD else {
                 withAnimation(.easeInOut(duration: 0.2)) {

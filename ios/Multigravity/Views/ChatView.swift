@@ -10,6 +10,7 @@ public struct ChatView: View {
     @State var viewModel: ChatViewModel
     @Environment(\.isSplitDetail) var isSplitDetail
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @Environment(\.chatOuterRailLayout) var outerRailLayout
     @State var isInputFocused: Bool = false
     @State var expandedComposerState = ChatExpandedComposerState()
     @State var isEditingInteractionWriteIn: Bool = false
@@ -510,7 +511,7 @@ public struct ChatView: View {
                                             Task { await viewModel.revokeGuestShare() }
                                         }
                                     )
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, CGFloat(outerRailLayout.floatingInputHorizontalPadding))
                                     .padding(.top, 4)
                                     .padding(.bottom, 4)
                                     .zIndex(3)
@@ -525,7 +526,7 @@ public struct ChatView: View {
                                             toggleSwarmBannerVisibility(brief: brief, showToastOnHide: true)
                                         }
                                     )
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, CGFloat(outerRailLayout.bannerHorizontalPadding))
                                     .padding(.vertical, 6)
                                     .transition(.move(edge: .top).combined(with: .opacity))
                                     .onGeometryChange(for: CGFloat.self) { proxy in

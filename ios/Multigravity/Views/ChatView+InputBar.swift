@@ -608,7 +608,7 @@ extension ChatView {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, CGFloat(outerRailLayout.classicInputHorizontalPadding))
                 // The chips' 1pt borders and the slash chip's top-right badge need vertical breathing
                 // room inside the ScrollView so they are never clipped and never stick to the top divider.
                 .padding(.top, 10)
@@ -693,7 +693,7 @@ extension ChatView {
                             .padding(.trailing, 4)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, CGFloat(outerRailLayout.classicInputHorizontalPadding))
                     .padding(.vertical, 2)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -711,7 +711,7 @@ extension ChatView {
                             )
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, CGFloat(outerRailLayout.classicInputHorizontalPadding))
                     .padding(.vertical, 2)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -728,7 +728,7 @@ extension ChatView {
             if !viewModel.selectedContextItems.isEmpty {
                 ContextMentionsChipBar(
                     items: viewModel.selectedContextItems,
-                    horizontalPadding: 16,
+                    horizontalPadding: CGFloat(outerRailLayout.classicInputHorizontalPadding),
                     onRemove: { id in viewModel.removeContextItem(id: id) }
                 )
                 .fixedSize(horizontal: false, vertical: true)
@@ -775,7 +775,7 @@ extension ChatView {
                     onSend: handleSendLockedDictation
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, CGFloat(outerRailLayout.floatingInputHorizontalPadding))
                 .padding(.top, 8)
                 .padding(.bottom, max(8, chatBottomPadding))
                 .allowsHitTesting(dictationManager.isHoldLocked)
@@ -1174,7 +1174,7 @@ extension ChatView {
             .overlay(alignment: .top) {
                 ComposerGlassCardBorder(shape: composerShape)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, CGFloat(outerRailLayout.floatingInputHorizontalPadding))
             .padding(.bottom, chatBottomPadding)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width.rounded()
@@ -1203,7 +1203,7 @@ extension ChatView {
                     onSend: handleSendLockedDictation
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, CGFloat(outerRailLayout.floatingInputHorizontalPadding))
                 .padding(.top, 8)
                 .padding(.bottom, max(8, chatBottomPadding))
                 .allowsHitTesting(dictationManager.isHoldLocked)

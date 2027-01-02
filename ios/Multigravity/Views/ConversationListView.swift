@@ -1614,6 +1614,7 @@ public struct ConversationListView: View {
         )
             .id(item.id)
             .environment(\.isSplitDetail, forceNonSplitDetail ? false : usesSplitLayout)
+            .modifier(ChatOuterRailLayoutReaderModifier())
             .onAppear {
                 guard !item.isDraft else { return }
                 if let url = AppSettings.shared.gatewayURL {

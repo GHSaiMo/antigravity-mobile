@@ -2,6 +2,7 @@ import SwiftUI
 
 // Native desktop-parity muted working status row displayed while waiting for Agent response
 public struct AgentThinkingBubbleView: View {
+    @Environment(\.chatOuterRailLayout) private var outerRailLayout
     public let focusText: String?
     public let startedAt: String?
 
@@ -23,7 +24,7 @@ public struct AgentThinkingBubbleView: View {
             startedAt: startedAt,
             isExpandable: false
         )
-        .padding(.horizontal, 16)
+        .padding(.horizontal, CGFloat(outerRailLayout.messageRowHorizontalPadding))
         .padding(.vertical, 2)
     }
 }

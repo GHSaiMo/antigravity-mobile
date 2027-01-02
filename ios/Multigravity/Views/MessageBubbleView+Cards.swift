@@ -77,7 +77,7 @@ extension MessageBubbleView {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 
-                Spacer(minLength: 20)
+                Spacer(minLength: CGFloat(effectiveRailLayout.errorCardTrailingSpacerMin))
             }
         }
     }

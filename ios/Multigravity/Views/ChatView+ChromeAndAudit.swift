@@ -91,6 +91,54 @@ extension View {
     }
 }
 
+private struct ChatOuterRailLayoutEnvironmentKey: EnvironmentKey {
+    static let defaultValue: ChatOuterRailLayoutMetrics = .standard
+}
+
+extension EnvironmentValues {
+    var chatOuterRailLayout: ChatOuterRailLayoutMetrics {
+        get { self[ChatOuterRailLayoutEnvironmentKey.self] }
+        set { self[ChatOuterRailLayoutEnvironmentKey.self] = newValue }
+    }
+}
+
+/// Reads the iOS 27.1+ vertical system toolbar rail (`toolbarVerticalEdge`) together with
+/// `horizontalSizeClass` and injects resolved `ChatOuterRailLayoutMetrics` into the chat subtree.
+struct ChatOuterRailLayoutReaderModifier: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            ChatOuterRailLayoutReaderV27(isRegularHorizontalSizeClass: horizontalSizeClass == .regular) {
+                content
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+#if compiler(>=6.4.1)
+@available(iOS 27.1, *)
+private struct ChatOuterRailLayoutReaderV27<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+    let isRegularHorizontalSizeClass: Bool
+    let content: () -> Content
+
+    var body: some View {
+        let metrics = ChatOuterRailLayoutPolicy.resolve(
+            hasVerticalToolbarEdge: toolbarVerticalEdge != nil,
+            isRegularHorizontalSizeClass: isRegularHorizontalSizeClass
+        )
+        content().environment(\.chatOuterRailLayout, metrics)
+    }
+}
+#endif
+
 nonisolated struct ChatOuterSafeAreaGeometry: Equatable, Sendable {
     let width: CGFloat
     let height: CGFloat

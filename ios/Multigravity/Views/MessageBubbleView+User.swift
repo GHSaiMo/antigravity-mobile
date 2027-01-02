@@ -122,7 +122,7 @@ extension MessageBubbleView {
                             .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, CGFloat(effectiveRailLayout.userBubbleInnerHorizontalPadding))
                     .padding(.vertical, 10)
                     .background(bp.background)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))

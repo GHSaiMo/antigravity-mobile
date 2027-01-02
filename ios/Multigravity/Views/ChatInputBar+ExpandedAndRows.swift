@@ -1024,6 +1024,7 @@ enum ChatComposerTypingDetector {
 /// 经典底部输入栏的胶囊输入框与右侧 44×44 发送/停止/语音主按钮行。
 /// 独立为子 View 以隔离 viewModel.inputText 的 @Observable 订阅，避免打字时重绘整个 ChatView.body。
 struct ChatClassicInputTextAndSendRow: View {
+    @Environment(\.chatOuterRailLayout) private var outerRailLayout
     @Bindable var viewModel: ChatViewModel
     var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
@@ -1389,7 +1390,7 @@ struct ChatClassicInputTextAndSendRow: View {
                 onStartDictation: onStartDictation
             )
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, CGFloat(outerRailLayout.classicInputHorizontalPadding))
         .padding(.bottom, bottomPadding)
         .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
