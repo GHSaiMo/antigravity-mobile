@@ -113,6 +113,7 @@ data class ChatUiState(
     val title: String = "会话详情".loc,
     val workspaceName: String = "",
     val workspaceFolder: String? = null,
+    val draftProject: ProjectItem? = null,
     val messages: List<GatewayMessageItem> = emptyList(),
     val runningTasks: List<RunningTaskItem> = emptyList(),
     val globalBackgroundTasks: List<GlobalBackgroundTaskItem> = emptyList(),
@@ -551,6 +552,16 @@ class ChatViewModel(
 
     var currentDraftProject: ProjectItem? = null
         internal set
+
+    internal val _draftSwitchProjects = MutableStateFlow<List<ProjectItem>>(emptyList())
+    val draftSwitchProjects: StateFlow<List<ProjectItem>> = _draftSwitchProjects.asStateFlow()
+
+    internal val _isLoadingDraftSwitchProjects = MutableStateFlow(false)
+    val isLoadingDraftSwitchProjects: StateFlow<Boolean> = _isLoadingDraftSwitchProjects.asStateFlow()
+
+    internal var draftSwitchProjectsFetchJob: Job? = null
+    internal var lastDraftSwitchProjectsFetchAtMs: Long = 0L
+    internal var lastDraftSwitchProjectsFetchEpoch: Long = -1L
 
     /** 草稿转正式会话后保留真实工作区身份，避免「在此工作区新开会话」丢失工作区归属。 */
     var materializedProject: ProjectItem? = null

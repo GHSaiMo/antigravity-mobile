@@ -116,7 +116,9 @@ extension ChatViewModel {
         self.draftProject = project
         self.workspaceName = isPure ? "Chat" : project.name
         self.workspaceUri = isPure ? nil : (project.uri.isEmpty ? nil : project.uri)
-        self.currentTitle = isPure ? String(localized: "新对话") : project.displayName
+        self.currentTitle = isPure
+            ? (project.isCloud ? String(localized: "云端对话") : String(localized: "新对话"))
+            : project.displayName
         self.slashCommandsLoadedScopeKey = ""
         self.slashCommandsInFlightScopeKey = ""
         self.slashCommands = []

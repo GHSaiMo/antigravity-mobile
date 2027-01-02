@@ -420,6 +420,12 @@ internal fun ChatViewModel.resetSession() {
     inFlightDeletingQueueIds.clear()
     stoppedTaskKeys.clear()
     currentDraftProject = null
+    draftSwitchProjectsFetchJob?.cancel()
+    draftSwitchProjectsFetchJob = null
+    _draftSwitchProjects.value = emptyList()
+    _isLoadingDraftSwitchProjects.value = false
+    lastDraftSwitchProjectsFetchAtMs = 0L
+    lastDraftSwitchProjectsFetchEpoch = -1L
     currentLastModifiedTime = null
     hasUserManuallySelectedModel = false
     hasResolvedSessionModel = false
@@ -615,7 +621,16 @@ internal fun ChatViewModel.prepareSession(
 
     val resolvedWs = workspaceName?.takeIf { it.isNotBlank() }
         ?: (if (resolvedDraftProject?.isPureChat == true) "Chat" else resolvedDraftProject?.name.orEmpty())
-    val defaultTitle = if (isDraft) (if (resolvedWs.isNotBlank() && resolvedWs != "Chat") resolvedWs else "新对话".loc) else "会话 %s".loc(cascadeId)
+    val defaultTitle = if (isDraft) {
+        when {
+            resolvedDraftProject?.isCloud == true && resolvedDraftProject.isPureChat -> "云端对话".loc
+            resolvedDraftProject != null && !resolvedDraftProject.isPureChat -> resolvedDraftProject.displayName
+            resolvedWs.isNotBlank() && resolvedWs != "Chat" -> resolvedWs
+            else -> "新对话".loc
+        }
+    } else {
+        "会话 %s".loc(cascadeId)
+    }
 
     // Restore draft text and warm memory images immediately (zero disk I/O on Main)
     val savedDraftText = prefs?.getDraftText(cascadeId).orEmpty().ifBlank { localDraftSession?.draftText.orEmpty() }
@@ -659,6 +674,7 @@ internal fun ChatViewModel.prepareSession(
             cascadeId = cascadeId,
             title = initialTitle?.takeIf { it.isNotBlank() } ?: defaultTitle,
             workspaceName = resolvedWs,
+            draftProject = resolvedDraftProject,
             messages = emptyList(),
             runningTasks = emptyList(),
             queuedMessages = emptyList(),
@@ -791,13 +807,26 @@ internal fun ChatViewModel.initSession(
     if (!isDraft) {
         liveActivityManager?.dismissAlert(cascadeId)
     }
-    val resolvedDraftProject = draftProject ?: this.currentDraftProject ?: (if (isDraft) prefs?.getLocalDraftSession(cascadeId)?.project else null)
+    val resolvedDraftProject = if (!isDifferentSession && isDraft && this.currentDraftProject != null) {
+        this.currentDraftProject
+    } else {
+        draftProject ?: this.currentDraftProject ?: (if (isDraft) prefs?.getLocalDraftSession(cascadeId)?.project else null)
+    }
     this.currentDraftProject = resolvedDraftProject
 
     val shouldLoad = !isNewConversation && !isDraft
     val fallbackWs = (if (resolvedDraftProject?.isPureChat == true) "Chat" else resolvedDraftProject?.name) ?: _uiState.value.workspaceName
     val resolvedWs = workspaceName?.takeIf { it.isNotBlank() } ?: fallbackWs
-    val defaultTitle = if (isDraft) (if (resolvedWs.isNotBlank() && resolvedWs != "Chat") resolvedWs else "新对话".loc) else "会话 %s".loc(cascadeId)
+    val defaultTitle = if (isDraft) {
+        when {
+            resolvedDraftProject?.isCloud == true && resolvedDraftProject.isPureChat -> "云端对话".loc
+            resolvedDraftProject != null && !resolvedDraftProject.isPureChat -> resolvedDraftProject.displayName
+            resolvedWs.isNotBlank() && resolvedWs != "Chat" -> resolvedWs
+            else -> "新对话".loc
+        }
+    } else {
+        "会话 %s".loc(cascadeId)
+    }
 
     if (isDifferentSession) {
         fetchJob?.cancel()
@@ -868,6 +897,7 @@ internal fun ChatViewModel.initSession(
                 cascadeId = cascadeId,
                 title = initialTitle?.takeIf { it.isNotBlank() } ?: defaultTitle,
                 workspaceName = resolvedWs,
+                draftProject = resolvedDraftProject,
                 messages = emptyList(),
                 runningTasks = emptyList(),
                 queuedMessages = emptyList(),
@@ -920,8 +950,19 @@ internal fun ChatViewModel.initSession(
             _uiState.value.activeModelName
         }
         _uiState.value = _uiState.value.copy(
-            title = initialTitle?.takeIf { it.isNotBlank() } ?: _uiState.value.title,
-            workspaceName = if (resolvedWs.isNotBlank()) resolvedWs else _uiState.value.workspaceName,
+            title = if (isDraft && this.currentDraftProject != null) {
+                _uiState.value.title
+            } else {
+                initialTitle?.takeIf { it.isNotBlank() } ?: _uiState.value.title
+            },
+            workspaceName = if (isDraft && this.currentDraftProject != null) {
+                _uiState.value.workspaceName
+            } else if (resolvedWs.isNotBlank()) {
+                resolvedWs
+            } else {
+                _uiState.value.workspaceName
+            },
+            draftProject = resolvedDraftProject ?: _uiState.value.draftProject,
             isNewConversation = isNewConversation,
             isLoading = if (_uiState.value.messages.isEmpty() && !isNewConversation && !isDraft) true else false,
             activeModel = syncedModel,

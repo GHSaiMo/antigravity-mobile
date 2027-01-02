@@ -59,22 +59,31 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Cloud
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
+import com.antigravity.mobile.data.model.GatewayCompatStore
+import com.antigravity.mobile.data.model.ProjectItem
 import com.antigravity.mobile.data.model.hasBlockingTasks
 import com.antigravity.mobile.ui.components.ConversationNavigatorSheet
 import androidx.compose.material3.*
@@ -341,8 +350,99 @@ internal fun ChatErrorStateView(
 }
 
 @Composable
-internal fun ChatEmptyStateView(title: String) {
+internal fun ChatEmptyStateView(
+    title: String,
+    workspaceName: String = "",
+    draftProject: ProjectItem? = null,
+    canSwitchDraftWorkspace: Boolean = false,
+    availableProjects: List<ProjectItem> = emptyList(),
+    isLoadingProjects: Boolean = false,
+    onMenuExpand: () -> Unit = {},
+    onSelectProject: (ProjectItem) -> Unit = {},
+    onOpenAllWorkspaces: () -> Unit = {}
+) {
     val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val compat by GatewayCompatStore.state.collectAsState()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val isPureChat = draftProject?.isPureChat
+        ?: (workspaceName.isBlank() || workspaceName == "Chat")
+    val isCurrentCloudChat = draftProject?.isCloud == true
+    val isCurrentPureLocalChat = isPureChat && !isCurrentCloudChat
+
+    val pillTint = if (isCurrentCloudChat) colors.accentBlue else colors.accentIndigo
+    val currentPillTitle = when {
+        isCurrentCloudChat -> "云端对话".loc
+        isPureChat -> "独立对话".loc
+        draftProject != null && !draftProject.isPureChat -> draftProject.displayName
+        workspaceName.isNotBlank() && workspaceName != "Chat" -> workspaceName
+        else -> title
+    }
+    val currentPillIcon = when {
+        isCurrentCloudChat -> Icons.Default.Cloud
+        isPureChat -> Icons.Default.Forum
+        draftProject?.isCloud == true -> Icons.Default.Cloud
+        draftProject?.isVirtualProject == true -> Icons.Default.Layers
+        else -> Icons.Default.Folder
+    }
+    val emptyStateSubtitle = when {
+        isCurrentCloudChat -> "在云端环境运行".loc
+        isPureChat || title == "新对话".loc -> "新对话模式，在下方输入指令开启对话".loc
+        else -> "已连接工作区，在下方输入指令开启对话".loc
+    }
+
+    val selectableWorkspaces = remember(availableProjects, draftProject) {
+        val result = ArrayList<ProjectItem>()
+        val seen = HashSet<String>()
+        fun dedupKey(p: ProjectItem): String {
+            val uri = p.uri.trim().lowercase()
+            if (uri.isNotEmpty()) return "uri:$uri"
+            val rawId = p.rawId?.trim()?.lowercase().orEmpty()
+            if (rawId.isNotEmpty() && rawId != "outside-of-project") return "id:$rawId"
+            return "name:${p.name.trim().lowercase()}"
+        }
+        fun appendIfEligible(p: ProjectItem) {
+            if (p.isPureChat || p.archived) return
+            val key = dedupKey(p)
+            if (key.isNotEmpty() && seen.add(key)) {
+                result.add(p)
+            }
+        }
+        availableProjects.forEach(::appendIfEligible)
+        if (draftProject != null && !draftProject.isPureChat) {
+            appendIfEligible(draftProject)
+        }
+        result
+    }
+
+    fun isProjectSelected(project: ProjectItem): Boolean {
+        if (isPureChat) return false
+        val curUri = draftProject?.uri?.trim()?.lowercase().orEmpty()
+        val projUri = project.uri.trim().lowercase()
+        if (curUri.isNotEmpty() && projUri.isNotEmpty()) return curUri == projUri
+        val curId = draftProject?.rawId?.trim()?.lowercase().orEmpty()
+        val projId = project.rawId?.trim()?.lowercase().orEmpty()
+        if (curId.isNotEmpty() && curId != "outside-of-project" &&
+            projId.isNotEmpty() && projId != "outside-of-project"
+        ) {
+            return curId == projId
+        }
+        val curName = (draftProject?.name ?: workspaceName).trim().lowercase()
+        return curName.isNotEmpty() && curName == project.name.trim().lowercase()
+    }
+
+    fun handleSelect(project: ProjectItem) {
+        val alreadySelected = if (project.isPureChat) {
+            if (project.isCloud) isCurrentCloudChat else isCurrentPureLocalChat
+        } else {
+            isProjectSelected(project)
+        }
+        menuExpanded = false
+        if (alreadySelected) return
+        haptic.light()
+        onSelectProject(project)
+    }
 
     Column(
         modifier = Modifier
@@ -351,40 +451,264 @@ internal fun ChatEmptyStateView(title: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .clip(CircleShape)
-                .background(colors.accentIndigo.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "Sparkles",
-                tint = colors.accentIndigo,
-                modifier = Modifier.size(26.dp)
+        if (canSwitchDraftWorkspace) {
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(pillTint.copy(alpha = if (colors.isDark) 0.16f else 0.08f))
+                        .border(
+                            width = 1.dp,
+                            color = pillTint.copy(alpha = if (colors.isDark) 0.34f else 0.22f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            haptic.light()
+                            onMenuExpand()
+                            menuExpanded = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = currentPillIcon,
+                        contentDescription = null,
+                        tint = pillTint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = currentPillTitle,
+                        color = pillTint,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.UnfoldMore,
+                        contentDescription = null,
+                        tint = pillTint.copy(alpha = 0.62f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = colors.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.widthIn(min = 228.dp, max = 304.dp)
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = "独立对话".loc,
+                                    color = colors.textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = if (isCurrentPureLocalChat) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "不关联任何工作区".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Forum,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (isCurrentPureLocalChat) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = { handleSelect(ProjectItem.PURE_CHAT) }
+                    )
+
+                    if (compat.cloudConversations || isCurrentCloudChat) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "云端对话".loc,
+                                        color = colors.textPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (isCurrentCloudChat) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "在云端环境运行".loc,
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Cloud,
+                                    contentDescription = null,
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = if (isCurrentCloudChat) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = { handleSelect(ProjectItem.cloudChat(backend = compat.cloudBackend)) }
+                        )
+                    }
+
+                    if (selectableWorkspaces.isNotEmpty()) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                        selectableWorkspaces.forEach { project ->
+                            val selected = isProjectSelected(project)
+                            val itemIcon = when {
+                                project.isCloud -> Icons.Outlined.Cloud
+                                project.isVirtualProject -> Icons.Default.Layers
+                                else -> Icons.Default.Folder
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = project.displayName,
+                                            color = colors.textPrimary,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (project.hasCustomAlias) {
+                                            Text(
+                                                text = project.name,
+                                                color = colors.textSecondary,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = itemIcon,
+                                        contentDescription = null,
+                                        tint = if (project.isCloud) colors.accentBlue else colors.accentIndigo,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = { handleSelect(project) }
+                            )
+                        }
+                    } else if (isLoadingProjects) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "正在拉取工作区列表...".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.5.sp
+                                )
+                            },
+                            enabled = false,
+                            onClick = {}
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "全部工作区…".loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            haptic.light()
+                            onOpenAllWorkspaces()
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = emptyStateSubtitle,
+                color = colors.textSecondary,
+                fontSize = 13.5.sp,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = emptyStateSubtitle,
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
             )
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = title,
-            color = colors.textPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = if (title == "新对话".loc) "新对话模式，在下方输入指令开启对话".loc else "已连接工作区，在下方输入指令开启对话".loc,
-            color = colors.textSecondary,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
     }
 }
 

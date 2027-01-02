@@ -5,10 +5,16 @@ import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.CascadeChangesResponse
 import com.antigravity.mobile.data.model.CascadeStepRange
 import com.antigravity.mobile.data.model.ConversationChapter
+import com.antigravity.mobile.data.model.GatewayRuntimeState
 import com.antigravity.mobile.data.model.GitCommitResponse
 import com.antigravity.mobile.data.model.GitStatusResponse
+import com.antigravity.mobile.data.model.ProjectItem
 import com.antigravity.mobile.data.model.SlashCommandOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 
 /** 「本会话改动」浮窗状态。 */
 data class ChangesSheetState(
@@ -28,7 +34,7 @@ data class GitSheetState(
     val actionError: String? = null
 )
 
-private fun String.isLocalDraft(): Boolean = isBlank() || startsWith("local_draft_")
+private fun String.isLocalDraft(): Boolean = isBlank() || startsWith("local_draft_") || startsWith("draft_")
 
 // region 快捷按钮可见性
 
@@ -77,11 +83,11 @@ suspend fun ChatViewModel.refreshActionAvailability(changesSupported: Boolean) {
 }
 
 /** 本地草稿态（首条消息发送前）就地切换绑定的工作区或纯 Chat，零网关开销。 */
-fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.ProjectItem) {
+fun ChatViewModel.switchDraftProject(project: ProjectItem) {
     val state = _uiState.value
     if (!state.cascadeId.isLocalDraft() || state.messages.isNotEmpty()) return
     val isPure = project.isPureChat
-    val nextTitle = if (isPure) "新对话".loc else project.displayName
+    val nextTitle = if (isPure) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
     val nextWs = if (isPure) "Chat" else project.name
     currentDraftProject = project
     slashCommandsLoadedScopeKey = ""
@@ -90,6 +96,7 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
         title = nextTitle,
         workspaceName = nextWs,
         workspaceFolder = if (isPure) null else project.path.takeIf { it.isNotBlank() },
+        draftProject = project,
         slashCommands = emptyList(),
         gitBranch = null,
         uncommittedFileCount = 0,
@@ -98,6 +105,7 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
         trustStatus = null
     )
     prefs?.let { p ->
+        p.recordLastUsedQuickNewWorkspace(project)
         val existing = p.getLocalDraftSession(state.cascadeId)
         val updated = if (existing != null) {
             existing.copy(project = project, updatedAtEpochMs = System.currentTimeMillis())
@@ -116,6 +124,59 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
         refreshProjectTrust()
     }
     ensureSlashCommands()
+}
+
+private const val DRAFT_PROJECTS_FETCH_TTL_MS = 20_000L
+
+/** 立即从本地偏好缓存同步工作区列表，供非启动台空态下拉菜单首帧零等待展示。 */
+fun ChatViewModel.syncDraftSwitchProjectsFromCache() {
+    val raw = prefs?.cachedProjectsJson?.takeIf { it.isNotBlank() } ?: return
+    val decoded = runCatching { apiClient.json.decodeFromString<List<ProjectItem>>(raw) }.getOrNull()
+    if (!decoded.isNullOrEmpty() && decoded != _draftSwitchProjects.value) {
+        _draftSwitchProjects.value = decoded
+    }
+}
+
+/** 后台静默刷新工作区列表并回写偏好缓存（20s TTL 节流，不阻塞进入动效）。 */
+fun ChatViewModel.refreshDraftSwitchProjects(force: Boolean = false, delayMs: Long = 0L) {
+    syncDraftSwitchProjectsFromCache()
+    val startEpoch = GatewayRuntimeState.epoch
+    val nowMs = System.currentTimeMillis()
+    if (!force &&
+        lastDraftSwitchProjectsFetchEpoch == startEpoch &&
+        _draftSwitchProjects.value.isNotEmpty() &&
+        (nowMs - lastDraftSwitchProjectsFetchAtMs) < DRAFT_PROJECTS_FETCH_TTL_MS
+    ) {
+        return
+    }
+    if (draftSwitchProjectsFetchJob?.isActive == true) return
+    val p = prefs
+    if (p != null && !p.isPaired()) return
+    _isLoadingDraftSwitchProjects.value = _draftSwitchProjects.value.isEmpty()
+    draftSwitchProjectsFetchJob = viewModelScope.launch {
+        try {
+            if (delayMs > 0L) delay(delayMs)
+            val fetched = apiClient.fetchProjects().getOrNull()
+            if (GatewayRuntimeState.epoch != startEpoch) return@launch
+            if (!fetched.isNullOrEmpty()) {
+                _draftSwitchProjects.value = fetched
+                lastDraftSwitchProjectsFetchAtMs = System.currentTimeMillis()
+                lastDraftSwitchProjectsFetchEpoch = startEpoch
+                p?.let { prefsMgr ->
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val encoded = apiClient.json.encodeToString(fetched)
+                            if (GatewayRuntimeState.epoch == startEpoch) {
+                                prefsMgr.cachedProjectsJson = encoded
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            _isLoadingDraftSwitchProjects.value = false
+        }
+    }
 }
 
 fun ChatViewModel.updateGlobalBackgroundTasks(tasks: List<com.antigravity.mobile.data.model.GlobalBackgroundTaskItem>) {

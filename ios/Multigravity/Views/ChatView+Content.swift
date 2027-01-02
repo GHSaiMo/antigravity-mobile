@@ -2742,6 +2742,239 @@ private struct ChatEmptyStateView: View {
     let onDismissKeyboard: () -> Void
     let onOpenWorkflowTemplates: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var cachedProjects: [ProjectItem] = ProjectCacheManager.shared.loadProjects()
+    @State private var isLoadingProjects: Bool = false
+
+    private var canSwitchDraftWorkspace: Bool {
+        viewModel.isDraftConversation && viewModel.branchOrigin == nil
+    }
+
+    private var activeDraftProject: ProjectItem? {
+        viewModel.draftProject ?? viewModel.draftSession?.project
+    }
+
+    private var isCurrentCloudChat: Bool {
+        activeDraftProject?.isCloud == true
+    }
+
+    private var isCurrentPureLocalChat: Bool {
+        viewModel.isPureChat && !isCurrentCloudChat
+    }
+
+    private var currentPillTitle: String {
+        if isCurrentCloudChat {
+            return String(localized: "云端对话")
+        }
+        if viewModel.isPureChat {
+            return String(localized: "独立对话")
+        }
+        if let project = activeDraftProject, !project.isPureChat {
+            return project.displayName
+        }
+        let ws = viewModel.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ws.isEmpty && ws != "Chat" {
+            return ws
+        }
+        return viewModel.currentTitle
+    }
+
+    private var currentPillIcon: String {
+        if isCurrentCloudChat {
+            return "cloud.fill"
+        }
+        if viewModel.isPureChat {
+            return "bubble.left.and.bubble.right.fill"
+        }
+        if let project = activeDraftProject {
+            if project.isCloud { return "cloud.fill" }
+            if project.isVirtual { return "square.stack.fill" }
+        }
+        return "folder.fill"
+    }
+
+    private var currentPillTint: Color {
+        isCurrentCloudChat ? .blue : .indigo
+    }
+
+    private var emptyStateSubtitle: String {
+        if isCurrentCloudChat {
+            return String(localized: "在云端环境运行")
+        }
+        if viewModel.isPureChat || viewModel.currentTitle == String(localized: "新对话") || viewModel.currentTitle == "新对话" {
+            return String(localized: "新对话模式，在下方输入指令开启对话")
+        }
+        return String(localized: "已连接工作区，在下方输入指令开启对话")
+    }
+
+    private var selectableWorkspaceProjects: [ProjectItem] {
+        var result: [ProjectItem] = []
+        var seen = Set<String>()
+
+        func dedupKey(for project: ProjectItem) -> String {
+            let uri = project.uri.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !uri.isEmpty { return "uri:\(uri)" }
+            let rawId = (project.rawId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !rawId.isEmpty && rawId != "outside-of-project" { return "id:\(rawId)" }
+            let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return "name:\(name)"
+        }
+
+        func appendIfEligible(_ project: ProjectItem) {
+            guard !project.isPureChat, !project.archived else { return }
+            let key = dedupKey(for: project)
+            guard !key.isEmpty, seen.insert(key).inserted else { return }
+            result.append(project)
+        }
+
+        for project in cachedProjects {
+            appendIfEligible(project)
+        }
+        if let current = activeDraftProject, !current.isPureChat {
+            appendIfEligible(current)
+        }
+        return result
+    }
+
+    private func isProjectSelected(_ project: ProjectItem) -> Bool {
+        guard !viewModel.isPureChat else { return false }
+        let curURI = (activeDraftProject?.uri ?? viewModel.workspaceUri ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let projURI = project.uri.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !curURI.isEmpty && !projURI.isEmpty {
+            return curURI == projURI
+        }
+        let curID = (activeDraftProject?.rawId ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let projID = (project.rawId ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if !curID.isEmpty && curID != "outside-of-project" && !projID.isEmpty && projID != "outside-of-project" {
+            return curID == projID
+        }
+        let curName = (activeDraftProject?.name ?? viewModel.workspaceName)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return !curName.isEmpty && curName == project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private func menuIcon(for project: ProjectItem) -> String {
+        if project.isCloud { return "cloud" }
+        if project.isVirtual { return "square.stack" }
+        return "folder"
+    }
+
+    private func selectDraftProject(_ project: ProjectItem) {
+        let alreadySelected: Bool = {
+            if project.isPureChat {
+                return project.isCloud ? isCurrentCloudChat : isCurrentPureLocalChat
+            }
+            return isProjectSelected(project)
+        }()
+        guard !alreadySelected else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.snappy(duration: 0.22)) {
+            viewModel.switchDraftProject(project)
+        }
+    }
+
+    private var draftWorkspaceMenuPill: some View {
+        let workspaces = selectableWorkspaceProjects
+        let showCloudChat = GatewayCompatStore.shared.compat.cloudConversations || isCurrentCloudChat
+        return Menu {
+            Toggle(isOn: Binding(
+                get: { isCurrentPureLocalChat },
+                set: { _ in selectDraftProject(.pureChat) }
+            )) {
+                Label {
+                    Text(String(localized: "独立对话"))
+                    Text(String(localized: "不关联任何工作区"))
+                } icon: {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                }
+            }
+
+            if showCloudChat {
+                Toggle(isOn: Binding(
+                    get: { isCurrentCloudChat },
+                    set: { _ in selectDraftProject(.cloudChat(backend: GatewayCompatStore.shared.compat.cloudBackend)) }
+                )) {
+                    Label {
+                        Text(String(localized: "云端对话"))
+                        Text(String(localized: "在云端环境运行"))
+                    } icon: {
+                        Image(systemName: "cloud")
+                    }
+                }
+            }
+
+            if !workspaces.isEmpty {
+                Divider()
+                ForEach(workspaces) { project in
+                    Toggle(isOn: Binding(
+                        get: { isProjectSelected(project) },
+                        set: { _ in selectDraftProject(project) }
+                    )) {
+                        Label {
+                            Text(project.displayName)
+                            if project.hasCustomAlias {
+                                Text(project.name)
+                            }
+                        } icon: {
+                            Image(systemName: menuIcon(for: project))
+                        }
+                    }
+                }
+            } else if isLoadingProjects {
+                Divider()
+                Text(String(localized: "正在拉取工作区列表..."))
+            }
+
+            Divider()
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onSwitchWorkspace()
+            } label: {
+                Label(String(localized: "全部工作区…"), systemImage: "folder.badge.plus")
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: currentPillIcon)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(currentPillTint)
+                    .fixedSize()
+
+                Text(currentPillTitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(currentPillTint)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(currentPillTint.opacity(0.62))
+                    .fixedSize()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(
+                Capsule()
+                    .fill(currentPillTint.opacity(colorScheme == .dark ? 0.16 : 0.08))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(currentPillTint.opacity(colorScheme == .dark ? 0.34 : 0.22), lineWidth: 1)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("chat_empty_workspace_switcher")
+    }
+
     var body: some View {
         if AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil {
             NewChatLaunchpadView(
@@ -2757,33 +2990,57 @@ private struct ChatEmptyStateView: View {
                 onOpenWorkflowTemplates: onOpenWorkflowTemplates
             )
         } else {
-            VStack(spacing: 16) {
-                Spacer(minLength: 60)
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
 
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: 58, height: 58)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(.accentColor)
+                if canSwitchDraftWorkspace {
+                    VStack(spacing: 22) {
+                        draftWorkspaceMenuPill
+
+                        Text(emptyStateSubtitle)
+                            .font(.system(size: 13.5))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                } else {
+                    VStack(spacing: 8) {
+                        Text(viewModel.currentTitle)
+                            .font(.system(size: 16.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+
+                        Text(emptyStateSubtitle)
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
 
-                VStack(spacing: 6) {
-                    Text(viewModel.currentTitle)
-                        .font(.system(size: 16.5, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-
-                    Text((viewModel.isPureChat || viewModel.currentTitle == String(localized: "新对话") || viewModel.currentTitle == "新对话") ? String(localized: "新对话模式，在下方输入指令开启对话") : String(localized: "已连接工作区，在下方输入指令开启对话"))
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer(minLength: 60)
+                Spacer(minLength: 24)
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
+            .task(id: viewModel.cascadeId) {
+                guard canSwitchDraftWorkspace else { return }
+                let loaded = ProjectCacheManager.shared.loadProjects()
+                if !loaded.isEmpty {
+                    cachedProjects = loaded
+                }
+                isLoadingProjects = cachedProjects.isEmpty
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+                let refreshed = await ProjectCacheManager.shared.fetchAndCacheProjects()
+                if !refreshed.isEmpty {
+                    cachedProjects = refreshed
+                }
+                isLoadingProjects = false
+            }
+            .onChange(of: viewModel.draftProject) { _, _ in
+                let latest = ProjectCacheManager.shared.loadProjects()
+                if !latest.isEmpty {
+                    cachedProjects = latest
+                }
+            }
         }
     }
 }

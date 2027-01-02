@@ -1,5 +1,8 @@
 package com.antigravity.mobile.ui.screen
 
+import com.antigravity.mobile.ui.viewmodel.refreshDraftSwitchProjects
+import com.antigravity.mobile.ui.viewmodel.switchDraftProject
+import com.antigravity.mobile.ui.viewmodel.syncDraftSwitchProjectsFromCache
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -416,7 +419,45 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                 onPrefetchSlashCommands = { viewModel.ensureSlashCommands() }
                             )
                         } else {
-                            ChatEmptyStateView(title = uiState.title)
+                            val isDraft = uiState.cascadeId.isBlank() ||
+                                uiState.cascadeId.startsWith("local_draft_") ||
+                                uiState.cascadeId.startsWith("draft_")
+                            val canSwitchDraftWorkspace = isDraft && uiState.branchOrigin == null
+                            val draftSwitchProjects by viewModel.draftSwitchProjects.collectAsState()
+                            val isLoadingDraftSwitchProjects by viewModel.isLoadingDraftSwitchProjects.collectAsState()
+
+                            LaunchedEffect(uiState.cascadeId, canSwitchDraftWorkspace) {
+                                if (canSwitchDraftWorkspace) {
+                                    viewModel.refreshDraftSwitchProjects(force = false, delayMs = 250L)
+                                }
+                            }
+                            LaunchedEffect(uiState.draftProject) {
+                                if (canSwitchDraftWorkspace) {
+                                    viewModel.syncDraftSwitchProjectsFromCache()
+                                }
+                            }
+
+                            ChatEmptyStateView(
+                                title = uiState.title,
+                                workspaceName = uiState.workspaceName,
+                                draftProject = uiState.draftProject,
+                                canSwitchDraftWorkspace = canSwitchDraftWorkspace,
+                                availableProjects = draftSwitchProjects,
+                                isLoadingProjects = isLoadingDraftSwitchProjects,
+                                onMenuExpand = {
+                                    viewModel.syncDraftSwitchProjectsFromCache()
+                                    viewModel.refreshDraftSwitchProjects(force = false)
+                                },
+                                onSelectProject = { project ->
+                                    viewModel.switchDraftProject(project)
+                                },
+                                onOpenAllWorkspaces = {
+                                    hasAutoFocusedForSession = true
+                                    initialKeyboardLatch = false
+                                    dismissKeyboard()
+                                    onSwitchDraftWorkspace()
+                                }
+                            )
                         }
                     }
                     else -> {

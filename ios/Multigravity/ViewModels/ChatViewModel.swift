@@ -1903,7 +1903,9 @@ public final class ChatViewModel {
     ) {
         self.cascadeId = ""
         let isPure = draftProject.isPureChat
-        let title = isPure ? String(localized: "新对话") : draftProject.name
+        let title = isPure
+            ? (draftProject.isCloud ? String(localized: "云端对话") : String(localized: "新对话"))
+            : draftProject.displayName
         self.initialTitle = title
         self.currentTitle = title
         self.workspaceName = isPure ? "Chat" : draftProject.name
@@ -1938,7 +1940,9 @@ public final class ChatViewModel {
     ) {
         self.cascadeId = ""
         let isPure = draftSession.project.isPureChat
-        let title = isPure ? String(localized: "新对话") : draftSession.project.name
+        let title = isPure
+            ? (draftSession.project.isCloud ? String(localized: "云端对话") : String(localized: "新对话"))
+            : draftSession.project.displayName
         self.initialTitle = title
         self.currentTitle = title
         self.workspaceName = isPure ? "Chat" : draftSession.project.name
