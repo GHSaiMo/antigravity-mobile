@@ -80,7 +80,7 @@ final class InlineSelectionCoordinator {
 // MARK: - Caches for Zero-Jitter Deterministic Sizing
 
 @MainActor
-private final class InlineSelectableRenderCache {
+final class InlineSelectableRenderCache {
     static let shared = InlineSelectableRenderCache()
 
     final class Entry: NSObject {
@@ -98,8 +98,9 @@ private final class InlineSelectableRenderCache {
     private var memoryObserver: NSObjectProtocol?
 
     private init() {
-        attrCache.countLimit = 400
-        heightCache.countLimit = 800
+        attrCache.countLimit = MarkdownMemoryPolicy.selectableRenderCacheMaxEntries
+        attrCache.totalCostLimit = MarkdownMemoryPolicy.selectableRenderCacheTotalCostBytes
+        heightCache.countLimit = MarkdownMemoryPolicy.selectableHeightCacheMaxEntries
         memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -116,7 +117,19 @@ private final class InlineSelectableRenderCache {
     }
 
     func storeEntry(_ entry: Entry, for key: String) {
-        attrCache.setObject(entry, forKey: key as NSString)
+        let len = entry.attributed.length
+        guard MarkdownMemoryPolicy.shouldCacheSelectableEntry(utf16Length: len) else { return }
+        let cost = Self.estimatedCostBytes(for: entry.attributed)
+        attrCache.setObject(entry, forKey: key as NSString, cost: cost)
+    }
+
+    private static func estimatedCostBytes(for attributed: NSAttributedString) -> Int {
+        var bytes = max(256, attributed.length * 16)
+        attributed.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attributed.length), options: []) { value, _, _ in
+            guard let att = value as? NSTextAttachment, let cg = att.image?.cgImage else { return }
+            bytes += max(256, cg.width * cg.height * 4)
+        }
+        return bytes
     }
 
     func cachedSize(contentKey: String, widthHalfPt: Int) -> CGSize? {
@@ -534,6 +547,15 @@ final class InlineSelectableUITextView: UITextView, UIGestureRecognizerDelegate 
         }
     }
 
+    func resetForDismantle() {
+        clearSelectionAndResign()
+        appliedContentKey = ""
+        cachedMeasureContentKey = ""
+        cachedMeasureWidthHalfPt = -1
+        cachedMeasureSize = .zero
+        attributedText = NSAttributedString()
+    }
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(copy(_:)) {
             return selectedRange.length > 0
@@ -797,7 +819,7 @@ struct InlineSelectableMarkdownTextView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: InlineSelectableUITextView, coordinator: InlineSelectableTextViewCoordinator) {
         InlineSelectionCoordinator.shared.didClearSelection(in: uiView)
-        uiView.clearSelectionAndResign()
+        uiView.resetForDismantle()
     }
 
     private func applyContent(to tv: InlineSelectableUITextView) {
@@ -1090,7 +1112,7 @@ private struct InlineSelectableCoalescedView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: InlineSelectableUITextView, coordinator: InlineSelectableTextViewCoordinator) {
         InlineSelectionCoordinator.shared.didClearSelection(in: uiView)
-        uiView.clearSelectionAndResign()
+        uiView.resetForDismantle()
     }
 
     private func applyContent(to tv: InlineSelectableUITextView) {

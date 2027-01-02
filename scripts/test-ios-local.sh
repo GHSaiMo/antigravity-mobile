@@ -193,21 +193,28 @@ swiftc -parse-as-library \
   -o "$TMP_DIR/workflow-swipe-policy-tests"
 "$TMP_DIR/workflow-swipe-policy-tests"
 
-echo "▶ [21/22] HomeBottomBarPolicy regression tests"
+echo "▶ [21/23] HomeBottomBarPolicy regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Services/HomeBottomBarPolicy.swift \
   ios/Tests/HomeBottomBarPolicyTests.swift \
   -o "$TMP_DIR/home-bottom-bar-policy-tests"
 "$TMP_DIR/home-bottom-bar-policy-tests"
 
+echo "▶ [22/23] MarkdownMemoryPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/MarkdownMemoryPolicy.swift \
+  ios/Tests/MarkdownMemoryPolicyTests.swift \
+  -o "$TMP_DIR/markdown-memory-policy-tests"
+"$TMP_DIR/markdown-memory-policy-tests"
+
 if [ "$TESTS_ONLY" = "true" ]; then
-  echo "✅ All 21 iOS regression test suites passed (--tests-only)."
+  echo "✅ All 22 iOS regression test suites passed (--tests-only)."
   exit 0
 fi
 
 DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
 if [ "$CLEAN_BUILD" = "true" ]; then
-  echo "▶ [22/22] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  echo "▶ [23/23] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -216,7 +223,7 @@ if [ "$CLEAN_BUILD" = "true" ]; then
     clean build \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 else
-  echo "▶ [22/22] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  echo "▶ [23/23] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
   xcodebuild \
     -project ios/Multigravity.xcodeproj \
     -scheme Multigravity \
@@ -226,4 +233,4 @@ else
     CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
 fi
 
-echo "✅ iOS local gate passed (21 regression suites + unsigned xcodebuild, zero DerivedData retained)."
+echo "✅ iOS local gate passed (22 regression suites + unsigned xcodebuild, zero DerivedData retained)."

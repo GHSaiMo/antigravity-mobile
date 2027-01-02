@@ -186,6 +186,7 @@ public struct MarkdownContentView: View {
         var units: [CoalescedRenderUnit] = []
         var segmentBuffer: [CoalescedMarkdownSegment] = []
         var firstBufferedBlockID: String? = nil
+        var bufferedChars = 0
 
         func flushBuffer() {
             if !segmentBuffer.isEmpty {
@@ -193,22 +194,46 @@ public struct MarkdownContentView: View {
                 units.append(.coalescedText(id: runID, segments: segmentBuffer))
                 segmentBuffer.removeAll(keepingCapacity: true)
                 firstBufferedBlockID = nil
+                bufferedChars = 0
+            }
+        }
+
+        func appendSegment(_ segment: CoalescedMarkdownSegment, blockID: String, charCount: Int) {
+            if !segmentBuffer.isEmpty && bufferedChars + charCount > MarkdownMemoryPolicy.coalescedRunMaxChars {
+                flushBuffer()
+            }
+            if firstBufferedBlockID == nil { firstBufferedBlockID = blockID }
+            segmentBuffer.append(segment)
+            bufferedChars += charCount
+        }
+
+        func appendMergedList(_ merged: [InlineSelectableListItem], blockID: String) {
+            if merged.count > MarkdownMemoryPolicy.coalescedListChunkSize {
+                flushBuffer()
+                for (chunkIdx, range) in MarkdownMemoryPolicy.chunkRanges(totalItems: merged.count).enumerated() {
+                    let slice = Array(merged[range])
+                    units.append(.coalescedText(
+                        id: "coalesced|\(blockID)|chunk-\(chunkIdx)|\(units.count)",
+                        segments: [.list(items: slice)]
+                    ))
+                }
+            } else {
+                let chars = merged.reduce(0) { $0 + $1.bodyText.utf16.count + 8 }
+                appendSegment(.list(items: merged), blockID: blockID, charCount: chars)
             }
         }
 
         for block in blocks {
             switch block {
             case .heading(let id, let level, let text):
-                if firstBufferedBlockID == nil { firstBufferedBlockID = id }
-                segmentBuffer.append(.heading(level: level, text: text))
+                appendSegment(.heading(level: level, text: text), blockID: id, charCount: text.utf16.count + 4)
 
             case .paragraph(let id, let text):
                 let cleanText = MarkdownContentView.replaceHtmlBreaks(in: text)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let planSegs = MarkdownContentView.parsePlanSegments(cleanText)
                 if planSegs.count <= 1 && planSegs.first?.isPlanButton != true {
-                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
-                    segmentBuffer.append(.paragraph(text: cleanText))
+                    appendSegment(.paragraph(text: cleanText), blockID: id, charCount: cleanText.utf16.count + 4)
                 } else {
                     flushBuffer()
                     units.append(.single(block))
@@ -216,8 +241,7 @@ public struct MarkdownContentView: View {
 
             case .list(let id, let items, let indents):
                 if let merged = Self.tryBuildAllPlainBulletListItems(items: items, indents: indents, bodyScale: bodyScale) {
-                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
-                    segmentBuffer.append(.list(items: merged))
+                    appendMergedList(merged, blockID: id)
                 } else {
                     flushBuffer()
                     units.append(.single(block))
@@ -225,8 +249,7 @@ public struct MarkdownContentView: View {
 
             case .orderedList(let id, let startIndex, let items):
                 if let merged = Self.tryBuildAllPlainOrderedListItems(startIndex: startIndex, items: items, bodyScale: bodyScale) {
-                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
-                    segmentBuffer.append(.list(items: merged))
+                    appendMergedList(merged, blockID: id)
                 } else {
                     flushBuffer()
                     units.append(.single(block))

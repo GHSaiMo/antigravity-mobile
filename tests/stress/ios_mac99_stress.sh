@@ -292,8 +292,24 @@ fi
 TESTS_PASSED="$(grep -c "Test Case '.*' passed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 TESTS_FAILED="$(grep -c "Test Case '.*' failed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 
-# Compute memory min/peak/last plus timestamp & XCTest phase at peak RSS
-MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2; pt=$1; pp=($3!=""?$3:"unknown")} e=$2; n++ } END { printf "{\"samples\":%d,\"startMB\":%.2f,\"peakMB\":%.2f,\"endMB\":%.2f,\"peakAtSec\":%d,\"peakPhase\":\"%s\"}", n+0, s+0, p+0, e+0, pt+0, (pp!=""?pp:"unknown") }' "$REMOTE_OUT/memory_samples.csv")"
+# Compute memory min/peak/last plus post-monkey vs settled retention and XCTest phase at peak RSS
+MEM_SUMMARY="$(awk -F, '
+  NR>1 && $2+0>0 {
+    if (s == "") { s = $2 }
+    if ($2+0 > p) { p = $2; pt = $1; pp = ($3 != "" ? $3 : "unknown") }
+    if ($3 ~ /^test04_monkey/) { pm = $2 }
+    if ($3 == "test04_settle") { st = $2 }
+    e = $2
+    n++
+  }
+  END {
+    endv = (st != "" ? st : e)
+    printf "{\"samples\":%d,\"startMB\":%.2f,\"peakMB\":%.2f,\"endMB\":%.2f", n+0, s+0, p+0, endv+0
+    if (pm != "") { printf ",\"postMonkeyMB\":%.2f", pm+0 }
+    if (st != "") { printf ",\"settledEndMB\":%.2f", st+0 }
+    printf ",\"peakAtSec\":%d,\"peakPhase\":\"%s\"}", pt+0, (pp != "" ? pp : "unknown")
+  }
+' "$REMOTE_OUT/memory_samples.csv")"
 
 cat > "$REMOTE_OUT/ios_chaos_report.json" <<JSON
 {

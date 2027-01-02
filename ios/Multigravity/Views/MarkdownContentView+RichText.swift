@@ -123,8 +123,8 @@ extension MarkdownContentView {
 
         static let shared = InlineMarkdownCache()
         private let lock = NSLock()
-        private let maxEntries = 1200
-        private let maxTotalChars = 240_000
+        private let maxEntries = 700
+        private let maxTotalChars = 140_000
         private let maxSingleChars = 8_000
         private var totalCachedChars = 0
         private var cache: [Key: AttributedString] = [:]
@@ -222,8 +222,8 @@ extension MarkdownContentView {
 
         static let shared = RichTextPreparedCache()
         private let lock = NSLock()
-        private let maxEntries = 1000
-        private let maxTotalChars = 240_000
+        private let maxEntries = 600
+        private let maxTotalChars = 140_000
         private let maxSingleChars = 8_000
         private var totalCachedChars = 0
         private var cache: [Key: Entry] = [:]

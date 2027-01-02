@@ -2470,6 +2470,7 @@ public final class AppSettings {
             if includeSessions {
                 ChatSessionStore.shared.clearAll()
             }
+            InlineSelectableRenderCache.shared.clearAll()
             KaTeXRenderEngine.shared.clearMemoryCaches()
         }
         if Thread.isMainThread {

@@ -78,7 +78,9 @@ final class ChaosStressUITests: XCTestCase {
         if let token = interruptionToken {
             removeUIInterruptionMonitor(token)
         }
-        XCUIDevice.shared.orientation = .portrait
+        if XCUIDevice.shared.orientation != .portrait {
+            XCUIDevice.shared.orientation = .portrait
+        }
     }
 
     // MARK: - Helpers
@@ -556,6 +558,122 @@ final class ChaosStressUITests: XCTestCase {
             app.buttons["demoModeButton"].exists,
             "Monkey ended on OnboardingGuideView (unexpected unpair during exploration)"
         )
+        settleAfterMonkey()
+    }
+
+    /// Post-monkey cooldown matching Android's `post_monkey_settled` phase:
+    /// uses ONE in-memory `app.snapshot()` (avoiding sequential XPC accessibility queries that churn
+    /// ~200MB of temporary accessibility buffers on 110KB chats) to leave any heavy conversation
+    /// BEFORE restoring portrait, then waits 5s so `settledEndMB` reflects sustained retention.
+    private func settleAfterMonkey() {
+        markPhase("test04_settle")
+        dismissSystemAlertsIfAny()
+        ensureAppForeground()
+
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+
+        // Inspect a single snapshot to locate modal dismiss controls or a lightweight sidebar row
+        // without hammering UIKit Accessibility with 10+ separate full-tree queries.
+        func findTapPoint(
+            in root: XCUIElementSnapshot,
+            matching predicate: (XCUIElementSnapshot) -> Bool
+        ) -> CGVector? {
+            let appFrame = root.frame
+            guard appFrame.width > 1 && appFrame.height > 1 else { return nil }
+            var stack: [XCUIElementSnapshot] = [root]
+            var visited = 0
+            while let node = stack.popLast(), visited < 50_000 {
+                visited += 1
+                let f = node.frame
+                if node.isEnabled && f.width >= 16 && f.height >= 16
+                    && f.midX > 8 && f.midX < appFrame.width - 8
+                    && f.midY > 24 && f.midY < appFrame.height - 16
+                    && predicate(node) {
+                    return CGVector(
+                        dx: min(max(Double(f.midX / appFrame.width), 0.02), 0.98),
+                        dy: min(max(Double(f.midY / appFrame.height), 0.04), 0.96)
+                    )
+                }
+                for child in node.children.reversed() {
+                    stack.append(child)
+                }
+            }
+            return nil
+        }
+
+        var currentSnap = try? app.snapshot()
+        if let snap = currentSnap {
+            // 1. Dismiss an open modal sheet if present.
+            if let dismissVec = findTapPoint(in: snap, matching: { node in
+                let lbl = node.label.lowercased()
+                return node.elementType == .button && (lbl == "done" || lbl == "close" || lbl == "完成" || lbl == "关闭")
+            }) {
+                app.coordinate(withNormalizedOffset: dismissVec).tap()
+                Thread.sleep(forTimeInterval: 0.4)
+                currentSnap = try? app.snapshot()
+            } else if findTapPoint(in: snap, matching: { $0.label == "Sheet Grabber" }) != nil {
+                app.swipeDown(velocity: .fast)
+                Thread.sleep(forTimeInterval: 0.4)
+                currentSnap = try? app.snapshot()
+            }
+        }
+
+        // 2. Leave any heavy conversation (e.g. 110KB Torture opened on step 49/50) BEFORE rotating
+        //    so ChatView unmounts cleanly and portrait rotation never re-layouts a 110KB bubble.
+        if isPad {
+            let isLightRow: (XCUIElementSnapshot) -> Bool = { node in
+                guard node.elementType == .button || node.elementType == .cell else { return false }
+                let text = "\(node.label) \(node.title)"
+                return text.contains("Stress Session") && !text.contains("110KB Torture")
+            }
+            var switched = false
+            if let snap = currentSnap {
+                if let rowVec = findTapPoint(in: snap, matching: isLightRow) {
+                    app.coordinate(withNormalizedOffset: rowVec).tap()
+                    switched = true
+                } else if let expandVec = findTapPoint(in: snap, matching: { node in
+                    guard node.elementType == .button && node.identifier == "sidebar.leading" else { return false }
+                    let lbl = node.label.lowercased()
+                    return lbl.contains("show") || lbl.contains("expand") || lbl.contains("展开") || lbl.contains("显示")
+                }) {
+                    app.coordinate(withNormalizedOffset: expandVec).tap()
+                    Thread.sleep(forTimeInterval: 0.5)
+                    if let snap2 = try? app.snapshot(),
+                       let rowVec = findTapPoint(in: snap2, matching: isLightRow) {
+                        app.coordinate(withNormalizedOffset: rowVec).tap()
+                        switched = true
+                    }
+                }
+            }
+            if switched {
+                Thread.sleep(forTimeInterval: 0.8)
+            }
+        } else {
+            for _ in 0..<2 {
+                let navBack = app.navigationBars.buttons.element(boundBy: 0)
+                guard navBack.exists && navBack.isHittable else { break }
+                let label = "\(navBack.label) \(navBack.identifier)".lowercased()
+                if label.contains("settings") || label.contains("gear") || label.contains("设置")
+                    || label.contains("new") || label.contains("plus") || label.contains("新建") {
+                    break
+                }
+                navBack.tap()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+
+        // 3. Restore portrait AFTER leaving heavy chats.
+        if XCUIDevice.shared.orientation != .portrait {
+            XCUIDevice.shared.orientation = .portrait
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+
+        // 4. Cooldown window (> ChatSessionStore 250ms grace + CoreAnimation/autorelease reclaim)
+        //    with zero extra accessibility tree queries so settledEndMB reflects steady-state RSS.
+        Thread.sleep(forTimeInterval: 5.0)
+        dismissSystemAlertsIfAny()
+        ensureAppForeground()
+        XCTAssertEqual(app.state, .runningForeground, "App crashed or exited foreground during: monkey settled")
     }
 }
 
